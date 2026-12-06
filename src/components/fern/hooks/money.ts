@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { fetchMoney, markBillPaid, recordExpense } from "@/app/actions/money";
 import { qk } from "@/components/query-keys";
 import { parseExpenseInput } from "@/lib/fern/money-input";
@@ -16,6 +17,7 @@ export function useMoney() {
   const { toast } = useFern();
   const month = today?.slice(0, 7) ?? "";
   const client = useQueryClient();
+  const router = useRouter();
   const query = useQuery({ queryKey: [...qk.money(userId, month), today], queryFn: () => fetchMoney(month), enabled: !!userId && !!today });
   const refresh = () => client.invalidateQueries({ queryKey: ["money", userId] });
   const expense = useMutation({
@@ -27,6 +29,7 @@ export function useMoney() {
     mutationFn: markBillPaid,
     onSuccess: async (result) => {
       await Promise.all([refresh(), client.invalidateQueries({ queryKey: qk.tasks(userId) })]);
+      router.refresh(); // the bill may have completed a linked task, which the page state reloads from the server
       toast(result.status === "paid" ? "Bill marked as paid" : "Bill already paid");
     },
     onError: () => toast("Could not pay the bill. Please try again."),
