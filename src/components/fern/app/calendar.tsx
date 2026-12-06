@@ -1,0 +1,138 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { clamp, dateOf, DAYS, evCls, fmt, nowMin } from "@/lib/fern/utils";
+import { Icon } from "../icon";
+import { useFern } from "../store";
+
+export function CalendarView() {
+  const { s, setWk, openEvent, newEvent } = useFern();
+  const cal = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (cal.current) cal.current.scrollTop = 48;
+  }, []);
+
+  const H0 = 7, H1 = 21, PX = 48, n = nowMin();
+  const mon = -((new Date().getDay() + 6) % 7) + s.wk * 7;
+  const days = [...Array(7)].map((_, i) => mon + i);
+  const a = dateOf(days[0]);
+  const b = dateOf(days[6]);
+  const ttl =
+    a.getMonth() === b.getMonth()
+      ? a.toLocaleDateString("en-US", { month: "long", year: "numeric" })
+      : a.toLocaleDateString("en-US", { month: "short" }) + " – " + b.toLocaleDateString("en-US", { month: "short", year: "numeric" });
+
+  return (
+    <div className="page" style={{ maxWidth: 1200 }}>
+      <div className="calhead">
+        <h1>{ttl}</h1>
+        <button className="btn btn-s btn-sm" aria-label="Previous week" onClick={() => setWk(-1)}>
+          <Icon n="chevl" />
+        </button>
+        <button className="btn btn-s btn-sm" onClick={() => setWk(0)}>
+          Today
+        </button>
+        <button className="btn btn-s btn-sm" aria-label="Next week" onClick={() => setWk(1)}>
+          <Icon n="chevr" />
+        </button>
+        <button className="btn btn-a btn-sm" onClick={newEvent}>
+          <Icon n="plus" />
+          New event
+        </button>
+      </div>
+      <div className="cal" ref={cal}>
+        <div className="cal-in">
+          <div className="cal-top">
+            <div className="cal-h">
+              <div />
+              {days.map((o) => {
+                const d = dateOf(o);
+                return (
+                  <div key={o} className={o === 0 ? "tdy" : ""}>
+                    {DAYS[d.getDay()]}
+                    <b>{d.getDate()}</b>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="cal-ad">
+              <div>due</div>
+              {days.map((o) => {
+                const ts = s.tasks.filter((t) => t.due === o && t.time == null && !t.done);
+                return (
+                  <div key={o}>
+                    {ts.slice(0, 2).map((t) => (
+                      <span className="adchip" key={t.id} title={t.title}>
+                        {t.title}
+                      </span>
+                    ))}
+                    {ts.length > 2 && <span className="adchip">+{ts.length - 2} more</span>}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+          <div className="cal-b">
+            <div className="cal-gut" style={{ height: (H1 - H0) * PX }}>
+              {[...Array(H1 - H0)].map((_, i) => {
+                const h = H0 + i;
+                return (
+                  <span key={h} style={{ top: i * PX + 3 }}>
+                    {h % 12 || 12} {h < 12 ? "AM" : "PM"}
+                  </span>
+                );
+              })}
+            </div>
+            {days.map((o) => (
+              <div
+                key={o}
+                className={"cal-col" + (o === 0 ? " tdy" : "")}
+                style={{ height: (H1 - H0) * PX }}
+                onClick={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  openEvent({
+                    day: o,
+                    start: clamp(Math.floor((e.clientY - r.top) / 24) * 30 + 420, 360, 1230),
+                    dur: 60,
+                    kind: "meeting",
+                    title: "",
+                    isNew: true,
+                  });
+                }}
+              >
+                {s.events
+                  .filter((v) => v.day === o)
+                  .map((v) => (
+                    <button
+                      key={v.id}
+                      className={"cev " + evCls(v.kind)}
+                      style={{ top: ((v.start - H0 * 60) / 60) * PX, height: Math.max(22, (v.dur / 60) * PX - 2) }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openEvent({ id: v.id, day: v.day, start: v.start, dur: v.dur, kind: v.kind, title: v.title, isNew: false });
+                      }}
+                    >
+                      <b>{v.title}</b>
+                      {v.dur >= 60 && <small>{fmt(v.start)}</small>}
+                    </button>
+                  ))}
+                {s.tasks
+                  .filter((t) => t.due === o && t.time != null && !t.done && t.time >= H0 * 60 && t.time < H1 * 60)
+                  .map((t) => (
+                    <div className="crem" key={t.id} style={{ top: ((t.time! - H0 * 60) / 60) * PX }}>
+                      <Icon n="bell" />
+                      {t.title}
+                    </div>
+                  ))}
+                {o === 0 && n >= H0 * 60 && n < H1 * 60 && <div className="cal-now" style={{ top: ((n - H0 * 60) / 60) * PX }} />}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="hint" style={{ margin: "10px 0 0" }}>
+        Click an empty slot to add an event, or click an event to edit it. Dashed items are task reminders.
+      </div>
+    </div>
+  );
+}

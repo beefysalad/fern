@@ -1,7 +1,5 @@
+import { Landing } from "@/components/fern/landing/landing";
+
 export default function Home() {
-  return (
-    <main className="flex min-h-screen items-center justify-center">
-      <h1 className="text-3xl font-semibold">Fern</h1>
-    </main>
-  );
+  return <Landing />;
 }

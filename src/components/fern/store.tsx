@@ -1,0 +1,435 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import { createInitialState, DEFAULT_ORDER } from "@/lib/fern/data";
+import type { EventDraft, FernState, ListName, Task, TabKey, ViewKey, WidgetKey } from "@/lib/fern/types";
+import { dueLabel, fmt, nextSlot, parse, parseExp, streak, usd } from "@/lib/fern/utils";
+
+/** false during SSR/hydration, true afterwards. Gates anything that reads the clock. */
+export function useHydrated() {
+  return useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
+}
+
+export function curTheme(): "light" | "dark" {
+  const d = document.documentElement.dataset.theme;
+  return d === "dark" || d === "light" ? d : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+/**
+ * Applies a theme and remembers it. Where View Transitions are supported it is revealed as a
+ * circle growing from `origin` (the click point); otherwise, or with reduced motion, it swaps instantly.
+ */
+export function setTheme(t: "light" | "dark", origin?: { x: number; y: number }) {
+  const root = document.documentElement;
+  const flip = () => {
+    root.dataset.theme = t;
+    try {
+      localStorage.setItem("db-theme", t);
+    } catch {}
+  };
+  if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches || t === curTheme()) {
+    flip();
+    return;
+  }
+  const x = origin?.x ?? innerWidth / 2;
+  const y = origin?.y ?? 30;
+  const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  const vt = document.startViewTransition(flip);
+  vt.finished.catch(() => {});
+  vt.updateCallbackDone.catch(() => {});
+  vt.ready
+    .then(() =>
+      root.animate(
+        { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+        { duration: 700, easing: "cubic-bezier(.22,1,.36,1)", pseudoElement: "::view-transition-new(root)" },
+      ),
+    )
+    .catch(() => {});
+}
+
+export const originOf = (e: { clientX: number; clientY: number; currentTarget: HTMLElement }) => {
+  const r = e.currentTarget.getBoundingClientRect();
+  return { x: e.clientX || r.left + r.width / 2, y: e.clientY || r.top + r.height / 2 };
+};
+
+export interface PalItem {
+  k: "add" | "nav" | "theme";
+  label: string;
+  hint?: string;
+  v?: ViewKey;
+  p?: { title: string; due: number | null; time: number | null };
+}
+
+export function palItems(q: string): PalItem[] {
+  const items: PalItem[] = [];
+  if (q.trim()) {
+    const p = parse(q);
+    items.push({
+      k: "add",
+      label: `Add task: "${p.title}"`,
+      hint: [p.due != null ? dueLabel(p.due) : null, p.time != null ? fmt(p.time) : null].filter(Boolean).join(" · ") || "No date",
+      p,
+    });
+  }
+  (
+    [
+      ["Go to Today", "today"],
+      ["Go to Inbox", "inbox"],
+      ["Go to Tasks", "tasks"],
+      ["Go to Calendar", "calendar"],
+      ["Go to Habits", "habits"],
+      ["Go to Money", "money"],
+    ] as [string, ViewKey][]
+  ).forEach(([l, v]) => {
+    if (!q.trim() || l.toLowerCase().includes(q.toLowerCase())) items.push({ k: "nav", label: l, v });
+  });
+  if (!q.trim() || "toggle theme dark light".includes(q.toLowerCase())) items.push({ k: "theme", label: "Toggle light and dark theme" });
+  return items;
+}
+
+interface Ctx {
+  s: FernState;
+  hydrated: boolean;
+  toast: (m: string) => void;
+  toastMsg: string;
+  toastShow: boolean;
+  sideOpen: boolean;
+  setSideOpen: (v: boolean) => void;
+  // navigation helpers
+  goView: (v: ViewKey) => void;
+  goList: (l: ListName) => void;
+  setTab: (t: TabKey) => void;
+  // tasks
+  addTask: (o: Partial<Task> & { title: string }) => void;
+  addFromInput: (raw: string, kind: "focus" | "big") => void;
+  toggleTask: (id: number) => void;
+  delTask: (id: number) => void;
+  blockTask: (id: number) => void;
+  snooze: (id: number) => void;
+  // email
+  selectMail: (id: string) => void;
+  mailAdd: (id: string) => void;
+  archive: (id: string) => void;
+  // habits / money
+  habit: (h: number, i: number) => void;
+  addHabit: (name: string) => boolean;
+  addExpense: (raw: string) => boolean;
+  pay: (bid: string) => void;
+  // calendar
+  setWk: (d: number) => void;
+  evDraft: (EventDraft & { isNew: boolean }) | null;
+  openEvent: (d: EventDraft & { isNew: boolean }) => void;
+  closeEvent: () => void;
+  saveEvent: (o: { title: string; start: number; dur: number; kind: EventDraft["kind"] }) => void;
+  deleteEvent: () => void;
+  newEvent: () => void;
+  // widgets
+  reorder: (from: WidgetKey, to: WidgetKey) => void;
+  // palette
+  palOpen: boolean;
+  openPal: () => void;
+  closePal: () => void;
+  palRun: (it: PalItem | undefined) => void;
+}
+
+const FernCtx = createContext<Ctx | null>(null);
+export function useFern() {
+  const c = useContext(FernCtx);
+  if (!c) throw new Error("useFern outside provider");
+  return c;
+}
+
+export function FernProvider({ children }: { children: ReactNode }) {
+  const router = useRouter();
+  const hydrated = useHydrated();
+  const [s, setS] = useState<FernState>(createInitialState);
+  const uid = useRef(100);
+  const nextId = () => ++uid.current;
+
+  /* restore widget order */
+  useEffect(() => {
+    try {
+      const o = JSON.parse(localStorage.getItem("db-order") || "null");
+      if (Array.isArray(o) && o.length === 6 && o.every((k: WidgetKey) => DEFAULT_ORDER.includes(k))) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time restore from localStorage after mount
+        setS((p) => ({ ...p, order: o }));
+      }
+    } catch {}
+  }, []);
+
+  /* toast */
+  const [toastMsg, setToastMsg] = useState("");
+  const [toastShow, setToastShow] = useState(false);
+  const tt = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const toast = useCallback((m: string) => {
+    setToastMsg(m);
+    setToastShow(true);
+    clearTimeout(tt.current);
+    tt.current = setTimeout(() => setToastShow(false), 2200);
+  }, []);
+
+  const [sideOpen, setSideOpen] = useState(false);
+
+  /* ----- navigation helpers ----- */
+  const goView = useCallback(
+    (v: ViewKey) => {
+      setS((p) => ({ ...p, list: "all", tab: "all" }));
+      setSideOpen(false);
+      router.push("/" + v);
+    },
+    [router],
+  );
+  const goList = useCallback(
+    (l: ListName) => {
+      setS((p) => ({ ...p, list: l, tab: "all" }));
+      setSideOpen(false);
+      router.push("/tasks");
+    },
+    [router],
+  );
+  const setTab = useCallback((t: TabKey) => setS((p) => ({ ...p, tab: t })), []);
+
+  /* ----- tasks ----- */
+  const addTask = useCallback((o: Partial<Task> & { title: string }) => {
+    const id = ++uid.current;
+    setS((p) => ({ ...p, tasks: [{ id, done: false, time: null, due: null, list: "Personal", ...o }, ...p.tasks] }));
+  }, []);
+  const addFromInput = useCallback(
+    (raw: string, kind: "focus" | "big") => {
+      const p = parse(raw);
+      addTask({ title: p.title, due: p.due ?? (kind === "focus" ? 0 : null), time: p.time, list: s.list === "all" ? "Personal" : s.list });
+      toast("Task added" + (p.time != null ? " with a reminder at " + fmt(p.time) : ""));
+    },
+    [addTask, s.list, toast],
+  );
+  const toggleTask = useCallback(
+    (id: number) => {
+      const t = s.tasks.find((x) => x.id === id);
+      if (!t) return;
+      setS((p) => ({ ...p, tasks: p.tasks.map((x) => (x.id === id ? { ...x, done: !x.done } : x)) }));
+      if (!t.done) toast("Task completed");
+    },
+    [s.tasks, toast],
+  );
+  const delTask = useCallback(
+    (id: number) => {
+      setS((p) => ({ ...p, tasks: p.tasks.filter((x) => x.id !== id) }));
+      toast("Task deleted");
+    },
+    [toast],
+  );
+  const blockTask = useCallback(
+    (id: number) => {
+      const t = s.tasks.find((x) => x.id === id);
+      if (!t) return;
+      const slot = nextSlot(s);
+      if (slot == null) {
+        toast("No free 30 minute slot left today");
+        return;
+      }
+      setS((p) => ({ ...p, events: [...p.events, { id: "b" + id, title: "Focus: " + t.title, start: slot, dur: 30, day: 0, kind: "focus" }] }));
+      toast("Blocked " + fmt(slot) + " for this task");
+    },
+    [s, toast],
+  );
+  const snooze = useCallback(
+    (id: number) => {
+      const t = s.tasks.find((x) => x.id === id);
+      if (!t || t.time == null) return;
+      const nt = Math.min(t.time + 60, 1380);
+      setS((p) => ({ ...p, tasks: p.tasks.map((x) => (x.id === id ? { ...x, time: nt } : x)) }));
+      toast("Snoozed to " + fmt(nt));
+    },
+    [s.tasks, toast],
+  );
+
+  /* ----- email ----- */
+  const selectMail = useCallback(
+    (id: string) => setS((p) => ({ ...p, sel: id, emails: p.emails.map((m) => (m.id === id ? { ...m, unread: false } : m)) })),
+    [],
+  );
+  const mailAdd = useCallback(
+    (id: string) => {
+      const m = s.emails.find((x) => x.id === id);
+      if (!m || !m.act || m.added) return;
+      const act = m.act;
+      const tid = ++uid.current;
+      setS((p) => ({
+        ...p,
+        emails: p.emails.map((x) => (x.id === id ? { ...x, added: true } : x)),
+        tasks: [{ id: tid, done: false, title: act.title, due: act.due, time: act.time ?? null, list: act.list, email: m.id }, ...p.tasks],
+      }));
+      toast("Added to your tasks");
+    },
+    [s.emails, toast],
+  );
+  const archive = useCallback(
+    (id: string) => {
+      setS((p) => {
+        const emails = p.emails.filter((x) => x.id !== id);
+        return { ...p, emails, sel: emails[0]?.id };
+      });
+      toast("Archived");
+    },
+    [toast],
+  );
+
+  /* ----- habits / money ----- */
+  const habit = useCallback(
+    (h: number, i: number) => {
+      const cur = s.habits[h];
+      const turningOn = !cur.d[i];
+      const nd = cur.d.map((v, k) => (k === i ? (v ? 0 : 1) : v));
+      setS((p) => ({ ...p, habits: p.habits.map((x, k) => (k === h ? { ...x, d: nd } : x)) }));
+      if (i === nd.length - 1 && turningOn) toast(streak(nd) + " day streak. Nice.");
+    },
+    [s.habits, toast],
+  );
+  const addHabit = useCallback(
+    (name: string) => {
+      if (!name.trim()) return false;
+      setS((p) => ({ ...p, habits: [...p.habits, { n: name.trim(), d: Array(84).fill(0) }] }));
+      toast("Habit added");
+      return true;
+    },
+    [toast],
+  );
+  const addExpense = useCallback(
+    (raw: string) => {
+      if (!raw.trim()) return false;
+      const p = parseExp(raw);
+      if (!p) {
+        toast('Add an amount, for example "coffee 4.50"');
+        return false;
+      }
+      const id = ++uid.current;
+      setS((st) => ({ ...st, money: { ...st.money, tx: [{ id, ...p, day: 0 }, ...st.money.tx] } }));
+      toast("Added " + usd(p.amt) + " to " + p.cat);
+      return true;
+    },
+    [toast],
+  );
+  const pay = useCallback(
+    (bid: string) => {
+      const b = s.money.bills.find((x) => x.id === bid);
+      if (!b || b.paid) return;
+      const id = ++uid.current;
+      setS((p) => ({
+        ...p,
+        money: {
+          ...p.money,
+          bills: p.money.bills.map((x) => (x.id === bid ? { ...x, paid: true } : x)),
+          tx: [{ id, name: b.name + " bill", cat: b.cat, amt: b.amt, day: 0 }, ...p.money.tx],
+        },
+        tasks: p.tasks.map((x) => (x.id === b.task ? { ...x, done: true } : x)),
+      }));
+      toast("Marked " + b.name + " as paid");
+    },
+    [s.money.bills, toast],
+  );
+
+  /* ----- calendar ----- */
+  const setWk = useCallback((d: number) => setS((p) => ({ ...p, wk: d === 0 ? 0 : p.wk + d })), []);
+  const [evDraft, setEvDraft] = useState<(EventDraft & { isNew: boolean }) | null>(null);
+  const openEvent = useCallback((d: EventDraft & { isNew: boolean }) => setEvDraft(d), []);
+  const closeEvent = useCallback(() => setEvDraft(null), []);
+  const newEvent = useCallback(() => {
+    setEvDraft({ day: 0, start: nextSlot(s) ?? 540, dur: 60, kind: "meeting", title: "", isNew: true });
+  }, [s]);
+  const saveEvent = useCallback(
+    (o: { title: string; start: number; dur: number; kind: EventDraft["kind"] }) => {
+      if (!evDraft) return;
+      const isNew = evDraft.isNew;
+      const id = "u" + nextId();
+      setS((p) => ({
+        ...p,
+        events: isNew
+          ? [...p.events, { id, day: evDraft.day, ...o }]
+          : p.events.map((v) => (v.id === evDraft.id ? { ...v, ...o } : v)),
+      }));
+      setEvDraft(null);
+      toast(isNew ? "Event added" : "Event updated");
+    },
+    [evDraft, toast],
+  );
+  const deleteEvent = useCallback(() => {
+    if (!evDraft) return;
+    setS((p) => ({ ...p, events: p.events.filter((v) => v.id !== evDraft.id) }));
+    setEvDraft(null);
+    toast("Event deleted");
+  }, [evDraft, toast]);
+
+  /* ----- widgets ----- */
+  const reorder = useCallback((from: WidgetKey, to: WidgetKey) => {
+    if (from === to) return;
+    setS((p) => {
+      const o = p.order.filter((k) => k !== from);
+      o.splice(o.indexOf(to), 0, from);
+      try {
+        localStorage.setItem("db-order", JSON.stringify(o));
+      } catch {}
+      return { ...p, order: o };
+    });
+  }, []);
+
+  /* ----- palette ----- */
+  const [palOpen, setPalOpen] = useState(false);
+  const openPal = useCallback(() => setPalOpen(true), []);
+  const closePal = useCallback(() => setPalOpen(false), []);
+  const palRun = useCallback(
+    (it: PalItem | undefined) => {
+      if (!it) return;
+      setPalOpen(false);
+      if (it.k === "add" && it.p) {
+        addTask({ title: it.p.title, due: it.p.due, time: it.p.time, list: "Personal" });
+        toast("Task added" + (it.p.time != null ? " with a reminder at " + fmt(it.p.time) : ""));
+      } else if (it.k === "nav" && it.v) {
+        goView(it.v);
+      } else if (it.k === "theme") {
+        setTheme(curTheme() === "dark" ? "light" : "dark");
+      }
+    },
+    [addTask, goView, toast],
+  );
+
+  // Ctrl/Cmd+K toggles the palette from anywhere
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPalOpen((o) => !o);
+      }
+    };
+    document.addEventListener("keydown", h);
+    return () => document.removeEventListener("keydown", h);
+  }, []);
+
+  const value = useMemo<Ctx>(
+    () => ({
+      s, hydrated, toast, toastMsg, toastShow, sideOpen, setSideOpen, goView, goList, setTab,
+      addTask, addFromInput, toggleTask, delTask, blockTask, snooze, selectMail, mailAdd, archive,
+      habit, addHabit, addExpense, pay, setWk, evDraft, openEvent, closeEvent, saveEvent, deleteEvent,
+      newEvent, reorder, palOpen, openPal, closePal, palRun,
+    }),
+    [s, hydrated, toast, toastMsg, toastShow, sideOpen, goView, goList, setTab, addTask, addFromInput, toggleTask,
+      delTask, blockTask, snooze, selectMail, mailAdd, archive, habit, addHabit, addExpense, pay, setWk, evDraft,
+      openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, palOpen, openPal, closePal, palRun],
+  );
+
+  return <FernCtx.Provider value={value}>{children}</FernCtx.Provider>;
+}
