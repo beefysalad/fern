@@ -1,8 +1,8 @@
 /* Ported 1:1 from the "Fern Life OS" artifact. Values intentionally unchanged. */
 :root{
-  --bg:#ffffff; --bg-soft:#f7f7f5; --bg-hover:#efefed; --line:#e8e8e5;
+  --bg:#ffffff; --bg-soft:#f8f6fa; --bg-hover:#f0ecf5; --line:#e8e4ee;
   --text:#2f2e2a; --text-2:#6f6e69; --text-3:#9a9893;
-  --accent:#2383e2; --accent-ink:#ffffff; --accent-soft:#e8f2fd;
+  --accent:#7a2fc2; --accent-ink:#ffffff; --accent-soft:#f1e8fa;
   --good:#0f7b6c; --good-soft:#e3f3ef; --warn:#b7791f; --warn-soft:#fbf1dc; --bad:#d44c47; --bad-soft:#fbe9e8;
   --shadow:0 1px 2px rgba(15,15,15,.05),0 8px 24px rgba(15,15,15,.06);
   --shadow-lg:0 2px 4px rgba(15,15,15,.04),0 30px 80px rgba(15,15,15,.14);
@@ -12,9 +12,9 @@
 }
 @media (prefers-color-scheme:dark){
   :root:not([data-theme="light"]){
-    --bg:#191919; --bg-soft:#202020; --bg-hover:#2a2a2a; --line:#2f2f2f;
+    --bg:#18161c; --bg-soft:#1f1c25; --bg-hover:#2a2631; --line:#322e3b;
     --text:#ebebe9; --text-2:#9b9a97; --text-3:#6e6d6a;
-    --accent:#4a9ef0; --accent-ink:#0b1a2b; --accent-soft:#1b2a3b;
+    --accent:#b58af0; --accent-ink:#1a0e2a; --accent-soft:#2b2040;
     --good:#4dbfa9; --good-soft:#1a2c28; --warn:#e0a94a; --warn-soft:#2e2717; --bad:#f07d78; --bad-soft:#35201f;
     --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.3);
     --shadow-lg:0 2px 4px rgba(0,0,0,.3),0 30px 80px rgba(0,0,0,.55);
@@ -22,9 +22,9 @@
   }
 }
 :root[data-theme="dark"]{
-  --bg:#191919; --bg-soft:#202020; --bg-hover:#2a2a2a; --line:#2f2f2f;
+  --bg:#18161c; --bg-soft:#1f1c25; --bg-hover:#2a2631; --line:#322e3b;
   --text:#ebebe9; --text-2:#9b9a97; --text-3:#6e6d6a;
-  --accent:#4a9ef0; --accent-ink:#0b1a2b; --accent-soft:#1b2a3b;
+  --accent:#b58af0; --accent-ink:#1a0e2a; --accent-soft:#2b2040;
   --good:#4dbfa9; --good-soft:#1a2c28; --warn:#e0a94a; --warn-soft:#2e2717; --bad:#f07d78; --bad-soft:#35201f;
   --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.3);
   --shadow-lg:0 2px 4px rgba(0,0,0,.3),0 30px 80px rgba(0,0,0,.55);
@@ -197,7 +197,7 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
 .themes{display:flex;gap:10px}
 .themes button{flex:1;height:64px;border-radius:12px;border:1px solid var(--line);font-size:13px;font-weight:500;transition:transform .2s}
 .themes button:hover{transform:translateY(-2px)}
-.themes .th-l{background:#fff;color:#2f2e2a}.themes .th-d{background:#191919;color:#ebebe9}
+.themes .th-l{background:#fff;color:#2f2e2a}.themes .th-d{background:#18161c;color:#ebebe9}
 
 /* marquee */
 .marq{padding:100px 0;overflow:hidden;border-top:1px solid var(--line)}
@@ -706,15 +706,15 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
 .set-theme:disabled{opacity:.6;cursor:progress}
 .set-theme-l{display:flex;align-items:center;gap:6px;padding:0 4px;font-size:13.5px;font-weight:500}
 .set-theme-l svg{color:var(--accent);width:14px;height:14px;margin-left:auto;stroke-width:2.4}
-.set-prev{display:flex;flex-direction:column;gap:5px;padding:9px;height:74px;border-radius:8px;border:1px solid rgba(128,128,128,.22);--p-bg:#fff;--p-bar:#e8e8e5;--p-acc:#2383e2;background:var(--p-bg)}
+.set-prev{display:flex;flex-direction:column;gap:5px;padding:9px;height:74px;border-radius:8px;border:1px solid rgba(128,128,128,.22);--p-bg:#fff;--p-bar:#e8e4ee;--p-acc:#7a2fc2;background:var(--p-bg)}
 .set-prev i{display:block;height:7px;border-radius:4px;background:var(--p-bar)}
 .set-prev i:first-child{width:46%;background:var(--p-acc)}
 .set-prev i:nth-child(2){width:88%}
 .set-prev i:nth-child(3){width:64%}
-.set-prev.dark{--p-bg:#191919;--p-bar:#303030;--p-acc:#4a9ef0}
-.set-prev.system{background:linear-gradient(115deg,#fff 50%,#191919 50%)}
-.set-prev.system i:first-child{background:linear-gradient(90deg,#2383e2 50%,#4a9ef0 50%)}
-.set-prev.system i:nth-child(2),.set-prev.system i:nth-child(3){background:linear-gradient(90deg,#e8e8e5 50%,#303030 50%);width:88%}
+.set-prev.dark{--p-bg:#18161c;--p-bar:#322e3b;--p-acc:#b58af0}
+.set-prev.system{background:linear-gradient(115deg,#fff 50%,#18161c 50%)}
+.set-prev.system i:first-child{background:linear-gradient(90deg,#7a2fc2 50%,#b58af0 50%)}
+.set-prev.system i:nth-child(2),.set-prev.system i:nth-child(3){background:linear-gradient(90deg,#e8e4ee 50%,#322e3b 50%);width:88%}
 .set-field{display:flex;flex-direction:column;gap:8px;max-width:360px}
 .set-sel,.set-amt{position:relative;display:flex;align-items:center;height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);transition:border-color .2s,box-shadow .2s}
 .set-sel:focus-within,.set-amt:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
