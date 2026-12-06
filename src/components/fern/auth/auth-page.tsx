@@ -2,11 +2,11 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { authClient } from "@/lib/auth-client";
 import { LogoLink } from "../landing/site-nav";
 import { ThemeToggle } from "../theme";
+import { googleSignInErrorMessage } from "./errors";
 
 const ease = [0.2, 0.7, 0.2, 1] as const;
 
@@ -64,7 +64,6 @@ function formError(code: string | undefined, signingUp: boolean): { email?: stri
 }
 
 export function AuthPage() {
-  const router = useRouter();
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<"in" | "up">("in");
   const [name, setName] = useState("");
@@ -88,8 +87,8 @@ export function AuthPage() {
 
   const done = () => {
     queryClient.clear(); // nothing cached before this sign-in may be shown to this account
-    router.push("/today");
-    router.refresh();
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Full reload resets the root FernProvider's private in-memory state.
+    window.location.assign("/today");
   };
 
   const submit = async (e: FormEvent) => {
@@ -126,11 +125,11 @@ export function AuthPage() {
     try {
       const res = await authClient.signIn.social({ provider: "google", callbackURL: "/today", errorCallbackURL: "/auth" });
       if (res.error) {
-        setErrs({ form: "Google sign-in isn't set up yet. Use your email and password instead." });
+        setErrs({ form: googleSignInErrorMessage(res.error) });
         setBusy(null);
       }
     } catch {
-      setErrs({ form: "Could not reach Google. Try again, or use your email and password." });
+      setErrs({ form: googleSignInErrorMessage({}) });
       setBusy(null);
     }
   };

@@ -5,9 +5,9 @@ import { requireUser } from "@/server/session";
 
 // Request-time session access has to sit below a Suspense boundary (cacheComponents).
 async function AuthGate({ children }: { children: ReactNode }) {
-  await requireUser();
+  const user = await requireUser();
   return (
-    <AppShell>
+    <AppShell initialUserName={user.name}>
       <TimeZoneSync />
       {children}
     </AppShell>
