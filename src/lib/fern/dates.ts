@@ -90,3 +90,18 @@ function localMidnightUtc(ymd: string, tz: string): Date {
 export function dayRangeUtc(ymd: string, tz: string): { start: Date; end: Date } {
   return { start: localMidnightUtc(ymd, tz), end: localMidnightUtc(addDays(ymd, 1), tz) };
 }
+
+/** The instant at which the wall clock in `tz` reads `minutes` after midnight on `ymd`. */
+export function zonedTimeToUtc(ymd: string, minutes: number, tz: string): Date {
+  const guess = toDbDate(ymd).getTime() + minutes * 60_000;
+  let result = guess - offsetMs(new Date(guess), tz);
+  const corrected = guess - offsetMs(new Date(result), tz);
+  if (corrected !== result) result = corrected;
+  return new Date(result);
+}
+
+/** The local calendar day and minutes after local midnight for an instant, in `tz`. */
+export function utcToZoned(at: Date, tz: string): { ymd: string; minutes: number } {
+  const local = new Date(at.getTime() + offsetMs(at, tz));
+  return { ymd: formatYmd(local), minutes: local.getUTCHours() * 60 + local.getUTCMinutes() };
+}

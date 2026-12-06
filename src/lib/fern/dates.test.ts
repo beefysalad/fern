@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, dayRangeUtc, diffDays, fromDbDate, monthRange, toDbDate, todayIn } from "./dates";
+import { addDays, dayRangeUtc, diffDays, utcToZoned, zonedTimeToUtc, fromDbDate, monthRange, toDbDate, todayIn } from "./dates";
 
 describe("todayIn", () => {
   it("uses the local calendar day at 23:30 and 00:30 in Los Angeles", () => {
@@ -91,5 +91,23 @@ describe("diffDays", () => {
     expect(diffDays("2026-03-09", "2026-03-10")).toBe(-1);
     expect(diffDays("2027-01-01", "2026-12-31")).toBe(1);
     expect(diffDays("2026-03-09", "2026-03-07")).toBe(2);
+  });
+});
+
+describe("zonedTimeToUtc / utcToZoned", () => {
+  it("turns a wall-clock time in Manila into the right instant and back", () => {
+    const at = zonedTimeToUtc("2026-12-07", 570, "Asia/Manila"); // 09:30 at UTC+8
+    expect(at.toISOString()).toBe("2026-12-07T01:30:00.000Z");
+    expect(utcToZoned(at, "Asia/Manila")).toEqual({ ymd: "2026-12-07", minutes: 570 });
+  });
+
+  it("keeps wall-clock times correct across the spring-forward gap in Los Angeles", () => {
+    // 2026-03-08: 02:00 does not exist. 01:30 is PST (UTC-8), 03:30 is PDT (UTC-7).
+    expect(zonedTimeToUtc("2026-03-08", 90, "America/Los_Angeles").toISOString()).toBe("2026-03-08T09:30:00.000Z");
+    expect(zonedTimeToUtc("2026-03-08", 210, "America/Los_Angeles").toISOString()).toBe("2026-03-08T10:30:00.000Z");
+  });
+
+  it("reports the local day for an instant that is the next day in UTC", () => {
+    expect(utcToZoned(new Date("2026-12-07T20:00:00Z"), "Asia/Manila")).toEqual({ ymd: "2026-12-08", minutes: 240 });
   });
 });

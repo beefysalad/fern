@@ -13,10 +13,11 @@ import {
   type ReactNode,
 } from "react";
 import { saveWidgetOrder } from "@/app/actions/preferences";
+import { blockTimeForTaskAction, deleteEventAction, saveEventAction } from "@/app/actions/events";
 import { createTaskAction, deleteTaskAction, setTaskDoneAction, updateTaskDueAction } from "@/app/actions/tasks";
 import { createInitialState, DEFAULT_ORDER } from "@/lib/fern/data";
-import { addDays } from "@/lib/fern/dates";
-import type { EventDraft, FernState, ListName, Task, TabKey, ViewKey, WidgetKey } from "@/lib/fern/types";
+import { addDays, diffDays, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
+import type { CalEvent, EventDraft, FernState, ListName, Task, TabKey, ViewKey, WidgetKey } from "@/lib/fern/types";
 import { dueLabel, fmt, nextSlot, parse, parseExp, streak, usd } from "@/lib/fern/utils";
 
 /** false during SSR/hydration, true afterwards. Gates anything that reads the clock. */
@@ -126,6 +127,8 @@ interface Ctx {
   snooze: (id: string) => void;
   /** Loads this account's tasks from the server (replaces whatever is in memory). */
   loadTasks: (tasks: Task[], ctx: TaskContext) => void;
+  /** Loads this account's calendar events from the server (replaces whatever is in memory). */
+  loadEvents: (events: CalEvent[]) => void;
   // email
   selectMail: (id: string) => void;
   mailAdd: (id: string) => void;
@@ -155,7 +158,7 @@ interface Ctx {
 }
 
 /** What the client needs to turn a "due in N days" offset and a list name into server ids and dates. */
-export type TaskContext = { today: string; listIds: Partial<Record<ListName, string>> };
+export type TaskContext = { today: string; timeZone: string; listIds: Partial<Record<ListName, string>> };
 
 const FernCtx = createContext<Ctx | null>(null);
 export function useFern() {
@@ -217,7 +220,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
   const setTab = useCallback((t: TabKey) => setS((p) => ({ ...p, tab: t })), []);
 
   /* ----- tasks (saved to the account; the UI updates first, then reconciles) ----- */
-  const taskCtx = useRef<TaskContext>({ today: "", listIds: {} });
+  const taskCtx = useRef<TaskContext>({ today: "", timeZone: "UTC", listIds: {} });
   const sRef = useRef(s);
   useEffect(() => {
     sRef.current = s;
@@ -298,17 +301,24 @@ export function FernProvider({ children }: { children: ReactNode }) {
   );
   const blockTask = useCallback(
     (id: string) => {
-      const t = s.tasks.find((x) => x.id === id);
-      if (!t) return;
-      const slot = nextSlot(s);
-      if (slot == null) {
-        toast("No free 30 minute slot left today");
+      if (!s.tasks.some((x) => x.id === id)) return;
+      if (id.startsWith("tmp-")) {
+        toast("Still saving this task. Try again in a moment.");
         return;
       }
-      setS((p) => ({ ...p, events: [...p.events, { id: "b" + id, title: "Focus: " + t.title, start: slot, dur: 30, day: 0, kind: "focus" }] }));
-      toast("Blocked " + fmt(slot) + " for this task");
+      void blockTimeForTaskAction(id)
+        .then((saved) => {
+          const { today, timeZone } = taskCtx.current;
+          const start = utcToZoned(new Date(saved.startsAt), timeZone);
+          const ev: CalEvent = { id: saved.id, title: saved.title, start: start.minutes, dur: 30, day: diffDays(start.ymd, today), kind: "focus" };
+          setS((p) => ({ ...p, events: [...p.events, ev] }));
+          toast("Blocked " + fmt(start.minutes) + " for this task");
+        })
+        .catch((e: unknown) => {
+          toast(e instanceof Error && /slot/i.test(e.message) ? "No free 30 minute slot left today" : "Could not block time. Try again.");
+        });
     },
-    [s, toast],
+    [s.tasks, toast],
   );
   const snooze = useCallback(
     (id: string) => {
@@ -415,28 +425,57 @@ export function FernProvider({ children }: { children: ReactNode }) {
   const newEvent = useCallback(() => {
     setEvDraft({ day: 0, start: nextSlot(s) ?? 540, dur: 60, kind: "meeting", title: "", isNew: true });
   }, [s]);
+  const loadEvents = useCallback((events: CalEvent[]) => setS((p) => ({ ...p, events })), []);
+  const KIND_UP = { meeting: "MEETING", focus: "FOCUS", personal: "PERSONAL" } as const;
+  /** The saved start and end instants for an event shown on `day` (days from today) at `start` minutes. */
+  const eventWindow = (day: number, start: number, dur: number) => {
+    const { today, timeZone } = taskCtx.current;
+    const ymd = addDays(today, day);
+    return { startsAt: zonedTimeToUtc(ymd, start, timeZone).toISOString(), endsAt: zonedTimeToUtc(ymd, start + dur, timeZone).toISOString() };
+  };
   const saveEvent = useCallback(
     (o: { title: string; start: number; dur: number; kind: EventDraft["kind"] }) => {
-      if (!evDraft) return;
-      const isNew = evDraft.isNew;
-      const id = "u" + nextId();
-      setS((p) => ({
-        ...p,
-        events: isNew
-          ? [...p.events, { id, day: evDraft.day, ...o }]
-          : p.events.map((v) => (v.id === evDraft.id ? { ...v, ...o } : v)),
-      }));
+      if (!evDraft || !taskCtx.current.today) return;
+      const draft = evDraft;
       setEvDraft(null);
-      toast(isNew ? "Event added" : "Event updated");
+      toast(draft.isNew ? "Event added" : "Event updated");
+      const win = eventWindow(draft.day, o.start, o.dur);
+      const body = { title: o.title, kind: KIND_UP[o.kind], ...win };
+      if (draft.isNew) {
+        const tmp = "tmp-e" + nextId();
+        setS((p) => ({ ...p, events: [...p.events, { id: tmp, day: draft.day, ...o }] }));
+        void saveEventAction(body)
+          .then((saved) => setS((p) => ({ ...p, events: p.events.map((v) => (v.id === tmp ? { ...v, id: saved.id } : v)) })))
+          .catch(() => {
+            setS((p) => ({ ...p, events: p.events.filter((v) => v.id !== tmp) }));
+            toast("Could not save the event. Try again.");
+          });
+        return;
+      }
+      const before = s.events.find((v) => v.id === draft.id);
+      setS((p) => ({ ...p, events: p.events.map((v) => (v.id === draft.id ? { ...v, ...o } : v)) }));
+      if (!draft.id || draft.id.startsWith("tmp-")) return;
+      void saveEventAction({ id: draft.id, ...body }).catch(() => {
+        if (before) setS((p) => ({ ...p, events: p.events.map((v) => (v.id === before.id ? before : v)) }));
+        toast("Could not update the event. Try again.");
+      });
     },
-    [evDraft, toast],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- eventWindow only reads a ref
+    [evDraft, s.events, toast],
   );
   const deleteEvent = useCallback(() => {
     if (!evDraft) return;
-    setS((p) => ({ ...p, events: p.events.filter((v) => v.id !== evDraft.id) }));
+    const draft = evDraft;
+    const gone = s.events.find((v) => v.id === draft.id);
+    setS((p) => ({ ...p, events: p.events.filter((v) => v.id !== draft.id) }));
     setEvDraft(null);
     toast("Event deleted");
-  }, [evDraft, toast]);
+    if (!gone || !draft.id || draft.id.startsWith("tmp-")) return;
+    void deleteEventAction(draft.id).catch(() => {
+      setS((p) => ({ ...p, events: [...p.events, gone] }));
+      toast("Could not delete the event. Try again.");
+    });
+  }, [evDraft, s.events, toast]);
 
   /* ----- widgets ----- */
   const reorder = useCallback((from: WidgetKey, to: WidgetKey) => {
@@ -485,11 +524,11 @@ export function FernProvider({ children }: { children: ReactNode }) {
       s, hydrated, toast, toastMsg, toastShow, sideOpen, setSideOpen, goView, goList, setTab,
       addTask, addFromInput, toggleTask, delTask, blockTask, snooze, selectMail, mailAdd, archive,
       habit, addHabit, addExpense, pay, setWk, evDraft, openEvent, closeEvent, saveEvent, deleteEvent,
-      newEvent, reorder, setOrder, loadTasks, palOpen, openPal, closePal, palRun,
+      newEvent, reorder, setOrder, loadTasks, loadEvents, palOpen, openPal, closePal, palRun,
     }),
     [s, hydrated, toast, toastMsg, toastShow, sideOpen, goView, goList, setTab, addTask, addFromInput, toggleTask,
       delTask, blockTask, snooze, selectMail, mailAdd, archive, habit, addHabit, addExpense, pay, setWk, evDraft,
-      openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, loadTasks, palOpen, openPal, closePal, palRun],
+      openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, loadTasks, loadEvents, palOpen, openPal, closePal, palRun],
   );
 
   return <FernCtx.Provider value={value}>{children}</FernCtx.Provider>;
