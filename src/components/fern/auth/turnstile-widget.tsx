@@ -108,7 +108,7 @@ export function TurnstileWidget({ siteKey, onToken, resetKey = 0 }: Props) {
   }, [resetKey]);
 
   return (
-    <div style={{ height: 65, width: "100%", overflow: "hidden", borderRadius: 10, border: "1px solid var(--line, rgba(128,128,128,.25))", marginTop: 6 }}>
+    <div style={{ height: 65, width: "100%", overflow: "hidden", borderRadius: 10, border: "1px solid var(--line, rgba(128,128,128,.25))", margin: "18px 0 16px" }}>
       <div ref={containerRef} style={{ marginTop: -1, marginLeft: -1, width: "calc(100% + 2px)" }} />
     </div>
   );

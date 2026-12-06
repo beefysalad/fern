@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { authClient } from "@/lib/auth-client";
 import { LogoLink } from "../landing/site-nav";
+import { Icon, type IconName } from "../icon";
 import { ThemeToggle } from "../theme";
 import { TurnstileWidget } from "./turnstile-widget";
 import { googleSignInErrorMessage } from "./errors";
@@ -23,6 +24,13 @@ function GoogleLogo() {
 }
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || null;
+
+const SIDE_POINTS: [IconName, string, string][] = [
+  ["sun", "Today", "Everything due, planned and worth doing, in one view."],
+  ["cal", "Calendar", "Events and reminders next to your tasks."],
+  ["flame", "Habits", "Streaks that stay out of your way."],
+  ["money", "Money", "Bills and subscriptions before they surprise you."],
+];
 
 function FieldError({ msg }: { msg?: string }) {
   return (
@@ -172,6 +180,24 @@ export function AuthPage() {
           <ThemeToggle />
         </div>
       </div>
+
+      <motion.aside className="auth-side" initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.8, ease }}>
+        <h2>One calm page for your whole life.</h2>
+        <p>Tasks, calendar, habits and money in one quiet place, so today always makes sense.</p>
+        <ul>
+          {SIDE_POINTS.map(([icon, title, text]) => (
+            <li key={title}>
+              <span className="auth-side-ic">
+                <Icon n={icon} />
+              </span>
+              <div>
+                <b>{title}</b>
+                <span>{text}</span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </motion.aside>
 
       <motion.div className="auth-card" initial={{ opacity: 0, y: 24, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.8, ease }}>
         <AnimatePresence mode="wait" initial={false}>

@@ -548,6 +548,19 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
 .auth-switch{margin-top:20px;text-align:center;font-size:14px;color:var(--text-2)}
 .auth-switch button{color:var(--accent);font-weight:500;margin-left:4px}
 .auth-switch button:hover{text-decoration:underline}
+.auth-side{display:none}
+@media(min-width:960px){
+  .auth{grid-template-columns:minmax(0,480px) 420px;justify-content:center;column-gap:96px;padding-top:80px}
+  .auth-side{display:block;position:relative;z-index:2}
+  .auth-side h2{font-size:44px;line-height:1.05;letter-spacing:-.045em}
+  .auth-side>p{margin:16px 0 36px;color:var(--text-2);font-size:16px;line-height:1.55;max-width:420px}
+  .auth-side ul{list-style:none;margin:0;padding:0;display:grid;gap:18px}
+  .auth-side li{display:flex;gap:14px;align-items:flex-start}
+  .auth-side li b{display:block;font-size:14.5px;font-weight:600}
+  .auth-side li span:not(.auth-side-ic){display:block;font-size:13.5px;color:var(--text-2);margin-top:2px}
+  .auth-side-ic{flex:none;width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:var(--bg);display:grid;place-items:center;color:var(--text-2)}
+  .auth-side-ic svg{width:17px;height:17px}
+}
 .auth-note{position:relative;z-index:2;margin-top:20px;font-size:12.5px;color:var(--text-3);text-align:center;max-width:380px}
 
 /* theme switch: icons rotate/scale into each other; the page reveals as a circle from the click */
