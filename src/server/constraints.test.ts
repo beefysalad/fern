@@ -1,0 +1,130 @@
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { makeUser, resetDb, testDb } from "@/test/db";
+
+const day = new Date("2026-12-07T00:00:00.000Z");
+const start = new Date("2026-12-07T09:00:00.000Z");
+const end = new Date("2026-12-07T10:00:00.000Z");
+
+describe("application database constraints", () => {
+  beforeEach(resetDb);
+  afterAll(() => testDb.$disconnect());
+
+  it("rejects dueTime without dueDate", async () => {
+    const { id: userId } = await makeUser();
+    await expect(testDb.task.create({ data: { userId, title: "Task", dueTime: 540 } })).rejects.toThrow(/constraint/i);
+  });
+
+  it("rejects dueTime 1440", async () => {
+    const { id: userId } = await makeUser();
+    await expect(testDb.task.create({ data: { userId, title: "Task", dueDate: day, dueTime: 1440 } })).rejects.toThrow(/constraint/i);
+  });
+
+  it("rejects dueTime -1", async () => {
+    const { id: userId } = await makeUser();
+    await expect(testDb.task.create({ data: { userId, title: "Task", dueDate: day, dueTime: -1 } })).rejects.toThrow(/constraint/i);
+  });
+
+  it("rejects event with startsAt >= endsAt", async () => {
+    const { id: userId } = await makeUser();
+    for (const endsAt of [start, new Date(start.getTime() - 1)]) {
+      await expect(testDb.event.create({ data: { userId, title: "Event", kind: "MEETING", startsAt: start, endsAt } })).rejects.toThrow(/constraint/i);
+    }
+  });
+
+  it("rejects transaction with amountCents 0", async () => {
+    const { id: userId } = await makeUser();
+    await expect(testDb.transaction.create({ data: { userId, name: "Expense", category: "OTHER", amountCents: 0, occurredOn: day } })).rejects.toThrow(/constraint/i);
+  });
+
+  it("rejects Bill with amountCents 0", async () => {
+    const { id: userId } = await makeUser();
+    await expect(testDb.bill.create({ data: { userId, name: "Bill", category: "OTHER", amountCents: 0, dueDate: day } })).rejects.toThrow(/constraint/i);
+  });
+
+  it("rejects Subscription with amountCents 0", async () => {
+    const { id: userId } = await makeUser();
+    await expect(testDb.subscription.create({ data: { userId, name: "Subscription", amountCents: 0, renewsOn: day, interval: "MONTHLY" } })).rejects.toThrow(/constraint/i);
+  });
+
+  it("rejects negative monthlyBudgetCents", async () => {
+    const { id: userId } = await makeUser();
+    await expect(testDb.preference.create({ data: { userId, monthlyBudgetCents: -1 } })).rejects.toThrow(/constraint/i);
+  });
+
+  it("rejects a second HabitLog for the same habit and date", async () => {
+    const { id: userId } = await makeUser();
+    const habit = await testDb.habit.create({ data: { userId, name: "Read", position: 0 } });
+    const data = { userId, habitId: habit.id, date: day };
+    await testDb.habitLog.create({ data });
+    await expect(testDb.habitLog.create({ data })).rejects.toMatchObject({ code: "P2002" });
+  });
+
+  it("rejects a second Transaction with the same billId", async () => {
+    const { id: userId } = await makeUser();
+    const bill = await testDb.bill.create({ data: { userId, name: "Bill", category: "OTHER", amountCents: 100, dueDate: day } });
+    const data = { userId, billId: bill.id, name: "Payment", category: "OTHER" as const, amountCents: 100, occurredOn: day };
+    await testDb.transaction.create({ data });
+    await expect(testDb.transaction.create({ data })).rejects.toMatchObject({ code: "P2002" });
+  });
+
+  it("rejects a second Preference for the same user", async () => {
+    const { id: userId } = await makeUser();
+    await testDb.preference.create({ data: { userId } });
+    await expect(testDb.preference.create({ data: { userId } })).rejects.toMatchObject({ code: "P2002" });
+  });
+
+  it("deleting a user removes all of their rows", async () => {
+    const { id: userId } = await makeUser();
+    const list = await testDb.list.create({ data: { userId, name: "Work", color: "#2383e2" } });
+    const task = await testDb.task.create({ data: { userId, title: "Task", listId: list.id } });
+    await testDb.event.create({ data: { userId, title: "Event", kind: "FOCUS", startsAt: start, endsAt: end, taskId: task.id } });
+    const habit = await testDb.habit.create({ data: { userId, name: "Read", position: 0 } });
+    await testDb.habitLog.create({ data: { userId, habitId: habit.id, date: day } });
+    const bill = await testDb.bill.create({ data: { userId, name: "Bill", category: "OTHER", amountCents: 100, dueDate: day, taskId: task.id } });
+    await testDb.transaction.create({ data: { userId, name: "Payment", category: "OTHER", amountCents: 100, occurredOn: day, billId: bill.id } });
+    await testDb.subscription.create({ data: { userId, name: "Subscription", amountCents: 100, renewsOn: day, interval: "YEARLY" } });
+    await testDb.preference.create({ data: { userId } });
+
+    await testDb.user.delete({ where: { id: userId } });
+
+    const counts = await Promise.all([
+      testDb.user.count(), testDb.list.count(), testDb.task.count(),
+      testDb.event.count(), testDb.habit.count(), testDb.habitLog.count(),
+      testDb.transaction.count(), testDb.bill.count(), testDb.subscription.count(),
+      testDb.preference.count(),
+    ]);
+    expect(counts).toEqual(Array(10).fill(0));
+  });
+
+  it("deleting a list nulls Task.listId", async () => {
+    const { id: userId } = await makeUser();
+    const list = await testDb.list.create({ data: { userId, name: "Work", color: "#2383e2" } });
+    const task = await testDb.task.create({ data: { userId, title: "Task", listId: list.id } });
+    await testDb.list.delete({ where: { id: list.id } });
+    expect(await testDb.task.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({ userId, listId: null });
+  });
+
+  it("deleting a task nulls Event.taskId and Bill.taskId", async () => {
+    const { id: userId } = await makeUser();
+    const task = await testDb.task.create({ data: { userId, title: "Task" } });
+    const event = await testDb.event.create({ data: { userId, title: "Event", kind: "PERSONAL", startsAt: start, endsAt: end, taskId: task.id } });
+    const bill = await testDb.bill.create({ data: { userId, name: "Bill", category: "OTHER", amountCents: 100, dueDate: day, taskId: task.id } });
+    await testDb.task.delete({ where: { id: task.id } });
+    expect(await testDb.event.findUniqueOrThrow({ where: { id: event.id } })).toMatchObject({ userId, taskId: null });
+    expect(await testDb.bill.findUniqueOrThrow({ where: { id: bill.id } })).toMatchObject({ userId, taskId: null });
+  });
+
+  it("rejects a List color that is not a six-digit hex color", async () => {
+    const { id: userId } = await makeUser();
+    await expect(testDb.list.create({ data: { userId, name: "Work", color: "red" } })).rejects.toThrow(/constraint/i);
+  });
+
+  it("accepts valid dueTime boundaries and preference defaults", async () => {
+    const { id: userId } = await makeUser();
+    for (const dueTime of [0, 1439]) {
+      await testDb.task.create({ data: { userId, title: "Task", dueDate: day, dueTime } });
+    }
+    const preference = await testDb.preference.create({ data: { userId } });
+    expect(preference).toMatchObject({ timeZone: "UTC", theme: "SYSTEM", monthlyBudgetCents: 0, widgetOrder: ["focus", "schedule", "inbox", "reminders", "habits", "money"] });
+  });
+});
