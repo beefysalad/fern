@@ -682,3 +682,5 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
   .tasks-page .tmeta{grid-column:1;grid-row:auto;justify-content:flex-start;margin-top:3px;flex-wrap:wrap}
 }
 .tasks-page .tact{min-width:54px;justify-content:flex-end}
+.tmain[role=button]{cursor:pointer}
+.tmain[role=button]:focus-visible{outline:2px solid var(--accent-soft);border-radius:6px}

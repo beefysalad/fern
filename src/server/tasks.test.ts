@@ -4,7 +4,7 @@ import { makeUser, resetDb, testDb } from "@/test/db";
 vi.mock("@/lib/db", () => ({ db: testDb }));
 
 import { provisionUser } from "./provision";
-import { createTask, deleteTask, listLists, listTasks, setTaskDone, updateTaskDue } from "./tasks";
+import { createTask, deleteTask, listLists, listTasks, setTaskDone, updateTask, updateTaskDue } from "./tasks";
 
 async function person() {
   const { id } = await makeUser();
@@ -104,5 +104,34 @@ describe("tasks", () => {
     const t = await createTask(a.id, { title: "Orphan", listId: a.work.id });
     await testDb.list.delete({ where: { id: a.work.id } });
     expect((await listTasks(a.id)).find((x) => x.id === t.id)).toMatchObject({ listId: null, listName: null });
+  });
+
+  it("edits a task's title, description, date, time and list, and can clear them", async () => {
+    const { id, lists } = await person();
+    const home = lists.find((l) => l.name === "Home")!;
+    const t = await createTask(id, { title: "Old", description: "note", dueDate: "2026-12-25", dueTime: 600 });
+    const edited = await updateTask(id, t.id, { title: " New title ", description: "  new note ", dueDate: "2026-12-26", dueTime: 90, listId: home.id });
+    expect(edited).toMatchObject({ title: "New title", description: "new note", dueDate: "2026-12-26", dueTime: 90, listName: "Home" });
+    const cleared = await updateTask(id, t.id, { title: "New title", description: " ", dueDate: null, dueTime: null, listId: null });
+    expect(cleared).toMatchObject({ description: null, dueDate: null, dueTime: null, listId: null });
+  });
+
+  it("refuses bad edits and changes nothing", async () => {
+    const { id, work } = await person();
+    const other = await person();
+    const t = await createTask(id, { title: "Keep", listId: work.id });
+    await expect(updateTask(id, t.id, { title: "", description: null, dueDate: null, dueTime: null, listId: null })).rejects.toThrow(/title/i);
+    await expect(updateTask(id, t.id, { title: "x", description: null, dueDate: null, dueTime: 60, listId: null })).rejects.toThrow(/date/i);
+    await expect(updateTask(id, t.id, { title: "x", description: "y".repeat(5001), dueDate: null, dueTime: null, listId: null })).rejects.toThrow(/long/i);
+    await expect(updateTask(id, t.id, { title: "x", description: null, dueDate: null, dueTime: null, listId: other.work.id })).rejects.toThrow(/list not found/i);
+    expect((await listTasks(id))[0]).toMatchObject({ title: "Keep", listName: "Work" });
+  });
+
+  it("user A cannot edit user B's task", async () => {
+    const a = await person();
+    const b = await person();
+    const t = await createTask(b.id, { title: "B's task" });
+    await expect(updateTask(a.id, t.id, { title: "Hijacked", description: null, dueDate: null, dueTime: null, listId: null })).rejects.toThrow(/not found/i);
+    expect((await listTasks(b.id))[0].title).toBe("B's task");
   });
 });

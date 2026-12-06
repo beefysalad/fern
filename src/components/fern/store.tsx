@@ -14,7 +14,7 @@ import {
 } from "react";
 import { saveWidgetOrder } from "@/app/actions/preferences";
 import { blockTimeForTaskAction, deleteEventAction, saveEventAction } from "@/app/actions/events";
-import { createTaskAction, deleteTaskAction, setTaskDoneAction, updateTaskDueAction } from "@/app/actions/tasks";
+import { createTaskAction, deleteTaskAction, setTaskDoneAction, updateTaskAction, updateTaskDueAction } from "@/app/actions/tasks";
 import { createInitialState, DEFAULT_ORDER } from "@/lib/fern/data";
 import { addDays, diffDays, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
 import type { CalEvent, EventDraft, FernState, ListName, Task, TabKey, ViewKey, WidgetKey } from "@/lib/fern/types";
@@ -116,8 +116,10 @@ interface Ctx {
   // tasks
   addTask: (o: Partial<Task> & { title: string }) => void;
   /** The "new task" dialog: free-written title, optional date and time, and one list. */
-  taskDraft: { title: string } | null;
+  taskDraft: TaskDraft | null;
   openTaskDialog: (title?: string) => void;
+  /** Opens the dialog filled in with an existing task, so it can be changed. */
+  openTaskEdit: (id: string) => void;
   closeTaskDialog: () => void;
   saveTaskDialog: (o: { title: string; description: string; date: string | null; time: number | null; list: ListName }) => void;
   toggleTask: (id: string) => void;
@@ -152,6 +154,8 @@ interface Ctx {
 }
 
 /** What the client needs to turn a "due in N days" offset and a list name into server ids and dates. */
+/** What the task dialog starts with. With an id it edits that task; without one it makes a new task. */
+export type TaskDraft = { id?: string; title: string; description?: string; date?: string | null; time?: number | null; list?: ListName };
 export type TaskContext = { today: string; timeZone: string; listIds: Partial<Record<ListName, string>> };
 
 const FernCtx = createContext<Ctx | null>(null);
@@ -259,19 +263,52 @@ export function FernProvider({ children }: { children: ReactNode }) {
     },
     [toast],
   );
-  const [taskDraft, setTaskDraft] = useState<{ title: string } | null>(null);
+  const [taskDraft, setTaskDraft] = useState<TaskDraft | null>(null);
   const openTaskDialog = useCallback((title = "") => setTaskDraft({ title }), []);
+  const openTaskEdit = useCallback(
+    (id: string) => {
+      const t = sRef.current.tasks.find((x) => x.id === id);
+      if (!t) return;
+      if (id.startsWith("tmp-")) {
+        toast("Still saving this task. Try again in a moment.");
+        return;
+      }
+      const { today } = taskCtx.current;
+      setTaskDraft({ id, title: t.title, description: t.description ?? "", date: t.due != null && today ? addDays(today, t.due) : null, time: t.time, list: t.list });
+    },
+    [toast],
+  );
   const closeTaskDialog = useCallback(() => setTaskDraft(null), []);
   const saveTaskDialog = useCallback(
     (o: { title: string; description: string; date: string | null; time: number | null; list: ListName }) => {
       const title = o.title.trim();
       if (!title || !taskCtx.current.today) return;
       const due = o.date ? diffDays(o.date, taskCtx.current.today) : null;
-      addTask({ title, description: o.description.trim() || undefined, due, time: o.date ? o.time : null, list: o.list });
+      const time = o.date ? o.time : null;
+      const description = o.description.trim() || undefined;
+      const editing = taskDraft?.id;
       setTaskDraft(null);
-      toast("Task added" + (o.date && o.time != null ? " with a reminder at " + fmt(o.time) : ""));
+      if (!editing) {
+        addTask({ title, description, due, time, list: o.list });
+        toast("Task added" + (time != null ? " with a reminder at " + fmt(time) : ""));
+        return;
+      }
+      const before = sRef.current.tasks.find((x) => x.id === editing);
+      if (!before) return;
+      patchTask(editing, { title, description, due, time, list: o.list });
+      toast("Task updated");
+      void updateTaskAction(editing, {
+        title,
+        description: description ?? null,
+        dueDate: o.date,
+        dueTime: time,
+        listId: taskCtx.current.listIds[o.list] ?? null,
+      }).catch(() => {
+        patchTask(editing, before);
+        toast("Could not update the task. Try again.");
+      });
     },
-    [addTask, toast],
+    [addTask, patchTask, taskDraft, toast],
   );
   const toggleTask = useCallback(
     (id: string) => {
@@ -468,11 +505,11 @@ export function FernProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Ctx>(
     () => ({
       s, hydrated, toast, toastMsg, toastShow, sideOpen, setSideOpen, goView, goList, setTab,
-      addTask, taskDraft, openTaskDialog, closeTaskDialog, saveTaskDialog, toggleTask, delTask, blockTask, snooze, selectMail, mailAdd, archive,
+      addTask, taskDraft, openTaskDialog, openTaskEdit, closeTaskDialog, saveTaskDialog, toggleTask, delTask, blockTask, snooze, selectMail, mailAdd, archive,
       setWk, evDraft, openEvent, closeEvent, saveEvent, deleteEvent,
       newEvent, reorder, setOrder, loadTasks, loadEvents, palOpen, openPal, closePal, palRun,
     }),
-    [s, hydrated, toast, toastMsg, toastShow, sideOpen, goView, goList, setTab, addTask, taskDraft, openTaskDialog, closeTaskDialog, saveTaskDialog, toggleTask,
+    [s, hydrated, toast, toastMsg, toastShow, sideOpen, goView, goList, setTab, addTask, taskDraft, openTaskDialog, openTaskEdit, closeTaskDialog, saveTaskDialog, toggleTask,
       delTask, blockTask, snooze, selectMail, mailAdd, archive, setWk, evDraft,
       openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, loadTasks, loadEvents, palOpen, openPal, closePal, palRun],
   );

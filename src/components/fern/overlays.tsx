@@ -230,10 +230,10 @@ function TaskDialog() {
     if (!taskDraft) return;
     /* eslint-disable react-hooks/set-state-in-effect -- load the draft into the form when the dialog opens */
     setTitle(taskDraft.title);
-    setDescription("");
-    setDate("");
-    setTime("");
-    setList(s.list === "all" ? "Personal" : s.list);
+    setDescription(taskDraft.description ?? "");
+    setDate(taskDraft.date ?? "");
+    setTime(taskDraft.time != null ? `${String(Math.floor(taskDraft.time / 60)).padStart(2, "0")}:${String(taskDraft.time % 60).padStart(2, "0")}` : "");
+    setList(taskDraft.list ?? (s.list === "all" ? "Personal" : s.list));
     /* eslint-enable react-hooks/set-state-in-effect */
     const t = setTimeout(() => name.current?.focus(), 20);
     return () => clearTimeout(t);
@@ -266,7 +266,7 @@ function TaskDialog() {
         if (e.target === e.currentTarget) closeTaskDialog();
       }}
     >
-      <div className="dlg ntask" role="dialog" aria-label="New task">
+      <div className="dlg ntask" role="dialog" aria-label={taskDraft?.id ? "Edit task" : "New task"}>
         <input
           id="taskName"
           className="nt-title"
@@ -343,7 +343,7 @@ function TaskDialog() {
             Cancel
           </button>
           <button className="btn btn-a btn-sm" id="taskSave" onClick={save}>
-            Add task
+            {taskDraft?.id ? "Save" : "Add task"}
           </button>
         </div>
       </div>

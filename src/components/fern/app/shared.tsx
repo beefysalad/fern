@@ -8,13 +8,25 @@ import { useFern } from "../store";
 import { useMoney } from "../hooks/money";
 
 export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
-  const { toggleTask, blockTask, delTask } = useFern();
+  const { toggleTask, blockTask, delTask, openTaskEdit } = useFern();
   return (
     <div className={"trow" + (t.done ? " done" : "")}>
       <button className={"chk" + (t.done ? " on" : "")} aria-label={t.done ? "Mark as not done" : "Mark as done"} onClick={() => toggleTask(t.id)}>
         <Icon n="check" />
       </button>
-      <div className="tmain">
+      <div
+        className="tmain"
+        role="button"
+        tabIndex={0}
+        aria-label={"Edit task: " + t.title}
+        onClick={() => openTaskEdit(t.id)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            openTaskEdit(t.id);
+          }
+        }}
+      >
         <span className="ttitle">{t.title}</span>
         {t.description && <div className="tdesc">{t.description}</div>}
         <div className="tmeta">

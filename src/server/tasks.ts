@@ -100,6 +100,38 @@ export async function updateTaskDue(
   return toServerTask(await db.task.findFirstOrThrow({ where: { id: taskId, userId }, include }));
 }
 
+export type TaskEdit = {
+  title: string;
+  description: string | null;
+  dueDate: string | null;
+  dueTime: number | null;
+  listId: string | null;
+};
+
+/** Replaces a task's editable fields (title, description, due date and time, list). */
+export async function updateTask(userId: string, taskId: string, edit: TaskEdit): Promise<ServerTask> {
+  const title = edit.title.trim();
+  if (!title || title.length > MAX_TITLE) throw new Error("Invalid title");
+  const description = edit.description?.trim() || null;
+  if (description && description.length > MAX_DESCRIPTION) throw new Error("Description is too long");
+  checkDue(edit.dueDate, edit.dueTime);
+  if (edit.listId && !(await db.list.findFirst({ where: { id: edit.listId, userId }, select: { id: true } }))) {
+    throw new Error("List not found");
+  }
+  const { count } = await db.task.updateMany({
+    where: { id: taskId, userId },
+    data: {
+      title,
+      description,
+      listId: edit.listId,
+      dueDate: edit.dueDate ? toDbDate(edit.dueDate) : null,
+      dueTime: edit.dueDate ? edit.dueTime : null,
+    },
+  });
+  if (count !== 1) throw new Error("Task not found");
+  return toServerTask(await db.task.findFirstOrThrow({ where: { id: taskId, userId }, include }));
+}
+
 export async function deleteTask(userId: string, taskId: string): Promise<void> {
   const { count } = await db.task.deleteMany({ where: { id: taskId, userId } });
   if (count !== 1) throw new Error("Task not found");
