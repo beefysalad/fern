@@ -22,7 +22,26 @@ The button on `/auth` says "Google sign-in isn't set up yet" until both values a
 
 Google changes its console labels now and then. The three values that matter are the application type (Web), the origin, and the exact redirect path `/api/auth/callback/google`.
 
-## 2. Click through it once
+## 2. Turn on Cloudflare Turnstile (optional, about 5 minutes)
+
+The bot check on email sign-in and sign-up is built in and stays off until you set keys.
+
+1. In the Cloudflare dashboard open **Turnstile** and **Add widget**. Add your domains: `localhost` and your Vercel domain (for example `fern-lifeos.vercel.app`). Pick the **Managed** mode.
+2. Copy the **site key** and **secret key** into `.env`, and set both (one without the other locks everyone out of email sign-in):
+
+   ```bash
+   NEXT_PUBLIC_TURNSTILE_SITE_KEY="..."
+   TURNSTILE_SECRET_KEY="..."
+   ```
+
+3. Restart `npm run dev`. `/auth` shows the check, and the submit button stays disabled until it passes.
+4. Add the same two variables in Vercel. `NEXT_PUBLIC_TURNSTILE_SITE_KEY` is baked in at build time, so redeploy after adding it.
+
+For local testing without a real widget, Cloudflare publishes dummy keys: site key `1x00000000000000000000AA` (always passes) with secret `1x0000000000000000000000000000000AA`.
+
+The check does not apply to "Continue with Google".
+
+## 3. Click through it once
 
 The server side is tested, but nobody has clicked through the screens in a browser yet. At http://localhost:3000/auth:
 
@@ -34,7 +53,7 @@ The server side is tested, but nobody has clicked through the screens in a brows
 
 Tell me anything that looks wrong.
 
-## 3. Before you deploy to Vercel
+## 4. Before you deploy to Vercel
 
 1. Create a hosted Postgres (Neon, Supabase or similar). You need two connection strings from it: a pooled one and a direct one.
 2. In Vercel, set these for every environment:
@@ -47,6 +66,7 @@ Tell me anything that looks wrong.
    | `BETTER_AUTH_URL` | your deployed origin, for example `https://fern.vercel.app` |
    | `GOOGLE_CLIENT_ID` | same as local, or a separate production client |
    | `GOOGLE_CLIENT_SECRET` | same as local, or a separate production client |
+   | `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | only if you turned on Turnstile in step 2 |
 
    The build fails if `BETTER_AUTH_SECRET` or `BETTER_AUTH_URL` is missing.
 3. In the Google console (your OAuth client), add your Vercel URL in both places. Use the exact address Vercel gives you, with `https://`:

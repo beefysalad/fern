@@ -3,6 +3,7 @@ import { prismaAdapter } from "@better-auth/prisma-adapter";
 import { nextCookies } from "better-auth/next-js";
 import { db } from "@/lib/db";
 import { provisionUser } from "@/server/provision";
+import { getTurnstilePlugins } from "@/lib/turnstile";
 
 const secret = process.env.BETTER_AUTH_SECRET;
 const baseURL = process.env.BETTER_AUTH_URL;
@@ -52,5 +53,5 @@ export const auth = betterAuth({
       },
     },
   },
-  plugins: [nextCookies()],
+  plugins: [...getTurnstilePlugins(), nextCookies()], // nextCookies() stays last
 });

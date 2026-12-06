@@ -6,6 +6,7 @@ import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { authClient } from "@/lib/auth-client";
 import { LogoLink } from "../landing/site-nav";
 import { ThemeToggle } from "../theme";
+import { TurnstileWidget } from "./turnstile-widget";
 import { googleSignInErrorMessage } from "./errors";
 
 const ease = [0.2, 0.7, 0.2, 1] as const;
@@ -20,6 +21,8 @@ function GoogleLogo() {
     </svg>
   );
 }
+
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || null;
 
 function FieldError({ msg }: { msg?: string }) {
   return (
@@ -72,6 +75,8 @@ export function AuthPage() {
   const [show, setShow] = useState(false);
   const [errs, setErrs] = useState<{ name?: string; email?: string; pw?: string; form?: string }>({});
   const [busy, setBusy] = useState<null | "form" | "google">(null);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const up = mode === "up";
 
   // Google redirects back here with ?error=... when it could not sign the person in.
@@ -101,20 +106,29 @@ export function AuthPage() {
     setErrs(n);
     if (Object.keys(n).length) return;
 
+    if (TURNSTILE_SITE_KEY && !captchaToken) {
+      setErrs({ form: "Finish the security check first." });
+      return;
+    }
+
     setBusy("form");
+    const fetchOptions = captchaToken ? { headers: { "x-captcha-response": captchaToken } } : undefined;
     try {
       const res = up
-        ? await authClient.signUp.email({ name: name.trim(), email: email.trim(), password: pw })
-        : await authClient.signIn.email({ email: email.trim(), password: pw });
+        ? await authClient.signUp.email({ name: name.trim(), email: email.trim(), password: pw, fetchOptions })
+        : await authClient.signIn.email({ email: email.trim(), password: pw, fetchOptions });
       if (res.error) {
         setErrs(formError(res.error.code, up));
         setBusy(null);
+        // A Turnstile token is single-use, so get a fresh one for the retry.
+        if (TURNSTILE_SITE_KEY) setCaptchaResetKey((k) => k + 1);
         return;
       }
       done();
     } catch {
       setErrs({ form: "Could not reach the server. Check your connection and try again." });
       setBusy(null);
+      if (TURNSTILE_SITE_KEY) setCaptchaResetKey((k) => k + 1);
     }
   };
 
@@ -229,7 +243,8 @@ export function AuthPage() {
           </label>
 
           <FieldError msg={formMsg} />
-          <button className="btn btn-p auth-go" disabled={busy !== null}>
+          {TURNSTILE_SITE_KEY ? <TurnstileWidget siteKey={TURNSTILE_SITE_KEY} onToken={setCaptchaToken} resetKey={captchaResetKey} /> : null}
+          <button className="btn btn-p auth-go" disabled={busy !== null || (Boolean(TURNSTILE_SITE_KEY) && !captchaToken)}>
             {busy === "form" ? <span className="spin" /> : up ? "Create account" : "Sign in"}
           </button>
         </motion.form>
