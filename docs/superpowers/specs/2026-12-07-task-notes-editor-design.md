@@ -1,6 +1,6 @@
 # Task notes: a Notion-style block editor
 
-Date: 2026-12-07. Status: awaiting approval.
+Date: 2026-12-07. Status: shelved. The owner decided tasks do not need rich text; a block editor belongs to a future "Pages" feature. Kept for reuse then (BlockNote choice, storage, autosave and security notes still apply).
 
 ## Intent and why
 
