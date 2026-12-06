@@ -8,6 +8,7 @@ import { Icon } from "../icon";
 import { ThemeToggle } from "../theme";
 import { originOf, setTheme } from "../store";
 import { Rv } from "./reveal";
+import { TourVideo } from "./tour-video";
 import { LogoLink } from "./site-nav";
 
 const HEAT = (() => {
@@ -241,6 +242,12 @@ export function Landing() {
             <button className="btn btn-s" onClick={() => jump("story")}>
               See how it works
             </button>
+            <button className="btn btn-s" onClick={() => jump("tour")}>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M6 3.5v17a1 1 0 001.5.86l14-8.5a1 1 0 000-1.72l-14-8.5A1 1 0 006 3.5z" />
+              </svg>
+              Watch the tour
+            </button>
           </div>
         </div>
 
@@ -371,6 +378,20 @@ export function Landing() {
         </div>
         <div className="hero-fade" />
       </header>
+
+      <section className="sec tour" id="tour">
+        <div className="wrap">
+          <Rv className="eyebrow">The 60-second tour</Rv>
+          <Rv as="h2">
+            Five apps and a sticky note,
+            <br />
+            or one calm page.
+          </Rv>
+          <Rv className="tour-wrap">
+            <TourVideo />
+          </Rv>
+        </div>
+      </section>
 
       <section className="sec story" id="story">
         <div className="wrap">
