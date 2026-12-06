@@ -591,3 +591,36 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
 .ti-moon{transform:scale(.5) rotate(90deg)}
 .ti.on{opacity:1;transform:none}
 @media (prefers-reduced-motion:reduce){.ti{transition:none}}
+
+/* About page: what / why / FAQ / developer */
+.about-sec{padding-top:0;padding-bottom:0;margin-top:-24px}
+.about-top{padding-bottom:0}
+.does-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:40px}
+.acard.does p{color:var(--text-2);font-size:14.5px;line-height:1.6}
+.acard.does h3{margin:14px 0 6px;font-size:16px}
+.does-ic{width:38px;height:38px;border-radius:10px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center}
+.does-ic svg{width:18px;height:18px}
+.why-grid{display:grid;grid-template-columns:1.1fr 1fr;gap:56px;margin-top:36px;align-items:start}
+.why-copy p{color:var(--text-2);font-size:17px;line-height:1.7;margin-bottom:16px;max-width:520px}
+.why-name{color:var(--text-2);font-size:14.5px;line-height:1.7}
+.faq-wrap{max-width:760px}
+.faq{margin-top:32px;border-top:1px solid var(--line)}
+.faq-item{border-bottom:1px solid var(--line)}
+.faq-item summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px 4px;font-size:16.5px;font-weight:500;letter-spacing:-.015em}
+.faq-item summary::-webkit-details-marker{display:none}
+.faq-item summary:hover{color:var(--accent)}
+.faq-item summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+.faq-chev{flex:none;color:var(--text-3);transition:transform .25s cubic-bezier(.2,.7,.2,1)}
+.faq-chev svg{width:18px;height:18px}
+.faq-item[open] .faq-chev{transform:rotate(90deg);color:var(--accent)}
+.faq-item p{color:var(--text-2);font-size:15.5px;line-height:1.7;padding:0 40px 22px 4px;animation:faqIn .3s cubic-bezier(.2,.7,.2,1)}
+@keyframes faqIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.about-dev{margin-top:8px}
+@media(max-width:900px){
+  .does-grid{grid-template-columns:repeat(2,1fr)}
+  .why-grid{grid-template-columns:1fr;gap:28px}
+}
+@media(max-width:560px){
+  .does-grid{grid-template-columns:1fr}
+  .faq-item p{padding-right:4px}
+}

@@ -1,19 +1,113 @@
 import Link from "next/link";
-import { Icon } from "../icon";
+import { Icon, type IconName } from "../icon";
 import { Rv } from "./reveal";
 import { AboutNav } from "./site-nav";
+
+const DOES: [IconName, string, string][] = [
+  ["sun", "A Today view", "What is due, planned and worth doing, on one page, in the order you will actually do it."],
+  ["tasks", "Tasks and reminders", "Capture a thought in a sentence. Fern sorts it into overdue, today and upcoming."],
+  ["cal", "A calendar", "Events and focus blocks next to your tasks, so you can see if the day really fits."],
+  ["flame", "Habits", "Small daily streaks that stay out of your way and show how you are really doing."],
+  ["money", "Money", "Bills, subscriptions and spending, so a due date never sneaks up on you."],
+  ["inbox", "An inbox for action", "Emails become tasks and reminders. Gmail sync is on the way."],
+];
+
+const FAQ: [string, string][] = [
+  ["What is Fern?", "Fern is a calm life dashboard in your browser. It pulls tasks, reminders, your calendar, habits, money and email follow-ups into a single Today view."],
+  ["Is Fern free?", "Yes. Fern is free to use. The person who builds it believes software should be free, and that is the whole idea."],
+  ["Do I need an account?", "Yes. You sign up with your email and a password, or with Google. It takes a few seconds, and your page is yours alone."],
+  ["Is my data private?", "Your account lives in a Postgres database and every account is kept separate from every other. Nobody else sees your page."],
+  ["Does it connect to Gmail or Google Calendar?", "Not yet. Turning emails into tasks and syncing your calendar is the next big step, and the inbox you see today is sample content."],
+  ["Can I use it on my phone?", "Yes. Fern works in any modern browser, including on a phone. There is no separate app yet."],
+  ["Who makes Fern?", "One software engineer, as a side project. You can read more at the bottom of this page."],
+];
 
 export function AboutPage() {
   return (
     <div id="aboutPage">
       <AboutNav />
+
       <section className="sec about-top">
         <div className="wrap">
-          <Rv className="eyebrow" always>About the developer</Rv>
-          <Rv as="h1" always>Hi, I&apos;m Patrick!</Rv>
-          <Rv as="p" className="sub" always>Software should be free, and a little delightful.</Rv>
+          <Rv className="eyebrow" always>About Fern</Rv>
+          <Rv as="h1" always>What is Fern?</Rv>
+          <Rv as="p" className="sub" always>
+            Fern is one calm page for your whole day. It brings your tasks, calendar, habits, money and inbox into a single Today view, so nothing slips and nothing needs a tab of its own.
+          </Rv>
+        </div>
+      </section>
+
+      <section className="sec about-sec" id="what">
+        <div className="wrap">
+          <Rv className="eyebrow">What Fern does</Rv>
+          <Rv as="h2">Everything for today, in one place.</Rv>
+          <div className="does-grid">
+            {DOES.map(([icon, title, text]) => (
+              <Rv className="acard does" key={title}>
+                <span className="does-ic">
+                  <Icon n={icon} />
+                </span>
+                <h3>{title}</h3>
+                <p>{text}</p>
+              </Rv>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="sec about-sec" id="why">
+        <div className="wrap">
+          <Rv className="eyebrow">Why Fern</Rv>
+          <Rv as="h2">Life should not need six tabs.</Rv>
+          <div className="why-grid">
+            <Rv className="why-copy">
+              <p>
+                A to-do app, a calendar, a notes file, a banking app, a pile of unread email. Each one is fine alone, and together they make you the one holding it all in your head.
+              </p>
+              <p>
+                Fern is the single page that holds it together, built to be quiet: no streak guilt, no notification storms, no dashboards that need their own dashboard.
+              </p>
+            </Rv>
+            <Rv className="acard">
+              <h3>
+                <Icon n="spark" />
+                Why the name
+              </h3>
+              <p className="why-name">
+                A fern starts as a tight coil and opens slowly, one leaflet at a time, and each frond is made of smaller copies of itself. That is how a good day goes too: small pieces, unfurling in order. Ferns also grow happily in the shade and have been around for hundreds of millions of years. Quiet, steady and hard to knock over is exactly what we want from a tool you open every morning.
+              </p>
+            </Rv>
+          </div>
+        </div>
+      </section>
+
+      <section className="sec about-sec" id="faq">
+        <div className="wrap faq-wrap">
+          <Rv className="eyebrow">FAQ</Rv>
+          <Rv as="h2">Questions, answered.</Rv>
+          <Rv className="faq">
+            {FAQ.map(([q, a]) => (
+              <details className="faq-item" name="faq" key={q}>
+                <summary>
+                  {q}
+                  <span className="faq-chev" aria-hidden="true">
+                    <Icon n="chevr" />
+                  </span>
+                </summary>
+                <p>{a}</p>
+              </details>
+            ))}
+          </Rv>
+        </div>
+      </section>
+
+      <section className="sec about-sec about-dev" id="developer">
+        <div className="wrap">
+          <Rv className="eyebrow">About the developer</Rv>
+          <Rv as="h2">Hi, I&apos;m Patrick!</Rv>
+          <Rv as="p" className="sub">Software should be free, and a little delightful.</Rv>
           <div className="about-grid">
-            <Rv className="about-copy" always>
+            <Rv className="about-copy">
               <div className="about-id">
                 <span className="about-av">
                   <Icon n="check" />
@@ -35,7 +129,7 @@ export function AboutPage() {
               <div className="about-quote">The best software gets out of the way and quietly gives you your evening back.</div>
             </Rv>
             <div className="about-side">
-              <Rv className="acard" always>
+              <Rv className="acard">
                 <h3>
                   <Icon n="clock" />
                   Currently
@@ -57,7 +151,7 @@ export function AboutPage() {
                   </li>
                 </ul>
               </Rv>
-              <Rv className="acard" always>
+              <Rv className="acard">
                 <h3>
                   <Icon n="pulse" />
                   A short timeline
@@ -82,7 +176,7 @@ export function AboutPage() {
                   </li>
                 </ul>
               </Rv>
-              <Rv className="acard" always>
+              <Rv className="acard">
                 <h3>
                   <Icon n="code" />
                   How I work
