@@ -14,3 +14,5 @@ ALTER TABLE "Preference" ADD CONSTRAINT "Preference_monthlyBudgetCents_nonnegati
   CHECK ("monthlyBudgetCents" >= 0);
 ALTER TABLE "List" ADD CONSTRAINT "List_color_hex_check"
   CHECK ("color" ~ '^#[0-9A-Fa-f]{6}$');
+ALTER TABLE "Task" ADD CONSTRAINT "Task_status_matches_doneAt_check"
+  CHECK (("status" = 'DONE') = ("doneAt" IS NOT NULL));

@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { LISTS as LIST_COLORS } from "@/lib/fern/data";
 import { fmt } from "@/lib/fern/utils";
-import type { EventKind } from "@/lib/fern/types";
+import type { EventKind, ListName, TaskStatus } from "@/lib/fern/types";
 import { Icon } from "./icon";
 import { palItems, useFern } from "./store";
 
@@ -11,6 +12,7 @@ export function Overlays() {
     <>
       <Palette />
       <EventDialog />
+      <TaskDialog />
       <Toast />
     </>
   );
@@ -205,6 +207,164 @@ function EventDialog() {
           </button>
           <button className="btn btn-a btn-sm" id="evSave" onClick={save}>
             Save
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const STATUS_OPTIONS: [TaskStatus, string][] = [
+  ["NOT_STARTED", "Not started"],
+  ["IN_PROGRESS", "In progress"],
+  ["DONE", "Done"],
+];
+const LIST_NAMES = Object.keys(LIST_COLORS) as ListName[];
+
+function TaskDialog() {
+  const { taskDraft, closeTaskDialog, saveTaskDialog, s } = useFern();
+  const open = !!taskDraft;
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [date, setDate] = useState("");
+  const [time, setTime] = useState("");
+  const [list, setList] = useState<ListName>("Personal");
+  const [status, setStatus] = useState<TaskStatus>("NOT_STARTED");
+  const name = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!taskDraft) return;
+    /* eslint-disable react-hooks/set-state-in-effect -- load the draft into the form when the dialog opens */
+    setTitle(taskDraft.title);
+    setDescription(taskDraft.description ?? "");
+    setDate(taskDraft.date ?? "");
+    setTime(taskDraft.time != null ? `${String(Math.floor(taskDraft.time / 60)).padStart(2, "0")}:${String(taskDraft.time % 60).padStart(2, "0")}` : "");
+    setList(taskDraft.list ?? (s.list === "all" ? "Personal" : s.list));
+    setStatus(taskDraft.status ?? "NOT_STARTED");
+    /* eslint-enable react-hooks/set-state-in-effect */
+    const t = setTimeout(() => name.current?.focus(), 20);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only reset when a new draft opens
+  }, [taskDraft]);
+
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeTaskDialog();
+    };
+    document.addEventListener("keydown", h);
+    return () => document.removeEventListener("keydown", h);
+  }, [open, closeTaskDialog]);
+
+  const save = () => {
+    if (!title.trim()) {
+      name.current?.focus();
+      return;
+    }
+    const [h, m] = time ? time.split(":").map(Number) : [0, 0];
+    saveTaskDialog({ title, description, date: date || null, time: date && time ? h * 60 + m : null, list, status });
+  };
+
+  return (
+    <div
+      className={"scrim" + (open ? " open" : "")}
+      id="taskScrim"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) closeTaskDialog();
+      }}
+    >
+      <div className="dlg ntask" role="dialog" aria-label={taskDraft?.id ? "Edit task" : "New task"}>
+        <input
+          id="taskName"
+          className="nt-title"
+          ref={name}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              save();
+            }
+          }}
+          autoComplete="off"
+          placeholder="New task"
+          aria-label="Task"
+        />
+        <textarea
+          id="taskDesc"
+          className="nt-desc"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Add a description…"
+          aria-label="Description"
+          rows={3}
+          maxLength={5000}
+        />
+        <div className="nt-props">
+          <div className="nt-row">
+            <label className="nt-k" htmlFor="taskDate">
+              <Icon n="cal" />
+              Due date
+            </label>
+            <div className="nt-v">
+              <input id="taskDate" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+              {date && (
+                <button className="nt-x" type="button" aria-label="Clear date" onClick={() => { setDate(""); setTime(""); }}>
+                  <Icon n="x" />
+                </button>
+              )}
+            </div>
+          </div>
+          <div className={"nt-row" + (date ? "" : " off")}>
+            <label className="nt-k" htmlFor="taskTime">
+              <Icon n="clock" />
+              Time
+            </label>
+            <div className="nt-v">
+              <input id="taskTime" type="time" value={time} disabled={!date} onChange={(e) => setTime(e.target.value)} />
+              {time && (
+                <button className="nt-x" type="button" aria-label="Clear time" onClick={() => setTime("")}>
+                  <Icon n="x" />
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="nt-row">
+            <span className="nt-k" id="taskStatusLabel">
+              <Icon n="spark" />
+              Status
+            </span>
+            <div className="nt-v lp-row" role="radiogroup" aria-labelledby="taskStatusLabel">
+              {STATUS_OPTIONS.map(([v, label]) => (
+                <label key={v} className={"lp st-" + v.toLowerCase() + (status === v ? " on" : "")}>
+                  <input type="radio" name="taskStatus" value={v} checked={status === v} onChange={() => setStatus(v)} />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </div>
+          <div className="nt-row">
+            <span className="nt-k" id="taskListLabel">
+              <Icon n="tasks" />
+              List
+            </span>
+            <div className="nt-v lp-row" role="radiogroup" aria-labelledby="taskListLabel">
+              {LIST_NAMES.map((l) => (
+                <label key={l} className={"lp" + (list === l ? " on" : "")}>
+                  <input type="radio" name="taskList" value={l} checked={list === l} onChange={() => setList(l)} />
+                  <span className="dot" style={{ background: LIST_COLORS[l] }} />
+                  {l}
+                </label>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="dact">
+          <button className="btn btn-s btn-sm" id="taskCancel" onClick={closeTaskDialog}>
+            Cancel
+          </button>
+          <button className="btn btn-a btn-sm" id="taskSave" onClick={save}>
+            {taskDraft?.id ? "Save" : "Add task"}
           </button>
         </div>
       </div>

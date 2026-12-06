@@ -1,14 +1,38 @@
 "use server";
 
 import { z } from "zod";
-import { syncTimeZoneIfDefault } from "@/server/preferences";
+import { savePreferences, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
 import { requireUser } from "@/server/session";
 
 const zoneSchema = z.string().min(1).max(64);
 
-export async function syncTimeZone(browserTimeZone: string): Promise<void> {
+/** Returns true when the saved zone changed, so the caller can refresh anything computed from "today". */
+export async function syncTimeZone(browserTimeZone: string): Promise<boolean> {
   const user = await requireUser();
   const parsed = zoneSchema.safeParse(browserTimeZone);
-  if (!parsed.success) return;
-  await syncTimeZoneIfDefault(user.id, parsed.data);
+  if (!parsed.success) return false;
+  return syncTimeZoneIfDefault(user.id, parsed.data);
+}
+
+const themeSchema = z.enum(["SYSTEM", "LIGHT", "DARK"]);
+const orderSchema = z.array(z.string().max(20)).length(6);
+
+export async function saveTheme(theme: string): Promise<void> {
+  const user = await requireUser();
+  await savePreferences(user.id, { theme: themeSchema.parse(theme) });
+}
+
+export async function saveWidgetOrder(order: string[]): Promise<void> {
+  const user = await requireUser();
+  await savePreferences(user.id, { widgetOrder: orderSchema.parse(order) });
+}
+
+export async function saveTimeZone(timeZone: string): Promise<void> {
+  const user = await requireUser();
+  await updateTimeZone(user.id, zoneSchema.parse(timeZone));
+}
+
+export async function saveMonthlyBudget(cents: number): Promise<void> {
+  const user = await requireUser();
+  await savePreferences(user.id, { monthlyBudgetCents: z.number().int().min(0).max(2147483647).parse(cents) });
 }

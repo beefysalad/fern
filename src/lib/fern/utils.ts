@@ -31,37 +31,8 @@ export const nowMin = () => {
   return d.getHours() * 60 + d.getMinutes();
 };
 
-/** Natural-language capture: pulls a due offset and time of day out of free text. */
-export function parse(raw: string): { title: string; due: number | null; time: number | null } {
-  let t = " " + raw.trim() + " ";
-  let due: number | null = null;
-  let time: number | null = null;
-  let m = t.match(/\s(\d{1,2})(?::(\d{2}))?\s?(am|pm)\b/i);
-  if (m) {
-    let h = +m[1] % 12;
-    if (/pm/i.test(m[3])) h += 12;
-    time = h * 60 + (+m[2] || 0);
-    t = t.replace(m[0], " ");
-  }
-  m = t.match(/\b(today|tonight|tomorrow|tmrw|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)\b/i);
-  if (m) {
-    const w = m[1].toLowerCase();
-    if (w === "today" || w === "tonight") due = 0;
-    else if (w === "tomorrow" || w === "tmrw") due = 1;
-    else {
-      const idx = FULL.findIndex((f) => f.startsWith(w.slice(0, 3)));
-      due = (idx - new Date().getDay() + 7) % 7 || 7;
-    }
-    t = t.replace(m[0], " ");
-  }
-  if (time != null && due == null) due = 0;
-  let title = t.replace(/\s+(on|at|by|for|this)\s*$/i, "").replace(/\s{2,}/g, " ").trim() || raw.trim();
-  title = title.charAt(0).toUpperCase() + title.slice(1);
-  return { title, due, time };
-}
-
 export function parseExp(raw: string): { name: string; amt: number; cat: Category } | null {
-  const m = raw.match(/\$?(\d+(?:\.\d{1,2})?)\s*$/) || raw.match(/\$?(\d+(?:\.\d{1,2})?)/);
+  const m = raw.match(/[$₱]?(\d+(?:\.\d{1,2})?)\s*$/) || raw.match(/[$₱]?(\d+(?:\.\d{1,2})?)/);
   if (!m) return null;
   const amt = parseFloat(m[1]);
   let name = raw.replace(m[0], " ").replace(/\s{2,}/g, " ").trim() || "Expense";
@@ -82,7 +53,7 @@ export function parseExp(raw: string): { name: string; amt: number; cat: Categor
 }
 
 export const usd = (n: number, c = true) =>
-  "$" + n.toLocaleString("en-US", { minimumFractionDigits: c ? 2 : 0, maximumFractionDigits: c ? 2 : 0 });
+  "₱" + n.toLocaleString("en-PH", { minimumFractionDigits: c ? 2 : 0, maximumFractionDigits: c ? 2 : 0 });
 
 export const evCls = (k: string) => (k === "focus" ? "g" : k === "personal" ? "w" : "");
 

@@ -1,10 +1,10 @@
 "use client";
 
-import type { KeyboardEvent } from "react";
+import { useState } from "react";
 import type { Task, TabKey } from "@/lib/fern/types";
-import { openTasks } from "@/lib/fern/utils";
 import { Icon } from "../icon";
 import { useFern } from "../store";
+import { Board } from "./board";
 import { TaskRow } from "./shared";
 
 function Group({ name, arr }: { name: string; arr: Task[] }) {
@@ -23,8 +23,10 @@ function Group({ name, arr }: { name: string; arr: Task[] }) {
 }
 
 export function TasksView() {
-  const { s, setTab, addFromInput } = useFern();
-  let ts = s.tasks.filter((t) => s.list === "all" || t.list === s.list);
+  const { s, setTab, openTaskDialog } = useFern();
+  const [view, setView] = useState<"list" | "board">("list");
+  const inList = s.tasks.filter((t) => s.list === "all" || t.list === s.list);
+  let ts = inList;
   const tabs: [TabKey, string][] = [["all", "All"], ["today", "Today"], ["upcoming", "Upcoming"], ["done", "Completed"]];
   if (s.tab === "today") ts = ts.filter((t) => t.due != null && t.due <= 0);
   if (s.tab === "upcoming") ts = ts.filter((t) => t.due == null || t.due > 0);
@@ -42,33 +44,42 @@ export function TasksView() {
           ...(s.tab === "all" ? ([["Completed", dn]] as [string, Task[]][]) : []),
         ];
   const any = groups.some(([, a]) => a.length);
-  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    const el = e.currentTarget;
-    if (e.key === "Enter" && el.value.trim()) {
-      addFromInput(el.value, "big");
-      el.value = "";
-    }
-  };
   return (
-    <div className="page" key={s.list}>
+    <div className="page tasks-page" key={s.list}>
       <h1>{s.list === "all" ? "Tasks" : s.list}</h1>
-      <div className="date">{openTasks(s).length} open across all lists</div>
-      <div className="bigadd">
-        <Icon n="plus" />
-        <input id="bigAdd" placeholder="Add a task. Try: call mom tomorrow 6pm" aria-label="Add a task" onKeyDown={onKey} />
-      </div>
-      <div className="hint">Dates and times are picked out of what you type. Add a time and it becomes a reminder.</div>
-      <div className="tabs" role="tablist">
-        {tabs.map(([k, l]) => (
-          <button key={k} className={s.tab === k ? "on" : ""} role="tab" onClick={() => setTab(k)}>
-            {l}
+      <div className="date">{inList.filter((t) => !t.done).length} open{s.list === "all" ? " across all lists" : ""}</div>
+      <div className="tk-bar">
+        {view === "list" ? (
+          <div className="tabs" role="tablist">
+            {tabs.map(([k, l]) => (
+              <button key={k} className={s.tab === k ? "on" : ""} role="tab" aria-selected={s.tab === k} onClick={() => setTab(k)}>
+                {l}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div />
+        )}
+        <div className="tk-right">
+          <div className="seg" role="group" aria-label="View">
+            <button className={view === "list" ? "on" : ""} aria-pressed={view === "list"} onClick={() => setView("list")}>
+              <Icon n="menu" />
+              List
+            </button>
+            <button className={view === "board" ? "on" : ""} aria-pressed={view === "board"} onClick={() => setView("board")}>
+              <Icon n="tasks" />
+              Board
+            </button>
+          </div>
+          <button className="btn btn-a btn-sm" type="button" id="newTask" onClick={() => openTaskDialog()}>
+            <Icon n="plus" />
+            New
           </button>
-        ))}
+        </div>
       </div>
-      {groups.map(([n, a]) => (
-        <Group key={n} name={n} arr={a} />
-      ))}
-      {!any && <div className="empty">Nothing here. Add a task above.</div>}
+      {view === "board" && <Board tasks={inList} />}
+      {view === "list" && groups.map(([n, a]) => <Group key={n} name={n} arr={a} />)}
+      {view === "list" && !any && <div className="empty">Nothing here yet. Press New to add a task.</div>}
     </div>
   );
 }

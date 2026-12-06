@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { CAT } from "@/lib/fern/data";
 import type { WidgetKey } from "@/lib/fern/types";
-import { billsDue, byCat, dateOf, DAYS, dueLabel, evCls, fmt, greeting, nowMin, spent, streak, todayEv, usd } from "@/lib/fern/utils";
+import { DAYS, dueLabel, evCls, fmt, greeting, nowMin, todayEv, usd } from "@/lib/fern/utils";
 import { Icon, type IconName } from "../icon";
 import { useFern } from "../store";
 import { BillRow, TaskRow } from "./shared";
+import { useHabits } from "../hooks/habits";
+import { useMoney } from "../hooks/money";
+import { addDays, toDbDate } from "@/lib/fern/dates";
 
 function Widget({
   id, title, icon, extra, span, children, dnd,
@@ -78,29 +81,22 @@ function useDnd() {
 type Dnd = ReturnType<typeof useDnd>;
 
 function WFocus({ dnd }: { dnd: Dnd }) {
-  const { s, addFromInput } = useFern();
+  const { s, openTaskDialog } = useFern();
   const list = s.tasks
     .filter((t) => t.due != null && t.due <= 0)
     .sort((a, b) => Number(a.done) - Number(b.done) || (a.time ?? 9999) - (b.time ?? 9999));
   const done = list.filter((t) => t.done).length;
   const pct = list.length ? Math.round((done / list.length) * 100) : 0;
-  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    const el = e.currentTarget;
-    if (e.key === "Enter" && el.value.trim()) {
-      addFromInput(el.value, "focus");
-      el.value = "";
-    }
-  };
   return (
     <Widget id="focus" title="Focus" icon="tasks" extra={`${done} of ${list.length} done`} span={6} dnd={dnd}>
       <div className="bar">
         <i style={{ width: `${pct}%` }} />
       </div>
       {list.length ? list.map((t) => <TaskRow key={t.id} t={t} />) : <div className="empty">Nothing due today.</div>}
-      <div className="addrow">
+      <button className="addrow addbtn" type="button" id="focusAdd" onClick={() => openTaskDialog()}>
         <Icon n="plus" />
-        <input id="focusAdd" placeholder="Add a task. Try: pay rent friday 9am" aria-label="Add a task" onKeyDown={onKey} />
-      </div>
+        New task
+      </button>
     </Widget>
   );
 }
@@ -202,8 +198,8 @@ function WRem({ dnd }: { dnd: Dnd }) {
 }
 
 function WHabits({ dnd }: { dnd: Dnd }) {
-  const { s, habit } = useFern();
-  const lab = [...Array(7)].map((_, i) => DAYS[dateOf(i - 6).getDay()][0]);
+  const { habits, today, habit } = useHabits();
+  const lab = [...Array(7)].map((_, i) => today ? DAYS[toDbDate(addDays(today, i - 6)).getUTCDay()][0] : "");
   return (
     <Widget id="habits" title="Habits" icon="flame" extra="This week" span={4} dnd={dnd}>
       <div className="hab">
@@ -213,17 +209,17 @@ function WHabits({ dnd }: { dnd: Dnd }) {
             {l}
           </span>
         ))}
-        {s.habits.map((h, hi) => [
+        {habits.map((h, hi) => [
           <span className="nm" key={"n" + hi}>
             {h.n}
-            <small>{streak(h.d)} day streak</small>
+            <small>{h.streak} day streak</small>
           </span>,
           ...h.d.slice(-7).map((v, di) => (
             <button
               key={`${hi}-${di}`}
               className={"hc" + (v ? " on" : "")}
               aria-label={`${h.n} ${v ? "done" : "not done"}`}
-              onClick={() => habit(hi, h.d.length - 7 + di)}
+              onClick={() => today && habit(h.id, addDays(today, di - 6))}
             />
           )),
         ])}
@@ -233,11 +229,12 @@ function WHabits({ dnd }: { dnd: Dnd }) {
 }
 
 function WMoney({ dnd }: { dnd: Dnd }) {
-  const { s, goView } = useFern();
-  const sp = spent(s), b = s.money.budget, den = Math.max(sp, b);
-  const bills = billsDue(s).slice(0, 3);
-  const subs = [...s.money.subs].sort((x, y) => x.renew - y.renew).slice(0, 3);
-  const cats = byCat(s);
+  const { goView } = useFern();
+  const { money } = useMoney();
+  const sp = money.spent, b = money.budget, den = Math.max(sp, b, 1);
+  const bills = money.bills.filter((b) => !b.paid).slice(0, 3);
+  const subs = [...money.subs].sort((x, y) => x.renew - y.renew).slice(0, 3);
+  const cats = money.cats;
   return (
     <Widget
       id="money" title="Money" icon="money" span={12} dnd={dnd}
@@ -270,7 +267,7 @@ function WMoney({ dnd }: { dnd: Dnd }) {
         <div>
           <h4>Subscriptions renewing</h4>
           {subs.map((x) => (
-            <div className="brow" key={x.name}>
+            <div className="brow" key={x.id}>
               <div className="t">
                 {x.name}
                 <small>{dueLabel(x.renew)}</small>

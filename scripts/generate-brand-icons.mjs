@@ -4,14 +4,29 @@ import { readFile, writeFile } from "node:fs/promises";
 import sharp from "sharp";
 
 const mark = await readFile("public/brand/fern-mark.svg", "utf8");
-for (const size of [512, 32]) {
+for (const size of [512, 32, 16]) {
   await sharp(Buffer.from(mark), { density: 1536 })
     .resize(size, size).png().toFile(`public/brand/preview-${size}.png`);
+}
+const darkMark = await readFile("public/brand/fern-mark-dark.svg", "utf8");
+for (const size of [512, 32, 16]) {
+  await sharp(Buffer.from(darkMark), { density: 1536 })
+    .resize(size, size).png().toFile(`public/brand/preview-dark-${size}.png`);
 }
 for (const theme of ["light", "dark"]) {
   await sharp(`public/brand/fern-logo-${theme}.svg`, { density: 288 })
     .png().toFile(`public/brand/fern-logo-${theme}.png`);
 }
+// Visual proof at native 512/32/16px, on the corresponding light/dark surfaces.
+const previews = [];
+for (const [row, theme, background] of [[0, "", "#f6f1e8"], [1, "dark-", "#18161c"]]) {
+  previews.push({ input: await sharp({ create: { width: 672, height: 544, channels: 4, background } }).png().toBuffer(), left: 0, top: row * 544 });
+  for (const [left, size] of [[16, 512], [552, 32], [616, 16]]) {
+    previews.push({ input: `public/brand/preview-${theme}${size}.png`, left, top: row * 544 + 16 });
+  }
+}
+await sharp({ create: { width: 672, height: 1088, channels: 4, background: "#f6f1e8" } })
+  .composite(previews).png().toFile("public/brand/preview-contexts.png");
 // iOS provides the corner mask: supply opaque, full-bleed artwork.
 await sharp(Buffer.from(mark.replace('rx="9"', 'rx="0"')), { density: 720 })
   .resize(180, 180).png().toFile("src/app/apple-icon.png");

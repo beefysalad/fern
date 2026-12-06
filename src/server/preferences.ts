@@ -1,25 +1,63 @@
 import { db } from "@/lib/db";
+import { DEFAULT_ORDER } from "@/lib/fern/data";
+
+export type ThemeSetting = "SYSTEM" | "LIGHT" | "DARK";
+export type Preferences = { timeZone: string; theme: ThemeSetting; widgetOrder: string[]; monthlyBudgetCents: number };
+export type PreferencesInput = { theme?: ThemeSetting; widgetOrder?: string[]; monthlyBudgetCents?: number };
+
+const THEMES: ThemeSetting[] = ["SYSTEM", "LIGHT", "DARK"];
+// Region/City style names (and "UTC"). Offsets like "+05:00" parse in Intl but are not IANA zones.
+const IANA_SHAPE = /^[A-Za-z][A-Za-z_]*(\/[A-Za-z0-9_+-]+)*$/;
+
+export function isValidTimeZone(timeZone: string): boolean {
+  if (!IANA_SHAPE.test(timeZone)) return false;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export async function updateTimeZone(userId: string, timeZone: string): Promise<void> {
-  try {
-    if (!timeZone.trim()) throw new Error("Empty time zone");
-    new Intl.DateTimeFormat("en", { timeZone });
-  } catch {
-    throw new Error("Invalid time zone");
-  }
-
+  if (!isValidTimeZone(timeZone)) throw new Error("Invalid time zone");
   await db.preference.update({ where: { userId }, data: { timeZone } });
 }
 
 /**
  * Stores the browser's time zone, but only while the preference still holds the server default ("UTC").
- * Never overwrites a zone the user has, and swallows an invalid zone so a bad client value is harmless.
+ * Never overwrites a zone the user has, and ignores an invalid zone so a bad client value is harmless.
+ * Returns true only when the stored zone actually changed.
  */
-export async function syncTimeZoneIfDefault(userId: string, browserTimeZone: string): Promise<void> {
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: browserTimeZone });
-  } catch {
-    return;
+export async function syncTimeZoneIfDefault(userId: string, browserTimeZone: string): Promise<boolean> {
+  if (!isValidTimeZone(browserTimeZone)) return false;
+  const { count } = await db.preference.updateMany({ where: { userId, timeZone: "UTC" }, data: { timeZone: browserTimeZone } });
+  return count > 0;
+}
+
+export async function getPreferences(userId: string): Promise<Preferences> {
+  const row = await db.preference.findUniqueOrThrow({ where: { userId } });
+  return { timeZone: row.timeZone, theme: row.theme, widgetOrder: row.widgetOrder, monthlyBudgetCents: row.monthlyBudgetCents };
+}
+
+function isPermutationOfWidgets(order: string[]): boolean {
+  return order.length === DEFAULT_ORDER.length && new Set(order).size === order.length && order.every((id) => (DEFAULT_ORDER as string[]).includes(id));
+}
+
+/** Saves only the fields given. Every field is validated; nothing is written if any is invalid. */
+export async function savePreferences(userId: string, input: PreferencesInput): Promise<void> {
+  const data: PreferencesInput = {};
+  if (input.theme !== undefined) {
+    if (!THEMES.includes(input.theme)) throw new Error("Invalid theme");
+    data.theme = input.theme;
   }
-  await db.preference.updateMany({ where: { userId, timeZone: "UTC" }, data: { timeZone: browserTimeZone } });
+  if (input.widgetOrder !== undefined) {
+    if (!isPermutationOfWidgets(input.widgetOrder)) throw new Error("Invalid widget order");
+    data.widgetOrder = input.widgetOrder;
+  }
+  if (input.monthlyBudgetCents !== undefined) {
+    if (!Number.isSafeInteger(input.monthlyBudgetCents) || input.monthlyBudgetCents < 0) throw new Error("Invalid budget");
+    data.monthlyBudgetCents = input.monthlyBudgetCents;
+  }
+  await db.preference.update({ where: { userId }, data });
 }

@@ -3,7 +3,7 @@ import { makeUser, resetDb, testDb } from "@/test/db";
 
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 
-import { syncTimeZoneIfDefault } from "@/server/preferences";
+import { getPreferences, savePreferences, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
 
 beforeEach(resetDb);
 
@@ -17,25 +17,25 @@ const zoneOf = async (userId: string) => (await testDb.preference.findUniqueOrTh
 describe("syncTimeZoneIfDefault", () => {
   it("replaces the UTC default with the browser time zone", async () => {
     const id = await userWithPreference();
-    await syncTimeZoneIfDefault(id, "America/Los_Angeles");
+    expect(await syncTimeZoneIfDefault(id, "America/Los_Angeles")).toBe(true);
     expect(await zoneOf(id)).toBe("America/Los_Angeles");
   });
 
   it("never overwrites a time zone the user already has", async () => {
     const id = await userWithPreference("Asia/Manila");
-    await syncTimeZoneIfDefault(id, "America/Los_Angeles");
+    expect(await syncTimeZoneIfDefault(id, "America/Los_Angeles")).toBe(false);
     expect(await zoneOf(id)).toBe("Asia/Manila");
   });
 
   it("ignores an invalid browser time zone without throwing", async () => {
     const id = await userWithPreference();
-    await expect(syncTimeZoneIfDefault(id, "Mars/Base")).resolves.toBeUndefined();
+    await expect(syncTimeZoneIfDefault(id, "Mars/Base")).resolves.toBe(false);
     expect(await zoneOf(id)).toBe("UTC");
   });
 
   it("does nothing for a user without a preference row", async () => {
     const { id } = await makeUser();
-    await expect(syncTimeZoneIfDefault(id, "Asia/Manila")).resolves.toBeUndefined();
+    await expect(syncTimeZoneIfDefault(id, "Asia/Manila")).resolves.toBe(false);
   });
 
   it("only touches the given user", async () => {
@@ -43,5 +43,71 @@ describe("syncTimeZoneIfDefault", () => {
     const b = await userWithPreference();
     await syncTimeZoneIfDefault(a, "Asia/Manila");
     expect(await zoneOf(b)).toBe("UTC");
+  });
+});
+
+describe("getPreferences / savePreferences", () => {
+  it("returns the defaults for a new user", async () => {
+    const id = await userWithPreference();
+    expect(await getPreferences(id)).toEqual({
+      timeZone: "UTC",
+      theme: "SYSTEM",
+      widgetOrder: ["focus", "schedule", "inbox", "reminders", "habits", "money"],
+      monthlyBudgetCents: 0,
+    });
+  });
+
+  it("saves only the fields given and round trips them", async () => {
+    const id = await userWithPreference();
+    await savePreferences(id, { theme: "DARK" });
+    await savePreferences(id, { widgetOrder: ["money", "habits", "reminders", "inbox", "schedule", "focus"], monthlyBudgetCents: 250_000 });
+    expect(await getPreferences(id)).toMatchObject({
+      theme: "DARK",
+      widgetOrder: ["money", "habits", "reminders", "inbox", "schedule", "focus"],
+      monthlyBudgetCents: 250_000,
+    });
+  });
+
+  it("rejects a widget order with an unknown id", async () => {
+    const id = await userWithPreference();
+    await expect(savePreferences(id, { widgetOrder: ["focus", "schedule", "inbox", "reminders", "habits", "nope"] })).rejects.toThrow(/widget/i);
+  });
+
+  it("rejects a widget order with a duplicate or missing widget", async () => {
+    const id = await userWithPreference();
+    await expect(savePreferences(id, { widgetOrder: ["focus", "focus", "inbox", "reminders", "habits", "money"] })).rejects.toThrow(/widget/i);
+    await expect(savePreferences(id, { widgetOrder: ["focus", "schedule"] })).rejects.toThrow(/widget/i);
+  });
+
+  it("rejects a negative or fractional budget and an unknown theme", async () => {
+    const id = await userWithPreference();
+    await expect(savePreferences(id, { monthlyBudgetCents: -1 })).rejects.toThrow();
+    await expect(savePreferences(id, { monthlyBudgetCents: 10.5 })).rejects.toThrow();
+    await expect(savePreferences(id, { theme: "PURPLE" as never })).rejects.toThrow();
+  });
+
+  it("never touches another user's preferences", async () => {
+    const a = await userWithPreference();
+    const b = await userWithPreference();
+    await savePreferences(a, { theme: "LIGHT", monthlyBudgetCents: 500 });
+    expect(await getPreferences(b)).toMatchObject({ theme: "SYSTEM", monthlyBudgetCents: 0 });
+  });
+
+  it("fails for a user without a preference row", async () => {
+    const { id } = await makeUser();
+    await expect(savePreferences(id, { theme: "DARK" })).rejects.toThrow();
+    await expect(getPreferences(id)).rejects.toThrow();
+  });
+});
+
+describe("updateTimeZone", () => {
+  it("accepts IANA names and rejects offsets and junk", async () => {
+    const id = await userWithPreference();
+    await updateTimeZone(id, "Asia/Manila");
+    expect(await zoneOf(id)).toBe("Asia/Manila");
+    await expect(updateTimeZone(id, "+05:00")).rejects.toThrow(/time zone/i);
+    await expect(updateTimeZone(id, "Mars/Base")).rejects.toThrow(/time zone/i);
+    await expect(updateTimeZone(id, "")).rejects.toThrow(/time zone/i);
+    expect(await zoneOf(id)).toBe("Asia/Manila");
   });
 });
