@@ -32,6 +32,7 @@ export async function makeUser(
 ): Promise<{ id: string; email: string }> {
   return testDb.user.create({
     data: {
+      id: randomUUID(),
       name: overrides.name ?? "Test User",
       email: overrides.email ?? `${randomUUID()}@fern.test`,
       emailVerified: false,
