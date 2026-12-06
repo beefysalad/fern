@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { fmt } from "@/lib/fern/utils";
-import type { EventKind } from "@/lib/fern/types";
+import type { EventKind, ListName } from "@/lib/fern/types";
 import { Icon } from "./icon";
 import { palItems, useFern } from "./store";
 
@@ -11,6 +11,7 @@ export function Overlays() {
     <>
       <Palette />
       <EventDialog />
+      <TaskDialog />
       <Toast />
     </>
   );
@@ -26,7 +27,7 @@ function Toast() {
 }
 
 function Palette() {
-  const { palOpen, closePal, palRun, getToday } = useFern();
+  const { palOpen, closePal, palRun } = useFern();
   const [q, setQ] = useState("");
   const [idx, setIdx] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -41,7 +42,7 @@ function Palette() {
     return () => clearTimeout(t);
   }, [palOpen]);
 
-  const items = palOpen ? palItems(q, getToday() || undefined) : [];
+  const items = palOpen ? palItems(q) : [];
   const cur = Math.min(idx, items.length - 1);
 
   useEffect(() => {
@@ -205,6 +206,109 @@ function EventDialog() {
           </button>
           <button className="btn btn-a btn-sm" id="evSave" onClick={save}>
             Save
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const LISTS: ListName[] = ["Work", "Personal", "Health", "Home"];
+
+function TaskDialog() {
+  const { taskDraft, closeTaskDialog, saveTaskDialog, s } = useFern();
+  const open = !!taskDraft;
+  const [title, setTitle] = useState("");
+  const [date, setDate] = useState("");
+  const [time, setTime] = useState("");
+  const [list, setList] = useState<ListName>("Personal");
+  const name = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!taskDraft) return;
+    /* eslint-disable react-hooks/set-state-in-effect -- load the draft into the form when the dialog opens */
+    setTitle(taskDraft.title);
+    setDate("");
+    setTime("");
+    setList(s.list === "all" ? "Personal" : s.list);
+    /* eslint-enable react-hooks/set-state-in-effect */
+    const t = setTimeout(() => name.current?.focus(), 20);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only reset when a new draft opens
+  }, [taskDraft]);
+
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeTaskDialog();
+    };
+    document.addEventListener("keydown", h);
+    return () => document.removeEventListener("keydown", h);
+  }, [open, closeTaskDialog]);
+
+  const save = () => {
+    if (!title.trim()) {
+      name.current?.focus();
+      return;
+    }
+    const [h, m] = time ? time.split(":").map(Number) : [0, 0];
+    saveTaskDialog({ title, date: date || null, time: date && time ? h * 60 + m : null, list });
+  };
+
+  return (
+    <div
+      className={"scrim" + (open ? " open" : "")}
+      id="taskScrim"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) closeTaskDialog();
+      }}
+    >
+      <div className="dlg" role="dialog" aria-label="New task">
+        <h3>New task</h3>
+        <label className="fld" htmlFor="taskName">
+          Task
+          <input
+            id="taskName"
+            ref={name}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                save();
+              }
+            }}
+            autoComplete="off"
+            placeholder="Write anything"
+          />
+        </label>
+        <div className="frow">
+          <label className="fld" htmlFor="taskDate">
+            Due date
+            <input id="taskDate" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          </label>
+          <label className="fld" htmlFor="taskTime">
+            Time (optional)
+            <input id="taskTime" type="time" value={time} disabled={!date} onChange={(e) => setTime(e.target.value)} />
+          </label>
+        </div>
+        <fieldset className="fld listpick">
+          <legend>List</legend>
+          <div className="lp-row">
+            {LISTS.map((l) => (
+              <label key={l} className={"lp" + (list === l ? " on" : "")}>
+                <input type="radio" name="taskList" value={l} checked={list === l} onChange={() => setList(l)} />
+                {l}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <div className="dact">
+          <button className="btn btn-s btn-sm" id="taskCancel" onClick={closeTaskDialog}>
+            Cancel
+          </button>
+          <button className="btn btn-a btn-sm" id="taskSave" onClick={save}>
+            Add task
           </button>
         </div>
       </div>

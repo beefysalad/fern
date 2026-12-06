@@ -18,7 +18,7 @@ import { createTaskAction, deleteTaskAction, setTaskDoneAction, updateTaskDueAct
 import { createInitialState, DEFAULT_ORDER } from "@/lib/fern/data";
 import { addDays, diffDays, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
 import type { CalEvent, EventDraft, FernState, ListName, Task, TabKey, ViewKey, WidgetKey } from "@/lib/fern/types";
-import { dueLabel, fmt, nextSlot, parse } from "@/lib/fern/utils";
+import { fmt, nextSlot } from "@/lib/fern/utils";
 
 /** false during SSR/hydration, true afterwards. Gates anything that reads the clock. */
 export function useHydrated() {
@@ -76,19 +76,14 @@ export interface PalItem {
   label: string;
   hint?: string;
   v?: ViewKey;
-  p?: { title: string; due: number | null; time: number | null };
+  /** For "add": the text typed in the palette, used as the new task's title. */
+  title?: string;
 }
 
-export function palItems(q: string, today?: string): PalItem[] {
+export function palItems(q: string): PalItem[] {
   const items: PalItem[] = [];
   if (q.trim()) {
-    const p = parse(q, today);
-    items.push({
-      k: "add",
-      label: `Add task: "${p.title}"`,
-      hint: [p.due != null ? dueLabel(p.due) : null, p.time != null ? fmt(p.time) : null].filter(Boolean).join(" · ") || "No date",
-      p,
-    });
+    items.push({ k: "add", label: `Add task: "${q.trim()}"`, hint: "Choose a date, time and list", title: q.trim() });
   }
   (
     [
@@ -121,6 +116,11 @@ interface Ctx {
   // tasks
   addTask: (o: Partial<Task> & { title: string }) => void;
   addFromInput: (raw: string, kind: "focus" | "big") => void;
+  /** The "new task" dialog: free-written title, optional date and time, and one list. */
+  taskDraft: { title: string } | null;
+  openTaskDialog: (title?: string) => void;
+  closeTaskDialog: () => void;
+  saveTaskDialog: (o: { title: string; date: string | null; time: number | null; list: ListName }) => void;
   toggleTask: (id: string) => void;
   delTask: (id: string) => void;
   blockTask: (id: string) => void;
@@ -129,8 +129,6 @@ interface Ctx {
   loadTasks: (tasks: Task[], ctx: TaskContext) => void;
   /** Loads this account's calendar events from the server (replaces whatever is in memory). */
   loadEvents: (events: CalEvent[]) => void;
-  /** The account's current day (YYYY-MM-DD), or "" before the page data has loaded. */
-  getToday: () => string;
   // email
   selectMail: (id: string) => void;
   mailAdd: (id: string) => void;
@@ -261,13 +259,29 @@ export function FernProvider({ children }: { children: ReactNode }) {
     },
     [toast],
   );
+  // Quick add: the text is the title, exactly as typed. Details (date, time, list) come from the dialog.
   const addFromInput = useCallback(
     (raw: string, kind: "focus" | "big") => {
-      const p = parse(raw, taskCtx.current.today || undefined);
-      addTask({ title: p.title, due: p.due ?? (kind === "focus" ? 0 : null), time: p.time, list: s.list === "all" ? "Personal" : s.list });
-      toast("Task added" + (p.time != null ? " with a reminder at " + fmt(p.time) : ""));
+      const title = raw.trim();
+      if (!title) return;
+      addTask({ title, due: kind === "focus" ? 0 : null, time: null, list: s.list === "all" ? "Personal" : s.list });
+      toast("Task added");
     },
     [addTask, s.list, toast],
+  );
+  const [taskDraft, setTaskDraft] = useState<{ title: string } | null>(null);
+  const openTaskDialog = useCallback((title = "") => setTaskDraft({ title }), []);
+  const closeTaskDialog = useCallback(() => setTaskDraft(null), []);
+  const saveTaskDialog = useCallback(
+    (o: { title: string; date: string | null; time: number | null; list: ListName }) => {
+      const title = o.title.trim();
+      if (!title || !taskCtx.current.today) return;
+      const due = o.date ? diffDays(o.date, taskCtx.current.today) : null;
+      addTask({ title, due, time: o.date ? o.time : null, list: o.list });
+      setTaskDraft(null);
+      toast("Task added" + (o.date && o.time != null ? " with a reminder at " + fmt(o.time) : ""));
+    },
+    [addTask, toast],
   );
   const toggleTask = useCallback(
     (id: string) => {
@@ -368,7 +382,6 @@ export function FernProvider({ children }: { children: ReactNode }) {
   const newEvent = useCallback(() => {
     setEvDraft({ day: 0, start: nextSlot(s) ?? 540, dur: 60, kind: "meeting", title: "", isNew: true });
   }, [s]);
-  const getToday = useCallback(() => taskCtx.current.today, []);
   const loadEvents = useCallback((events: CalEvent[]) => setS((p) => ({ ...p, events })), []);
   const KIND_UP = { meeting: "MEETING", focus: "FOCUS", personal: "PERSONAL" } as const;
   /** The saved start and end instants for an event shown on `day` (days from today) at `start` minutes. */
@@ -439,16 +452,15 @@ export function FernProvider({ children }: { children: ReactNode }) {
     (it: PalItem | undefined) => {
       if (!it) return;
       setPalOpen(false);
-      if (it.k === "add" && it.p) {
-        addTask({ title: it.p.title, due: it.p.due, time: it.p.time, list: "Personal" });
-        toast("Task added" + (it.p.time != null ? " with a reminder at " + fmt(it.p.time) : ""));
+      if (it.k === "add") {
+        setTaskDraft({ title: it.title ?? "" });
       } else if (it.k === "nav" && it.v) {
         goView(it.v);
       } else if (it.k === "theme") {
         setTheme(curTheme() === "dark" ? "light" : "dark");
       }
     },
-    [addTask, goView, toast],
+    [goView],
   );
 
   // Ctrl/Cmd+K toggles the palette from anywhere
@@ -466,13 +478,13 @@ export function FernProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Ctx>(
     () => ({
       s, hydrated, toast, toastMsg, toastShow, sideOpen, setSideOpen, goView, goList, setTab,
-      addTask, addFromInput, toggleTask, delTask, blockTask, snooze, selectMail, mailAdd, archive,
+      addTask, addFromInput, taskDraft, openTaskDialog, closeTaskDialog, saveTaskDialog, toggleTask, delTask, blockTask, snooze, selectMail, mailAdd, archive,
       setWk, evDraft, openEvent, closeEvent, saveEvent, deleteEvent,
-      newEvent, reorder, setOrder, loadTasks, loadEvents, getToday, palOpen, openPal, closePal, palRun,
+      newEvent, reorder, setOrder, loadTasks, loadEvents, palOpen, openPal, closePal, palRun,
     }),
-    [s, hydrated, toast, toastMsg, toastShow, sideOpen, goView, goList, setTab, addTask, addFromInput, toggleTask,
+    [s, hydrated, toast, toastMsg, toastShow, sideOpen, goView, goList, setTab, addTask, addFromInput, taskDraft, openTaskDialog, closeTaskDialog, saveTaskDialog, toggleTask,
       delTask, blockTask, snooze, selectMail, mailAdd, archive, setWk, evDraft,
-      openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, loadTasks, loadEvents, getToday, palOpen, openPal, closePal, palRun],
+      openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, loadTasks, loadEvents, palOpen, openPal, closePal, palRun],
   );
 
   return <FernCtx.Provider value={value}>{children}</FernCtx.Provider>;

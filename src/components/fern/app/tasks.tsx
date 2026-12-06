@@ -23,7 +23,7 @@ function Group({ name, arr }: { name: string; arr: Task[] }) {
 }
 
 export function TasksView() {
-  const { s, setTab, addFromInput } = useFern();
+  const { s, setTab, addFromInput, openTaskDialog } = useFern();
   let ts = s.tasks.filter((t) => s.list === "all" || t.list === s.list);
   const tabs: [TabKey, string][] = [["all", "All"], ["today", "Today"], ["upcoming", "Upcoming"], ["done", "Completed"]];
   if (s.tab === "today") ts = ts.filter((t) => t.due != null && t.due <= 0);
@@ -55,9 +55,20 @@ export function TasksView() {
       <div className="date">{openTasks(s).length} open across all lists</div>
       <div className="bigadd">
         <Icon n="plus" />
-        <input id="bigAdd" placeholder="Add a task. Try: call mom tomorrow 6pm" aria-label="Add a task" onKeyDown={onKey} />
+        <input id="bigAdd" placeholder="Add a task" aria-label="Add a task" onKeyDown={onKey} />
+        <button
+          className="btn btn-s btn-sm"
+          type="button"
+          onClick={(e) => {
+            const input = e.currentTarget.parentElement?.querySelector("input");
+            openTaskDialog(input?.value ?? "");
+            if (input) input.value = "";
+          }}
+        >
+          Details
+        </button>
       </div>
-      <div className="hint">Dates and times are picked out of what you type. Add a time and it becomes a reminder.</div>
+      <div className="hint">Press Enter to add what you wrote. Use Details to pick a due date, a time (it becomes a reminder) and a list.</div>
       <div className="tabs" role="tablist">
         {tabs.map(([k, l]) => (
           <button key={k} className={s.tab === k ? "on" : ""} role="tab" onClick={() => setTab(k)}>

@@ -81,7 +81,7 @@ function useDnd() {
 type Dnd = ReturnType<typeof useDnd>;
 
 function WFocus({ dnd }: { dnd: Dnd }) {
-  const { s, addFromInput } = useFern();
+  const { s, addFromInput, openTaskDialog } = useFern();
   const list = s.tasks
     .filter((t) => t.due != null && t.due <= 0)
     .sort((a, b) => Number(a.done) - Number(b.done) || (a.time ?? 9999) - (b.time ?? 9999));
@@ -102,7 +102,18 @@ function WFocus({ dnd }: { dnd: Dnd }) {
       {list.length ? list.map((t) => <TaskRow key={t.id} t={t} />) : <div className="empty">Nothing due today.</div>}
       <div className="addrow">
         <Icon n="plus" />
-        <input id="focusAdd" placeholder="Add a task. Try: pay rent friday 9am" aria-label="Add a task" onKeyDown={onKey} />
+        <input id="focusAdd" placeholder="Add a task" aria-label="Add a task" onKeyDown={onKey} />
+        <button
+          className="btn btn-s btn-sm"
+          type="button"
+          onClick={(e) => {
+            const input = e.currentTarget.parentElement?.querySelector("input");
+            openTaskDialog(input?.value ?? "");
+            if (input) input.value = "";
+          }}
+        >
+          Details
+        </button>
       </div>
     </Widget>
   );

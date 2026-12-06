@@ -624,3 +624,13 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
   .does-grid{grid-template-columns:1fr}
   .faq-item p{padding-right:4px}
 }
+
+/* New task dialog: one-of-four list picker */
+.listpick{border:0;padding:0;min-width:0}
+.listpick legend{padding:0;margin-bottom:6px;font-size:13px;color:var(--text-2)}
+.lp-row{display:flex;flex-wrap:wrap;gap:8px}
+.lp{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border:1px solid var(--line);border-radius:999px;font-size:13.5px;color:var(--text);cursor:pointer;background:var(--bg)}
+.lp input{position:absolute;opacity:0;pointer-events:none}
+.lp.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.lp:focus-within{outline:2px solid var(--accent-soft)}
+.fld input:disabled{opacity:.5;cursor:not-allowed}
