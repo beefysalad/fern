@@ -625,12 +625,26 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
   .faq-item p{padding-right:4px}
 }
 
-/* New task dialog: one-of-four list picker */
-.listpick{border:0;padding:0;min-width:0}
-.listpick legend{padding:0;margin-bottom:6px;font-size:13px;color:var(--text-2)}
-.lp-row{display:flex;flex-wrap:wrap;gap:8px}
-.lp{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border:1px solid var(--line);border-radius:999px;font-size:13.5px;color:var(--text);cursor:pointer;background:var(--bg)}
+/* New task dialog: a Notion-style page peek (big title, property rows) */
+.dlg.ntask{width:min(540px,calc(100% - 32px));padding:22px 22px 16px}
+.nt-title{width:100%;border:0;outline:0;background:none;font-size:26px;font-weight:700;letter-spacing:-.01em;color:var(--text);padding:2px 0 14px}
+.nt-title::placeholder{color:var(--text-3);opacity:.7}
+.nt-props{display:flex;flex-direction:column;gap:2px;margin-bottom:16px}
+.nt-row{display:grid;grid-template-columns:110px 1fr;align-items:center;min-height:34px;border-radius:6px}
+.nt-row.off{opacity:.45}
+.nt-k{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--text-3)}
+.nt-k svg{width:16px;height:16px;flex:none}
+.nt-v{display:flex;align-items:center;gap:6px;min-width:0}
+.nt-v input[type=date],.nt-v input[type=time]{height:30px;border:0;border-radius:6px;background:none;padding:0 8px;font-size:14px;color:var(--text);font-family:inherit;cursor:pointer}
+.nt-v input[type=date]:hover:not(:disabled),.nt-v input[type=time]:hover:not(:disabled){background:var(--bg-soft)}
+.nt-v input:focus{outline:2px solid var(--accent-soft);background:var(--bg-soft)}
+.nt-v input:disabled{cursor:not-allowed}
+.nt-x{display:grid;place-items:center;width:24px;height:24px;border:0;border-radius:6px;background:none;color:var(--text-3);cursor:pointer}
+.nt-x:hover{background:var(--bg-soft);color:var(--text)}
+.nt-x svg{width:14px;height:14px}
+.lp-row{display:flex;flex-wrap:wrap;gap:6px}
+.lp{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:5px;font-size:13.5px;color:var(--text);cursor:pointer;background:var(--bg-soft);border:1px solid transparent}
+.lp:hover{background:var(--line)}
 .lp input{position:absolute;opacity:0;pointer-events:none}
-.lp.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.lp.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
 .lp:focus-within{outline:2px solid var(--accent-soft)}
-.fld input:disabled{opacity:.5;cursor:not-allowed}

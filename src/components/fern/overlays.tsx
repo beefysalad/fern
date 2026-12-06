@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { LISTS as LIST_COLORS } from "@/lib/fern/data";
 import { fmt } from "@/lib/fern/utils";
 import type { EventKind, ListName } from "@/lib/fern/types";
 import { Icon } from "./icon";
@@ -213,7 +214,7 @@ function EventDialog() {
   );
 }
 
-const LISTS: ListName[] = ["Work", "Personal", "Health", "Home"];
+const LIST_NAMES = Object.keys(LIST_COLORS) as ListName[];
 
 function TaskDialog() {
   const { taskDraft, closeTaskDialog, saveTaskDialog, s } = useFern();
@@ -263,46 +264,68 @@ function TaskDialog() {
         if (e.target === e.currentTarget) closeTaskDialog();
       }}
     >
-      <div className="dlg" role="dialog" aria-label="New task">
-        <h3>New task</h3>
-        <label className="fld" htmlFor="taskName">
-          Task
-          <input
-            id="taskName"
-            ref={name}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                save();
-              }
-            }}
-            autoComplete="off"
-            placeholder="Write anything"
-          />
-        </label>
-        <div className="frow">
-          <label className="fld" htmlFor="taskDate">
-            Due date
-            <input id="taskDate" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-          </label>
-          <label className="fld" htmlFor="taskTime">
-            Time (optional)
-            <input id="taskTime" type="time" value={time} disabled={!date} onChange={(e) => setTime(e.target.value)} />
-          </label>
-        </div>
-        <fieldset className="fld listpick">
-          <legend>List</legend>
-          <div className="lp-row">
-            {LISTS.map((l) => (
-              <label key={l} className={"lp" + (list === l ? " on" : "")}>
-                <input type="radio" name="taskList" value={l} checked={list === l} onChange={() => setList(l)} />
-                {l}
-              </label>
-            ))}
+      <div className="dlg ntask" role="dialog" aria-label="New task">
+        <input
+          id="taskName"
+          className="nt-title"
+          ref={name}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              save();
+            }
+          }}
+          autoComplete="off"
+          placeholder="New task"
+          aria-label="Task"
+        />
+        <div className="nt-props">
+          <div className="nt-row">
+            <label className="nt-k" htmlFor="taskDate">
+              <Icon n="cal" />
+              Due date
+            </label>
+            <div className="nt-v">
+              <input id="taskDate" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+              {date && (
+                <button className="nt-x" type="button" aria-label="Clear date" onClick={() => { setDate(""); setTime(""); }}>
+                  <Icon n="x" />
+                </button>
+              )}
+            </div>
           </div>
-        </fieldset>
+          <div className={"nt-row" + (date ? "" : " off")}>
+            <label className="nt-k" htmlFor="taskTime">
+              <Icon n="clock" />
+              Time
+            </label>
+            <div className="nt-v">
+              <input id="taskTime" type="time" value={time} disabled={!date} onChange={(e) => setTime(e.target.value)} />
+              {time && (
+                <button className="nt-x" type="button" aria-label="Clear time" onClick={() => setTime("")}>
+                  <Icon n="x" />
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="nt-row">
+            <span className="nt-k" id="taskListLabel">
+              <Icon n="tasks" />
+              List
+            </span>
+            <div className="nt-v lp-row" role="radiogroup" aria-labelledby="taskListLabel">
+              {LIST_NAMES.map((l) => (
+                <label key={l} className={"lp" + (list === l ? " on" : "")}>
+                  <input type="radio" name="taskList" value={l} checked={list === l} onChange={() => setList(l)} />
+                  <span className="dot" style={{ background: LIST_COLORS[l] }} />
+                  {l}
+                </label>
+              ))}
+            </div>
+          </div>
+        </div>
         <div className="dact">
           <button className="btn btn-s btn-sm" id="taskCancel" onClick={closeTaskDialog}>
             Cancel
