@@ -235,16 +235,13 @@ export function Landing() {
             Fern pulls your inbox, tasks, reminders and calendar into a single Today view, so nothing slips and nothing needs a tab of its own.
           </p>
           <div className="hero-cta rise" style={{ animationDelay: ".28s" }}>
-            <Link className="btn btn-p" href="/today">
-              Open the demo <Icon n="arrow" />
+            <Link className="btn btn-p" href="/auth">
+              Get started <Icon n="arrow" />
             </Link>
             <button className="btn btn-s" onClick={() => jump("story")}>
               See how it works
             </button>
           </div>
-          <p className="hero-note rise" style={{ animationDelay: ".34s" }}>
-            Clickable prototype with sample data. No sign-up.
-          </p>
         </div>
 
         <div className="stage rise" style={{ animationDelay: ".4s" }} ref={stage}>
@@ -594,15 +591,14 @@ export function Landing() {
           <br />
           with a clear head.
         </h2>
-        <Link className="btn btn-a" href="/today">
-          Open the demo <Icon n="arrow" />
+        <Link className="btn btn-a" href="/auth">
+          Get started <Icon n="arrow" />
         </Link>
       </section>
       <footer className="foot">
         <div>
-          <span>Fern · prototype</span>
+          <span>Fern</span>
           <Link href="/about">About the developer</Link>
-          <span>Sample data only. Nothing leaves your browser.</span>
         </div>
       </footer>
     </div>

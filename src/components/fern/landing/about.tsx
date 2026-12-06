@@ -27,7 +27,7 @@ export function AboutPage() {
                 I&apos;m a software engineer who believes <b>software should be free</b>. Free to use, free to poke at, free of the nagging feeling that you are the product. That belief is why I love building cool things that make someone&apos;s ordinary Tuesday a bit lighter.
               </p>
               <p>
-                Fern is one of those things. I was tired of keeping my life in six tabs, so I built one calm page that holds it together. It is a prototype today, and it is built the way I like to work: small steps, honest defaults, and a lot of sketching before any code.
+                Fern is one of those things. I was tired of keeping my life in six tabs, so I built one calm page that holds it together. It is built the way I like to work: small steps, honest defaults, and a lot of sketching before any code.
               </p>
               <p>
                 Most of what I make starts as a tiny annoyance. A reminder that never fired, a bill I almost missed. If a small tool can fix it, I want to build it and give it away.
@@ -105,13 +105,13 @@ export function AboutPage() {
 
       <section className="cta" style={{ background: "none", borderTop: "1px solid var(--line)" }}>
         <h2 style={{ fontSize: "clamp(28px,4.5vw,48px)", marginBottom: 24 }}>Want to see what it built?</h2>
-        <Link className="btn btn-a" href="/today">
-          Open the demo <Icon n="arrow" />
+        <Link className="btn btn-a" href="/auth">
+          Get started <Icon n="arrow" />
         </Link>
       </section>
       <footer className="foot">
         <div>
-          <span>Fern · prototype</span>
+          <span>Fern</span>
           <Link href="/">Back to site</Link>
           <span>Made by Patrick</span>
         </div>

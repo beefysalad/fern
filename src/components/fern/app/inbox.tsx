@@ -16,7 +16,7 @@ export function InboxView() {
       <div className="banner">
         <Icon n="mail" />
         <span>Showing sample email. Connect Gmail to read your own inbox (read-only).</span>
-        <button className="btn btn-s btn-sm" onClick={() => toast("Gmail sync is not available in this prototype")}>
+        <button className="btn btn-s btn-sm" onClick={() => toast("Gmail sync is not available yet")}>
           Connect Gmail
         </button>
       </div>
@@ -96,7 +96,7 @@ export function InboxView() {
               </div>
             )}
             <div className="mbtns">
-              <button className="btn btn-s btn-sm" onClick={() => toast("Draft reply created (demo)")}>
+              <button className="btn btn-s btn-sm" onClick={() => toast("Draft reply created")}>
                 <Icon n="reply" />
                 Reply
               </button>
