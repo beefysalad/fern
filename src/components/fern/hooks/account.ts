@@ -16,7 +16,7 @@ function subscribeClock(change: () => void) {
 export function useAccountDay() {
   const { data: session } = authClient.useSession();
   const userId = session?.user.id ?? "";
-  const preferences = useQuery({ queryKey: qk.preferences(userId), queryFn: fetchAccountPreferences, enabled: !!userId });
+  const preferences = useQuery({ queryKey: qk.preferences(userId), queryFn: fetchAccountPreferences, enabled: !!userId, refetchInterval: 60_000 });
   const minute = useSyncExternalStore(subscribeClock, () => Math.floor(Date.now() / 60_000), () => 0);
   const today = preferences.data ? todayIn(preferences.data.timeZone, new Date(minute * 60_000)) : null;
   return { userId, today, preferences };

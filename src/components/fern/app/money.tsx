@@ -2,20 +2,21 @@
 
 import type { KeyboardEvent } from "react";
 import { CAT } from "@/lib/fern/data";
-import { billsDue, byCat, dueLabel, spent, txDay, usd } from "@/lib/fern/utils";
+import { dueLabel, usd } from "@/lib/fern/utils";
 import { Icon } from "../icon";
-import { useFern } from "../store";
+import { useMoney } from "../hooks/money";
+import { expenseDayLabel } from "@/lib/fern/money-ui";
 import { BillRow } from "./shared";
 
 export function MoneyView() {
-  const { s, addExpense } = useFern();
-  const sp = spent(s), b = s.money.budget, due = billsDue(s);
-  const subTotal = s.money.subs.reduce((a, x) => a + x.amt, 0);
-  const cats = byCat(s);
-  const tx = [...s.money.tx].sort((x, y) => y.day - x.day || y.id - x.id).slice(0, 10);
-  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+  const { money, today, addExpense } = useMoney();
+  const sp = money.spent, b = money.budget, due = money.bills.filter((b) => !b.paid);
+  const subTotal = money.subscriptionTotal;
+  const cats = money.cats;
+  const tx = money.tx.slice(0, 10);
+  const onKey = async (e: KeyboardEvent<HTMLInputElement>) => {
     const el = e.currentTarget;
-    if (e.key === "Enter" && el.value.trim() && addExpense(el.value)) el.value = "";
+    if (e.key === "Enter" && el.value.trim() && await addExpense(el.value)) el.value = "";
   };
   return (
     <div className="page">
@@ -76,7 +77,7 @@ export function MoneyView() {
                 <div className="t">
                   {t.name}
                   <small>
-                    {t.cat} · {txDay(t.day)}
+                    {t.cat} · {today ? expenseDayLabel(t.occurredOn, today) : ""}
                   </small>
                 </div>
                 <span className="amt">−{usd(t.amt)}</span>
@@ -87,7 +88,7 @@ export function MoneyView() {
         <div className="col">
           <div className="card">
             <h3>Bills</h3>
-            {[...s.money.bills]
+            {[...money.bills]
               .sort((x, y) => Number(x.paid) - Number(y.paid) || x.due - y.due)
               .map((x) => (
                 <BillRow key={x.id} b={x} />
@@ -95,10 +96,10 @@ export function MoneyView() {
           </div>
           <div className="card">
             <h3>Subscriptions</h3>
-            {[...s.money.subs]
+            {[...money.subs]
               .sort((x, y) => x.renew - y.renew)
               .map((x) => (
-                <div className="brow" key={x.name}>
+                <div className="brow" key={x.id}>
                   <div className="t">
                     {x.name}
                     <small>

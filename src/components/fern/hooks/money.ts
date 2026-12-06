@@ -1,0 +1,45 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { fetchMoney, markBillPaid, recordExpense } from "@/app/actions/money";
+import { qk } from "@/components/query-keys";
+import { parseExpenseInput } from "@/lib/fern/money-input";
+import { moneyForView } from "@/lib/fern/money-ui";
+import { usd } from "@/lib/fern/utils";
+import { useFern } from "../store";
+import { useAccountDay } from "./account";
+
+const empty = { budget: 0, spent: 0, subscriptionTotal: 0, cats: [], tx: [], bills: [], subs: [] };
+
+export function useMoney() {
+  const { userId, today } = useAccountDay();
+  const { toast } = useFern();
+  const month = today?.slice(0, 7) ?? "";
+  const client = useQueryClient();
+  const query = useQuery({ queryKey: [...qk.money(userId, month), today], queryFn: () => fetchMoney(month), enabled: !!userId && !!today });
+  const refresh = () => client.invalidateQueries({ queryKey: ["money", userId] });
+  const expense = useMutation({
+    mutationFn: recordExpense,
+    onSuccess: async (_, input) => { await refresh(); toast("Added " + usd(input.amountCents / 100) + " to " + input.category[0] + input.category.slice(1).toLowerCase()); },
+    onError: () => toast("Could not save the expense. Please try again."),
+  });
+  const payment = useMutation({
+    mutationFn: markBillPaid,
+    onSuccess: async (result) => {
+      await Promise.all([refresh(), client.invalidateQueries({ queryKey: qk.tasks(userId) })]);
+      toast(result.status === "paid" ? "Bill marked as paid" : "Bill already paid");
+    },
+    onError: () => toast("Could not pay the bill. Please try again."),
+  });
+  const money = query.data && today ? moneyForView(query.data, today) : empty;
+  return {
+    ...query, money, today,
+    addExpense: async (raw: string) => {
+      if (!today) return false;
+      const input = parseExpenseInput(raw, today);
+      if (!input) { toast('Add an amount, for example "coffee 4.50"'); return false; }
+      try { await expense.mutateAsync(input); return true; } catch { return false; }
+    },
+    pay: payment.mutate,
+  };
+}

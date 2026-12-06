@@ -15,7 +15,7 @@ import {
 import { saveWidgetOrder } from "@/app/actions/preferences";
 import { createInitialState, DEFAULT_ORDER } from "@/lib/fern/data";
 import type { EventDraft, FernState, ListName, Task, TabKey, ViewKey, WidgetKey } from "@/lib/fern/types";
-import { dueLabel, fmt, nextSlot, parse, parseExp, usd } from "@/lib/fern/utils";
+import { dueLabel, fmt, nextSlot, parse } from "@/lib/fern/utils";
 
 /** false during SSR/hydration, true afterwards. Gates anything that reads the clock. */
 export function useHydrated() {
@@ -126,9 +126,6 @@ interface Ctx {
   selectMail: (id: string) => void;
   mailAdd: (id: string) => void;
   archive: (id: string) => void;
-  // habits / money
-  addExpense: (raw: string) => boolean;
-  pay: (bid: string) => void;
   // calendar
   setWk: (d: number) => void;
   evDraft: (EventDraft & { isNew: boolean }) | null;
@@ -158,7 +155,7 @@ export function useFern() {
 export function FernProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const hydrated = useHydrated();
-  const [s, setS] = useState<FernState>(() => ({ ...createInitialState(), habits: [] }));
+  const [s, setS] = useState<FernState>(() => ({ ...createInitialState(), habits: [], money: { budget: 0, tx: [], bills: [], subs: [] } }));
   const uid = useRef(100);
   const nextId = () => ++uid.current;
 
@@ -292,41 +289,6 @@ export function FernProvider({ children }: { children: ReactNode }) {
     [toast],
   );
 
-  /* ----- habits / money ----- */
-  const addExpense = useCallback(
-    (raw: string) => {
-      if (!raw.trim()) return false;
-      const p = parseExp(raw);
-      if (!p) {
-        toast('Add an amount, for example "coffee 4.50"');
-        return false;
-      }
-      const id = ++uid.current;
-      setS((st) => ({ ...st, money: { ...st.money, tx: [{ id, ...p, day: 0 }, ...st.money.tx] } }));
-      toast("Added " + usd(p.amt) + " to " + p.cat);
-      return true;
-    },
-    [toast],
-  );
-  const pay = useCallback(
-    (bid: string) => {
-      const b = s.money.bills.find((x) => x.id === bid);
-      if (!b || b.paid) return;
-      const id = ++uid.current;
-      setS((p) => ({
-        ...p,
-        money: {
-          ...p.money,
-          bills: p.money.bills.map((x) => (x.id === bid ? { ...x, paid: true } : x)),
-          tx: [{ id, name: b.name + " bill", cat: b.cat, amt: b.amt, day: 0 }, ...p.money.tx],
-        },
-        tasks: p.tasks.map((x) => (x.id === b.task ? { ...x, done: true } : x)),
-      }));
-      toast("Marked " + b.name + " as paid");
-    },
-    [s.money.bills, toast],
-  );
-
   /* ----- calendar ----- */
   const setWk = useCallback((d: number) => setS((p) => ({ ...p, wk: d === 0 ? 0 : p.wk + d })), []);
   const [evDraft, setEvDraft] = useState<(EventDraft & { isNew: boolean }) | null>(null);
@@ -404,11 +366,11 @@ export function FernProvider({ children }: { children: ReactNode }) {
     () => ({
       s, hydrated, toast, toastMsg, toastShow, sideOpen, setSideOpen, goView, goList, setTab,
       addTask, addFromInput, toggleTask, delTask, blockTask, snooze, selectMail, mailAdd, archive,
-      addExpense, pay, setWk, evDraft, openEvent, closeEvent, saveEvent, deleteEvent,
+      setWk, evDraft, openEvent, closeEvent, saveEvent, deleteEvent,
       newEvent, reorder, setOrder, palOpen, openPal, closePal, palRun,
     }),
     [s, hydrated, toast, toastMsg, toastShow, sideOpen, goView, goList, setTab, addTask, addFromInput, toggleTask,
-      delTask, blockTask, snooze, selectMail, mailAdd, archive, addExpense, pay, setWk, evDraft,
+      delTask, blockTask, snooze, selectMail, mailAdd, archive, setWk, evDraft,
       openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, palOpen, openPal, closePal, palRun],
   );
 

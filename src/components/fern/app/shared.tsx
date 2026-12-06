@@ -5,6 +5,7 @@ import { LISTS } from "@/lib/fern/data";
 import { dueLabel, fmt, usd } from "@/lib/fern/utils";
 import { Icon } from "../icon";
 import { useFern } from "../store";
+import { useMoney } from "../hooks/money";
 
 export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
   const { toggleTask, blockTask, delTask } = useFern();
@@ -52,7 +53,7 @@ export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
 }
 
 export function BillRow({ b }: { b: Bill }) {
-  const { pay } = useFern();
+  const { pay } = useMoney();
   return (
     <div className={"brow" + (b.paid ? " paid" : "")}>
       <div className="t">

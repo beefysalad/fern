@@ -7,16 +7,18 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { signOutAndClear } from "../../query-keys";
 import { LISTS, NAVMETA } from "@/lib/fern/data";
 import type { ViewKey } from "@/lib/fern/types";
-import { billsDue, habitDone, openTasks, todayEv } from "@/lib/fern/utils";
+import { habitDone, openTasks, todayEv } from "@/lib/fern/utils";
 import { Icon, type IconName } from "../icon";
 import { ThemeToggle } from "../theme";
 import { useFern, useHydrated } from "../store";
 import { useHabits } from "../hooks/habits";
+import { useMoney } from "../hooks/money";
 
 function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
   const { s, sideOpen, setSideOpen, goView, goList, openPal, toast } = useFern();
   const open = openTasks(s);
   const { habits } = useHabits();
+  const { money } = useMoney();
   const queryClient = useQueryClient();
   const nav: [ViewKey, string, IconName, string | number][] = [
     ["today", "Today", "sun", open.filter((t) => t.due != null && t.due <= 0).length],
@@ -24,7 +26,7 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
     ["tasks", "All tasks", "tasks", open.length],
     ["calendar", "Calendar", "cal", todayEv(s).length],
     ["habits", "Habits", "flame", habits.filter(habitDone).length + "/" + habits.length],
-    ["money", "Money", "money", billsDue(s).length],
+    ["money", "Money", "money", money.bills.filter((b) => !b.paid).length],
   ];
   return (
     <aside className={"side" + (sideOpen ? " open" : "")} id="side">

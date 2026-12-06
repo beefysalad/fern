@@ -3,11 +3,12 @@
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { CAT } from "@/lib/fern/data";
 import type { WidgetKey } from "@/lib/fern/types";
-import { billsDue, byCat, DAYS, dueLabel, evCls, fmt, greeting, nowMin, spent, todayEv, usd } from "@/lib/fern/utils";
+import { DAYS, dueLabel, evCls, fmt, greeting, nowMin, todayEv, usd } from "@/lib/fern/utils";
 import { Icon, type IconName } from "../icon";
 import { useFern } from "../store";
 import { BillRow, TaskRow } from "./shared";
 import { useHabits } from "../hooks/habits";
+import { useMoney } from "../hooks/money";
 import { addDays, toDbDate } from "@/lib/fern/dates";
 
 function Widget({
@@ -235,11 +236,12 @@ function WHabits({ dnd }: { dnd: Dnd }) {
 }
 
 function WMoney({ dnd }: { dnd: Dnd }) {
-  const { s, goView } = useFern();
-  const sp = spent(s), b = s.money.budget, den = Math.max(sp, b);
-  const bills = billsDue(s).slice(0, 3);
-  const subs = [...s.money.subs].sort((x, y) => x.renew - y.renew).slice(0, 3);
-  const cats = byCat(s);
+  const { goView } = useFern();
+  const { money } = useMoney();
+  const sp = money.spent, b = money.budget, den = Math.max(sp, b, 1);
+  const bills = money.bills.filter((b) => !b.paid).slice(0, 3);
+  const subs = [...money.subs].sort((x, y) => x.renew - y.renew).slice(0, 3);
+  const cats = money.cats;
   return (
     <Widget
       id="money" title="Money" icon="money" span={12} dnd={dnd}
@@ -272,7 +274,7 @@ function WMoney({ dnd }: { dnd: Dnd }) {
         <div>
           <h4>Subscriptions renewing</h4>
           {subs.map((x) => (
-            <div className="brow" key={x.name}>
+            <div className="brow" key={x.id}>
               <div className="t">
                 {x.name}
                 <small>{dueLabel(x.renew)}</small>
