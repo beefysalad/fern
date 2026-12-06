@@ -58,11 +58,13 @@ export function CalendarView() {
             <div className="cal-ad">
               <div>due</div>
               {days.map((o) => {
-                const ts = s.tasks.filter((t) => t.due === o && t.time == null && !t.done);
+                // Untimed tasks, plus reminders outside the visible hours (before 7 AM or after 9 PM).
+                const ts = s.tasks.filter((t) => t.due === o && !t.done && (t.time == null || t.time < H0 * 60 || t.time >= H1 * 60));
                 return (
                   <div key={o}>
                     {ts.slice(0, 2).map((t) => (
                       <span className="adchip" key={t.id} title={t.title}>
+                        {t.time != null ? fmt(t.time) + " " : ""}
                         {t.title}
                       </span>
                     ))}
