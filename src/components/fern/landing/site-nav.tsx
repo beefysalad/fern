@@ -1,14 +1,11 @@
 import Link from "next/link";
-import { Icon } from "../icon";
+import { FernLogo } from "../logo";
 import { ThemeToggle } from "../theme";
 
 export function LogoLink() {
   return (
     <Link className="logo" href="/">
-      <span className="logo-mark">
-        <Icon n="check" style={{ strokeWidth: 2.6 }} />
-      </span>
-      Fern
+      <FernLogo />
     </Link>
   );
 }
