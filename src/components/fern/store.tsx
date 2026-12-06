@@ -12,6 +12,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { saveWidgetOrder } from "@/app/actions/preferences";
 import { createInitialState, DEFAULT_ORDER } from "@/lib/fern/data";
 import type { EventDraft, FernState, ListName, Task, TabKey, ViewKey, WidgetKey } from "@/lib/fern/types";
 import { dueLabel, fmt, nextSlot, parse, parseExp, streak, usd } from "@/lib/fern/utils";
@@ -140,6 +141,8 @@ interface Ctx {
   newEvent: () => void;
   // widgets
   reorder: (from: WidgetKey, to: WidgetKey) => void;
+  /** Applies a widget order that came from the server, without saving it back. */
+  setOrder: (order: WidgetKey[]) => void;
   // palette
   palOpen: boolean;
   openPal: () => void;
@@ -161,16 +164,18 @@ export function FernProvider({ children }: { children: ReactNode }) {
   const uid = useRef(100);
   const nextId = () => ++uid.current;
 
-  /* restore widget order */
-  useEffect(() => {
-    try {
-      const o = JSON.parse(localStorage.getItem("db-order") || "null");
-      if (Array.isArray(o) && o.length === 6 && o.every((k: WidgetKey) => DEFAULT_ORDER.includes(k))) {
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time restore from localStorage after mount
-        setS((p) => ({ ...p, order: o }));
-      }
-    } catch {}
+  /* widget order is saved to the account; this ref holds the last order the server knows about */
+  const savedOrder = useRef(JSON.stringify(DEFAULT_ORDER));
+  const setOrder = useCallback((order: WidgetKey[]) => {
+    savedOrder.current = JSON.stringify(order);
+    setS((p) => ({ ...p, order }));
   }, []);
+  useEffect(() => {
+    const now = JSON.stringify(s.order);
+    if (now === savedOrder.current) return;
+    savedOrder.current = now;
+    void saveWidgetOrder(s.order).catch(() => {});
+  }, [s.order]);
 
   /* toast */
   const [toastMsg, setToastMsg] = useState("");
@@ -380,9 +385,6 @@ export function FernProvider({ children }: { children: ReactNode }) {
     setS((p) => {
       const o = p.order.filter((k) => k !== from);
       o.splice(o.indexOf(to), 0, from);
-      try {
-        localStorage.setItem("db-order", JSON.stringify(o));
-      } catch {}
       return { ...p, order: o };
     });
   }, []);
@@ -424,11 +426,11 @@ export function FernProvider({ children }: { children: ReactNode }) {
       s, hydrated, toast, toastMsg, toastShow, sideOpen, setSideOpen, goView, goList, setTab,
       addTask, addFromInput, toggleTask, delTask, blockTask, snooze, selectMail, mailAdd, archive,
       habit, addHabit, addExpense, pay, setWk, evDraft, openEvent, closeEvent, saveEvent, deleteEvent,
-      newEvent, reorder, palOpen, openPal, closePal, palRun,
+      newEvent, reorder, setOrder, palOpen, openPal, closePal, palRun,
     }),
     [s, hydrated, toast, toastMsg, toastShow, sideOpen, goView, goList, setTab, addTask, addFromInput, toggleTask,
       delTask, blockTask, snooze, selectMail, mailAdd, archive, habit, addHabit, addExpense, pay, setWk, evDraft,
-      openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, palOpen, openPal, closePal, palRun],
+      openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, palOpen, openPal, closePal, palRun],
   );
 
   return <FernCtx.Provider value={value}>{children}</FernCtx.Provider>;

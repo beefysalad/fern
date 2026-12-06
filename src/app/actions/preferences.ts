@@ -1,7 +1,7 @@
 "use server";
 
 import { z } from "zod";
-import { syncTimeZoneIfDefault } from "@/server/preferences";
+import { savePreferences, syncTimeZoneIfDefault } from "@/server/preferences";
 import { requireUser } from "@/server/session";
 
 const zoneSchema = z.string().min(1).max(64);
@@ -11,4 +11,17 @@ export async function syncTimeZone(browserTimeZone: string): Promise<void> {
   const parsed = zoneSchema.safeParse(browserTimeZone);
   if (!parsed.success) return;
   await syncTimeZoneIfDefault(user.id, parsed.data);
+}
+
+const themeSchema = z.enum(["SYSTEM", "LIGHT", "DARK"]);
+const orderSchema = z.array(z.string().max(20)).length(6);
+
+export async function saveTheme(theme: string): Promise<void> {
+  const user = await requireUser();
+  await savePreferences(user.id, { theme: themeSchema.parse(theme) });
+}
+
+export async function saveWidgetOrder(order: string[]): Promise<void> {
+  const user = await requireUser();
+  await savePreferences(user.id, { widgetOrder: orderSchema.parse(order) });
 }
