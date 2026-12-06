@@ -1,8 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, type ReactNode } from "react";
+import { authClient } from "@/lib/auth-client";
+import { signOutAndClear } from "../../query-keys";
 import { LISTS, NAVMETA } from "@/lib/fern/data";
 import type { ViewKey } from "@/lib/fern/types";
 import { billsDue, habitDone, openTasks, todayEv } from "@/lib/fern/utils";
@@ -13,6 +16,10 @@ import { useFern, useHydrated } from "../store";
 function Sidebar({ view }: { view: string }) {
   const { s, sideOpen, setSideOpen, goView, goList, openPal } = useFern();
   const open = openTasks(s);
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const { data: session } = authClient.useSession();
+  const userName = session?.user.name ?? "Personal";
   const nav: [ViewKey, string, IconName, string | number][] = [
     ["today", "Today", "sun", open.filter((t) => t.due != null && t.due <= 0).length],
     ["inbox", "Inbox", "inbox", s.emails.filter((m) => m.unread).length],
@@ -24,7 +31,8 @@ function Sidebar({ view }: { view: string }) {
   return (
     <aside className={"side" + (sideOpen ? " open" : "")} id="side">
       <div className="ws">
-        <span className="av">D</span>Personal<small>Free</small>
+        <span className="av">{userName.charAt(0).toUpperCase()}</span>
+        {userName}
       </div>
       <button
         className="sbtn"
@@ -65,6 +73,18 @@ function Sidebar({ view }: { view: string }) {
         <Icon n="back" />
         Back to site
       </Link>
+      <button
+        className="sbtn"
+        onClick={() => {
+          void signOutAndClear(queryClient).finally(() => {
+            router.push("/");
+            router.refresh();
+          });
+        }}
+      >
+        <Icon n="arrow" />
+        Sign out
+      </button>
     </aside>
   );
 }

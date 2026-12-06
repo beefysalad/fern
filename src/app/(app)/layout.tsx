@@ -1,11 +1,17 @@
 import { Suspense, type ReactNode } from "react";
 import { AppShell } from "@/components/fern/app/shell";
+import { TimeZoneSync } from "@/components/fern/time-zone-sync";
 import { requireUser } from "@/server/session";
 
 // Request-time session access has to sit below a Suspense boundary (cacheComponents).
 async function AuthGate({ children }: { children: ReactNode }) {
   await requireUser();
-  return <AppShell>{children}</AppShell>;
+  return (
+    <AppShell>
+      <TimeZoneSync />
+      {children}
+    </AppShell>
+  );
 }
 
 export default function AppLayout({ children }: { children: ReactNode }) {

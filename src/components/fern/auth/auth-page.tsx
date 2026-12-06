@@ -1,8 +1,10 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
+import { authClient } from "@/lib/auth-client";
 import { LogoLink } from "../landing/site-nav";
 import { ThemeToggle } from "../theme";
 
@@ -37,31 +39,100 @@ function FieldError({ msg }: { msg?: string }) {
   );
 }
 
+const EXISTS = "An account with this email already exists. Sign in with your password instead.";
+
+function oauthErrorMessage(code: string): string {
+  if (code === "account_not_linked" || code === "unable_to_link_account") return EXISTS;
+  return "Google sign-in didn't work. Try again, or use your email and password.";
+}
+
+function formError(code: string | undefined, signingUp: boolean): { email?: string; pw?: string; form?: string } {
+  switch (code) {
+    case "USER_ALREADY_EXISTS":
+    case "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL":
+      return { email: "An account with this email already exists. Sign in instead." };
+    case "PASSWORD_TOO_SHORT":
+      return { pw: "Use at least 8 characters." };
+    case "INVALID_EMAIL_OR_PASSWORD":
+    case "INVALID_PASSWORD":
+      return { pw: "Incorrect email or password." };
+    case "INVALID_EMAIL":
+      return { email: "Enter a valid email address." };
+    default:
+      return { form: signingUp ? "Could not create your account. Try again." : "Could not sign you in. Try again." };
+  }
+}
+
 export function AuthPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [mode, setMode] = useState<"in" | "up">("in");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [pw, setPw] = useState("");
   const [show, setShow] = useState(false);
-  const [errs, setErrs] = useState<{ name?: string; email?: string; pw?: string }>({});
+  const [errs, setErrs] = useState<{ name?: string; email?: string; pw?: string; form?: string }>({});
   const [busy, setBusy] = useState<null | "form" | "google">(null);
   const up = mode === "up";
 
-  // Prototype only: no backend is wired yet, so "signing in" just opens the demo app.
-  const finish = (kind: "form" | "google") => {
-    setBusy(kind);
-    setTimeout(() => router.push("/today"), 900);
+  // Google redirects back here with ?error=... when it could not sign the person in.
+  // Read through a store so server and client agree on first render.
+  const search = useSyncExternalStore(
+    () => () => {},
+    () => window.location.search,
+    () => "",
+  );
+  const [oauthSeen, setOauthSeen] = useState(false);
+  const oauthCode = new URLSearchParams(search).get("error");
+  const formMsg = errs.form ?? (oauthCode && !oauthSeen ? oauthErrorMessage(oauthCode) : undefined);
+
+  const done = () => {
+    queryClient.clear(); // nothing cached before this sign-in may be shown to this account
+    router.push("/today");
+    router.refresh();
   };
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
+    setOauthSeen(true);
     const n: typeof errs = {};
     if (up && !name.trim()) n.name = "Tell us what to call you.";
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) n.email = "Enter a valid email address.";
     if (pw.length < 8) n.pw = "Use at least 8 characters.";
     setErrs(n);
-    if (!Object.keys(n).length) finish("form");
+    if (Object.keys(n).length) return;
+
+    setBusy("form");
+    try {
+      const res = up
+        ? await authClient.signUp.email({ name: name.trim(), email: email.trim(), password: pw })
+        : await authClient.signIn.email({ email: email.trim(), password: pw });
+      if (res.error) {
+        setErrs(formError(res.error.code, up));
+        setBusy(null);
+        return;
+      }
+      done();
+    } catch {
+      setErrs({ form: "Could not reach the server. Check your connection and try again." });
+      setBusy(null);
+    }
+  };
+
+  const google = async () => {
+    setOauthSeen(true);
+    setErrs({});
+    setBusy("google");
+    try {
+      const res = await authClient.signIn.social({ provider: "google", callbackURL: "/today", errorCallbackURL: "/auth" });
+      if (res.error) {
+        setErrs({ form: "Google sign-in isn't set up yet. Use your email and password instead." });
+        setBusy(null);
+      }
+    } catch {
+      setErrs({ form: "Could not reach Google. Try again, or use your email and password." });
+      setBusy(null);
+    }
   };
 
   const item = (i: number) => ({
@@ -104,7 +175,7 @@ export function AuthPage() {
         </AnimatePresence>
 
         <motion.div {...item(0)}>
-          <button type="button" className="btn btn-g" disabled={busy !== null} onClick={() => finish("google")}>
+          <button type="button" className="btn btn-g" disabled={busy !== null} onClick={google}>
             {busy === "google" ? <span className="spin" /> : <GoogleLogo />}
             Continue with Google
           </button>
@@ -158,6 +229,7 @@ export function AuthPage() {
             <FieldError msg={errs.pw} />
           </label>
 
+          <FieldError msg={formMsg} />
           <button className="btn btn-p auth-go" disabled={busy !== null}>
             {busy === "form" ? <span className="spin" /> : up ? "Create account" : "Sign in"}
           </button>
@@ -169,6 +241,7 @@ export function AuthPage() {
             type="button"
             onClick={() => {
               setMode(up ? "in" : "up");
+              setOauthSeen(true);
               setErrs({});
             }}
           >
@@ -177,9 +250,6 @@ export function AuthPage() {
         </motion.div>
       </motion.div>
 
-      <motion.p className="auth-note" {...item(4)}>
-        Prototype: sign-in isn&apos;t connected to a backend yet, so any valid details open the demo.
-      </motion.p>
     </main>
   );
 }
