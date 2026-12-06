@@ -61,7 +61,7 @@ export function parse(raw: string): { title: string; due: number | null; time: n
 }
 
 export function parseExp(raw: string): { name: string; amt: number; cat: Category } | null {
-  const m = raw.match(/\$?(\d+(?:\.\d{1,2})?)\s*$/) || raw.match(/\$?(\d+(?:\.\d{1,2})?)/);
+  const m = raw.match(/[$₱]?(\d+(?:\.\d{1,2})?)\s*$/) || raw.match(/[$₱]?(\d+(?:\.\d{1,2})?)/);
   if (!m) return null;
   const amt = parseFloat(m[1]);
   let name = raw.replace(m[0], " ").replace(/\s{2,}/g, " ").trim() || "Expense";
@@ -82,7 +82,7 @@ export function parseExp(raw: string): { name: string; amt: number; cat: Categor
 }
 
 export const usd = (n: number, c = true) =>
-  "$" + n.toLocaleString("en-US", { minimumFractionDigits: c ? 2 : 0, maximumFractionDigits: c ? 2 : 0 });
+  "₱" + n.toLocaleString("en-PH", { minimumFractionDigits: c ? 2 : 0, maximumFractionDigits: c ? 2 : 0 });
 
 export const evCls = (k: string) => (k === "focus" ? "g" : k === "personal" ? "w" : "");
 

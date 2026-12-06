@@ -14,7 +14,7 @@ export type ExpenseInput = z.infer<typeof expenseSchema>;
 
 /** Parse the prototype's quick expense syntax without persisting floating-point money. */
 export function parseExpenseInput(raw: string, today: string): ExpenseInput | null {
-  const match = raw.trim().match(/(?:^|\s)\$?(\d+(?:\.\d{1,2})?)$/);
+  const match = raw.trim().match(/(?:^|\s)[$₱]?(\d+(?:\.\d{1,2})?)$/);
   if (!match) return null;
   const [whole, fractional = ""] = match[1].split(".");
   const amountCents = Number(whole) * 100 + Number(fractional.padEnd(2, "0"));
