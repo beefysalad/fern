@@ -6,12 +6,15 @@ import { NextResponse, type NextRequest } from "next/server";
  * Real authorization happens in requireUser() wherever data is read or written.
  *
  * - App pages without a session cookie go to /auth.
- * - The landing page with a session cookie goes straight to /today, so signed-in people never see it.
+ * - The public marketing pages (/ and /about) with a session cookie go straight to /today,
+ *   so signed-in people never see them.
  */
+const PUBLIC_ONLY = new Set(["/", "/about"]);
+
 export function proxy(request: NextRequest) {
   const hasSession = Boolean(getSessionCookie(request));
 
-  if (request.nextUrl.pathname === "/") {
+  if (PUBLIC_ONLY.has(request.nextUrl.pathname)) {
     return hasSession ? NextResponse.redirect(new URL("/today", request.url)) : NextResponse.next();
   }
 
@@ -19,5 +22,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/", "/today/:path*", "/inbox/:path*", "/tasks/:path*", "/calendar/:path*", "/habits/:path*", "/money/:path*"],
+  matcher: ["/", "/about", "/today/:path*", "/inbox/:path*", "/tasks/:path*", "/calendar/:path*", "/habits/:path*", "/money/:path*"],
 };
