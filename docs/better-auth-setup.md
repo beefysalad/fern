@@ -83,11 +83,9 @@ Tell me anything that looks wrong.
    Rules: the origin is the bare address, with no path and no trailing slash. The redirect URI is the full path, and it has to match character for character. Google does not accept wildcards, so each preview URL would need its own entry. Keep the `http://localhost:3000` entries too so local sign-in keeps working. Changes can take a few minutes to apply.
 
    The redirect URI is the one Google actually checks when someone signs in. If you get `redirect_uri_mismatch`, that field is the one to fix.
-4. Run the migrations against the Neon database once. Put the Neon direct string in `DIRECT_URL` in your local `.env` for this command, then switch it back:
+4. Migrations run by themselves. Vercel uses the `vercel-build` script in `package.json`, which runs `prisma migrate deploy` (using `DIRECT_URL`) before `next build` on **production** deployments only. A failed migration fails the build, so the old version keeps serving. Preview deployments skip it, so they never touch your production database.
 
-   ```bash
-   npx prisma migrate deploy
-   ```
+   To apply migrations by hand instead (for example the first time, before deploying), put the Neon direct string in `DIRECT_URL` in your local `.env`, run `npx prisma migrate deploy`, then switch it back.
 
 Preview deployments have different URLs. Either give previews their own `BETTER_AUTH_URL` and Google redirect URI, or use email and password there.
 
