@@ -11,17 +11,19 @@ import { billsDue, habitDone, openTasks, todayEv } from "@/lib/fern/utils";
 import { Icon, type IconName } from "../icon";
 import { ThemeToggle } from "../theme";
 import { useFern, useHydrated } from "../store";
+import { useHabits } from "../hooks/habits";
 
 function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
   const { s, sideOpen, setSideOpen, goView, goList, openPal, toast } = useFern();
   const open = openTasks(s);
+  const { habits } = useHabits();
   const queryClient = useQueryClient();
   const nav: [ViewKey, string, IconName, string | number][] = [
     ["today", "Today", "sun", open.filter((t) => t.due != null && t.due <= 0).length],
     ["inbox", "Inbox", "inbox", s.emails.filter((m) => m.unread).length],
     ["tasks", "All tasks", "tasks", open.length],
     ["calendar", "Calendar", "cal", todayEv(s).length],
-    ["habits", "Habits", "flame", s.habits.filter(habitDone).length + "/" + s.habits.length],
+    ["habits", "Habits", "flame", habits.filter(habitDone).length + "/" + habits.length],
     ["money", "Money", "money", billsDue(s).length],
   ];
   return (

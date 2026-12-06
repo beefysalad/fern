@@ -15,7 +15,7 @@ import {
 import { saveWidgetOrder } from "@/app/actions/preferences";
 import { createInitialState, DEFAULT_ORDER } from "@/lib/fern/data";
 import type { EventDraft, FernState, ListName, Task, TabKey, ViewKey, WidgetKey } from "@/lib/fern/types";
-import { dueLabel, fmt, nextSlot, parse, parseExp, streak, usd } from "@/lib/fern/utils";
+import { dueLabel, fmt, nextSlot, parse, parseExp, usd } from "@/lib/fern/utils";
 
 /** false during SSR/hydration, true afterwards. Gates anything that reads the clock. */
 export function useHydrated() {
@@ -127,8 +127,6 @@ interface Ctx {
   mailAdd: (id: string) => void;
   archive: (id: string) => void;
   // habits / money
-  habit: (h: number, i: number) => void;
-  addHabit: (name: string) => boolean;
   addExpense: (raw: string) => boolean;
   pay: (bid: string) => void;
   // calendar
@@ -160,7 +158,7 @@ export function useFern() {
 export function FernProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const hydrated = useHydrated();
-  const [s, setS] = useState<FernState>(createInitialState);
+  const [s, setS] = useState<FernState>(() => ({ ...createInitialState(), habits: [] }));
   const uid = useRef(100);
   const nextId = () => ++uid.current;
 
@@ -295,25 +293,6 @@ export function FernProvider({ children }: { children: ReactNode }) {
   );
 
   /* ----- habits / money ----- */
-  const habit = useCallback(
-    (h: number, i: number) => {
-      const cur = s.habits[h];
-      const turningOn = !cur.d[i];
-      const nd = cur.d.map((v, k) => (k === i ? (v ? 0 : 1) : v));
-      setS((p) => ({ ...p, habits: p.habits.map((x, k) => (k === h ? { ...x, d: nd } : x)) }));
-      if (i === nd.length - 1 && turningOn) toast(streak(nd) + " day streak. Nice.");
-    },
-    [s.habits, toast],
-  );
-  const addHabit = useCallback(
-    (name: string) => {
-      if (!name.trim()) return false;
-      setS((p) => ({ ...p, habits: [...p.habits, { n: name.trim(), d: Array(84).fill(0) }] }));
-      toast("Habit added");
-      return true;
-    },
-    [toast],
-  );
   const addExpense = useCallback(
     (raw: string) => {
       if (!raw.trim()) return false;
@@ -425,11 +404,11 @@ export function FernProvider({ children }: { children: ReactNode }) {
     () => ({
       s, hydrated, toast, toastMsg, toastShow, sideOpen, setSideOpen, goView, goList, setTab,
       addTask, addFromInput, toggleTask, delTask, blockTask, snooze, selectMail, mailAdd, archive,
-      habit, addHabit, addExpense, pay, setWk, evDraft, openEvent, closeEvent, saveEvent, deleteEvent,
+      addExpense, pay, setWk, evDraft, openEvent, closeEvent, saveEvent, deleteEvent,
       newEvent, reorder, setOrder, palOpen, openPal, closePal, palRun,
     }),
     [s, hydrated, toast, toastMsg, toastShow, sideOpen, goView, goList, setTab, addTask, addFromInput, toggleTask,
-      delTask, blockTask, snooze, selectMail, mailAdd, archive, habit, addHabit, addExpense, pay, setWk, evDraft,
+      delTask, blockTask, snooze, selectMail, mailAdd, archive, addExpense, pay, setWk, evDraft,
       openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, palOpen, openPal, closePal, palRun],
   );
 

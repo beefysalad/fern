@@ -3,10 +3,12 @@
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { CAT } from "@/lib/fern/data";
 import type { WidgetKey } from "@/lib/fern/types";
-import { billsDue, byCat, dateOf, DAYS, dueLabel, evCls, fmt, greeting, nowMin, spent, streak, todayEv, usd } from "@/lib/fern/utils";
+import { billsDue, byCat, DAYS, dueLabel, evCls, fmt, greeting, nowMin, spent, todayEv, usd } from "@/lib/fern/utils";
 import { Icon, type IconName } from "../icon";
 import { useFern } from "../store";
 import { BillRow, TaskRow } from "./shared";
+import { useHabits } from "../hooks/habits";
+import { addDays, toDbDate } from "@/lib/fern/dates";
 
 function Widget({
   id, title, icon, extra, span, children, dnd,
@@ -202,8 +204,8 @@ function WRem({ dnd }: { dnd: Dnd }) {
 }
 
 function WHabits({ dnd }: { dnd: Dnd }) {
-  const { s, habit } = useFern();
-  const lab = [...Array(7)].map((_, i) => DAYS[dateOf(i - 6).getDay()][0]);
+  const { habits, today, habit } = useHabits();
+  const lab = [...Array(7)].map((_, i) => today ? DAYS[toDbDate(addDays(today, i - 6)).getUTCDay()][0] : "");
   return (
     <Widget id="habits" title="Habits" icon="flame" extra="This week" span={4} dnd={dnd}>
       <div className="hab">
@@ -213,17 +215,17 @@ function WHabits({ dnd }: { dnd: Dnd }) {
             {l}
           </span>
         ))}
-        {s.habits.map((h, hi) => [
+        {habits.map((h, hi) => [
           <span className="nm" key={"n" + hi}>
             {h.n}
-            <small>{streak(h.d)} day streak</small>
+            <small>{h.streak} day streak</small>
           </span>,
           ...h.d.slice(-7).map((v, di) => (
             <button
               key={`${hi}-${di}`}
               className={"hc" + (v ? " on" : "")}
               aria-label={`${h.n} ${v ? "done" : "not done"}`}
-              onClick={() => habit(hi, h.d.length - 7 + di)}
+              onClick={() => today && habit(h.id, addDays(today, di - 6))}
             />
           )),
         ])}
