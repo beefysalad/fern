@@ -14,6 +14,7 @@ export function toClientTasks(tasks: ServerTask[], today: string): Task[] {
     due: t.dueDate ? diffDays(t.dueDate, today) : null,
     time: t.dueTime,
     done: t.done,
+    status: t.status,
     list: asListName(t.listName),
   }));
 }

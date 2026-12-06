@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { listIdsByName, toClientTasks } from "./task-view";
 import type { ServerTask } from "./tasks";
 
-const base: ServerTask = { id: "t1", description: null, title: "x", listId: null, listName: null, dueDate: null, dueTime: null, done: false };
+const base: ServerTask = { id: "t1", description: null, title: "x", listId: null, listName: null, dueDate: null, dueTime: null, done: false, status: "NOT_STARTED" };
 
 describe("toClientTasks", () => {
   it("groups by whole days from the user's today: overdue, today, upcoming, none", () => {

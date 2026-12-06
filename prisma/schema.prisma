@@ -22,6 +22,12 @@ enum Category {
   OTHER
 }
 
+enum TaskStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  DONE
+}
+
 enum SubscriptionInterval {
   MONTHLY
   YEARLY
@@ -120,23 +126,25 @@ model List {
 }
 
 model Task {
-  id        String    @id @default(uuid())
-  userId    String
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id          String     @id @default(uuid())
+  userId      String
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   title       String
   description String?
-  listId    String?
-  list      List?     @relation(fields: [listId], references: [id], onDelete: SetNull)
-  dueDate   DateTime? @db.Date
-  dueTime   Int?
-  doneAt    DateTime? @db.Timestamptz(3)
-  createdAt DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime  @updatedAt @db.Timestamptz(3)
-  events    Event[]
-  bills     Bill[]
+  listId      String?
+  list        List?      @relation(fields: [listId], references: [id], onDelete: SetNull)
+  dueDate     DateTime?  @db.Date
+  dueTime     Int?
+  status      TaskStatus @default(NOT_STARTED)
+  doneAt      DateTime?  @db.Timestamptz(3)
+  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime   @updatedAt @db.Timestamptz(3)
+  events      Event[]
+  bills       Bill[]
 
   @@index([userId, dueDate])
   @@index([userId, doneAt])
+  @@index([userId, status])
   @@index([listId])
 }
 

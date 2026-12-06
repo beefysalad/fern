@@ -1,6 +1,9 @@
 import { db } from "@/lib/db";
 import { fromDbDate, toDbDate } from "@/lib/fern/dates";
 
+export type TaskStatusValue = "NOT_STARTED" | "IN_PROGRESS" | "DONE";
+export const TASK_STATUSES: TaskStatusValue[] = ["NOT_STARTED", "IN_PROGRESS", "DONE"];
+
 export type ServerList = { id: string; name: string; color: string };
 export type ServerTask = {
   id: string;
@@ -11,8 +14,9 @@ export type ServerTask = {
   dueDate: string | null; // YYYY-MM-DD
   dueTime: number | null; // minutes after midnight
   done: boolean;
+  status: TaskStatusValue;
 };
-export type TaskInput = { title: string; description?: string; listId?: string; dueDate?: string; dueTime?: number };
+export type TaskInput = { title: string; description?: string; listId?: string; dueDate?: string; dueTime?: number; status?: TaskStatusValue };
 
 const MAX_TITLE = 200;
 const MAX_DESCRIPTION = 5000;
@@ -26,6 +30,7 @@ type Row = {
   dueDate: Date | null;
   dueTime: number | null;
   doneAt: Date | null;
+  status: TaskStatusValue;
 };
 
 const toServerTask = (r: Row): ServerTask => ({
@@ -37,6 +42,7 @@ const toServerTask = (r: Row): ServerTask => ({
   dueDate: r.dueDate ? fromDbDate(r.dueDate) : null,
   dueTime: r.dueTime,
   done: r.doneAt !== null,
+  status: r.status,
 });
 
 const include = { list: { select: { name: true } } } as const;
@@ -75,15 +81,31 @@ export async function createTask(userId: string, input: TaskInput): Promise<Serv
       listId: input.listId ?? null,
       dueDate: input.dueDate ? toDbDate(input.dueDate) : null,
       dueTime: input.dueTime ?? null,
+      ...statusData(input.status ?? "NOT_STARTED"),
     },
     include,
   });
   return toServerTask(row);
 }
 
+/** The two fields that must always agree: a task is Done exactly when it has a completion time. */
+export const statusData = (status: TaskStatusValue, now: Date = new Date()) => ({
+  status,
+  doneAt: status === "DONE" ? now : null,
+});
+
+export async function setTaskStatus(userId: string, taskId: string, status: TaskStatusValue): Promise<void> {
+  if (!TASK_STATUSES.includes(status)) throw new Error("Invalid status");
+  const data = status === "DONE" ? { status, doneAt: new Date() } : { status, doneAt: null };
+  // A task that is already Done keeps its original completion time.
+  const where = status === "DONE" ? { id: taskId, userId, NOT: { status: "DONE" as const } } : { id: taskId, userId };
+  const { count } = await db.task.updateMany({ where, data });
+  if (count !== 1 && !(await db.task.findFirst({ where: { id: taskId, userId }, select: { id: true } }))) throw new Error("Task not found");
+}
+
+/** Ticking the checkbox: Done, or back to Not started. */
 export async function setTaskDone(userId: string, taskId: string, done: boolean): Promise<void> {
-  const { count } = await db.task.updateMany({ where: { id: taskId, userId }, data: { doneAt: done ? new Date() : null } });
-  if (count !== 1) throw new Error("Task not found");
+  await setTaskStatus(userId, taskId, done ? "DONE" : "NOT_STARTED");
 }
 
 export async function updateTaskDue(
@@ -106,6 +128,7 @@ export type TaskEdit = {
   dueDate: string | null;
   dueTime: number | null;
   listId: string | null;
+  status?: TaskStatusValue;
 };
 
 /** Replaces a task's editable fields (title, description, due date and time, list). */
@@ -128,6 +151,7 @@ export async function updateTask(userId: string, taskId: string, edit: TaskEdit)
       dueTime: edit.dueDate ? edit.dueTime : null,
     },
   });
+  if (count === 1 && edit.status) await setTaskStatus(userId, taskId, edit.status);
   if (count !== 1) throw new Error("Task not found");
   return toServerTask(await db.task.findFirstOrThrow({ where: { id: taskId, userId }, include }));
 }

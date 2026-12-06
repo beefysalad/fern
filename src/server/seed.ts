@@ -106,6 +106,7 @@ export async function seedUser(client: PrismaClient, userId: string, now: Date =
         listId: listIds[list],
         dueDate: toDbDate(addDays(today, due)),
         dueTime: time,
+        status: (done ? "DONE" : "NOT_STARTED") as "DONE" | "NOT_STARTED",
         doneAt: done ? now : null,
       };
       await tx.task.upsert({ where: { id }, create: { id, userId, ...data }, update: data });

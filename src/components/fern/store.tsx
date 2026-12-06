@@ -14,10 +14,10 @@ import {
 } from "react";
 import { saveWidgetOrder } from "@/app/actions/preferences";
 import { blockTimeForTaskAction, deleteEventAction, saveEventAction } from "@/app/actions/events";
-import { createTaskAction, deleteTaskAction, setTaskDoneAction, updateTaskAction, updateTaskDueAction } from "@/app/actions/tasks";
+import { createTaskAction, deleteTaskAction, setTaskDoneAction, setTaskStatusAction, updateTaskAction, updateTaskDueAction } from "@/app/actions/tasks";
 import { createInitialState, DEFAULT_ORDER } from "@/lib/fern/data";
 import { addDays, diffDays, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
-import type { CalEvent, EventDraft, FernState, ListName, Task, TabKey, ViewKey, WidgetKey } from "@/lib/fern/types";
+import type { CalEvent, EventDraft, FernState, ListName, Task, TaskStatus, TabKey, ViewKey, WidgetKey } from "@/lib/fern/types";
 import { fmt, nextSlot } from "@/lib/fern/utils";
 
 /** false during SSR/hydration, true afterwards. Gates anything that reads the clock. */
@@ -121,8 +121,9 @@ interface Ctx {
   /** Opens the dialog filled in with an existing task, so it can be changed. */
   openTaskEdit: (id: string) => void;
   closeTaskDialog: () => void;
-  saveTaskDialog: (o: { title: string; description: string; date: string | null; time: number | null; list: ListName }) => void;
+  saveTaskDialog: (o: { title: string; description: string; date: string | null; time: number | null; list: ListName; status: TaskStatus }) => void;
   toggleTask: (id: string) => void;
+  setTaskStatus: (id: string, status: TaskStatus) => void;
   delTask: (id: string) => void;
   blockTask: (id: string) => void;
   snooze: (id: string) => void;
@@ -155,7 +156,7 @@ interface Ctx {
 
 /** What the client needs to turn a "due in N days" offset and a list name into server ids and dates. */
 /** What the task dialog starts with. With an id it edits that task; without one it makes a new task. */
-export type TaskDraft = { id?: string; title: string; description?: string; date?: string | null; time?: number | null; list?: ListName };
+export type TaskDraft = { id?: string; title: string; description?: string; date?: string | null; time?: number | null; list?: ListName; status?: TaskStatus };
 export type TaskContext = { today: string; timeZone: string; listIds: Partial<Record<ListName, string>> };
 
 const FernCtx = createContext<Ctx | null>(null);
@@ -236,7 +237,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
   const addTask = useCallback(
     (o: Partial<Task> & { title: string }) => {
       const tmp = "tmp-" + ++uid.current;
-      const task: Task = { done: false, time: null, due: null, list: "Personal", ...o, id: tmp };
+      const task: Task = { done: false, status: "NOT_STARTED", time: null, due: null, list: "Personal", ...o, id: tmp };
       setS((p) => ({ ...p, tasks: [task, ...p.tasks] }));
       const due = task.time != null && task.due == null ? 0 : task.due;
       void createTaskAction({
@@ -245,6 +246,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
         listId: taskCtx.current.listIds[task.list],
         dueDate: dueDateOf(due),
         dueTime: due == null ? undefined : (task.time ?? undefined),
+        status: task.status,
       })
         .then(async (saved) => {
           // Reconcile anything the person did to the task while it was still saving.
@@ -252,7 +254,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
           setS((p) => ({ ...p, tasks: p.tasks.map((x) => (x.id === tmp ? { ...x, id: saved.id } : x)) }));
           if (!now) await deleteTaskAction(saved.id);
           else {
-            if (now.done) await setTaskDoneAction(saved.id, true);
+            if (now.status !== task.status) await setTaskStatusAction(saved.id, now.status);
             if (now.time !== task.time) await updateTaskDueAction(saved.id, { dueDate: dueDateOf(now.due) ?? null, dueTime: now.time });
           }
         })
@@ -274,13 +276,13 @@ export function FernProvider({ children }: { children: ReactNode }) {
         return;
       }
       const { today } = taskCtx.current;
-      setTaskDraft({ id, title: t.title, description: t.description ?? "", date: t.due != null && today ? addDays(today, t.due) : null, time: t.time, list: t.list });
+      setTaskDraft({ id, title: t.title, description: t.description ?? "", date: t.due != null && today ? addDays(today, t.due) : null, time: t.time, list: t.list, status: t.status });
     },
     [toast],
   );
   const closeTaskDialog = useCallback(() => setTaskDraft(null), []);
   const saveTaskDialog = useCallback(
-    (o: { title: string; description: string; date: string | null; time: number | null; list: ListName }) => {
+    (o: { title: string; description: string; date: string | null; time: number | null; list: ListName; status: TaskStatus }) => {
       const title = o.title.trim();
       if (!title || !taskCtx.current.today) return;
       const due = o.date ? diffDays(o.date, taskCtx.current.today) : null;
@@ -289,13 +291,13 @@ export function FernProvider({ children }: { children: ReactNode }) {
       const editing = taskDraft?.id;
       setTaskDraft(null);
       if (!editing) {
-        addTask({ title, description, due, time, list: o.list });
+        addTask({ title, description, due, time, list: o.list, status: o.status, done: o.status === "DONE" });
         toast("Task added" + (time != null ? " with a reminder at " + fmt(time) : ""));
         return;
       }
       const before = sRef.current.tasks.find((x) => x.id === editing);
       if (!before) return;
-      patchTask(editing, { title, description, due, time, list: o.list });
+      patchTask(editing, { title, description, due, time, list: o.list, status: o.status, done: o.status === "DONE" });
       toast("Task updated");
       void updateTaskAction(editing, {
         title,
@@ -303,6 +305,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
         dueDate: o.date,
         dueTime: time,
         listId: taskCtx.current.listIds[o.list] ?? null,
+        status: o.status,
       }).catch(() => {
         patchTask(editing, before);
         toast("Could not update the task. Try again.");
@@ -314,15 +317,30 @@ export function FernProvider({ children }: { children: ReactNode }) {
     (id: string) => {
       const t = s.tasks.find((x) => x.id === id);
       if (!t) return;
-      patchTask(id, { done: !t.done });
+      const next: TaskStatus = t.done ? "NOT_STARTED" : "DONE";
+      patchTask(id, { done: !t.done, status: next });
       if (!t.done) toast("Task completed");
       if (id.startsWith("tmp-")) return; // reconciled when its save finishes
       void setTaskDoneAction(id, !t.done).catch(() => {
-        patchTask(id, { done: t.done });
+        patchTask(id, { done: t.done, status: t.status });
         toast("Could not update the task. Try again.");
       });
     },
     [s.tasks, patchTask, toast],
+  );
+  /** Moves a task to a board column. The checkbox follows: Done is checked, the others are not. */
+  const setTaskStatus = useCallback(
+    (id: string, status: TaskStatus) => {
+      const t = sRef.current.tasks.find((x) => x.id === id);
+      if (!t || t.status === status) return;
+      patchTask(id, { status, done: status === "DONE" });
+      if (id.startsWith("tmp-")) return; // reconciled when its save finishes
+      void setTaskStatusAction(id, status).catch(() => {
+        patchTask(id, { status: t.status, done: t.done });
+        toast("Could not move the task. Try again.");
+      });
+    },
+    [patchTask, toast],
   );
   const delTask = useCallback(
     (id: string) => {
@@ -505,11 +523,11 @@ export function FernProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Ctx>(
     () => ({
       s, hydrated, toast, toastMsg, toastShow, sideOpen, setSideOpen, goView, goList, setTab,
-      addTask, taskDraft, openTaskDialog, openTaskEdit, closeTaskDialog, saveTaskDialog, toggleTask, delTask, blockTask, snooze, selectMail, mailAdd, archive,
+      addTask, taskDraft, openTaskDialog, openTaskEdit, closeTaskDialog, saveTaskDialog, toggleTask, setTaskStatus, delTask, blockTask, snooze, selectMail, mailAdd, archive,
       setWk, evDraft, openEvent, closeEvent, saveEvent, deleteEvent,
       newEvent, reorder, setOrder, loadTasks, loadEvents, palOpen, openPal, closePal, palRun,
     }),
-    [s, hydrated, toast, toastMsg, toastShow, sideOpen, goView, goList, setTab, addTask, taskDraft, openTaskDialog, openTaskEdit, closeTaskDialog, saveTaskDialog, toggleTask,
+    [s, hydrated, toast, toastMsg, toastShow, sideOpen, goView, goList, setTab, addTask, taskDraft, openTaskDialog, openTaskEdit, closeTaskDialog, saveTaskDialog, toggleTask, setTaskStatus,
       delTask, blockTask, snooze, selectMail, mailAdd, archive, setWk, evDraft,
       openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, loadTasks, loadEvents, palOpen, openPal, closePal, palRun],
   );

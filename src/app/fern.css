@@ -734,3 +734,52 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
   .set-id .tg{display:none}
 }
 @media (prefers-reduced-motion:reduce){.set-theme{transition:none}.set-theme:hover:not(:disabled){transform:none}}
+
+/* Tasks: List | Board switch and the kanban board */
+.tk-right{display:flex;align-items:center;gap:8px;margin-left:auto}
+.seg{display:inline-flex;padding:2px;border-radius:7px;background:var(--bg-soft);border:1px solid var(--line)}
+.seg button{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:5px;font-size:13px;color:var(--text-3);transition:background .18s,color .18s}
+.seg button svg{width:14px;height:14px}
+.seg button:hover{color:var(--text)}
+.seg button.on{background:var(--bg);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start;animation:pg .35s cubic-bezier(.2,.7,.2,1) both}
+.bcol{background:var(--bg-soft);border:1px solid transparent;border-radius:12px;padding:8px;min-height:140px;transition:background .18s,border-color .18s,box-shadow .18s}
+.bcol.over{border-color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 3px var(--accent-soft)}
+.bcol-h{display:flex;align-items:center;gap:8px;height:28px;padding:0 6px;font-size:13px;font-weight:500;color:var(--text-2)}
+.bdot{width:8px;height:8px;border-radius:50%;background:var(--text-3)}
+.st-in_progress .bdot{background:var(--warn)}
+.st-done .bdot{background:var(--good)}
+.bcount{color:var(--text-3);font-weight:400;opacity:.8}
+.bcol-body{display:flex;flex-direction:column;gap:8px;padding:2px 0 4px}
+.bcard-wrap{cursor:grab;transition:opacity .15s}
+.bcard-wrap.dragging{opacity:.35}
+.bcard-wrap:active{cursor:grabbing}
+.bcard{background:var(--bg);border:1px solid var(--line);padding:10px 10px 8px;box-shadow:0 1px 2px rgba(0,0,0,.06);cursor:pointer;will-change:transform}
+.bcard:hover{border-color:var(--text-3)}
+.bcard:focus-visible{outline:2px solid var(--accent-soft);border-color:var(--accent)}
+.bcard.done .ttitle{color:var(--text-3);text-decoration:line-through}
+.bc-top{display:flex;gap:8px;align-items:flex-start}
+.bc-top .chk{margin-top:2px}
+.bcard .tdesc{margin:4px 0 0 25px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.bc-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:8px 0 0 25px}
+.bc-foot .tmeta{margin:0}
+.bc-foot .tg{border:0}
+.bc-move{display:flex;gap:2px;opacity:0;transition:opacity .15s}
+.bcard:hover .bc-move,.bcard:focus-within .bc-move{opacity:1}
+.bc-move button{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;color:var(--text-3)}
+.bc-move button:hover{background:var(--bg-hover);color:var(--text)}
+.bc-move svg{width:14px;height:14px}
+.bempty{padding:18px 6px;text-align:center;font-size:12.5px;color:var(--text-3);border:1px dashed var(--line);border-radius:10px}
+.badd{display:flex;align-items:center;gap:8px;width:100%;height:30px;margin-top:2px;padding:0 8px;border-radius:7px;font-size:13px;color:var(--text-3);transition:background .15s,color .15s}
+.badd:hover{background:var(--bg-hover);color:var(--text)}
+.badd svg{width:14px;height:14px}
+.lp.st-in_progress.on{border-color:var(--warn);box-shadow:0 0 0 2px var(--warn-soft)}
+.lp.st-done.on{border-color:var(--good);box-shadow:0 0 0 2px var(--good-soft)}
+@media (hover:none){.bc-move{opacity:1}}
+@media (max-width:760px){
+  .board{grid-auto-flow:column;grid-template-columns:none;grid-auto-columns:minmax(260px,84%);overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px}
+  .bcol{scroll-snap-align:start}
+}
+@media (prefers-reduced-motion:reduce){.board{animation:none}.bcol,.bcard-wrap,.seg button{transition:none}}
+.tg.prog{color:var(--warn);background:var(--warn-soft);border-color:transparent}
+.tg{white-space:nowrap}

@@ -1,8 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import type { Task, TabKey } from "@/lib/fern/types";
 import { Icon } from "../icon";
 import { useFern } from "../store";
+import { Board } from "./board";
 import { TaskRow } from "./shared";
 
 function Group({ name, arr }: { name: string; arr: Task[] }) {
@@ -22,6 +24,7 @@ function Group({ name, arr }: { name: string; arr: Task[] }) {
 
 export function TasksView() {
   const { s, setTab, openTaskDialog } = useFern();
+  const [view, setView] = useState<"list" | "board">("list");
   const inList = s.tasks.filter((t) => s.list === "all" || t.list === s.list);
   let ts = inList;
   const tabs: [TabKey, string][] = [["all", "All"], ["today", "Today"], ["upcoming", "Upcoming"], ["done", "Completed"]];
@@ -46,22 +49,37 @@ export function TasksView() {
       <h1>{s.list === "all" ? "Tasks" : s.list}</h1>
       <div className="date">{inList.filter((t) => !t.done).length} open{s.list === "all" ? " across all lists" : ""}</div>
       <div className="tk-bar">
-        <div className="tabs" role="tablist">
-          {tabs.map(([k, l]) => (
-            <button key={k} className={s.tab === k ? "on" : ""} role="tab" aria-selected={s.tab === k} onClick={() => setTab(k)}>
-              {l}
+        {view === "list" ? (
+          <div className="tabs" role="tablist">
+            {tabs.map(([k, l]) => (
+              <button key={k} className={s.tab === k ? "on" : ""} role="tab" aria-selected={s.tab === k} onClick={() => setTab(k)}>
+                {l}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div />
+        )}
+        <div className="tk-right">
+          <div className="seg" role="group" aria-label="View">
+            <button className={view === "list" ? "on" : ""} aria-pressed={view === "list"} onClick={() => setView("list")}>
+              <Icon n="menu" />
+              List
             </button>
-          ))}
+            <button className={view === "board" ? "on" : ""} aria-pressed={view === "board"} onClick={() => setView("board")}>
+              <Icon n="tasks" />
+              Board
+            </button>
+          </div>
+          <button className="btn btn-a btn-sm" type="button" id="newTask" onClick={() => openTaskDialog()}>
+            <Icon n="plus" />
+            New
+          </button>
         </div>
-        <button className="btn btn-a btn-sm" type="button" id="newTask" onClick={() => openTaskDialog()}>
-          <Icon n="plus" />
-          New
-        </button>
       </div>
-      {groups.map(([n, a]) => (
-        <Group key={n} name={n} arr={a} />
-      ))}
-      {!any && <div className="empty">Nothing here yet. Press New to add a task.</div>}
+      {view === "board" && <Board tasks={inList} />}
+      {view === "list" && groups.map(([n, a]) => <Group key={n} name={n} arr={a} />)}
+      {view === "list" && !any && <div className="empty">Nothing here yet. Press New to add a task.</div>}
     </div>
   );
 }

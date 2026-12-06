@@ -5,6 +5,8 @@ export type ViewKey = "today" | "inbox" | "tasks" | "calendar" | "habits" | "mon
 export type WidgetKey = "focus" | "schedule" | "inbox" | "reminders" | "habits" | "money";
 export type TabKey = "all" | "today" | "upcoming" | "done";
 
+export type TaskStatus = "NOT_STARTED" | "IN_PROGRESS" | "DONE";
+
 export interface Task {
   id: string;
   title: string;
@@ -12,6 +14,7 @@ export interface Task {
   due: number | null;
   time: number | null;
   done: boolean;
+  status: TaskStatus;
   list: ListName;
   email?: string;
 }

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LISTS as LIST_COLORS } from "@/lib/fern/data";
 import { fmt } from "@/lib/fern/utils";
-import type { EventKind, ListName } from "@/lib/fern/types";
+import type { EventKind, ListName, TaskStatus } from "@/lib/fern/types";
 import { Icon } from "./icon";
 import { palItems, useFern } from "./store";
 
@@ -214,6 +214,11 @@ function EventDialog() {
   );
 }
 
+const STATUS_OPTIONS: [TaskStatus, string][] = [
+  ["NOT_STARTED", "Not started"],
+  ["IN_PROGRESS", "In progress"],
+  ["DONE", "Done"],
+];
 const LIST_NAMES = Object.keys(LIST_COLORS) as ListName[];
 
 function TaskDialog() {
@@ -224,6 +229,7 @@ function TaskDialog() {
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
   const [list, setList] = useState<ListName>("Personal");
+  const [status, setStatus] = useState<TaskStatus>("NOT_STARTED");
   const name = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -234,6 +240,7 @@ function TaskDialog() {
     setDate(taskDraft.date ?? "");
     setTime(taskDraft.time != null ? `${String(Math.floor(taskDraft.time / 60)).padStart(2, "0")}:${String(taskDraft.time % 60).padStart(2, "0")}` : "");
     setList(taskDraft.list ?? (s.list === "all" ? "Personal" : s.list));
+    setStatus(taskDraft.status ?? "NOT_STARTED");
     /* eslint-enable react-hooks/set-state-in-effect */
     const t = setTimeout(() => name.current?.focus(), 20);
     return () => clearTimeout(t);
@@ -255,7 +262,7 @@ function TaskDialog() {
       return;
     }
     const [h, m] = time ? time.split(":").map(Number) : [0, 0];
-    saveTaskDialog({ title, description, date: date || null, time: date && time ? h * 60 + m : null, list });
+    saveTaskDialog({ title, description, date: date || null, time: date && time ? h * 60 + m : null, list, status });
   };
 
   return (
@@ -320,6 +327,20 @@ function TaskDialog() {
                   <Icon n="x" />
                 </button>
               )}
+            </div>
+          </div>
+          <div className="nt-row">
+            <span className="nt-k" id="taskStatusLabel">
+              <Icon n="spark" />
+              Status
+            </span>
+            <div className="nt-v lp-row" role="radiogroup" aria-labelledby="taskStatusLabel">
+              {STATUS_OPTIONS.map(([v, label]) => (
+                <label key={v} className={"lp st-" + v.toLowerCase() + (status === v ? " on" : "")}>
+                  <input type="radio" name="taskStatus" value={v} checked={status === v} onChange={() => setStatus(v)} />
+                  {label}
+                </label>
+              ))}
             </div>
           </div>
           <div className="nt-row">

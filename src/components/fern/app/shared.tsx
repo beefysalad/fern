@@ -36,6 +36,7 @@ export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
               {t.list}
             </span>
           )}
+          {t.status === "IN_PROGRESS" && <span className="tg prog">In progress</span>}
           {t.due != null && !t.done && <span className={"tg" + (t.due < 0 ? " bad" : "")}>{dueLabel(t.due)}</span>}
           {t.time != null && (
             <span className="tg warn">

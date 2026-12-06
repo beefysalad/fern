@@ -54,6 +54,7 @@ describe("money", () => {
     const due = await bill(userId, task.id);
     await payBill(userId, due.id);
     expect((await testDb.task.findUniqueOrThrow({ where: { id: task.id } })).doneAt?.toISOString()).toBe("2026-03-09T06:30:00.000Z");
+    expect((await testDb.task.findUniqueOrThrow({ where: { id: task.id } })).status).toBe("DONE");
     const expense = await testDb.transaction.findUniqueOrThrow({ where: { billId: due.id } });
     expect(expense).toMatchObject({ userId, amountCents: 8420, category: "HOUSING" });
     expect(fromDbDate(expense.occurredOn)).toBe("2026-03-08");

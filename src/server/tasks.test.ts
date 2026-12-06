@@ -4,7 +4,7 @@ import { makeUser, resetDb, testDb } from "@/test/db";
 vi.mock("@/lib/db", () => ({ db: testDb }));
 
 import { provisionUser } from "./provision";
-import { createTask, deleteTask, listLists, listTasks, setTaskDone, updateTask, updateTaskDue } from "./tasks";
+import { createTask, deleteTask, listLists, listTasks, setTaskDone, setTaskStatus, updateTask, updateTaskDue } from "./tasks";
 
 async function person() {
   const { id } = await makeUser();
@@ -133,5 +133,54 @@ describe("tasks", () => {
     const t = await createTask(b.id, { title: "B's task" });
     await expect(updateTask(a.id, t.id, { title: "Hijacked", description: null, dueDate: null, dueTime: null, listId: null })).rejects.toThrow(/not found/i);
     expect((await listTasks(b.id))[0].title).toBe("B's task");
+  });
+
+  it("new tasks start as Not started, and a status moves a task between columns", async () => {
+    const { id } = await person();
+    const t = await createTask(id, { title: "Board me" });
+    expect(t.status).toBe("NOT_STARTED");
+    await setTaskStatus(id, t.id, "IN_PROGRESS");
+    expect((await listTasks(id))[0]).toMatchObject({ status: "IN_PROGRESS", done: false });
+    await setTaskStatus(id, t.id, "DONE");
+    expect((await listTasks(id))[0]).toMatchObject({ status: "DONE", done: true });
+    await setTaskStatus(id, t.id, "NOT_STARTED");
+    expect((await listTasks(id))[0]).toMatchObject({ status: "NOT_STARTED", done: false });
+  });
+
+  it("the checkbox and the status stay in step, and Done keeps its first completion time", async () => {
+    const { id } = await person();
+    const t = await createTask(id, { title: "Tick me" });
+    await setTaskDone(id, t.id, true);
+    const first = await testDb.task.findUniqueOrThrow({ where: { id: t.id } });
+    expect(first).toMatchObject({ status: "DONE" });
+    expect(first.doneAt).not.toBeNull();
+    await setTaskStatus(id, t.id, "DONE"); // already done: nothing changes, no error
+    expect((await testDb.task.findUniqueOrThrow({ where: { id: t.id } })).doneAt).toEqual(first.doneAt);
+    await setTaskDone(id, t.id, false);
+    expect(await testDb.task.findUniqueOrThrow({ where: { id: t.id } })).toMatchObject({ status: "NOT_STARTED", doneAt: null });
+  });
+
+  it("an In progress task is not done, and editing can set the status", async () => {
+    const { id } = await person();
+    const t = await createTask(id, { title: "Edit status", status: "IN_PROGRESS" });
+    expect(t).toMatchObject({ status: "IN_PROGRESS", done: false });
+    const edited = await updateTask(id, t.id, { title: "Edit status", description: null, dueDate: null, dueTime: null, listId: null, status: "DONE" });
+    expect(edited).toMatchObject({ status: "DONE", done: true });
+  });
+
+  it("the database refuses a Done task with no completion time, and the reverse", async () => {
+    const { id } = await person();
+    const t = await createTask(id, { title: "Constraint" });
+    await expect(testDb.task.update({ where: { id: t.id }, data: { status: "DONE" } })).rejects.toThrow();
+    await expect(testDb.task.update({ where: { id: t.id }, data: { doneAt: new Date() } })).rejects.toThrow();
+  });
+
+  it("rejects an unknown status and another user's task", async () => {
+    const a = await person();
+    const b = await person();
+    const t = await createTask(b.id, { title: "B's card" });
+    await expect(setTaskStatus(a.id, t.id, "IN_PROGRESS")).rejects.toThrow(/not found/i);
+    await expect(setTaskStatus(b.id, t.id, "ARCHIVED" as never)).rejects.toThrow(/invalid status/i);
+    expect((await listTasks(b.id))[0].status).toBe("NOT_STARTED");
   });
 });

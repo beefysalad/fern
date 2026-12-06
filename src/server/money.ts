@@ -47,7 +47,7 @@ export async function payBill(userId: string, billId: string): Promise<{ status:
       },
     });
     if (bill.taskId) {
-      await tx.task.updateMany({ where: { id: bill.taskId, userId }, data: { doneAt: now } });
+      await tx.task.updateMany({ where: { id: bill.taskId, userId }, data: { doneAt: now, status: "DONE" } });
     }
     return { status: "paid" };
   });
