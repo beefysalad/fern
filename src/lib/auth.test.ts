@@ -62,6 +62,9 @@ describe("Better Auth", () => {
 
   it("implicit linking is disabled", async () => {
     expect((await signUp()).ok).toBe(true);
+    // Remove the independent unverified-local-email guard so this specifically
+    // proves disableImplicitLinking blocks a verified same-email provider.
+    await testDb.user.update({ where: { email: body.email }, data: { emailVerified: true } });
     const sessionsBefore = await testDb.session.count();
     const context = await auth.$context;
     const profile = { user: { name: "Real Owner", email: body.email, emailVerified: true }, data: { sub: "google-user-123" } };
