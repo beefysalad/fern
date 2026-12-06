@@ -49,7 +49,16 @@ Tell me anything that looks wrong.
    | `GOOGLE_CLIENT_SECRET` | same as local, or a separate production client |
 
    The build fails if `BETTER_AUTH_SECRET` or `BETTER_AUTH_URL` is missing.
-3. In the Google console, add `https://YOUR-DOMAIN/api/auth/callback/google` as an authorized redirect URI and your domain as an authorized JavaScript origin.
+3. In the Google console (your OAuth client), add your Vercel URL in both places. Use the exact address Vercel gives you, with `https://`:
+
+   | Field | Value |
+   |---|---|
+   | Authorized JavaScript origins | `https://fern.vercel.app` |
+   | Authorized redirect URIs | `https://fern.vercel.app/api/auth/callback/google` |
+
+   Rules: the origin is the bare address, with no path and no trailing slash. The redirect URI is the full path, and it has to match character for character. Google does not accept wildcards, so each preview URL would need its own entry. Keep the `http://localhost:3000` entries too so local sign-in keeps working. Changes can take a few minutes to apply.
+
+   The redirect URI is the one Google actually checks when someone signs in. If you get `redirect_uri_mismatch`, that field is the one to fix.
 4. Run the migrations against the hosted database once, with `DIRECT_URL` pointing at it:
 
    ```bash
