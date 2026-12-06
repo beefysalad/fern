@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { signOutAndClear } from "../../query-keys";
 import { LISTS, NAVMETA } from "@/lib/fern/data";
 import type { ViewKey } from "@/lib/fern/types";
@@ -14,8 +14,38 @@ import { useFern, useHydrated } from "../store";
 import { useHabits } from "../hooks/habits";
 import { useMoney } from "../hooks/money";
 
+const COLLAPSE_KEY = "fern.sidebar.collapsed";
+const collapseListeners = new Set<() => void>();
+const subscribeCollapsed = (cb: () => void) => {
+  collapseListeners.add(cb);
+  window.addEventListener("storage", cb);
+  return () => {
+    collapseListeners.delete(cb);
+    window.removeEventListener("storage", cb);
+  };
+};
+const readCollapsed = () => {
+  try {
+    return localStorage.getItem(COLLAPSE_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
+/** Whether the desktop sidebar is collapsed to icons. Remembered in this browser. */
+function useSidebarCollapsed() {
+  const collapsed = useSyncExternalStore(subscribeCollapsed, readCollapsed, () => false);
+  const set = useCallback((v: boolean) => {
+    try {
+      localStorage.setItem(COLLAPSE_KEY, v ? "1" : "0");
+    } catch {}
+    collapseListeners.forEach((l) => l());
+  }, []);
+  return [collapsed, set] as const;
+}
+
 function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
-  const { s, sideOpen, setSideOpen, goView, goList, openPal, toast } = useFern();
+  const { s, sideOpen, goView, goList, toast } = useFern();
   const open = openTasks(s);
   const { habits } = useHabits();
   const { money } = useMoney();
@@ -31,17 +61,6 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
   return (
     <aside className={"side" + (sideOpen ? " open" : "")} id="side">
       <div className="ws">{userSlot}</div>
-      <button
-        className="sbtn"
-        id="sideSearch"
-        onClick={() => {
-          setSideOpen(false);
-          openPal();
-        }}
-      >
-        <Icon n="search" />
-        Quick add<kbd>Ctrl K</kbd>
-      </button>
       <div className="sgap" />
       {nav.map(([k, l, i, c]) => (
         <Link
@@ -50,28 +69,30 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
           className={"sbtn" + (view === k && !(k === "tasks" && s.list !== "all") ? " on" : "")}
           onClick={() => goView(k)}
           prefetch
+          title={l}
         >
           <Icon n={i} />
-          {l}
+          <span className="lbl">{l}</span>
           <span className="cnt">{c}</span>
         </Link>
       ))}
       <div className="sgap" />
       <div className="sh">Lists</div>
       {(Object.entries(LISTS) as [keyof typeof LISTS, string][]).map(([n, c]) => (
-        <button key={n} className={"sbtn" + (view === "tasks" && s.list === n ? " on" : "")} onClick={() => goList(n)}>
+        <button key={n} className={"sbtn" + (view === "tasks" && s.list === n ? " on" : "")} onClick={() => goList(n)} title={n}>
           <span className="dot" style={{ background: c, margin: "0 4px" }} />
-          {n}
+          <span className="lbl">{n}</span>
           <span className="cnt">{open.filter((t) => t.list === n).length}</span>
         </button>
       ))}
       <div className="spacer" />
-      <Link href="/settings" className={"sbtn" + (view === "settings" ? " on" : "")} onClick={() => goView("settings")} prefetch>
+      <Link href="/settings" className={"sbtn" + (view === "settings" ? " on" : "")} onClick={() => goView("settings")} prefetch title="Settings">
         <Icon n="sliders" />
-        Settings
+        <span className="lbl">Settings</span>
       </Link>
       <button
         className="sbtn"
+        title="Sign out"
         onClick={() => {
           void signOutAndClear(queryClient)
             .catch(() => toast("Sign-out could not be confirmed. Please try again."))
@@ -83,7 +104,7 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
         }}
       >
         <Icon n="arrow" />
-        Sign out
+        <span className="lbl">Sign out</span>
       </button>
     </aside>
   );
@@ -94,8 +115,27 @@ export function AppShell({ children, userSlot }: { children: ReactNode; userSlot
   const view = pathname.split("/")[1] || "today";
   const hydrated = useHydrated();
   const { s, setSideOpen, sideOpen, openPal } = useFern();
+  const [collapsed, setCollapsed] = useSidebarCollapsed();
+  // Animate the width only after the person toggles it, so a remembered collapsed state does not slide in on page load.
+  const [animate, setAnimate] = useState(false);
+  const toggleCollapsed = useCallback(() => {
+    setAnimate(true);
+    setCollapsed(!readCollapsed());
+  }, [setCollapsed]);
   const vw = useRef<HTMLDivElement>(null);
   const nm = NAVMETA[view as ViewKey] ?? NAVMETA.tasks;
+
+  // Ctrl or Cmd + \ collapses and expands the sidebar, like Notion.
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "\\") {
+        e.preventDefault();
+        toggleCollapsed();
+      }
+    };
+    document.addEventListener("keydown", h);
+    return () => document.removeEventListener("keydown", h);
+  }, [toggleCollapsed]);
 
   // a new route always starts at the top
   useEffect(() => {
@@ -103,21 +143,31 @@ export function AppShell({ children, userSlot }: { children: ReactNode; userSlot
   }, [pathname]);
 
   return (
-    <div id="app">
+    <div id="app" className={(collapsed ? "collapsed" : "") + (animate ? " animate" : "")}>
       <Sidebar view={view} userSlot={userSlot} />
       <div className="main">
         <div className="topbar">
           <button className="icon-btn menu-btn" id="menuBtn" aria-label="Open menu" onClick={() => setSideOpen(!sideOpen)}>
             <Icon n="menu" />
           </button>
+          <button
+            className="icon-btn collapse-btn"
+            id="collapseBtn"
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-pressed={collapsed}
+            title={(collapsed ? "Expand" : "Collapse") + " sidebar (Ctrl \\)"}
+            onClick={toggleCollapsed}
+          >
+            <Icon n="panel" />
+          </button>
           <div className="crumb" id="crumb">
             <Icon n={nm[1]} />
             <b>{view === "tasks" && s.list !== "all" ? s.list : nm[0]}</b>
           </div>
           <div className="r">
-            <button className="btn btn-s btn-sm" id="openPal" onClick={openPal}>
-              <Icon n="plus" />
-              Quick add
+            <button className="tb-search" id="openPal" onClick={openPal}>
+              <Icon n="search" />
+              Quick add<kbd>Ctrl K</kbd>
             </button>
             <ThemeToggle />
           </div>

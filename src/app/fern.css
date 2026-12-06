@@ -783,3 +783,26 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
 @media (prefers-reduced-motion:reduce){.board{animation:none}.bcol,.bcard-wrap,.seg button{transition:none}}
 .tg.prog{color:var(--warn);background:var(--warn-soft);border-color:transparent}
 .tg{white-space:nowrap}
+
+/* Top bar quick add, and the collapsible sidebar */
+.tb-search{display:inline-flex;align-items:center;gap:8px;height:32px;min-width:220px;padding:0 8px 0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg-soft);color:var(--text-3);font-size:13.5px;transition:background .15s,border-color .15s,color .15s}
+.tb-search:hover{background:var(--bg-hover);color:var(--text-2)}
+.tb-search svg{width:15px;height:15px}
+.tb-search kbd{margin-left:auto;font-size:11px;padding:1px 6px}
+.collapse-btn{margin-left:-6px}
+.lbl{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ws .lbl{flex:1}
+#app.animate{transition:grid-template-columns .26s cubic-bezier(.2,.7,.2,1)}
+.side{overflow-x:hidden}
+@media (min-width:901px){
+  #app.collapsed{grid-template-columns:56px 1fr}
+  #app.collapsed .side{padding:10px 8px}
+  #app.collapsed .lbl,#app.collapsed .cnt,#app.collapsed .sh{display:none}
+  #app.collapsed .ws{justify-content:center;padding:8px 0}
+  #app.collapsed .sbtn{justify-content:center;padding:8px 0}
+  #app.collapsed .sbtn .dot{margin:0}
+  #app.collapsed .sgap{height:10px}
+}
+@media (max-width:900px){.collapse-btn{display:none}}
+@media (max-width:640px){.tb-search{min-width:0}.tb-search kbd{display:none}}
+@media (prefers-reduced-motion:reduce){#app.animate{transition:none}}

@@ -13,7 +13,7 @@ export async function SidebarUser() {
           user.name.charAt(0).toUpperCase()
         )}
       </span>
-      {user.name}
+      <span className="lbl">{user.name}</span>
     </>
   );
 }
