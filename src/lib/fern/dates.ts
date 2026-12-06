@@ -50,6 +50,11 @@ export function addDays(ymd: string, n: number): string {
   return formatYmd(date);
 }
 
+/** Whole calendar days from `from` to `ymd` (negative when `ymd` is earlier). */
+export function diffDays(ymd: string, from: string): number {
+  return Math.round((toDbDate(ymd).getTime() - toDbDate(from).getTime()) / 86_400_000);
+}
+
 /** First day of the month containing `ymd` (start) and first day of the next month (end, exclusive). */
 export function monthRange(ymd: string): { start: string; end: string } {
   const { y, m } = parseYmd(ymd);

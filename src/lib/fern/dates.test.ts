@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, dayRangeUtc, fromDbDate, monthRange, toDbDate, todayIn } from "./dates";
+import { addDays, dayRangeUtc, diffDays, fromDbDate, monthRange, toDbDate, todayIn } from "./dates";
 
 describe("todayIn", () => {
   it("uses the local calendar day at 23:30 and 00:30 in Los Angeles", () => {
@@ -81,5 +81,15 @@ describe("monthRange", () => {
   it("handles February in a leap and a non-leap year", () => {
     expect(monthRange("2028-02-10")).toEqual({ start: "2028-02-01", end: "2028-03-01" });
     expect(monthRange("2026-02-10")).toEqual({ start: "2026-02-01", end: "2026-03-01" });
+  });
+});
+
+describe("diffDays", () => {
+  it("counts whole calendar days from one date to another", () => {
+    expect(diffDays("2026-03-10", "2026-03-10")).toBe(0);
+    expect(diffDays("2026-03-11", "2026-03-10")).toBe(1);
+    expect(diffDays("2026-03-09", "2026-03-10")).toBe(-1);
+    expect(diffDays("2027-01-01", "2026-12-31")).toBe(1);
+    expect(diffDays("2026-03-09", "2026-03-07")).toBe(2);
   });
 });

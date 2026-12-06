@@ -27,10 +27,12 @@ export async function updateTimeZone(userId: string, timeZone: string): Promise<
 /**
  * Stores the browser's time zone, but only while the preference still holds the server default ("UTC").
  * Never overwrites a zone the user has, and ignores an invalid zone so a bad client value is harmless.
+ * Returns true only when the stored zone actually changed.
  */
-export async function syncTimeZoneIfDefault(userId: string, browserTimeZone: string): Promise<void> {
-  if (!isValidTimeZone(browserTimeZone)) return;
-  await db.preference.updateMany({ where: { userId, timeZone: "UTC" }, data: { timeZone: browserTimeZone } });
+export async function syncTimeZoneIfDefault(userId: string, browserTimeZone: string): Promise<boolean> {
+  if (!isValidTimeZone(browserTimeZone)) return false;
+  const { count } = await db.preference.updateMany({ where: { userId, timeZone: "UTC" }, data: { timeZone: browserTimeZone } });
+  return count > 0;
 }
 
 export async function getPreferences(userId: string): Promise<Preferences> {

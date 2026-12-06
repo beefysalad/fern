@@ -1,0 +1,99 @@
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { makeUser, resetDb, testDb } from "@/test/db";
+
+vi.mock("@/lib/db", () => ({ db: testDb }));
+
+import { provisionUser } from "./provision";
+import { createTask, deleteTask, listLists, listTasks, setTaskDone, updateTaskDue } from "./tasks";
+
+async function person() {
+  const { id } = await makeUser();
+  await provisionUser(id);
+  const lists = await listLists(id);
+  return { id, lists, work: lists.find((l) => l.name === "Work")! };
+}
+
+describe("tasks", () => {
+  beforeEach(resetDb);
+  afterAll(() => testDb.$disconnect());
+
+  it("lists the four default lists with their colors", async () => {
+    const { lists } = await person();
+    expect(lists.map((l) => l.name).sort()).toEqual(["Health", "Home", "Personal", "Work"]);
+    expect(lists.find((l) => l.name === "Work")!.color).toBe("#2383e2");
+  });
+
+  it("creates a task in one of the user's lists and returns it", async () => {
+    const a = await person();
+    const t = await createTask(a.id, { title: "  Send invoice  ", listId: a.work.id, dueDate: "2026-12-10", dueTime: 570 });
+    expect(t).toMatchObject({ title: "Send invoice", listId: a.work.id, listName: "Work", dueDate: "2026-12-10", dueTime: 570, done: false });
+    expect(await listTasks(a.id)).toHaveLength(1);
+  });
+
+  it("creates a task with no list and no date", async () => {
+    const a = await person();
+    expect(await createTask(a.id, { title: "Someday" })).toMatchObject({ listId: null, listName: null, dueDate: null, dueTime: null });
+  });
+
+  it("refuses a list owned by another user, and creates nothing", async () => {
+    const a = await person();
+    const b = await person();
+    await expect(createTask(a.id, { title: "Sneaky", listId: b.work.id })).rejects.toThrow(/list/i);
+    expect(await testDb.task.count()).toBe(0);
+  });
+
+  it("refuses a time without a date, a bad time, a bad date and an empty or huge title", async () => {
+    const a = await person();
+    await expect(createTask(a.id, { title: "x", dueTime: 600 })).rejects.toThrow(/date/i);
+    await expect(createTask(a.id, { title: "x", dueDate: "2026-12-10", dueTime: 1440 })).rejects.toThrow(/time/i);
+    await expect(createTask(a.id, { title: "x", dueDate: "2026-12-10", dueTime: -1 })).rejects.toThrow(/time/i);
+    await expect(createTask(a.id, { title: "x", dueDate: "2026-02-30" })).rejects.toThrow();
+    await expect(createTask(a.id, { title: "   " })).rejects.toThrow(/title/i);
+    await expect(createTask(a.id, { title: "x".repeat(201) })).rejects.toThrow(/title/i);
+    expect(await testDb.task.count()).toBe(0);
+  });
+
+  it("marks a task done and undone", async () => {
+    const a = await person();
+    const t = await createTask(a.id, { title: "Do it" });
+    await setTaskDone(a.id, t.id, true);
+    expect((await listTasks(a.id))[0].done).toBe(true);
+    expect((await testDb.task.findUniqueOrThrow({ where: { id: t.id } })).doneAt).not.toBeNull();
+    await setTaskDone(a.id, t.id, false);
+    expect((await listTasks(a.id))[0].done).toBe(false);
+    expect((await testDb.task.findUniqueOrThrow({ where: { id: t.id } })).doneAt).toBeNull();
+  });
+
+  it("changes a due date and time, and refuses a time without a date", async () => {
+    const a = await person();
+    const t = await createTask(a.id, { title: "Move me", dueDate: "2026-12-10", dueTime: 540 });
+    expect(await updateTaskDue(a.id, t.id, { dueDate: "2026-12-11", dueTime: 600 })).toMatchObject({ dueDate: "2026-12-11", dueTime: 600 });
+    await expect(updateTaskDue(a.id, t.id, { dueDate: null, dueTime: 600 })).rejects.toThrow(/date/i);
+    expect(await updateTaskDue(a.id, t.id, { dueDate: null, dueTime: null })).toMatchObject({ dueDate: null, dueTime: null });
+  });
+
+  it("deletes a task", async () => {
+    const a = await person();
+    const t = await createTask(a.id, { title: "Gone" });
+    await deleteTask(a.id, t.id);
+    expect(await listTasks(a.id)).toEqual([]);
+  });
+
+  it("user A can neither see, complete, change nor delete user B's task", async () => {
+    const a = await person();
+    const b = await person();
+    const t = await createTask(b.id, { title: "B's private task", dueDate: "2026-12-10" });
+    expect(await listTasks(a.id)).toEqual([]);
+    await expect(setTaskDone(a.id, t.id, true)).rejects.toThrow(/not found/i);
+    await expect(updateTaskDue(a.id, t.id, { dueDate: "2026-12-12", dueTime: null })).rejects.toThrow(/not found/i);
+    await expect(deleteTask(a.id, t.id)).rejects.toThrow(/not found/i);
+    expect(await listTasks(b.id)).toMatchObject([{ title: "B's private task", done: false, dueDate: "2026-12-10" }]);
+  });
+
+  it("deleting a list keeps its tasks (list becomes none)", async () => {
+    const a = await person();
+    const t = await createTask(a.id, { title: "Orphan", listId: a.work.id });
+    await testDb.list.delete({ where: { id: a.work.id } });
+    expect((await listTasks(a.id)).find((x) => x.id === t.id)).toMatchObject({ listId: null, listName: null });
+  });
+});

@@ -1,12 +1,21 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { syncTimeZone } from "@/app/actions/preferences";
 
-/** Saves the browser's IANA time zone once, while the account still has the UTC default. */
+/**
+ * Saves the browser's IANA time zone once, while the account still has the UTC default.
+ * When that changes the zone, the page data is refreshed so "today" is computed in the right zone.
+ */
 export function TimeZoneSync() {
+  const router = useRouter();
   useEffect(() => {
-    void syncTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone).catch(() => {});
-  }, []);
+    void syncTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone)
+      .then((changed) => {
+        if (changed) router.refresh();
+      })
+      .catch(() => {});
+  }, [router]);
   return null;
 }

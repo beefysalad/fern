@@ -6,7 +6,7 @@ export type WidgetKey = "focus" | "schedule" | "inbox" | "reminders" | "habits" 
 export type TabKey = "all" | "today" | "upcoming" | "done";
 
 export interface Task {
-  id: number;
+  id: string;
   title: string;
   due: number | null;
   time: number | null;

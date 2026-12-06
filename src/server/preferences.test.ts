@@ -17,25 +17,25 @@ const zoneOf = async (userId: string) => (await testDb.preference.findUniqueOrTh
 describe("syncTimeZoneIfDefault", () => {
   it("replaces the UTC default with the browser time zone", async () => {
     const id = await userWithPreference();
-    await syncTimeZoneIfDefault(id, "America/Los_Angeles");
+    expect(await syncTimeZoneIfDefault(id, "America/Los_Angeles")).toBe(true);
     expect(await zoneOf(id)).toBe("America/Los_Angeles");
   });
 
   it("never overwrites a time zone the user already has", async () => {
     const id = await userWithPreference("Asia/Manila");
-    await syncTimeZoneIfDefault(id, "America/Los_Angeles");
+    expect(await syncTimeZoneIfDefault(id, "America/Los_Angeles")).toBe(false);
     expect(await zoneOf(id)).toBe("Asia/Manila");
   });
 
   it("ignores an invalid browser time zone without throwing", async () => {
     const id = await userWithPreference();
-    await expect(syncTimeZoneIfDefault(id, "Mars/Base")).resolves.toBeUndefined();
+    await expect(syncTimeZoneIfDefault(id, "Mars/Base")).resolves.toBe(false);
     expect(await zoneOf(id)).toBe("UTC");
   });
 
   it("does nothing for a user without a preference row", async () => {
     const { id } = await makeUser();
-    await expect(syncTimeZoneIfDefault(id, "Asia/Manila")).resolves.toBeUndefined();
+    await expect(syncTimeZoneIfDefault(id, "Asia/Manila")).resolves.toBe(false);
   });
 
   it("only touches the given user", async () => {

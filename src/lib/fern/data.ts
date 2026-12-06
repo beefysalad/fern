@@ -32,17 +32,7 @@ export function createInitialState(): FernState {
     sel: "e1",
     order: [...DEFAULT_ORDER],
     wk: 0,
-    tasks: [
-      { id: 1, title: "Reply to landlord about lease renewal", due: 0, time: null, done: false, list: "Home", email: "e1" },
-      { id: 2, title: "Review Q1 roadmap draft", due: 0, time: null, done: false, list: "Work" },
-      { id: 3, title: "Submit expense report", due: 0, time: 1020, done: false, list: "Work" },
-      { id: 4, title: "Call mom", due: 0, time: 1080, done: false, list: "Personal" },
-      { id: 5, title: "Gym: lower body", due: 0, time: 450, done: true, list: "Health" },
-      { id: 6, title: "Pay electricity bill", due: -1, time: null, done: false, list: "Home", email: "e3" },
-      { id: 7, title: "Book dentist appointment", due: 1, time: null, done: false, list: "Health" },
-      { id: 8, title: "Order birthday gift for Sam", due: 3, time: null, done: false, list: "Personal" },
-      { id: 9, title: "Renew passport", due: 12, time: null, done: false, list: "Personal" },
-    ],
+    tasks: [],
     emails: [
       { id: "e1", from: "Marcus Webb", role: "Landlord", time: "8:12 AM", unread: true, subj: "Lease renewal for 14B", body: "Hi,\n\nYour lease ends on January 31. Could you let me know by end of day today whether you plan to renew? I'll send the paperwork over as soon as you confirm.\n\nThanks,\nMarcus", act: { title: "Reply to landlord about lease renewal", due: 0, list: "Home" }, added: true, col: "#2383e2" },
       { id: "e2", from: "Priya Nair", role: "Product", time: "7:40 AM", unread: true, subj: "Q1 roadmap: comments by Wednesday", body: "Morning,\n\nI've shared the Q1 roadmap draft. Could you add your comments by Wednesday so I can fold them in before the planning meeting?\n\nPriya", act: { title: "Comment on Q1 roadmap", due: 2, list: "Work" }, added: false, col: "#9065b0" },

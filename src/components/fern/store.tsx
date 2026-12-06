@@ -13,7 +13,9 @@ import {
   type ReactNode,
 } from "react";
 import { saveWidgetOrder } from "@/app/actions/preferences";
+import { createTaskAction, deleteTaskAction, setTaskDoneAction, updateTaskDueAction } from "@/app/actions/tasks";
 import { createInitialState, DEFAULT_ORDER } from "@/lib/fern/data";
+import { addDays } from "@/lib/fern/dates";
 import type { EventDraft, FernState, ListName, Task, TabKey, ViewKey, WidgetKey } from "@/lib/fern/types";
 import { dueLabel, fmt, nextSlot, parse, parseExp, streak, usd } from "@/lib/fern/utils";
 
@@ -118,10 +120,12 @@ interface Ctx {
   // tasks
   addTask: (o: Partial<Task> & { title: string }) => void;
   addFromInput: (raw: string, kind: "focus" | "big") => void;
-  toggleTask: (id: number) => void;
-  delTask: (id: number) => void;
-  blockTask: (id: number) => void;
-  snooze: (id: number) => void;
+  toggleTask: (id: string) => void;
+  delTask: (id: string) => void;
+  blockTask: (id: string) => void;
+  snooze: (id: string) => void;
+  /** Loads this account's tasks from the server (replaces whatever is in memory). */
+  loadTasks: (tasks: Task[], ctx: TaskContext) => void;
   // email
   selectMail: (id: string) => void;
   mailAdd: (id: string) => void;
@@ -149,6 +153,9 @@ interface Ctx {
   closePal: () => void;
   palRun: (it: PalItem | undefined) => void;
 }
+
+/** What the client needs to turn a "due in N days" offset and a list name into server ids and dates. */
+export type TaskContext = { today: string; listIds: Partial<Record<ListName, string>> };
 
 const FernCtx = createContext<Ctx | null>(null);
 export function useFern() {
@@ -209,11 +216,51 @@ export function FernProvider({ children }: { children: ReactNode }) {
   );
   const setTab = useCallback((t: TabKey) => setS((p) => ({ ...p, tab: t })), []);
 
-  /* ----- tasks ----- */
-  const addTask = useCallback((o: Partial<Task> & { title: string }) => {
-    const id = ++uid.current;
-    setS((p) => ({ ...p, tasks: [{ id, done: false, time: null, due: null, list: "Personal", ...o }, ...p.tasks] }));
+  /* ----- tasks (saved to the account; the UI updates first, then reconciles) ----- */
+  const taskCtx = useRef<TaskContext>({ today: "", listIds: {} });
+  const sRef = useRef(s);
+  useEffect(() => {
+    sRef.current = s;
+  }, [s]);
+  const loadTasks = useCallback((tasks: Task[], ctx: TaskContext) => {
+    taskCtx.current = ctx;
+    setS((p) => ({ ...p, tasks }));
   }, []);
+
+  const patchTask = useCallback((id: string, patch: Partial<Task>) => {
+    setS((p) => ({ ...p, tasks: p.tasks.map((x) => (x.id === id ? { ...x, ...patch } : x)) }));
+  }, []);
+  const dueDateOf = (due: number | null) => (due == null || !taskCtx.current.today ? undefined : addDays(taskCtx.current.today, due));
+
+  const addTask = useCallback(
+    (o: Partial<Task> & { title: string }) => {
+      const tmp = "tmp-" + ++uid.current;
+      const task: Task = { done: false, time: null, due: null, list: "Personal", ...o, id: tmp };
+      setS((p) => ({ ...p, tasks: [task, ...p.tasks] }));
+      const due = task.time != null && task.due == null ? 0 : task.due;
+      void createTaskAction({
+        title: task.title,
+        listId: taskCtx.current.listIds[task.list],
+        dueDate: dueDateOf(due),
+        dueTime: due == null ? undefined : (task.time ?? undefined),
+      })
+        .then(async (saved) => {
+          // Reconcile anything the person did to the task while it was still saving.
+          const now = sRef.current.tasks.find((x) => x.id === tmp);
+          setS((p) => ({ ...p, tasks: p.tasks.map((x) => (x.id === tmp ? { ...x, id: saved.id } : x)) }));
+          if (!now) await deleteTaskAction(saved.id);
+          else {
+            if (now.done) await setTaskDoneAction(saved.id, true);
+            if (now.time !== task.time) await updateTaskDueAction(saved.id, { dueDate: dueDateOf(now.due) ?? null, dueTime: now.time });
+          }
+        })
+        .catch(() => {
+          setS((p) => ({ ...p, tasks: p.tasks.filter((x) => x.id !== tmp) }));
+          toast("Could not save the task. Try again.");
+        });
+    },
+    [toast],
+  );
   const addFromInput = useCallback(
     (raw: string, kind: "focus" | "big") => {
       const p = parse(raw);
@@ -223,23 +270,34 @@ export function FernProvider({ children }: { children: ReactNode }) {
     [addTask, s.list, toast],
   );
   const toggleTask = useCallback(
-    (id: number) => {
+    (id: string) => {
       const t = s.tasks.find((x) => x.id === id);
       if (!t) return;
-      setS((p) => ({ ...p, tasks: p.tasks.map((x) => (x.id === id ? { ...x, done: !x.done } : x)) }));
+      patchTask(id, { done: !t.done });
       if (!t.done) toast("Task completed");
+      if (id.startsWith("tmp-")) return; // reconciled when its save finishes
+      void setTaskDoneAction(id, !t.done).catch(() => {
+        patchTask(id, { done: t.done });
+        toast("Could not update the task. Try again.");
+      });
+    },
+    [s.tasks, patchTask, toast],
+  );
+  const delTask = useCallback(
+    (id: string) => {
+      const t = s.tasks.find((x) => x.id === id);
+      setS((p) => ({ ...p, tasks: p.tasks.filter((x) => x.id !== id) }));
+      toast("Task deleted");
+      if (!t || id.startsWith("tmp-")) return;
+      void deleteTaskAction(id).catch(() => {
+        setS((p) => ({ ...p, tasks: [t, ...p.tasks] }));
+        toast("Could not delete the task. Try again.");
+      });
     },
     [s.tasks, toast],
   );
-  const delTask = useCallback(
-    (id: number) => {
-      setS((p) => ({ ...p, tasks: p.tasks.filter((x) => x.id !== id) }));
-      toast("Task deleted");
-    },
-    [toast],
-  );
   const blockTask = useCallback(
-    (id: number) => {
+    (id: string) => {
       const t = s.tasks.find((x) => x.id === id);
       if (!t) return;
       const slot = nextSlot(s);
@@ -253,14 +311,19 @@ export function FernProvider({ children }: { children: ReactNode }) {
     [s, toast],
   );
   const snooze = useCallback(
-    (id: number) => {
+    (id: string) => {
       const t = s.tasks.find((x) => x.id === id);
       if (!t || t.time == null) return;
       const nt = Math.min(t.time + 60, 1380);
-      setS((p) => ({ ...p, tasks: p.tasks.map((x) => (x.id === id ? { ...x, time: nt } : x)) }));
+      patchTask(id, { time: nt });
       toast("Snoozed to " + fmt(nt));
+      if (id.startsWith("tmp-")) return;
+      void updateTaskDueAction(id, { dueDate: dueDateOf(t.due ?? 0) ?? null, dueTime: nt }).catch(() => {
+        patchTask(id, { time: t.time });
+        toast("Could not snooze the task. Try again.");
+      });
     },
-    [s.tasks, toast],
+    [s.tasks, patchTask, toast],
   );
 
   /* ----- email ----- */
@@ -273,15 +336,11 @@ export function FernProvider({ children }: { children: ReactNode }) {
       const m = s.emails.find((x) => x.id === id);
       if (!m || !m.act || m.added) return;
       const act = m.act;
-      const tid = ++uid.current;
-      setS((p) => ({
-        ...p,
-        emails: p.emails.map((x) => (x.id === id ? { ...x, added: true } : x)),
-        tasks: [{ id: tid, done: false, title: act.title, due: act.due, time: act.time ?? null, list: act.list, email: m.id }, ...p.tasks],
-      }));
+      setS((p) => ({ ...p, emails: p.emails.map((x) => (x.id === id ? { ...x, added: true } : x)) }));
+      addTask({ title: act.title, due: act.due, time: act.time ?? null, list: act.list, email: m.id });
       toast("Added to your tasks");
     },
-    [s.emails, toast],
+    [s.emails, addTask, toast],
   );
   const archive = useCallback(
     (id: string) => {
@@ -341,7 +400,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
           bills: p.money.bills.map((x) => (x.id === bid ? { ...x, paid: true } : x)),
           tx: [{ id, name: b.name + " bill", cat: b.cat, amt: b.amt, day: 0 }, ...p.money.tx],
         },
-        tasks: p.tasks.map((x) => (x.id === b.task ? { ...x, done: true } : x)),
+        tasks: p.tasks.map((x) => (String(x.id) === String(b.task) ? { ...x, done: true } : x)),
       }));
       toast("Marked " + b.name + " as paid");
     },
@@ -426,11 +485,11 @@ export function FernProvider({ children }: { children: ReactNode }) {
       s, hydrated, toast, toastMsg, toastShow, sideOpen, setSideOpen, goView, goList, setTab,
       addTask, addFromInput, toggleTask, delTask, blockTask, snooze, selectMail, mailAdd, archive,
       habit, addHabit, addExpense, pay, setWk, evDraft, openEvent, closeEvent, saveEvent, deleteEvent,
-      newEvent, reorder, setOrder, palOpen, openPal, closePal, palRun,
+      newEvent, reorder, setOrder, loadTasks, palOpen, openPal, closePal, palRun,
     }),
     [s, hydrated, toast, toastMsg, toastShow, sideOpen, goView, goList, setTab, addTask, addFromInput, toggleTask,
       delTask, blockTask, snooze, selectMail, mailAdd, archive, habit, addHabit, addExpense, pay, setWk, evDraft,
-      openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, palOpen, openPal, closePal, palRun],
+      openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, loadTasks, palOpen, openPal, closePal, palRun],
   );
 
   return <FernCtx.Provider value={value}>{children}</FernCtx.Provider>;
