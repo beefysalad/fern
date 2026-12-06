@@ -30,7 +30,12 @@ export function PreferenceSync({ theme, widgetOrder }: Props) {
     }
     const observer = new MutationObserver(() => {
       const next = root.dataset.theme === "dark" ? "DARK" : root.dataset.theme === "light" ? "LIGHT" : null;
-      if (!next || next === known.current) return;
+      if (!next) {
+        // "System" clears data-theme; Settings saves that choice itself, so just stay in step.
+        known.current = "SYSTEM";
+        return;
+      }
+      if (next === known.current) return;
       known.current = next;
       void saveTheme(next).catch(() => {});
     });

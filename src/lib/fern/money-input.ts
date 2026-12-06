@@ -23,3 +23,12 @@ export function parseExpenseInput(raw: string, today: string): ExpenseInput | nu
   const result = expenseSchema.safeParse({ name: parsed.name, category: parsed.cat.toUpperCase(), amountCents, occurredOn: today });
   return result.success ? result.data : null;
 }
+
+/** Parses a typed monthly budget ("1200", "$1,200.50") into cents. Empty clears it (0); junk is null. */
+export function parseBudgetInput(raw: string): number | null {
+  const text = raw.trim().replace(/^\$/, "").replace(/,/g, "");
+  if (text === "") return 0;
+  const match = text.match(/^(\d{1,7})(?:\.(\d{1,2}))?$/);
+  if (!match) return null;
+  return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0") || 0);
+}

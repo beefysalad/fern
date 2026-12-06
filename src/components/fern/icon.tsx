@@ -29,6 +29,7 @@ const IC = {
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
   arrow: <path d="M5 12h14M13 6l6 6-6 6" />,
   pulse: <path d="M3 12h4l3-8 4 16 3-8h4" />,
+  sliders: <><path d="M4 7h9M19 7h1M4 17h1M11 17h9" /><circle cx="16" cy="7" r="2.5" /><circle cx="8" cy="17" r="2.5" /></>,
   code: <path d="M8 9l-4 3 4 3M16 9l4 3-4 3M14 5l-4 14" />,
 } satisfies Record<string, ReactNode>;
 

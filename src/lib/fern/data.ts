@@ -84,6 +84,7 @@ export const NAVMETA = {
   calendar: ["Calendar", "cal"],
   habits: ["Habits", "flame"],
   money: ["Money", "money"],
+  settings: ["Settings", "sliders"],
 } as const;
 
 export const BRANDS = ["Gmail", "Google Calendar", "Outlook", "Notion import", "Apple Reminders", "Todoist import", "Slack", "Linear", "Google Drive", "Fastmail"];

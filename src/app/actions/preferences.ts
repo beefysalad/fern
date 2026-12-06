@@ -1,7 +1,7 @@
 "use server";
 
 import { z } from "zod";
-import { savePreferences, syncTimeZoneIfDefault } from "@/server/preferences";
+import { savePreferences, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
 import { requireUser } from "@/server/session";
 
 const zoneSchema = z.string().min(1).max(64);
@@ -25,4 +25,14 @@ export async function saveTheme(theme: string): Promise<void> {
 export async function saveWidgetOrder(order: string[]): Promise<void> {
   const user = await requireUser();
   await savePreferences(user.id, { widgetOrder: orderSchema.parse(order) });
+}
+
+export async function saveTimeZone(timeZone: string): Promise<void> {
+  const user = await requireUser();
+  await updateTimeZone(user.id, zoneSchema.parse(timeZone));
+}
+
+export async function saveMonthlyBudget(cents: number): Promise<void> {
+  const user = await requireUser();
+  await savePreferences(user.id, { monthlyBudgetCents: z.number().int().min(0).max(2147483647).parse(cents) });
 }

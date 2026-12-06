@@ -66,6 +66,10 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
         </button>
       ))}
       <div className="spacer" />
+      <Link href="/settings" className={"sbtn" + (view === "settings" ? " on" : "")} onClick={() => goView("settings")} prefetch>
+        <Icon n="sliders" />
+        Settings
+      </Link>
       <button
         className="sbtn"
         onClick={() => {

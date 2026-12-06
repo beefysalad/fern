@@ -684,3 +684,53 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
 .tasks-page .tact{min-width:54px;justify-content:flex-end}
 .tmain[role=button]{cursor:pointer}
 .tmain[role=button]:focus-visible{outline:2px solid var(--accent-soft);border-radius:6px}
+
+/* ======================= SETTINGS ======================= */
+.set{max-width:760px}
+.set-id{display:flex;align-items:center;gap:14px;padding:16px 18px;margin-bottom:8px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(135deg,var(--accent-soft),var(--bg-soft) 60%);box-shadow:var(--shadow)}
+.set-av{width:52px;height:52px;border-radius:14px;background:var(--text);color:var(--bg);display:grid;place-items:center;font-size:22px;font-weight:600;flex:none;overflow:hidden;box-shadow:0 0 0 3px var(--bg)}
+.set-av img{width:100%;height:100%;object-fit:cover}
+.set-id-t{display:flex;flex-direction:column;min-width:0;flex:1}
+.set-id-t b{font-size:17px;font-weight:600;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.set-id-t span{color:var(--text-2);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tg.good{color:var(--good);background:var(--good-soft);border-color:transparent}
+.set-sec{display:grid;grid-template-columns:minmax(0,230px) minmax(0,1fr);gap:12px 40px;padding:26px 0;border-bottom:1px solid var(--line)}
+.set-sec:last-child{border-bottom:0}
+.set-lbl h2{font-size:15px;letter-spacing:-.01em}
+.set-lbl p{color:var(--text-2);font-size:13.5px;line-height:1.5;margin-top:4px}
+.set-body{min-width:0}
+.set-themes{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.set-theme{display:flex;flex-direction:column;gap:10px;padding:8px 8px 10px;border:1px solid var(--line);border-radius:12px;background:var(--bg);text-align:left;transition:border-color .2s,box-shadow .2s,transform .2s}
+.set-theme:hover:not(:disabled){transform:translateY(-1px);box-shadow:var(--shadow)}
+.set-theme.on{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.set-theme:disabled{opacity:.6;cursor:progress}
+.set-theme-l{display:flex;align-items:center;gap:6px;padding:0 4px;font-size:13.5px;font-weight:500}
+.set-theme-l svg{color:var(--accent);width:14px;height:14px;margin-left:auto;stroke-width:2.4}
+.set-prev{display:flex;flex-direction:column;gap:5px;padding:9px;height:74px;border-radius:8px;border:1px solid rgba(128,128,128,.22);--p-bg:#fff;--p-bar:#e8e8e5;--p-acc:#2383e2;background:var(--p-bg)}
+.set-prev i{display:block;height:7px;border-radius:4px;background:var(--p-bar)}
+.set-prev i:first-child{width:46%;background:var(--p-acc)}
+.set-prev i:nth-child(2){width:88%}
+.set-prev i:nth-child(3){width:64%}
+.set-prev.dark{--p-bg:#191919;--p-bar:#303030;--p-acc:#4a9ef0}
+.set-prev.system{background:linear-gradient(115deg,#fff 50%,#191919 50%)}
+.set-prev.system i:first-child{background:linear-gradient(90deg,#2383e2 50%,#4a9ef0 50%)}
+.set-prev.system i:nth-child(2),.set-prev.system i:nth-child(3){background:linear-gradient(90deg,#e8e8e5 50%,#303030 50%);width:88%}
+.set-field{display:flex;flex-direction:column;gap:8px;max-width:360px}
+.set-sel,.set-amt{position:relative;display:flex;align-items:center;height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);transition:border-color .2s,box-shadow .2s}
+.set-sel:focus-within,.set-amt:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.set-sel select{appearance:none;-webkit-appearance:none;width:100%;height:100%;padding:0 38px 0 14px;border:0;outline:0;background:none;font:inherit;color:inherit;cursor:pointer;border-radius:10px}
+.set-sel select:disabled{cursor:progress;color:var(--text-3)}
+.set-sel option{background:var(--bg);color:var(--text)}
+.set-sel svg{position:absolute;right:12px;color:var(--text-3);pointer-events:none;transform:rotate(90deg)}
+.set-amt{padding:0 14px;gap:6px}
+.set-amt b{color:var(--text-3);font-weight:500}
+.set-amt input{flex:1;min-width:0;border:0;outline:0;background:none;font-size:16px;font-variant-numeric:tabular-nums}
+.set-amt em{font-style:normal;color:var(--text-3);font-size:13px}
+.set-amt.bad{border-color:var(--bad);box-shadow:0 0 0 3px var(--bad-soft)}
+.set-err{color:var(--bad);font-size:13px}
+.btn:disabled{opacity:.5;cursor:default;transform:none;box-shadow:none}
+@media (max-width:640px){
+  .set-sec{grid-template-columns:1fr;padding:22px 0}
+  .set-id .tg{display:none}
+}
+@media (prefers-reduced-motion:reduce){.set-theme{transition:none}.set-theme:hover:not(:disabled){transform:none}}

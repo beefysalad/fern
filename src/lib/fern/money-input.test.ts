@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseExpenseInput } from "./money-input";
+import { parseBudgetInput, parseExpenseInput } from "./money-input";
 import { expenseDayLabel } from "./money-ui";
 
 describe("expense quick capture", () => {
@@ -15,5 +15,19 @@ describe("expense quick capture", () => {
     expect(expenseDayLabel("2026-03-08", "2026-03-08")).toBe("Today");
     expect(expenseDayLabel("2026-03-07", "2026-03-08")).toBe("Yesterday");
     expect(expenseDayLabel("2026-03-01", "2026-03-08")).toBe("Mar 1");
+  });
+});
+
+describe("budget input", () => {
+  it("parses typed amounts into exact cents", () => {
+    expect(parseBudgetInput("1200")).toBe(120000);
+    expect(parseBudgetInput("$1,200.5")).toBe(120050);
+    expect(parseBudgetInput("  0.07 ")).toBe(7);
+  });
+  it("treats empty as cleared and rejects junk", () => {
+    expect(parseBudgetInput("")).toBe(0);
+    expect(parseBudgetInput("12.345")).toBeNull();
+    expect(parseBudgetInput("-5")).toBeNull();
+    expect(parseBudgetInput("abc")).toBeNull();
   });
 });
