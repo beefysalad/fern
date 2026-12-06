@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { authClient } from "@/lib/auth-client";
 import { LogoLink } from "../landing/site-nav";
-import { Icon, type IconName } from "../icon";
+import { Icon } from "../icon";
 import { ThemeToggle } from "../theme";
 import { TurnstileWidget } from "./turnstile-widget";
 import { googleSignInErrorMessage } from "./errors";
@@ -24,13 +24,6 @@ function GoogleLogo() {
 }
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || null;
-
-const SIDE_POINTS: [IconName, string, string][] = [
-  ["sun", "Today", "Everything due, planned and worth doing, in one view."],
-  ["cal", "Calendar", "Events and reminders next to your tasks."],
-  ["flame", "Habits", "Streaks that stay out of your way."],
-  ["money", "Money", "Bills and subscriptions before they surprise you."],
-];
 
 function FieldError({ msg }: { msg?: string }) {
   return (
@@ -163,43 +156,59 @@ export function AuthPage() {
   });
 
   return (
-    <main
-      className="auth"
-      onPointerMove={(e) => {
-        const el = e.currentTarget;
-        const r = el.getBoundingClientRect();
-        el.style.setProperty("--mx", e.clientX - r.left + "px");
-        el.style.setProperty("--my", e.clientY - r.top + "px");
-      }}
-    >
-      <div className="hero-bg" />
-      <div className="hero-grid" />
-      <div className="auth-bar">
+    <main className="auth">
+      <motion.aside className="auth-brand" initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.8, ease }}>
+        <svg className="auth-brand-art" aria-hidden="true" viewBox="0 0 700 700" width="700" height="700">
+          <circle cx="350" cy="350" r="300" fill="none" stroke="currentColor" strokeWidth="4" />
+          <circle cx="350" cy="350" r="210" fill="none" stroke="currentColor" strokeWidth="3" />
+          <circle cx="350" cy="350" r="120" fill="none" stroke="currentColor" strokeWidth="3" />
+        </svg>
         <LogoLink />
-        <div className="r">
-          <ThemeToggle />
-        </div>
-      </div>
-
-      <motion.aside className="auth-side" initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.8, ease }}>
-        <h2>One calm page for your whole life.</h2>
-        <p>Tasks, calendar, habits and money in one quiet place, so today always makes sense.</p>
-        <ul>
-          {SIDE_POINTS.map(([icon, title, text]) => (
-            <li key={title}>
-              <span className="auth-side-ic">
-                <Icon n={icon} />
+        <div className="auth-brand-mid">
+          <h2>
+            Your whole day, <em>sorted.</em>
+          </h2>
+          <div className="auth-brand-cards">
+            <div className="auth-brand-card a">
+              <span className="ic">
+                <Icon n="check" />
               </span>
-              <div>
-                <b>{title}</b>
-                <span>{text}</span>
-              </div>
-            </li>
-          ))}
-        </ul>
+              <span>
+                <b>Plan today</b>
+                <span>Tasks, events and reminders in one view.</span>
+              </span>
+            </div>
+            <div className="auth-brand-card b">
+              <b>Habits, bills and the calendar, all in one quiet place.</b>
+            </div>
+          </div>
+        </div>
+        <span className="auth-brand-foot">A calm life OS for you and your people.</span>
       </motion.aside>
 
-      <motion.div className="auth-card" initial={{ opacity: 0, y: 24, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.8, ease }}>
+      <header className="auth-mhead">
+        <div className="auth-mbar">
+          <LogoLink />
+          <ThemeToggle />
+        </div>
+        <p className="auth-mtitle" aria-hidden="true">
+          {up ? (
+            <>
+              Join <em>Fern.</em>
+            </>
+          ) : (
+            <>
+              Welcome <em>back.</em>
+            </>
+          )}
+        </p>
+      </header>
+
+      <div className="auth-main">
+        <div className="auth-theme">
+          <ThemeToggle />
+        </div>
+      <motion.div className="auth-card" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, ease }}>
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={mode}
@@ -289,7 +298,7 @@ export function AuthPage() {
           </button>
         </motion.div>
       </motion.div>
-
+      </div>
     </main>
   );
 }
