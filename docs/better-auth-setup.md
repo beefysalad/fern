@@ -60,17 +60,13 @@ Tell me anything that looks wrong.
    - **Direct** (the same host without `-pooler`): this is `DIRECT_URL`, used only for migrations.
 
    Both should end with `?sslmode=require`. If the app fails to connect and the string contains `channel_binding=require`, delete that part.
-2. In Vercel, set these for every environment:
+2. Connect Neon to Vercel with the Neon integration. It adds the database variables for you, including `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (direct). Migrations use the direct one automatically, so you do **not** need to create `DIRECT_URL`. Leave the other variables it adds (`PG*`, `POSTGRES_*`, `AWS_*`, `NEON_*`) alone; the app doesn't use them.
 
-   | Variable | Value |
-   |---|---|
-   | `DATABASE_URL` | the Neon pooled connection string |
-   | `DIRECT_URL` | the Neon direct connection string |
-   | `BETTER_AUTH_SECRET` | a new secret for production: `openssl rand -base64 32` |
-   | `BETTER_AUTH_URL` | your deployed origin, for example `https://fern.vercel.app` |
-   | `GOOGLE_CLIENT_ID` | same as local, or a separate production client |
-   | `GOOGLE_CLIENT_SECRET` | same as local, or a separate production client |
-   | `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | only if you turned on Turnstile in step 2 |
+   Then add these yourself, for every environment:
+   - `BETTER_AUTH_SECRET`: a new secret for production, from `openssl rand -base64 32`.
+   - `BETTER_AUTH_URL`: your deployed origin, for example `https://fern-lifeos.vercel.app`.
+   - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`: same as local, or a separate production client.
+   - `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`: only if you turned on Turnstile in step 2.
 
    The build fails if `BETTER_AUTH_SECRET` or `BETTER_AUTH_URL` is missing.
 3. In the Google console (your OAuth client), add your Vercel URL in both places. Use the exact address Vercel gives you, with `https://`:
@@ -83,7 +79,7 @@ Tell me anything that looks wrong.
    Rules: the origin is the bare address, with no path and no trailing slash. The redirect URI is the full path, and it has to match character for character. Google does not accept wildcards, so each preview URL would need its own entry. Keep the `http://localhost:3000` entries too so local sign-in keeps working. Changes can take a few minutes to apply.
 
    The redirect URI is the one Google actually checks when someone signs in. If you get `redirect_uri_mismatch`, that field is the one to fix.
-4. Migrations run by themselves. Vercel uses the `vercel-build` script in `package.json`, which runs `prisma migrate deploy` (using `DIRECT_URL`) before `next build` on **production** deployments only. A failed migration fails the build, so the old version keeps serving. Preview deployments skip it, so they never touch your production database.
+4. Migrations run by themselves. Vercel uses the `vercel-build` script in `package.json`, which runs `prisma migrate deploy` (using the direct connection) before `next build` on **production** deployments only. A failed migration fails the build, so the old version keeps serving. Preview deployments skip it, so they never touch your production database.
 
    To apply migrations by hand instead (for example the first time, before deploying), put the Neon direct string in `DIRECT_URL` in your local `.env`, run `npx prisma migrate deploy`, then switch it back.
 
