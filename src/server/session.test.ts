@@ -81,10 +81,24 @@ describe("proxy", () => {
     expect(res.headers.get("location")).toBeNull();
   });
 
-  it("matcher covers only the app routes, not / or /about", async () => {
+  it("sends a visitor with a session cookie from the landing page to /today", () => {
+    const res = proxy(
+      new NextRequest("http://localhost:3000/", { headers: { cookie: "better-auth.session_token=x.y" } }),
+    );
+    expect(res.status).toBe(307);
+    expect(new URL(res.headers.get("location")!).pathname).toBe("/today");
+  });
+
+  it("lets a signed-out visitor see the landing page", () => {
+    const res = proxy(new NextRequest("http://localhost:3000/"));
+    expect(res.headers.get("location")).toBeNull();
+  });
+
+  it("matcher covers the landing page and the app routes, not /about or /auth", async () => {
     const { config } = await import("@/proxy");
     const patterns = (Array.isArray(config.matcher) ? config.matcher : [config.matcher]) as string[];
+    expect(patterns).toContain("/");
     for (const p of app) expect(patterns.some((m) => m.startsWith(`/${p}`))).toBe(true);
-    expect(patterns.some((m) => m === "/" || m.startsWith("/about"))).toBe(false);
+    expect(patterns.some((m) => m.startsWith("/about") || m.startsWith("/auth"))).toBe(false);
   });
 });

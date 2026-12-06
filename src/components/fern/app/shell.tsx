@@ -68,10 +68,6 @@ function Sidebar({ view, initialUserName }: { view: string; initialUserName: str
         </button>
       ))}
       <div className="spacer" />
-      <Link href="/" className="sbtn">
-        <Icon n="back" />
-        Back to site
-      </Link>
       <button
         className="sbtn"
         onClick={() => {
