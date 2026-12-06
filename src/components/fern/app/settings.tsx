@@ -183,7 +183,7 @@ export function SettingsView() {
       <Section title="Monthly budget" hint="Your spending target. Money shows progress against it. Leave empty for none.">
         <label className="set-field">
           <span className={"set-amt" + (budgetErr ? " bad" : "")}>
-            <b aria-hidden="true">$</b>
+            <b aria-hidden="true">₱</b>
             <input
               inputMode="decimal"
               placeholder="0"

@@ -24,9 +24,9 @@ export function parseExpenseInput(raw: string, today: string): ExpenseInput | nu
   return result.success ? result.data : null;
 }
 
-/** Parses a typed monthly budget ("1200", "$1,200.50") into cents. Empty clears it (0); junk is null. */
+/** Parses a typed monthly budget ("1200", "₱1,200.50") into cents. Empty clears it (0); junk is null. */
 export function parseBudgetInput(raw: string): number | null {
-  const text = raw.trim().replace(/^\$/, "").replace(/,/g, "");
+  const text = raw.trim().replace(/^[$₱]/, "").replace(/,/g, "");
   if (text === "") return 0;
   const match = text.match(/^(\d{1,7})(?:\.(\d{1,2}))?$/);
   if (!match) return null;

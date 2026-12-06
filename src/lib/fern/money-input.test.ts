@@ -22,6 +22,7 @@ describe("budget input", () => {
   it("parses typed amounts into exact cents", () => {
     expect(parseBudgetInput("1200")).toBe(120000);
     expect(parseBudgetInput("$1,200.5")).toBe(120050);
+    expect(parseBudgetInput("₱1,200.5")).toBe(120050);
     expect(parseBudgetInput("  0.07 ")).toBe(7);
   });
   it("treats empty as cleared and rejects junk", () => {
