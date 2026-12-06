@@ -30,7 +30,7 @@ The server side is tested, but nobody has clicked through the screens in a brows
 - Reload. You should still be signed in.
 - Sign out. You should land on `/`, and `/today` should send you back to `/auth`.
 - Sign in with Google (after step 1). A first-time Google user should land on `/today` with four lists in the sidebar.
-- Try Google with an email that already has a password account. You should get the "sign in with your password instead" message.
+- Sign out, then sign in with Google using the same email you signed up with by password. You should land on `/today` in the same account (same lists and data), and your password should still work afterwards.
 
 Tell me anything that looks wrong.
 

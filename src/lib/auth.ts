@@ -31,7 +31,18 @@ export const auth = betterAuth({
       scope: ["openid", "email", "profile"],
     },
   } : {},
-  account: { accountLinking: { disableImplicitLinking: true } },
+  account: {
+    accountLinking: {
+      enabled: true,
+      // Owner decision: Google verifies emails, so it may link to an existing email/password
+      // account. requireLocalEmailVerified is off because there is no email provider yet, which
+      // means someone who pre-registers another person's address with their own password keeps
+      // access once the real owner signs in with Google. Turn requireLocalEmailVerified back on
+      // when email verification is added (see the "Add an email provider" GitHub issue).
+      trustedProviders: ["google"],
+      requireLocalEmailVerified: false,
+    },
+  },
   databaseHooks: {
     user: {
       create: {

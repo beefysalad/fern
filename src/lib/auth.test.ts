@@ -60,12 +60,14 @@ describe("Better Auth", () => {
     expect(await testDb.account.count()).toBe(1);
   });
 
-  it("implicit linking is disabled", async () => {
+  it("Google sign-in links to an existing unverified password account with the same email", async () => {
+    // Owner decision: trust Google and link by email even though the local password account is
+    // unverified (there is no email provider yet). Revisit when email verification is added.
     expect((await signUp()).ok).toBe(true);
-    // Remove the independent unverified-local-email guard so this specifically
-    // proves disableImplicitLinking blocks a verified same-email provider.
-    await testDb.user.update({ where: { email: body.email }, data: { emailVerified: true } });
-    const sessionsBefore = await testDb.session.count();
+    const existing = await testDb.user.findUniqueOrThrow({ where: { email: body.email } });
+    expect(existing.emailVerified).toBe(false);
+
+    const sessionsBefore = await testDb.session.count({ where: { userId: existing.id } });
     const context = await auth.$context;
     const profile = { user: { name: "Real Owner", email: body.email, emailVerified: true }, data: { sub: "google-user-123" } };
     const provider = {
@@ -73,17 +75,24 @@ describe("Better Auth", () => {
       getUserInfo: vi.fn(async () => profile),
       getUserInfoFromIdToken: vi.fn(async () => profile),
     };
-    // Stub only Google's external verification/profile boundary. Better Auth's
-    // real social sign-in, email matching and link policy execute against Postgres.
+    // Stub only Google's external verification/profile boundary. Better Auth's real social
+    // sign-in, email matching and link policy execute against Postgres.
     context.socialProviders.unshift(provider);
     try {
       const response = await auth.api.signInSocial({ body: { provider: "google", idToken: { token: "test-only-id-token" } }, headers, asResponse: true });
-      expect(response.status).toBe(401);
-      expect(await response.json()).toMatchObject({ code: "OAUTH_LINK_ERROR" });
-      expect(response.headers.get("set-cookie")).toBeNull();
+      expect(response.status).toBe(200);
+      expect(response.headers.getSetCookie().join(";")).toContain("session_token=");
       expect(provider.getUserInfoFromIdToken).toHaveBeenCalled();
-      expect(await testDb.account.count({ where: { providerId: "google" } })).toBe(0);
-      expect(await testDb.session.count()).toBe(sessionsBefore);
+
+      // Same person, same user row: no duplicate user, and both sign-in methods are attached.
+      expect(await testDb.user.count()).toBe(1);
+      const accounts = await testDb.account.findMany({ where: { userId: existing.id }, orderBy: { providerId: "asc" } });
+      expect(accounts.map((a) => a.providerId)).toEqual(["credential", "google"]);
+      expect(await testDb.session.count({ where: { userId: existing.id } })).toBe(sessionsBefore + 1);
+
+      // The password still works afterwards.
+      const again = await auth.api.signInEmail({ body: { email: body.email, password: body.password }, headers, asResponse: true });
+      expect(again.ok).toBe(true);
     } finally {
       context.socialProviders.shift();
     }
