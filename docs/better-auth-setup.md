@@ -55,13 +55,17 @@ Tell me anything that looks wrong.
 
 ## 4. Before you deploy to Vercel
 
-1. Create a hosted Postgres (Neon, Supabase or similar). You need two connection strings from it: a pooled one and a direct one.
+1. Create the Neon project (neon.com). We use Neon only as the Postgres database. Auth stays our own Better Auth, so do not enable Neon Auth. In the project, open **Connect** and copy two connection strings for your database:
+   - **Pooled** (the host contains `-pooler`): this is `DATABASE_URL`.
+   - **Direct** (the same host without `-pooler`): this is `DIRECT_URL`, used only for migrations.
+
+   Both should end with `?sslmode=require`. If the app fails to connect and the string contains `channel_binding=require`, delete that part.
 2. In Vercel, set these for every environment:
 
    | Variable | Value |
    |---|---|
-   | `DATABASE_URL` | the pooled connection string |
-   | `DIRECT_URL` | the direct connection string |
+   | `DATABASE_URL` | the Neon pooled connection string |
+   | `DIRECT_URL` | the Neon direct connection string |
    | `BETTER_AUTH_SECRET` | a new secret for production: `openssl rand -base64 32` |
    | `BETTER_AUTH_URL` | your deployed origin, for example `https://fern.vercel.app` |
    | `GOOGLE_CLIENT_ID` | same as local, or a separate production client |
@@ -79,7 +83,7 @@ Tell me anything that looks wrong.
    Rules: the origin is the bare address, with no path and no trailing slash. The redirect URI is the full path, and it has to match character for character. Google does not accept wildcards, so each preview URL would need its own entry. Keep the `http://localhost:3000` entries too so local sign-in keeps working. Changes can take a few minutes to apply.
 
    The redirect URI is the one Google actually checks when someone signs in. If you get `redirect_uri_mismatch`, that field is the one to fix.
-4. Run the migrations against the hosted database once, with `DIRECT_URL` pointing at it:
+4. Run the migrations against the Neon database once. Put the Neon direct string in `DIRECT_URL` in your local `.env` for this command, then switch it back:
 
    ```bash
    npx prisma migrate deploy
