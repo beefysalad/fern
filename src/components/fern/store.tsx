@@ -120,7 +120,7 @@ interface Ctx {
   taskDraft: { title: string } | null;
   openTaskDialog: (title?: string) => void;
   closeTaskDialog: () => void;
-  saveTaskDialog: (o: { title: string; date: string | null; time: number | null; list: ListName }) => void;
+  saveTaskDialog: (o: { title: string; description: string; date: string | null; time: number | null; list: ListName }) => void;
   toggleTask: (id: string) => void;
   delTask: (id: string) => void;
   blockTask: (id: string) => void;
@@ -238,6 +238,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
       const due = task.time != null && task.due == null ? 0 : task.due;
       void createTaskAction({
         title: task.title,
+        description: task.description,
         listId: taskCtx.current.listIds[task.list],
         dueDate: dueDateOf(due),
         dueTime: due == null ? undefined : (task.time ?? undefined),
@@ -273,11 +274,11 @@ export function FernProvider({ children }: { children: ReactNode }) {
   const openTaskDialog = useCallback((title = "") => setTaskDraft({ title }), []);
   const closeTaskDialog = useCallback(() => setTaskDraft(null), []);
   const saveTaskDialog = useCallback(
-    (o: { title: string; date: string | null; time: number | null; list: ListName }) => {
+    (o: { title: string; description: string; date: string | null; time: number | null; list: ListName }) => {
       const title = o.title.trim();
       if (!title || !taskCtx.current.today) return;
       const due = o.date ? diffDays(o.date, taskCtx.current.today) : null;
-      addTask({ title, due, time: o.date ? o.time : null, list: o.list });
+      addTask({ title, description: o.description.trim() || undefined, due, time: o.date ? o.time : null, list: o.list });
       setTaskDraft(null);
       toast("Task added" + (o.date && o.time != null ? " with a reminder at " + fmt(o.time) : ""));
     },

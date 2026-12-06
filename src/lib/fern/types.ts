@@ -8,6 +8,7 @@ export type TabKey = "all" | "today" | "upcoming" | "done";
 export interface Task {
   id: string;
   title: string;
+  description?: string;
   due: number | null;
   time: number | null;
   done: boolean;

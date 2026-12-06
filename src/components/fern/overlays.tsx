@@ -220,6 +220,7 @@ function TaskDialog() {
   const { taskDraft, closeTaskDialog, saveTaskDialog, s } = useFern();
   const open = !!taskDraft;
   const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
   const [list, setList] = useState<ListName>("Personal");
@@ -229,6 +230,7 @@ function TaskDialog() {
     if (!taskDraft) return;
     /* eslint-disable react-hooks/set-state-in-effect -- load the draft into the form when the dialog opens */
     setTitle(taskDraft.title);
+    setDescription("");
     setDate("");
     setTime("");
     setList(s.list === "all" ? "Personal" : s.list);
@@ -253,7 +255,7 @@ function TaskDialog() {
       return;
     }
     const [h, m] = time ? time.split(":").map(Number) : [0, 0];
-    saveTaskDialog({ title, date: date || null, time: date && time ? h * 60 + m : null, list });
+    saveTaskDialog({ title, description, date: date || null, time: date && time ? h * 60 + m : null, list });
   };
 
   return (
@@ -280,6 +282,16 @@ function TaskDialog() {
           autoComplete="off"
           placeholder="New task"
           aria-label="Task"
+        />
+        <textarea
+          id="taskDesc"
+          className="nt-desc"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Add a description…"
+          aria-label="Description"
+          rows={3}
+          maxLength={5000}
         />
         <div className="nt-props">
           <div className="nt-row">

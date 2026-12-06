@@ -9,6 +9,7 @@ const id = z.string().uuid();
 
 const createSchema = z.object({
   title: z.string().min(1).max(200),
+  description: z.string().max(5000).optional(),
   listId: z.string().uuid().optional(),
   dueDate: ymd.optional(),
   dueTime: z.number().int().min(0).max(1439).optional(),

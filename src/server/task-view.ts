@@ -10,6 +10,7 @@ export function toClientTasks(tasks: ServerTask[], today: string): Task[] {
   return tasks.map((t) => ({
     id: t.id,
     title: t.title,
+    description: t.description ?? undefined,
     due: t.dueDate ? diffDays(t.dueDate, today) : null,
     time: t.dueTime,
     done: t.done,

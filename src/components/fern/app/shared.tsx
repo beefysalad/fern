@@ -16,6 +16,7 @@ export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
       </button>
       <div className="tmain">
         <span className="ttitle">{t.title}</span>
+        {t.description && <div className="tdesc">{t.description}</div>}
         <div className="tmeta">
           {t.list && (
             <span className="tg">

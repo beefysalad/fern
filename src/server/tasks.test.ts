@@ -30,6 +30,15 @@ describe("tasks", () => {
     expect(await listTasks(a.id)).toHaveLength(1);
   });
 
+  it("saves a trimmed description, treats a blank one as none, and rejects a huge one", async () => {
+    const { id } = await person();
+    expect((await createTask(id, { title: "Plan trip", description: "  Book flights\nand a hotel  " })).description).toBe("Book flights\nand a hotel");
+    expect((await createTask(id, { title: "No notes", description: "   " })).description).toBeNull();
+    expect((await createTask(id, { title: "Bare" })).description).toBeNull();
+    await expect(createTask(id, { title: "Long", description: "x".repeat(5001) })).rejects.toThrow(/too long/i);
+    expect((await listTasks(id)).find((t) => t.title === "Plan trip")?.description).toBe("Book flights\nand a hotel");
+  });
+
   it("creates a task with no list and no date", async () => {
     const a = await person();
     expect(await createTask(a.id, { title: "Someday" })).toMatchObject({ listId: null, listName: null, dueDate: null, dueTime: null });

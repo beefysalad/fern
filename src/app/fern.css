@@ -648,3 +648,7 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
 .lp input{position:absolute;opacity:0;pointer-events:none}
 .lp.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
 .lp:focus-within{outline:2px solid var(--accent-soft)}
+.nt-title{padding-bottom:4px}
+.nt-desc{width:100%;border:0;outline:0;background:none;resize:none;font:inherit;font-size:14.5px;line-height:1.5;color:var(--text);padding:4px 0 14px;min-height:64px}
+.nt-desc::placeholder{color:var(--text-3)}
+.tdesc{font-size:13px;color:var(--text-3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}

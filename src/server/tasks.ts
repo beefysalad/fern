@@ -5,19 +5,22 @@ export type ServerList = { id: string; name: string; color: string };
 export type ServerTask = {
   id: string;
   title: string;
+  description: string | null;
   listId: string | null;
   listName: string | null;
   dueDate: string | null; // YYYY-MM-DD
   dueTime: number | null; // minutes after midnight
   done: boolean;
 };
-export type TaskInput = { title: string; listId?: string; dueDate?: string; dueTime?: number };
+export type TaskInput = { title: string; description?: string; listId?: string; dueDate?: string; dueTime?: number };
 
 const MAX_TITLE = 200;
+const MAX_DESCRIPTION = 5000;
 
 type Row = {
   id: string;
   title: string;
+  description: string | null;
   listId: string | null;
   list: { name: string } | null;
   dueDate: Date | null;
@@ -28,6 +31,7 @@ type Row = {
 const toServerTask = (r: Row): ServerTask => ({
   id: r.id,
   title: r.title,
+  description: r.description,
   listId: r.listId,
   listName: r.list?.name ?? null,
   dueDate: r.dueDate ? fromDbDate(r.dueDate) : null,
@@ -57,6 +61,8 @@ export async function listTasks(userId: string): Promise<ServerTask[]> {
 export async function createTask(userId: string, input: TaskInput): Promise<ServerTask> {
   const title = input.title.trim();
   if (!title || title.length > MAX_TITLE) throw new Error("Invalid title");
+  const description = input.description?.trim() || null;
+  if (description && description.length > MAX_DESCRIPTION) throw new Error("Description is too long");
   checkDue(input.dueDate, input.dueTime);
   if (input.listId && !(await db.list.findFirst({ where: { id: input.listId, userId }, select: { id: true } }))) {
     throw new Error("List not found");
@@ -65,6 +71,7 @@ export async function createTask(userId: string, input: TaskInput): Promise<Serv
     data: {
       userId,
       title,
+      description,
       listId: input.listId ?? null,
       dueDate: input.dueDate ? toDbDate(input.dueDate) : null,
       dueTime: input.dueTime ?? null,
