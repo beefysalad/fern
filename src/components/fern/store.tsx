@@ -79,10 +79,10 @@ export interface PalItem {
   p?: { title: string; due: number | null; time: number | null };
 }
 
-export function palItems(q: string): PalItem[] {
+export function palItems(q: string, today?: string): PalItem[] {
   const items: PalItem[] = [];
   if (q.trim()) {
-    const p = parse(q);
+    const p = parse(q, today);
     items.push({
       k: "add",
       label: `Add task: "${p.title}"`,
@@ -129,6 +129,8 @@ interface Ctx {
   loadTasks: (tasks: Task[], ctx: TaskContext) => void;
   /** Loads this account's calendar events from the server (replaces whatever is in memory). */
   loadEvents: (events: CalEvent[]) => void;
+  /** The account's current day (YYYY-MM-DD), or "" before the page data has loaded. */
+  getToday: () => string;
   // email
   selectMail: (id: string) => void;
   mailAdd: (id: string) => void;
@@ -261,7 +263,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
   );
   const addFromInput = useCallback(
     (raw: string, kind: "focus" | "big") => {
-      const p = parse(raw);
+      const p = parse(raw, taskCtx.current.today || undefined);
       addTask({ title: p.title, due: p.due ?? (kind === "focus" ? 0 : null), time: p.time, list: s.list === "all" ? "Personal" : s.list });
       toast("Task added" + (p.time != null ? " with a reminder at " + fmt(p.time) : ""));
     },
@@ -366,6 +368,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
   const newEvent = useCallback(() => {
     setEvDraft({ day: 0, start: nextSlot(s) ?? 540, dur: 60, kind: "meeting", title: "", isNew: true });
   }, [s]);
+  const getToday = useCallback(() => taskCtx.current.today, []);
   const loadEvents = useCallback((events: CalEvent[]) => setS((p) => ({ ...p, events })), []);
   const KIND_UP = { meeting: "MEETING", focus: "FOCUS", personal: "PERSONAL" } as const;
   /** The saved start and end instants for an event shown on `day` (days from today) at `start` minutes. */
@@ -465,11 +468,11 @@ export function FernProvider({ children }: { children: ReactNode }) {
       s, hydrated, toast, toastMsg, toastShow, sideOpen, setSideOpen, goView, goList, setTab,
       addTask, addFromInput, toggleTask, delTask, blockTask, snooze, selectMail, mailAdd, archive,
       setWk, evDraft, openEvent, closeEvent, saveEvent, deleteEvent,
-      newEvent, reorder, setOrder, loadTasks, loadEvents, palOpen, openPal, closePal, palRun,
+      newEvent, reorder, setOrder, loadTasks, loadEvents, getToday, palOpen, openPal, closePal, palRun,
     }),
     [s, hydrated, toast, toastMsg, toastShow, sideOpen, goView, goList, setTab, addTask, addFromInput, toggleTask,
       delTask, blockTask, snooze, selectMail, mailAdd, archive, setWk, evDraft,
-      openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, loadTasks, loadEvents, palOpen, openPal, closePal, palRun],
+      openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, loadTasks, loadEvents, getToday, palOpen, openPal, closePal, palRun],
   );
 
   return <FernCtx.Provider value={value}>{children}</FernCtx.Provider>;

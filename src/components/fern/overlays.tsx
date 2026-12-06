@@ -26,7 +26,7 @@ function Toast() {
 }
 
 function Palette() {
-  const { palOpen, closePal, palRun } = useFern();
+  const { palOpen, closePal, palRun, getToday } = useFern();
   const [q, setQ] = useState("");
   const [idx, setIdx] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -41,7 +41,7 @@ function Palette() {
     return () => clearTimeout(t);
   }, [palOpen]);
 
-  const items = palOpen ? palItems(q) : [];
+  const items = palOpen ? palItems(q, getToday() || undefined) : [];
   const cur = Math.min(idx, items.length - 1);
 
   useEffect(() => {
