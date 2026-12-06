@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { CAT } from "@/lib/fern/data";
 import type { WidgetKey } from "@/lib/fern/types";
 import { DAYS, dueLabel, evCls, fmt, greeting, nowMin, todayEv, usd } from "@/lib/fern/utils";
@@ -81,40 +81,22 @@ function useDnd() {
 type Dnd = ReturnType<typeof useDnd>;
 
 function WFocus({ dnd }: { dnd: Dnd }) {
-  const { s, addFromInput, openTaskDialog } = useFern();
+  const { s, openTaskDialog } = useFern();
   const list = s.tasks
     .filter((t) => t.due != null && t.due <= 0)
     .sort((a, b) => Number(a.done) - Number(b.done) || (a.time ?? 9999) - (b.time ?? 9999));
   const done = list.filter((t) => t.done).length;
   const pct = list.length ? Math.round((done / list.length) * 100) : 0;
-  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    const el = e.currentTarget;
-    if (e.key === "Enter" && el.value.trim()) {
-      addFromInput(el.value, "focus");
-      el.value = "";
-    }
-  };
   return (
     <Widget id="focus" title="Focus" icon="tasks" extra={`${done} of ${list.length} done`} span={6} dnd={dnd}>
       <div className="bar">
         <i style={{ width: `${pct}%` }} />
       </div>
       {list.length ? list.map((t) => <TaskRow key={t.id} t={t} />) : <div className="empty">Nothing due today.</div>}
-      <div className="addrow">
+      <button className="addrow addbtn" type="button" id="focusAdd" onClick={() => openTaskDialog()}>
         <Icon n="plus" />
-        <input id="focusAdd" placeholder="Add a task" aria-label="Add a task" onKeyDown={onKey} />
-        <button
-          className="btn btn-s btn-sm"
-          type="button"
-          onClick={(e) => {
-            const input = e.currentTarget.parentElement?.querySelector("input");
-            openTaskDialog(input?.value ?? "");
-            if (input) input.value = "";
-          }}
-        >
-          Details
-        </button>
-      </div>
+        New task
+      </button>
     </Widget>
   );
 }

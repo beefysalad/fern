@@ -1,6 +1,5 @@
 "use client";
 
-import type { KeyboardEvent } from "react";
 import type { Task, TabKey } from "@/lib/fern/types";
 import { openTasks } from "@/lib/fern/utils";
 import { Icon } from "../icon";
@@ -23,7 +22,7 @@ function Group({ name, arr }: { name: string; arr: Task[] }) {
 }
 
 export function TasksView() {
-  const { s, setTab, addFromInput, openTaskDialog } = useFern();
+  const { s, setTab, openTaskDialog } = useFern();
   let ts = s.tasks.filter((t) => s.list === "all" || t.list === s.list);
   const tabs: [TabKey, string][] = [["all", "All"], ["today", "Today"], ["upcoming", "Upcoming"], ["done", "Completed"]];
   if (s.tab === "today") ts = ts.filter((t) => t.due != null && t.due <= 0);
@@ -42,33 +41,15 @@ export function TasksView() {
           ...(s.tab === "all" ? ([["Completed", dn]] as [string, Task[]][]) : []),
         ];
   const any = groups.some(([, a]) => a.length);
-  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    const el = e.currentTarget;
-    if (e.key === "Enter" && el.value.trim()) {
-      addFromInput(el.value, "big");
-      el.value = "";
-    }
-  };
   return (
     <div className="page" key={s.list}>
       <h1>{s.list === "all" ? "Tasks" : s.list}</h1>
       <div className="date">{openTasks(s).length} open across all lists</div>
-      <div className="bigadd">
+      <button className="bigadd newtask" type="button" id="newTask" onClick={() => openTaskDialog()}>
         <Icon n="plus" />
-        <input id="bigAdd" placeholder="Add a task" aria-label="Add a task" onKeyDown={onKey} />
-        <button
-          className="btn btn-s btn-sm"
-          type="button"
-          onClick={(e) => {
-            const input = e.currentTarget.parentElement?.querySelector("input");
-            openTaskDialog(input?.value ?? "");
-            if (input) input.value = "";
-          }}
-        >
-          Details
-        </button>
-      </div>
-      <div className="hint">Press Enter to add what you wrote. Use Details to pick a due date, a time (it becomes a reminder) and a list.</div>
+        New task
+        <span className="nt-hint">Title, description, due date, time and list</span>
+      </button>
       <div className="tabs" role="tablist">
         {tabs.map(([k, l]) => (
           <button key={k} className={s.tab === k ? "on" : ""} role="tab" onClick={() => setTab(k)}>

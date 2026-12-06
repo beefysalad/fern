@@ -115,7 +115,6 @@ interface Ctx {
   setTab: (t: TabKey) => void;
   // tasks
   addTask: (o: Partial<Task> & { title: string }) => void;
-  addFromInput: (raw: string, kind: "focus" | "big") => void;
   /** The "new task" dialog: free-written title, optional date and time, and one list. */
   taskDraft: { title: string } | null;
   openTaskDialog: (title?: string) => void;
@@ -259,16 +258,6 @@ export function FernProvider({ children }: { children: ReactNode }) {
         });
     },
     [toast],
-  );
-  // Quick add: the text is the title, exactly as typed. Details (date, time, list) come from the dialog.
-  const addFromInput = useCallback(
-    (raw: string, kind: "focus" | "big") => {
-      const title = raw.trim();
-      if (!title) return;
-      addTask({ title, due: kind === "focus" ? 0 : null, time: null, list: s.list === "all" ? "Personal" : s.list });
-      toast("Task added");
-    },
-    [addTask, s.list, toast],
   );
   const [taskDraft, setTaskDraft] = useState<{ title: string } | null>(null);
   const openTaskDialog = useCallback((title = "") => setTaskDraft({ title }), []);
@@ -479,11 +468,11 @@ export function FernProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Ctx>(
     () => ({
       s, hydrated, toast, toastMsg, toastShow, sideOpen, setSideOpen, goView, goList, setTab,
-      addTask, addFromInput, taskDraft, openTaskDialog, closeTaskDialog, saveTaskDialog, toggleTask, delTask, blockTask, snooze, selectMail, mailAdd, archive,
+      addTask, taskDraft, openTaskDialog, closeTaskDialog, saveTaskDialog, toggleTask, delTask, blockTask, snooze, selectMail, mailAdd, archive,
       setWk, evDraft, openEvent, closeEvent, saveEvent, deleteEvent,
       newEvent, reorder, setOrder, loadTasks, loadEvents, palOpen, openPal, closePal, palRun,
     }),
-    [s, hydrated, toast, toastMsg, toastShow, sideOpen, goView, goList, setTab, addTask, addFromInput, taskDraft, openTaskDialog, closeTaskDialog, saveTaskDialog, toggleTask,
+    [s, hydrated, toast, toastMsg, toastShow, sideOpen, goView, goList, setTab, addTask, taskDraft, openTaskDialog, closeTaskDialog, saveTaskDialog, toggleTask,
       delTask, blockTask, snooze, selectMail, mailAdd, archive, setWk, evDraft,
       openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, loadTasks, loadEvents, palOpen, openPal, closePal, palRun],
   );

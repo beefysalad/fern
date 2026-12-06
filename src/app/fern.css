@@ -652,3 +652,9 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
 .nt-desc{width:100%;border:0;outline:0;background:none;resize:none;font:inherit;font-size:14.5px;line-height:1.5;color:var(--text);padding:4px 0 14px;min-height:64px}
 .nt-desc::placeholder{color:var(--text-3)}
 .tdesc{font-size:13px;color:var(--text-3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.newtask{width:100%;cursor:pointer;text-align:left;color:var(--text-2);font-size:14.5px;font-family:inherit}
+.newtask:hover{border-color:var(--accent);color:var(--text)}
+.nt-hint{margin-left:auto;font-size:12.5px;color:var(--text-3)}
+.addbtn{width:100%;border:0;background:none;font-family:inherit;font-size:14.5px;cursor:pointer;text-align:left}
+.addbtn:hover{color:var(--accent)}
+@media (max-width:640px){.nt-hint{display:none}}
