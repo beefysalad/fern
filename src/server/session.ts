@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 
-export type SessionUser = { id: string; email: string; name: string };
+export type SessionUser = { id: string; email: string; name: string; image: string | null };
 
 /**
  * Reads the real session for this request. React `cache()` only dedupes within one
@@ -12,8 +12,8 @@ export type SessionUser = { id: string; email: string; name: string };
 export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return null;
-  const { id, email, name } = session.user;
-  return { id, email, name };
+  const { id, email, name, image } = session.user;
+  return { id, email, name, image: image ?? null };
 });
 
 /** For pages, layouts and server actions: sends signed-out visitors to /auth. */
