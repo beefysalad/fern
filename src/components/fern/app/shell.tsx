@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, type ReactNode } from "react";
+import { signOutAndClear } from "../../query-keys";
 import { LISTS, NAVMETA } from "@/lib/fern/data";
 import type { ViewKey } from "@/lib/fern/types";
 import { billsDue, habitDone, openTasks, todayEv } from "@/lib/fern/utils";
@@ -10,9 +12,10 @@ import { Icon, type IconName } from "../icon";
 import { ThemeToggle } from "../theme";
 import { useFern, useHydrated } from "../store";
 
-function Sidebar({ view }: { view: string }) {
-  const { s, sideOpen, setSideOpen, goView, goList, openPal } = useFern();
+function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
+  const { s, sideOpen, setSideOpen, goView, goList, openPal, toast } = useFern();
   const open = openTasks(s);
+  const queryClient = useQueryClient();
   const nav: [ViewKey, string, IconName, string | number][] = [
     ["today", "Today", "sun", open.filter((t) => t.due != null && t.due <= 0).length],
     ["inbox", "Inbox", "inbox", s.emails.filter((m) => m.unread).length],
@@ -23,9 +26,7 @@ function Sidebar({ view }: { view: string }) {
   ];
   return (
     <aside className={"side" + (sideOpen ? " open" : "")} id="side">
-      <div className="ws">
-        <span className="av">D</span>Personal<small>Free</small>
-      </div>
+      <div className="ws">{userSlot}</div>
       <button
         className="sbtn"
         id="sideSearch"
@@ -61,15 +62,26 @@ function Sidebar({ view }: { view: string }) {
         </button>
       ))}
       <div className="spacer" />
-      <Link href="/" className="sbtn">
-        <Icon n="back" />
-        Back to site
-      </Link>
+      <button
+        className="sbtn"
+        onClick={() => {
+          void signOutAndClear(queryClient)
+            .catch(() => toast("Sign-out could not be confirmed. Please try again."))
+            .finally(() => {
+              queryClient.clear();
+              // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Full reload resets the root FernProvider's private in-memory state.
+              window.location.assign("/");
+            });
+        }}
+      >
+        <Icon n="arrow" />
+        Sign out
+      </button>
     </aside>
   );
 }
 
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({ children, userSlot }: { children: ReactNode; userSlot: ReactNode }) {
   const pathname = usePathname();
   const view = pathname.split("/")[1] || "today";
   const hydrated = useHydrated();
@@ -84,7 +96,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div id="app">
-      <Sidebar view={view} />
+      <Sidebar view={view} userSlot={userSlot} />
       <div className="main">
         <div className="topbar">
           <button className="icon-btn menu-btn" id="menuBtn" aria-label="Open menu" onClick={() => setSideOpen(!sideOpen)}>

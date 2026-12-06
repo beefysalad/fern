@@ -1,10 +1,14 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
+import { authClient } from "@/lib/auth-client";
 import { LogoLink } from "../landing/site-nav";
+import { Icon } from "../icon";
 import { ThemeToggle } from "../theme";
+import { TurnstileWidget } from "./turnstile-widget";
+import { googleSignInErrorMessage } from "./errors";
 
 const ease = [0.2, 0.7, 0.2, 1] as const;
 
@@ -18,6 +22,8 @@ function GoogleLogo() {
     </svg>
   );
 }
+
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || null;
 
 function FieldError({ msg }: { msg?: string }) {
   return (
@@ -37,31 +43,110 @@ function FieldError({ msg }: { msg?: string }) {
   );
 }
 
+const EXISTS = "An account with this email already exists. Sign in with your password instead.";
+
+function oauthErrorMessage(code: string): string {
+  if (code === "account_not_linked" || code === "unable_to_link_account") return EXISTS;
+  return "Google sign-in didn't work. Try again, or use your email and password.";
+}
+
+function formError(code: string | undefined, signingUp: boolean): { email?: string; pw?: string; form?: string } {
+  switch (code) {
+    case "USER_ALREADY_EXISTS":
+    case "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL":
+      return { email: "An account with this email already exists. Sign in instead." };
+    case "PASSWORD_TOO_SHORT":
+      return { pw: "Use at least 8 characters." };
+    case "INVALID_EMAIL_OR_PASSWORD":
+    case "INVALID_PASSWORD":
+      return { pw: "Incorrect email or password." };
+    case "INVALID_EMAIL":
+      return { email: "Enter a valid email address." };
+    default:
+      return { form: signingUp ? "Could not create your account. Try again." : "Could not sign you in. Try again." };
+  }
+}
+
 export function AuthPage() {
-  const router = useRouter();
+  const queryClient = useQueryClient();
   const [mode, setMode] = useState<"in" | "up">("in");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [pw, setPw] = useState("");
   const [show, setShow] = useState(false);
-  const [errs, setErrs] = useState<{ name?: string; email?: string; pw?: string }>({});
+  const [errs, setErrs] = useState<{ name?: string; email?: string; pw?: string; form?: string }>({});
   const [busy, setBusy] = useState<null | "form" | "google">(null);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const up = mode === "up";
 
-  // Prototype only: no backend is wired yet, so "signing in" just opens the demo app.
-  const finish = (kind: "form" | "google") => {
-    setBusy(kind);
-    setTimeout(() => router.push("/today"), 900);
+  // Google redirects back here with ?error=... when it could not sign the person in.
+  // Read through a store so server and client agree on first render.
+  const search = useSyncExternalStore(
+    () => () => {},
+    () => window.location.search,
+    () => "",
+  );
+  const [oauthSeen, setOauthSeen] = useState(false);
+  const oauthCode = new URLSearchParams(search).get("error");
+  const formMsg = errs.form ?? (oauthCode && !oauthSeen ? oauthErrorMessage(oauthCode) : undefined);
+
+  const done = () => {
+    queryClient.clear(); // nothing cached before this sign-in may be shown to this account
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Full reload resets the root FernProvider's private in-memory state.
+    window.location.assign("/today");
   };
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
+    setOauthSeen(true);
     const n: typeof errs = {};
     if (up && !name.trim()) n.name = "Tell us what to call you.";
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) n.email = "Enter a valid email address.";
     if (pw.length < 8) n.pw = "Use at least 8 characters.";
     setErrs(n);
-    if (!Object.keys(n).length) finish("form");
+    if (Object.keys(n).length) return;
+
+    if (TURNSTILE_SITE_KEY && !captchaToken) {
+      setErrs({ form: "Finish the security check first." });
+      return;
+    }
+
+    setBusy("form");
+    const fetchOptions = captchaToken ? { headers: { "x-captcha-response": captchaToken } } : undefined;
+    try {
+      const res = up
+        ? await authClient.signUp.email({ name: name.trim(), email: email.trim(), password: pw, fetchOptions })
+        : await authClient.signIn.email({ email: email.trim(), password: pw, fetchOptions });
+      if (res.error) {
+        setErrs(formError(res.error.code, up));
+        setBusy(null);
+        // A Turnstile token is single-use, so get a fresh one for the retry.
+        if (TURNSTILE_SITE_KEY) setCaptchaResetKey((k) => k + 1);
+        return;
+      }
+      done();
+    } catch {
+      setErrs({ form: "Could not reach the server. Check your connection and try again." });
+      setBusy(null);
+      if (TURNSTILE_SITE_KEY) setCaptchaResetKey((k) => k + 1);
+    }
+  };
+
+  const google = async () => {
+    setOauthSeen(true);
+    setErrs({});
+    setBusy("google");
+    try {
+      const res = await authClient.signIn.social({ provider: "google", callbackURL: "/today", errorCallbackURL: "/auth" });
+      if (res.error) {
+        setErrs({ form: googleSignInErrorMessage(res.error) });
+        setBusy(null);
+      }
+    } catch {
+      setErrs({ form: googleSignInErrorMessage({}) });
+      setBusy(null);
+    }
   };
 
   const item = (i: number) => ({
@@ -71,25 +156,59 @@ export function AuthPage() {
   });
 
   return (
-    <main
-      className="auth"
-      onPointerMove={(e) => {
-        const el = e.currentTarget;
-        const r = el.getBoundingClientRect();
-        el.style.setProperty("--mx", e.clientX - r.left + "px");
-        el.style.setProperty("--my", e.clientY - r.top + "px");
-      }}
-    >
-      <div className="hero-bg" />
-      <div className="hero-grid" />
-      <div className="auth-bar">
+    <main className="auth">
+      <motion.aside className="auth-brand" initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.8, ease }}>
+        <svg className="auth-brand-art" aria-hidden="true" viewBox="0 0 700 700" width="700" height="700">
+          <circle cx="350" cy="350" r="300" fill="none" stroke="currentColor" strokeWidth="4" />
+          <circle cx="350" cy="350" r="210" fill="none" stroke="currentColor" strokeWidth="3" />
+          <circle cx="350" cy="350" r="120" fill="none" stroke="currentColor" strokeWidth="3" />
+        </svg>
         <LogoLink />
-        <div className="r">
+        <div className="auth-brand-mid">
+          <h2>
+            Your whole day, <em>sorted.</em>
+          </h2>
+          <div className="auth-brand-cards">
+            <div className="auth-brand-card a">
+              <span className="ic">
+                <Icon n="check" />
+              </span>
+              <span>
+                <b>Plan today</b>
+                <span>Tasks, events and reminders in one view.</span>
+              </span>
+            </div>
+            <div className="auth-brand-card b">
+              <b>Habits, bills and the calendar, all in one quiet place.</b>
+            </div>
+          </div>
+        </div>
+        <span className="auth-brand-foot">A calm life OS for you and your people.</span>
+      </motion.aside>
+
+      <header className="auth-mhead">
+        <div className="auth-mbar">
+          <LogoLink />
           <ThemeToggle />
         </div>
-      </div>
+        <p className="auth-mtitle" aria-hidden="true">
+          {up ? (
+            <>
+              Join <em>Fern.</em>
+            </>
+          ) : (
+            <>
+              Welcome <em>back.</em>
+            </>
+          )}
+        </p>
+      </header>
 
-      <motion.div className="auth-card" initial={{ opacity: 0, y: 24, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.8, ease }}>
+      <div className="auth-main">
+        <div className="auth-theme">
+          <ThemeToggle />
+        </div>
+      <motion.div className="auth-card" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, ease }}>
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={mode}
@@ -104,7 +223,7 @@ export function AuthPage() {
         </AnimatePresence>
 
         <motion.div {...item(0)}>
-          <button type="button" className="btn btn-g" disabled={busy !== null} onClick={() => finish("google")}>
+          <button type="button" className="btn btn-g" disabled={busy !== null} onClick={google}>
             {busy === "google" ? <span className="spin" /> : <GoogleLogo />}
             Continue with Google
           </button>
@@ -158,7 +277,9 @@ export function AuthPage() {
             <FieldError msg={errs.pw} />
           </label>
 
-          <button className="btn btn-p auth-go" disabled={busy !== null}>
+          <FieldError msg={formMsg} />
+          {TURNSTILE_SITE_KEY ? <TurnstileWidget siteKey={TURNSTILE_SITE_KEY} onToken={setCaptchaToken} resetKey={captchaResetKey} /> : null}
+          <button className="btn btn-p auth-go" disabled={busy !== null || (Boolean(TURNSTILE_SITE_KEY) && !captchaToken)}>
             {busy === "form" ? <span className="spin" /> : up ? "Create account" : "Sign in"}
           </button>
         </motion.form>
@@ -169,6 +290,7 @@ export function AuthPage() {
             type="button"
             onClick={() => {
               setMode(up ? "in" : "up");
+              setOauthSeen(true);
               setErrs({});
             }}
           >
@@ -176,10 +298,7 @@ export function AuthPage() {
           </button>
         </motion.div>
       </motion.div>
-
-      <motion.p className="auth-note" {...item(4)}>
-        Prototype: sign-in isn&apos;t connected to a backend yet, so any valid details open the demo.
-      </motion.p>
+      </div>
     </main>
   );
 }
