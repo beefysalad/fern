@@ -658,3 +658,27 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
 .addbtn{width:100%;border:0;background:none;font-family:inherit;font-size:14.5px;cursor:pointer;text-align:left}
 .addbtn:hover{color:var(--accent)}
 @media (max-width:640px){.nt-hint{display:none}}
+
+/* Tasks page, Notion-style: quiet toolbar, pill tabs, single-line rows */
+.tasks-page h1{font-size:30px}
+.tasks-page .date{margin:2px 0 18px;font-size:14px}
+.tk-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.tasks-page .tabs{border:0;margin:0;gap:2px;flex-wrap:nowrap;overflow-x:auto}
+.tasks-page .tabs button{padding:4px 10px;border:0;margin:0;border-radius:6px;font-size:13.5px;color:var(--text-3);white-space:nowrap}
+.tasks-page .tabs button:hover{background:var(--bg-soft);color:var(--text)}
+.tasks-page .tabs button.on{background:var(--bg-hover);color:var(--text);font-weight:500}
+.tasks-page .grp{margin-bottom:18px}
+.tasks-page .grp h4{border:0;padding:0 6px;margin:0 -6px 2px;height:28px;font-size:12.5px;font-weight:500;color:var(--text-3)}
+.tasks-page .grp h4 span{font-family:inherit;color:var(--text-3);opacity:.7}
+.tasks-page .trow{align-items:center;padding:5px 6px;border-radius:6px}
+.tasks-page .chk{margin-top:0}
+.tasks-page .tmain{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:14px;align-items:center}
+.tasks-page .ttitle{grid-column:1;font-size:14.5px}
+.tasks-page .tdesc{grid-column:1;margin-top:0;font-size:12.5px}
+.tasks-page .tmeta{grid-column:2;grid-row:1 / span 2;margin:0;flex-wrap:nowrap;justify-content:flex-end}
+.tasks-page .tg{border:0;font-size:12px;padding:1px 7px}
+@media (max-width:640px){
+  .tasks-page .tmain{grid-template-columns:1fr}
+  .tasks-page .tmeta{grid-column:1;grid-row:auto;justify-content:flex-start;margin-top:3px;flex-wrap:wrap}
+}
+.tasks-page .tact{min-width:54px;justify-content:flex-end}

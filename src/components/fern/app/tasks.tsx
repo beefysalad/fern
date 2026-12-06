@@ -1,7 +1,6 @@
 "use client";
 
 import type { Task, TabKey } from "@/lib/fern/types";
-import { openTasks } from "@/lib/fern/utils";
 import { Icon } from "../icon";
 import { useFern } from "../store";
 import { TaskRow } from "./shared";
@@ -23,7 +22,8 @@ function Group({ name, arr }: { name: string; arr: Task[] }) {
 
 export function TasksView() {
   const { s, setTab, openTaskDialog } = useFern();
-  let ts = s.tasks.filter((t) => s.list === "all" || t.list === s.list);
+  const inList = s.tasks.filter((t) => s.list === "all" || t.list === s.list);
+  let ts = inList;
   const tabs: [TabKey, string][] = [["all", "All"], ["today", "Today"], ["upcoming", "Upcoming"], ["done", "Completed"]];
   if (s.tab === "today") ts = ts.filter((t) => t.due != null && t.due <= 0);
   if (s.tab === "upcoming") ts = ts.filter((t) => t.due == null || t.due > 0);
@@ -42,25 +42,26 @@ export function TasksView() {
         ];
   const any = groups.some(([, a]) => a.length);
   return (
-    <div className="page" key={s.list}>
+    <div className="page tasks-page" key={s.list}>
       <h1>{s.list === "all" ? "Tasks" : s.list}</h1>
-      <div className="date">{openTasks(s).length} open across all lists</div>
-      <button className="bigadd newtask" type="button" id="newTask" onClick={() => openTaskDialog()}>
-        <Icon n="plus" />
-        New task
-        <span className="nt-hint">Title, description, due date, time and list</span>
-      </button>
-      <div className="tabs" role="tablist">
-        {tabs.map(([k, l]) => (
-          <button key={k} className={s.tab === k ? "on" : ""} role="tab" onClick={() => setTab(k)}>
-            {l}
-          </button>
-        ))}
+      <div className="date">{inList.filter((t) => !t.done).length} open{s.list === "all" ? " across all lists" : ""}</div>
+      <div className="tk-bar">
+        <div className="tabs" role="tablist">
+          {tabs.map(([k, l]) => (
+            <button key={k} className={s.tab === k ? "on" : ""} role="tab" aria-selected={s.tab === k} onClick={() => setTab(k)}>
+              {l}
+            </button>
+          ))}
+        </div>
+        <button className="btn btn-a btn-sm" type="button" id="newTask" onClick={() => openTaskDialog()}>
+          <Icon n="plus" />
+          New
+        </button>
       </div>
       {groups.map(([n, a]) => (
         <Group key={n} name={n} arr={a} />
       ))}
-      {!any && <div className="empty">Nothing here. Add a task above.</div>}
+      {!any && <div className="empty">Nothing here yet. Press New to add a task.</div>}
     </div>
   );
 }
