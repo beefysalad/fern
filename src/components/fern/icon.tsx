@@ -1,0 +1,43 @@
+import type { CSSProperties, ReactNode } from "react";
+
+/**
+ * The artifact's hand-drawn icon paths. lucide-react's glyphs differ in path data,
+ * so to stay pixel-identical the original SVGs are kept here.
+ */
+const IC = {
+  sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>,
+  inbox: <><path d="M3 13l3-8h12l3 8v6a1 1 0 01-1 1H4a1 1 0 01-1-1z" /><path d="M3 13h5a4 4 0 008 0h5" /></>,
+  tasks: <><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M8.5 12.5l2.5 2.5 4.5-5" /></>,
+  mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 7l9 6 9-6" /></>,
+  bell: <path d="M6 8a6 6 0 0112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0" />,
+  cal: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></>,
+  flame: <path d="M12 3c1 4 5 5 5 10a5 5 0 01-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-6 1-9z" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  x: <path d="M6 6l12 12M18 6L6 18" />,
+  clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+  spark: <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />,
+  grip: <><circle cx="9" cy="6" r="1" /><circle cx="15" cy="6" r="1" /><circle cx="9" cy="12" r="1" /><circle cx="15" cy="12" r="1" /><circle cx="9" cy="18" r="1" /><circle cx="15" cy="18" r="1" /></>,
+  search: <><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></>,
+  moon: <path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z" />,
+  back: <path d="M19 12H5M11 6l-6 6 6 6" />,
+  money: <><rect x="3" y="6" width="18" height="12" rx="2" /><circle cx="12" cy="12" r="2.5" /><path d="M6.5 12h.01M17.5 12h.01" /></>,
+  chevl: <path d="M15 6l-6 6 6 6" />,
+  chevr: <path d="M9 6l6 6-6 6" />,
+  archive: <><rect x="3" y="4" width="18" height="5" rx="1" /><path d="M5 9v10a1 1 0 001 1h12a1 1 0 001-1V9M10 13h4" /></>,
+  reply: <><path d="M9 14L4 9l5-5" /><path d="M4 9h10a6 6 0 016 6v3" /></>,
+  menu: <path d="M4 6h16M4 12h16M4 18h16" />,
+  arrow: <path d="M5 12h14M13 6l6 6-6 6" />,
+  pulse: <path d="M3 12h4l3-8 4 16 3-8h4" />,
+  code: <path d="M8 9l-4 3 4 3M16 9l4 3-4 3M14 5l-4 14" />,
+} satisfies Record<string, ReactNode>;
+
+export type IconName = keyof typeof IC;
+
+export function Icon({ n, style }: { n: IconName; style?: CSSProperties }) {
+  return (
+    <svg className="i" viewBox="0 0 24 24" style={style} aria-hidden="true">
+      {IC[n]}
+    </svg>
+  );
+}
