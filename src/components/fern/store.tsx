@@ -18,7 +18,7 @@ import { createTaskAction, deleteTaskAction, setTaskDoneAction, updateTaskDueAct
 import { createInitialState, DEFAULT_ORDER } from "@/lib/fern/data";
 import { addDays, diffDays, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
 import type { CalEvent, EventDraft, FernState, ListName, Task, TabKey, ViewKey, WidgetKey } from "@/lib/fern/types";
-import { dueLabel, fmt, nextSlot, parse, parseExp, streak, usd } from "@/lib/fern/utils";
+import { dueLabel, fmt, nextSlot, parse } from "@/lib/fern/utils";
 
 /** false during SSR/hydration, true afterwards. Gates anything that reads the clock. */
 export function useHydrated() {
@@ -133,11 +133,6 @@ interface Ctx {
   selectMail: (id: string) => void;
   mailAdd: (id: string) => void;
   archive: (id: string) => void;
-  // habits / money
-  habit: (h: number, i: number) => void;
-  addHabit: (name: string) => boolean;
-  addExpense: (raw: string) => boolean;
-  pay: (bid: string) => void;
   // calendar
   setWk: (d: number) => void;
   evDraft: (EventDraft & { isNew: boolean }) | null;
@@ -170,7 +165,7 @@ export function useFern() {
 export function FernProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const hydrated = useHydrated();
-  const [s, setS] = useState<FernState>(createInitialState);
+  const [s, setS] = useState<FernState>(() => ({ ...createInitialState(), habits: [], money: { budget: 0, tx: [], bills: [], subs: [] } }));
   const uid = useRef(100);
   const nextId = () => ++uid.current;
 
@@ -363,60 +358,6 @@ export function FernProvider({ children }: { children: ReactNode }) {
     [toast],
   );
 
-  /* ----- habits / money ----- */
-  const habit = useCallback(
-    (h: number, i: number) => {
-      const cur = s.habits[h];
-      const turningOn = !cur.d[i];
-      const nd = cur.d.map((v, k) => (k === i ? (v ? 0 : 1) : v));
-      setS((p) => ({ ...p, habits: p.habits.map((x, k) => (k === h ? { ...x, d: nd } : x)) }));
-      if (i === nd.length - 1 && turningOn) toast(streak(nd) + " day streak. Nice.");
-    },
-    [s.habits, toast],
-  );
-  const addHabit = useCallback(
-    (name: string) => {
-      if (!name.trim()) return false;
-      setS((p) => ({ ...p, habits: [...p.habits, { n: name.trim(), d: Array(84).fill(0) }] }));
-      toast("Habit added");
-      return true;
-    },
-    [toast],
-  );
-  const addExpense = useCallback(
-    (raw: string) => {
-      if (!raw.trim()) return false;
-      const p = parseExp(raw);
-      if (!p) {
-        toast('Add an amount, for example "coffee 4.50"');
-        return false;
-      }
-      const id = ++uid.current;
-      setS((st) => ({ ...st, money: { ...st.money, tx: [{ id, ...p, day: 0 }, ...st.money.tx] } }));
-      toast("Added " + usd(p.amt) + " to " + p.cat);
-      return true;
-    },
-    [toast],
-  );
-  const pay = useCallback(
-    (bid: string) => {
-      const b = s.money.bills.find((x) => x.id === bid);
-      if (!b || b.paid) return;
-      const id = ++uid.current;
-      setS((p) => ({
-        ...p,
-        money: {
-          ...p.money,
-          bills: p.money.bills.map((x) => (x.id === bid ? { ...x, paid: true } : x)),
-          tx: [{ id, name: b.name + " bill", cat: b.cat, amt: b.amt, day: 0 }, ...p.money.tx],
-        },
-        tasks: p.tasks.map((x) => (String(x.id) === String(b.task) ? { ...x, done: true } : x)),
-      }));
-      toast("Marked " + b.name + " as paid");
-    },
-    [s.money.bills, toast],
-  );
-
   /* ----- calendar ----- */
   const setWk = useCallback((d: number) => setS((p) => ({ ...p, wk: d === 0 ? 0 : p.wk + d })), []);
   const [evDraft, setEvDraft] = useState<(EventDraft & { isNew: boolean }) | null>(null);
@@ -523,11 +464,11 @@ export function FernProvider({ children }: { children: ReactNode }) {
     () => ({
       s, hydrated, toast, toastMsg, toastShow, sideOpen, setSideOpen, goView, goList, setTab,
       addTask, addFromInput, toggleTask, delTask, blockTask, snooze, selectMail, mailAdd, archive,
-      habit, addHabit, addExpense, pay, setWk, evDraft, openEvent, closeEvent, saveEvent, deleteEvent,
+      setWk, evDraft, openEvent, closeEvent, saveEvent, deleteEvent,
       newEvent, reorder, setOrder, loadTasks, loadEvents, palOpen, openPal, closePal, palRun,
     }),
     [s, hydrated, toast, toastMsg, toastShow, sideOpen, goView, goList, setTab, addTask, addFromInput, toggleTask,
-      delTask, blockTask, snooze, selectMail, mailAdd, archive, habit, addHabit, addExpense, pay, setWk, evDraft,
+      delTask, blockTask, snooze, selectMail, mailAdd, archive, setWk, evDraft,
       openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, loadTasks, loadEvents, palOpen, openPal, closePal, palRun],
   );
 

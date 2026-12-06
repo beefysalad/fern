@@ -1,0 +1,54 @@
+import { db } from "@/lib/db";
+import { fromDbDate, monthRange, toDbDate, todayIn } from "@/lib/fern/dates";
+import { expenseCategories, expenseSchema, type ExpenseInput, type ExpenseCategory } from "@/lib/fern/money-input";
+import { getPreferences } from "./preferences";
+
+export async function listMoney(userId: string, month: string) {
+  if (!/^\d{4}-\d{2}$/.test(month)) throw new Error("Invalid month");
+  const { start, end } = monthRange(`${month}-01`);
+  const preferences = await getPreferences(userId);
+  const [transactions, bills, subscriptions] = await Promise.all([
+    db.transaction.findMany({ where: { userId, occurredOn: { gte: toDbDate(start), lt: toDbDate(end) } }, orderBy: [{ occurredOn: "desc" }, { createdAt: "desc" }, { id: "asc" }] }),
+    db.bill.findMany({ where: { userId }, orderBy: [{ dueDate: "asc" }, { id: "asc" }] }),
+    db.subscription.findMany({ where: { userId }, orderBy: [{ renewsOn: "asc" }, { id: "asc" }] }),
+  ]);
+  const byCategory = Object.fromEntries(expenseCategories.map((category) => [category, 0])) as Record<ExpenseCategory, number>;
+  for (const transaction of transactions) byCategory[transaction.category] += transaction.amountCents;
+  return {
+    month, today: todayIn(preferences.timeZone), budgetCents: preferences.monthlyBudgetCents,
+    spentCents: transactions.reduce((sum, t) => sum + t.amountCents, 0), byCategory,
+    monthlySubscriptionCents: Math.round(subscriptions.reduce((sum, s) => sum + s.amountCents / (s.interval === "YEARLY" ? 12 : 1), 0)),
+    transactions: transactions.map((t) => ({ id: t.id, name: t.name, category: t.category, amountCents: t.amountCents, occurredOn: fromDbDate(t.occurredOn), billId: t.billId })),
+    bills: bills.map((b) => ({ id: b.id, name: b.name, category: b.category, amountCents: b.amountCents, dueDate: fromDbDate(b.dueDate), paidAt: b.paidAt?.toISOString() ?? null })),
+    subscriptions: subscriptions.map((s) => ({ id: s.id, name: s.name, amountCents: s.amountCents, renewsOn: fromDbDate(s.renewsOn), interval: s.interval })),
+  };
+}
+export type MoneyOverview = Awaited<ReturnType<typeof listMoney>>;
+
+export async function addExpense(userId: string, input: ExpenseInput): Promise<{ id: string }> {
+  const valid = expenseSchema.parse(input);
+  return db.transaction.create({
+    data: { userId, name: valid.name, category: valid.category, amountCents: valid.amountCents, occurredOn: toDbDate(valid.occurredOn) },
+    select: { id: true },
+  });
+}
+
+export async function payBill(userId: string, billId: string): Promise<{ status: "paid" | "already_paid" }> {
+  return db.$transaction(async (tx) => {
+    const now = new Date();
+    const claim = await tx.bill.updateMany({ where: { id: billId, userId, paidAt: null }, data: { paidAt: now } });
+    if (claim.count !== 1) return { status: "already_paid" };
+    const bill = await tx.bill.findFirstOrThrow({ where: { id: billId, userId } });
+    const preference = await tx.preference.findUniqueOrThrow({ where: { userId } });
+    await tx.transaction.create({
+      data: {
+        userId, billId: bill.id, name: `${bill.name} bill`, category: bill.category,
+        amountCents: bill.amountCents, occurredOn: toDbDate(todayIn(preference.timeZone, now)),
+      },
+    });
+    if (bill.taskId) {
+      await tx.task.updateMany({ where: { id: bill.taskId, userId }, data: { doneAt: now } });
+    }
+    return { status: "paid" };
+  });
+}
