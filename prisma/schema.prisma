@@ -250,6 +250,11 @@ model Preference {
   theme              ThemePreference @default(SYSTEM)
   widgetOrder        String[]        @default(["focus", "schedule", "inbox", "reminders", "habits", "money"])
   monthlyBudgetCents Int             @default(0)
+  onboardedAt        DateTime?       @db.Timestamptz(3)
+  accent             String          @default("violet")
+  avatar             String          @default("leaf")
+  comingFrom         String?
+  useFor             String[]        @default([])
   createdAt          DateTime        @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime        @updatedAt @db.Timestamptz(3)
 }

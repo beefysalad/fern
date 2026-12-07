@@ -54,6 +54,9 @@ describe("getPreferences / savePreferences", () => {
       theme: "SYSTEM",
       widgetOrder: ["focus", "schedule", "inbox", "reminders", "habits", "money"],
       monthlyBudgetCents: 0,
+      accent: "violet",
+      avatar: "leaf",
+      onboardedAt: null,
     });
   });
 
