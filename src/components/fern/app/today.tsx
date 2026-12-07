@@ -34,6 +34,17 @@ function Card({ title, icon, extra, children }: { title: string; icon: IconName;
   );
 }
 
+/** What a widget shrinks to when it has nothing to show, so a quiet day does not fill the page with empty cards. */
+function Tile({ title, big, note, action, onAction }: { title: string; big: string; note: string; action: string; onAction: () => void }) {
+  return (
+    <section className="td-tile">
+      <header><span>{title}</span><button className="link" type="button" onClick={onAction}>{action}</button></header>
+      <b>{big}</b>
+      <small>{note}</small>
+    </section>
+  );
+}
+
 /** A small bell with the earliest reminder on an item, so you can see at a glance that it will nudge you. */
 function RemindTag({ rules, ymd, minutes }: { rules: ReminderRule[]; ymd: string; minutes: number | null }) {
   if (!rules.length) return null;
@@ -91,6 +102,7 @@ function FocusCard() {
   const { s, openTaskDialog } = useFern();
   const list = s.tasks.filter((t) => t.due != null && t.due <= 0).sort((a, b) => Number(a.done) - Number(b.done) || (a.time ?? 9999) - (b.time ?? 9999));
   const done = list.filter((t) => t.done).length;
+  if (list.length === 0) return <Tile title="Focus" big="Clear" note="Nothing due today" action="New task" onAction={() => openTaskDialog()} />;
   return (
     <Card title="Focus" icon="tasks" extra={`${done} of ${list.length} done`}>
       <div className="td-pad">
@@ -109,6 +121,7 @@ function HabitsCard({ today }: { today: string }) {
   const { goView } = useFern();
   const { due, doneCount, toggle, add } = useHabits();
   const rows = [...due].sort((x, y) => Number(x.doneToday) - Number(y.doneToday) || (x.timeMinutes ?? 1e4) - (y.timeMinutes ?? 1e4) || x.position - y.position);
+  if (rows.length === 0) return <Tile title="Habits today" big="None due" note="Nothing due today" action="Open" onAction={() => goView("habits")} />;
   return (
     <Card title="Habits today" icon="flame" extra={<span className="hw-extra">{due.length ? `${doneCount} of ${due.length} done` : ""}<button className="link" onClick={() => goView("habits")}>Open</button></span>}>
       <div className="td-pad hw">
@@ -140,6 +153,7 @@ function DueSoonCard({ now, rulesFor }: { now: number; rulesFor: (t: RemindType,
   const { goView } = useFern();
   const { money } = useMoney();
   const soon = money.commitments.filter((c) => c.days >= 0 && c.days <= 7).slice(0, 4);
+  if (soon.length === 0) return <Tile title="Due soon" big={usd(money.weekTotal, false)} note={money.overdueCount ? `${usd(money.overdueTotal, false)} overdue` : "Nothing due this week"} action="Open" onAction={() => goView("money")} />;
   return (
     <Card title="Due soon" icon="money" extra={<button className="link" onClick={() => goView("money")}>Open</button>}>
       <div className="td-pad">
@@ -332,11 +346,11 @@ export function TodayView() {
               </Card>
             </>
           )}
-        </div>
-        <div className="td-rail-col">
-          <FocusCard />
-          <HabitsCard today={today} />
-          <DueSoonCard now={now.wall} rulesFor={rulesFor} />
+          <div className="td-tiles">
+            <FocusCard />
+            <HabitsCard today={today} />
+            <DueSoonCard now={now.wall} rulesFor={rulesFor} />
+          </div>
           <PinnedPagesCard />
         </div>
       </div>
