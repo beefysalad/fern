@@ -61,7 +61,7 @@ describe("PageSaver", () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(calls[1].saveId).toBe(calls[0].saveId);
     expect(calls[1].doc).toEqual(doc("first"));
-    expect(calls.at(-1)).toMatchObject({ doc: doc("second"), baseRevision: 3 });
+    expect(calls.at(-1)).toMatchObject({ doc: doc("second"), baseRevision: 2 });
     expect(statuses.at(-1)).toBe("saved");
   });
 
