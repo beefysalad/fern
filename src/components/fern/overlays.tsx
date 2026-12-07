@@ -4,6 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { LISTS as LIST_COLORS } from "@/lib/fern/data";
 import type { EventKind, ListName, RepeatKind, TaskStatus } from "@/lib/fern/types";
 import { Icon } from "./icon";
+import { addDays } from "@/lib/fern/dates";
+import { normalizeSetting, rulesToSetting, type ReminderSetting } from "@/lib/fern/reminders";
+import { useAccountDay } from "./hooks/account";
+import { useReminderRules } from "./hooks/reminders";
+import { RemindField } from "./remind-field";
 import { palItems, useFern } from "./store";
 
 export function Overlays() {
@@ -121,6 +126,9 @@ function EventDialog() {
   const [url, setUrl] = useState("");
   const [repeat, setRepeat] = useState<RepeatKind>("none");
   const [until, setUntil] = useState("");
+  const [remind, setRemind] = useState<ReminderSetting>({ leads: [], atMinutes: null });
+  const { today } = useAccountDay();
+  const { saveFor, rulesFor } = useReminderRules();
   const name = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -133,9 +141,11 @@ function EventDialog() {
     setUrl(evDraft.url ?? "");
     setRepeat(evDraft.repeat ?? "none");
     setUntil(evDraft.until ?? "");
+    setRemind(evDraft.id ? rulesToSetting(rulesFor("EVENT", evDraft.id)) : { leads: [], atMinutes: null });
     /* eslint-enable react-hooks/set-state-in-effect */
     const t = setTimeout(() => name.current?.focus(), 20);
     return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only reset when a new draft opens
   }, [evDraft]);
 
   useEffect(() => {
@@ -147,7 +157,18 @@ function EventDialog() {
     return () => document.removeEventListener("keydown", h);
   }, [open, closeEvent]);
 
-  const save = () => saveEvent({ title: title.trim() || "New event", start: fromClock(start) ?? evDraft?.start ?? 540, dur: +dur, kind, url, repeat, until: repeat === "none" ? undefined : until || undefined });
+  const startMin = fromClock(start) ?? evDraft?.start ?? 540;
+  const saveRemind = (id: string) => void saveFor("EVENT", id, normalizeSetting(remind, false), false);
+  const save = () =>
+    saveEvent(
+      { title: title.trim() || "New event", start: startMin, dur: +dur, kind, url, repeat, until: repeat === "none" ? undefined : until || undefined },
+      evDraft?.isNew === false || remind.leads.length ? saveRemind : undefined,
+    );
+  // Events imported from another calendar cannot be edited here, but a reminder is only ours.
+  const saveReminderOnly = () => {
+    if (evDraft?.id) saveRemind(evDraft.id);
+    closeEvent();
+  };
 
   return (
     <div
@@ -233,6 +254,9 @@ function EventDialog() {
           </div>
         )}
         </fieldset>
+        <div className="nt-props rm-ev">
+          <RemindField idPrefix="evRemind" value={remind} onChange={setRemind} ymd={today && evDraft ? addDays(today, evDraft.day) : null} minutes={startMin} disabled={locked && !evDraft?.id} />
+        </div>
         <div className="dact">
           <button className="btn btn-s btn-sm del" id="evDel" style={{ display: evDraft?.isNew || locked ? "none" : "" }} onClick={deleteEvent}>
             {evDraft?.repeat && evDraft.repeat !== "none" ? "Delete series" : "Delete"}
@@ -243,6 +267,11 @@ function EventDialog() {
           <button className="btn btn-a btn-sm" id="evSave" style={{ display: locked ? "none" : "" }} onClick={save}>
             Save
           </button>
+          {locked && (
+            <button className="btn btn-a btn-sm" type="button" onClick={saveReminderOnly}>
+              Save reminder
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -265,6 +294,10 @@ function TaskDialog() {
   const [time, setTime] = useState("");
   const [list, setList] = useState<ListName>("Personal");
   const [status, setStatus] = useState<TaskStatus>("NOT_STARTED");
+  const [remind, setRemind] = useState<ReminderSetting>({ leads: [], atMinutes: null });
+  // Until the person touches the Remind me row, setting a time turns on "At the time" for them.
+  const [remindTouched, setRemindTouched] = useState(false);
+  const { saveFor, rulesFor } = useReminderRules();
   const name = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -276,6 +309,8 @@ function TaskDialog() {
     setTime(taskDraft.time != null ? `${String(Math.floor(taskDraft.time / 60)).padStart(2, "0")}:${String(taskDraft.time % 60).padStart(2, "0")}` : "");
     setList(taskDraft.list ?? (s.list === "all" ? "Personal" : s.list));
     setStatus(taskDraft.status ?? "NOT_STARTED");
+    setRemind(taskDraft.id ? rulesToSetting(rulesFor("TASK", taskDraft.id)) : { leads: [], atMinutes: null });
+    setRemindTouched(!!taskDraft.id);
     /* eslint-enable react-hooks/set-state-in-effect */
     const t = setTimeout(() => name.current?.focus(), 20);
     return () => clearTimeout(t);
@@ -297,8 +332,18 @@ function TaskDialog() {
       return;
     }
     const [h, m] = time ? time.split(":").map(Number) : [0, 0];
-    saveTaskDialog({ title, description, date: date || null, time: date && time ? h * 60 + m : null, list, status });
+    const minutes = date && time ? h * 60 + m : null;
+    const setting = date ? normalizeSetting(remind, minutes == null) : { leads: [], atMinutes: null };
+    saveTaskDialog(
+      { title, description, date: date || null, time: minutes, list, status },
+      taskDraft?.id || setting.leads.length ? (id) => void saveFor("TASK", id, setting, minutes == null) : undefined,
+    );
   };
+  const changeTime = (v: string) => {
+    setTime(v);
+    if (!remindTouched) setRemind(v ? { leads: [0], atMinutes: null } : { leads: [], atMinutes: null });
+  };
+  const taskMinutes = date && time ? Number(time.split(":")[0]) * 60 + Number(time.split(":")[1]) : null;
 
   return (
     <div
@@ -344,7 +389,7 @@ function TaskDialog() {
             <div className="nt-v">
               <input id="taskDate" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
               {date && (
-                <button className="nt-x" type="button" aria-label="Clear date" onClick={() => { setDate(""); setTime(""); }}>
+                <button className="nt-x" type="button" aria-label="Clear date" onClick={() => { setDate(""); changeTime(""); }}>
                   <Icon n="x" />
                 </button>
               )}
@@ -356,14 +401,15 @@ function TaskDialog() {
               Time
             </label>
             <div className="nt-v">
-              <input id="taskTime" type="time" value={time} disabled={!date} onChange={(e) => setTime(e.target.value)} />
+              <input id="taskTime" type="time" value={time} disabled={!date} onChange={(e) => changeTime(e.target.value)} />
               {time && (
-                <button className="nt-x" type="button" aria-label="Clear time" onClick={() => setTime("")}>
+                <button className="nt-x" type="button" aria-label="Clear time" onClick={() => changeTime("")}>
                   <Icon n="x" />
                 </button>
               )}
             </div>
           </div>
+          <RemindField idPrefix="taskRemind" value={remind} onChange={(v) => { setRemind(v); setRemindTouched(true); }} ymd={date || null} minutes={taskMinutes} disabled={!date} />
           <div className="nt-row">
             <span className="nt-k" id="taskStatusLabel">
               <Icon n="spark" />

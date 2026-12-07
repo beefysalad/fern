@@ -8,6 +8,9 @@ import type { Category } from "@/lib/fern/types";
 import { Icon } from "../icon";
 import { BrandMark } from "../brand-mark";
 import { useMoney } from "../hooks/money";
+import { useReminderRules } from "../hooks/reminders";
+import { RemindField } from "../remind-field";
+import { normalizeSetting, type ReminderSetting } from "@/lib/fern/reminders";
 
 type Kind = "bill" | "renewal";
 const label = (c: string) => c[0] + c.slice(1).toLowerCase();
@@ -30,6 +33,9 @@ export function MoneyDialog({ open, today, onClose }: { open: boolean; today: st
 
 function DialogBody({ today, onClose }: { today: string; onClose: () => void }) {
   const { addBill, addSubscription } = useMoney();
+  const { saveFor } = useReminderRules();
+  // A day-before nudge is on by default for money, since a late bill costs something. Turn it off with one tap.
+  const [remind, setRemind] = useState<ReminderSetting>({ leads: [1440], atMinutes: 540 });
   const [kind, setKind] = useState<Kind>("renewal");
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
@@ -53,11 +59,12 @@ function DialogBody({ today, onClose }: { today: string; onClose: () => void }) 
     if (!date) return setError("Pick a date.");
     setError("");
     setBusy(true);
-    const ok = isBill
+    const id = isBill
       ? await addBill({ name, category, amountCents, dueDate: date })
       : await addSubscription({ name, amountCents, renewsOn: date, interval });
+    if (id && remind.leads.length) await saveFor(isBill ? "BILL" : "SUBSCRIPTION", id, normalizeSetting(remind, true), true);
     setBusy(false);
-    if (ok) onClose();
+    if (id) onClose();
   };
 
   return (
@@ -98,6 +105,7 @@ function DialogBody({ today, onClose }: { today: string; onClose: () => void }) 
           <label className="nt-k" htmlFor="mnDate"><Icon n="cal" />{isBill ? "Due on" : "Renews on"}</label>
           <div className="nt-v"><input id="mnDate" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
         </div>
+        <RemindField idPrefix="mnRemind" value={remind} onChange={setRemind} ymd={date || null} minutes={null} />
         {isBill ? (
           <div className="nt-row">
             <span className="nt-k" id="mnCat"><Icon n="tasks" />Category</span>

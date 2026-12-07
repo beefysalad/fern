@@ -6,6 +6,9 @@ import type { HabitSummary } from "@/server/habits";
 import { DAY_LETTERS } from "@/lib/fern/habit-ui";
 import { Icon } from "../icon";
 import { useHabits } from "../hooks/habits";
+import { useReminderRules } from "../hooks/reminders";
+import { RemindField } from "../remind-field";
+import { normalizeSetting, rulesToSetting, type ReminderSetting } from "@/lib/fern/reminders";
 
 type Schedule = HabitInput["schedule"];
 const SCHEDULES: [Schedule, string][] = [["DAILY", "Every day"], ["WEEKDAYS", "Weekdays"], ["DAYS", "Pick days"], ["WEEKLY", "Times a week"]];
@@ -31,6 +34,8 @@ export function HabitDialog({ open, habit, onClose }: { open: boolean; habit: Ha
 
 function DialogBody({ habit, onClose }: { habit: HabitSummary | null; onClose: () => void }) {
   const { create, update, archive } = useHabits();
+  const { saveFor, rulesFor } = useReminderRules();
+  const [remind, setRemind] = useState<ReminderSetting>(() => (habit ? rulesToSetting(rulesFor("HABIT", habit.id)) : { leads: [], atMinutes: null }));
   const [name, setName] = useState(habit?.name ?? "");
   const [schedule, setSchedule] = useState<Schedule>(habit?.schedule ?? "DAILY");
   const [days, setDays] = useState<number[]>(habit?.weekdays ?? [1, 3, 5]);
@@ -62,9 +67,11 @@ function DialogBody({ habit, onClose }: { habit: HabitSummary | null; onClose: (
     if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? "Check the details and try again.");
     setError("");
     setBusy(true);
-    const ok = habit ? await update(habit.id, input) : await create(input);
+    const id = habit ? ((await update(habit.id, input)) ? habit.id : null) : await create(input);
+    // Habit reminders are relative to the habit's own time, so they only exist when it has one.
+    if (id && (habit || remind.leads.length)) await saveFor("HABIT", id, time ? normalizeSetting(remind, false) : { leads: [], atMinutes: null }, false);
     setBusy(false);
-    if (ok) onClose();
+    if (id) onClose();
   };
 
   return (
@@ -140,6 +147,7 @@ function DialogBody({ habit, onClose }: { habit: HabitSummary | null; onClose: (
             {!time && <span className="hb-hint">Anytime</span>}
           </div>
         </div>
+        <RemindField idPrefix="hbRemind" value={remind} onChange={setRemind} ymd={null} minutes={time ? 0 : null} disabled={!time} />
         <div className="nt-row">
           <span className="nt-k" id="hbColor"><Icon n="spark" />Color</span>
           <div className="nt-v hb-swatches" role="radiogroup" aria-labelledby="hbColor">
