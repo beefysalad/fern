@@ -1,4 +1,6 @@
 import { Suspense, type ReactNode } from "react";
+import { redirect } from "next/navigation";
+import { AccentStyle } from "@/components/fern/accent-style";
 import { AppShell } from "@/components/fern/app/shell";
 import { SidebarUser } from "@/components/fern/app/sidebar-user";
 import { EventsSync } from "@/components/fern/events-sync";
@@ -19,13 +21,22 @@ import { requireUser } from "@/server/session";
 async function Guard() {
   const user = await requireUser();
   // A missing preference row must never take the whole app down; fall back to defaults.
-  const prefs = await getPreferences(user.id).catch(() => ({ theme: "SYSTEM" as const, widgetOrder: [] as string[], timeZone: "UTC" }));
+  // With no preference row there is nothing to onboard into, so treat the user as onboarded (avoids a /today <-> /welcome loop).
+  const prefs = await getPreferences(user.id).catch(() => ({
+    theme: "SYSTEM" as const,
+    widgetOrder: [] as string[],
+    timeZone: "UTC",
+    accent: "violet" as const,
+    onboardedAt: new Date(),
+  }));
+  if (!prefs.onboardedAt) redirect("/welcome");
   const today = todayIn(prefs.timeZone);
   // Calendar window: about six months back and a year ahead, in the user's own days.
   const window = { from: dayRangeUtc(addDays(today, -180), prefs.timeZone).start, to: dayRangeUtc(addDays(today, 365), prefs.timeZone).end };
   const [tasks, lists, events] = await Promise.all([listTasks(user.id), listLists(user.id), listEvents(user.id, window)]);
   return (
     <>
+      <AccentStyle accent={prefs.accent} />
       <TimeZoneSync />
       <PreferenceSync theme={prefs.theme} widgetOrder={prefs.widgetOrder} />
       <TasksSync tasks={toClientTasks(tasks, today)} today={today} timeZone={prefs.timeZone} listIds={listIdsByName(lists)} />
