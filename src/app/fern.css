@@ -172,7 +172,7 @@ section.sec.tour{padding-top:72px;text-align:center}
 .sp-mail b{font-weight:600;display:block;margin-bottom:2px}
 .sp-mail p{font-size:14px;color:var(--text-2)}
 .sp-detect{border:1px dashed color-mix(in srgb,var(--accent) 50%,transparent);background:var(--accent-soft);border-radius:12px;padding:14px;display:flex;align-items:center;gap:12px;font-size:14px}
-.sp-detect .t{flex:1}.sp-detect small{display:block;color:var(--text-2)}
+.sp-detect .t{flex:1}.sp-detect .addbtn{width:auto;flex:none;padding:0 12px;text-align:center}.sp-detect small{display:block;color:var(--text-2)}
 .sp-card.on .addbtn{animation:addbtn 3.4s .8s both}
 .addbtn{position:relative;height:32px;min-width:96px;border-radius:8px;background:var(--accent);color:var(--accent-ink);font-size:13px;font-weight:500;display:grid;place-items:center}
 .addbtn span{grid-area:1/1;transition:opacity .3s}
@@ -209,6 +209,11 @@ section.sec.tour{padding-top:72px;text-align:center}
 .heat i.l1{background:color-mix(in srgb,var(--good) 30%,var(--bg))}.heat i.l2{background:color-mix(in srgb,var(--good) 60%,var(--bg))}.heat i.l3{background:var(--good)}
 .brief{font-size:14px;color:var(--text-2);background:var(--bg-soft);border-radius:10px;padding:12px 14px;line-height:1.55}
 .brief b{color:var(--text);font-weight:500}
+.lm-amt{display:flex;align-items:center;gap:10px;font-size:13px;margin-bottom:14px}.lm-amt b{font-weight:500}.lm-amt small{color:var(--text-3);font-family:var(--mono);font-size:11.5px}
+.lm-bar{flex:1;height:6px;border-radius:99px;background:var(--bg-hover);overflow:hidden}.lm-bar i{display:block;height:100%;width:60%;background:var(--good);border-radius:99px}
+.lm-row{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--line);font-size:14px}.lm-row:first-child{border-top:0}.lm-row span{flex:1}.lm-row small{color:var(--text-3);font-family:var(--mono);font-size:11.5px}.lm-row b{font-weight:500;min-width:44px;text-align:right}
+.lm-row em{font-style:normal;font-size:11.5px;padding:3px 9px;border-radius:6px;background:var(--bg-soft);color:var(--text-2);border:1px solid var(--line);min-width:76px;text-align:center}.lm-row em.late{background:var(--warn-soft);color:var(--warn);border-color:transparent}
+.lm-cols{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.lm-cols div{background:var(--bg-soft);border-radius:10px;padding:9px;font-size:11.5px;color:var(--text-2)}.lm-cols b{display:block;font-weight:500;margin-bottom:4px;color:var(--text)}.lm-cols i{display:block;height:9px;border-radius:4px;background:var(--bg-hover);margin-top:6px}
 .kbds{display:flex;gap:10px;flex-wrap:wrap}
 kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:7px;padding:3px 9px;background:var(--bg-soft);color:var(--text-2)}
 .themes{display:flex;gap:10px}
@@ -1248,5 +1253,24 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
 .rv-set h3{font-size:16px;margin:0}.rv-set>p{font-size:14.5px;color:var(--text-2);margin:6px 0 4px}
 .rv-set .rv-form{margin-top:8px}.rv-set .rv-link{display:inline-block;margin-top:14px}
 .rv-set .rv-in{background:var(--bg)}
+
+/* Marketing pages: a cool slate ground in light mode (purple stays the lead colour) plus a few neon accents. */
+#landing,#aboutPage{--neon-mint:#17d6a3;--neon-pink:#ff5fa2;--neon-cyan:#2bb8ff;--neon-amber:#ffb020}
+:root:not([data-theme="dark"]) :is(#landing,#aboutPage){
+  --bg:#f4f6f9;--bg-soft:#e8ebf0;--bg-hover:#dde2ea;--line:#d2d8e1;
+  --text:#1e2330;--text-2:#566075;--text-3:#737d91;--accent-soft:#e6dcf3;
+  background:var(--bg-soft)}
+:root:not([data-theme="dark"]) #landing .mrow span{background:var(--bg)}
+#landing .tile::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--tc,var(--accent))}
+#landing .bento .tile:nth-child(2){--tc:var(--neon-mint)}
+#landing .bento .tile:nth-child(3){--tc:var(--neon-cyan)}
+#landing .bento .tile:nth-child(4){--tc:var(--neon-amber)}
+#landing .bento .tile:nth-child(6){--tc:var(--neon-pink)}
+#landing .bento .tile:nth-child(7){--tc:var(--neon-cyan)}
+#landing .lm-bar i{background:var(--neon-mint)}
+#landing .mrow span:nth-child(4n+2) i{background:var(--neon-mint)}
+#landing .mrow span:nth-child(4n+3) i{background:var(--neon-pink)}
+#landing .mrow span:nth-child(4n) i{background:var(--neon-cyan)}
+
 .auth-forgot{display:block;margin:-4px 0 14px auto;color:var(--accent);font-size:13.5px;font-weight:500}
 .auth-forgot:hover{text-decoration:underline}

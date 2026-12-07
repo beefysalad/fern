@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { BRANDS } from "@/lib/fern/data";
 import { clamp } from "@/lib/fern/utils";
 import { Icon } from "../icon";
 import { ThemeToggle } from "../theme";
@@ -21,7 +20,8 @@ const HEAT = (() => {
   });
 })();
 
-const MARQUEE = [...Array(3)].flatMap(() => BRANDS);
+const TOPICS = ["Tasks", "Board view", "Reminders", "Google Calendar sync", "Habits", "Streaks", "Bills", "Subscriptions", "Quick capture", "Light and dark", "Keyboard shortcuts"];
+const MARQUEE = [...Array(4)].flatMap(() => TOPICS);
 
 function TypingDemo() {
   const text = "Call mom tomorrow 6pm";
@@ -196,7 +196,6 @@ export function Landing() {
           <div className="nav-links">
             <button onClick={() => jump("story")}>How it works</button>
             <button onClick={() => jump("features")}>Features</button>
-            <button onClick={() => jump("connect")}>Integrations</button>
             <Link href="/about">About</Link>
           </div>
           <div className="nav-r">
@@ -226,7 +225,7 @@ export function Landing() {
         <div className="hero-grid" />
         <div className="hero-copy" id="heroCopy" ref={heroCopy}>
           <div className="pill rise" style={{ animationDelay: ".05s" }}>
-            <b>New</b>Email turns into tasks automatically
+            <b>New</b>Two-way Google Calendar sync
           </div>
           <h1 className="rise" style={{ animationDelay: ".12s" }}>
             Your whole life,
@@ -234,7 +233,7 @@ export function Landing() {
             <em>on one calm page.</em>
           </h1>
           <p className="lead rise" style={{ animationDelay: ".2s" }}>
-            Fern pulls your inbox, tasks, reminders and calendar into a single Today view, so nothing slips and nothing needs a tab of its own.
+            Fern brings your tasks, reminders, calendar, habits and bills into a single Today view, so nothing slips and nothing needs a tab of its own.
           </p>
           <div className="hero-cta rise" style={{ animationDelay: ".28s" }}>
             <Link className="btn btn-p" href="/auth">
@@ -256,11 +255,11 @@ export function Landing() {
           <div className="chip c1" data-depth=".16">
             <div>
               <span className="ic" style={{ background: "var(--accent-soft)", color: "var(--accent)" }}>
-                <Icon n="mail" />
+                <Icon n="cal" />
               </span>
               <span>
-                <b>Lease renewal for 14B</b>
-                <small>Added to Tasks · due today</small>
+                <b>Design review</b>
+                <small>Synced from Google Calendar</small>
               </span>
             </div>
           </div>
@@ -330,7 +329,7 @@ export function Landing() {
                 <div className="m-call">
                   <Icon n="spark" />
                   <span>
-                    <b style={{ color: "var(--text)", fontWeight: 500 }}>5 tasks and 3 meetings today.</b> Next up is the design review at 11:00 AM. Two emails need a reply.
+                    <b style={{ color: "var(--text)", fontWeight: 500 }}>5 tasks and 3 meetings today.</b> Next up is the design review at 11:00 AM. Rent is due Friday.
                   </span>
                 </div>
                 <div className="m-grid">
@@ -405,9 +404,9 @@ export function Landing() {
           <div className="story-grid">
             <div className="steps" id="steps">
               {[
-                ["01", "A Today page that builds itself", "Tasks due, meetings, reminders and habits land in one view each morning. Drag blocks around the way you would in a doc."],
-                ["02", "Email turns into to-dos", "Fern reads your inbox, spots the deadlines and requests, and offers them as tasks. One click and the email is handled."],
-                ["03", "Reminders that find you", 'Type "call mom tomorrow 6pm" and it is scheduled. Snooze from the page, or block time for it on your calendar.'],
+                ["01", "A Today page that builds itself", "Tasks due, events, reminders, habits and upcoming bills land in one view each morning. Drag blocks around the way you would in a doc."],
+                ["02", "Your calendar, both ways", "Connect Google Calendar and your events sit next to your tasks. Make an event in Fern and it shows up in Google too."],
+                ["03", "Reminders you set the timing for", 'Type "call mom tomorrow 6pm" and it is scheduled. Pick how early to be nudged, then snooze from the bell.'],
               ].map(([n, h, p], i) => (
                 <div
                   key={n}
@@ -462,21 +461,26 @@ export function Landing() {
               </div>
               <div className={"sp-card" + (step === 1 ? " on" : "")}>
                 <div className="sp-h">
-                  <Icon n="mail" />
-                  Inbox
+                  <Icon n="cal" />
+                  Calendar · This week
                 </div>
-                <div className="sp-mail">
-                  <b>Marcus Webb · Lease renewal for 14B</b>
-                  <p>Hi, your lease ends on Jan 31. Could you let me know by end of day today whether you plan to renew? I&apos;ll send the paperwork once you confirm.</p>
+                <div className="m-ev">
+                  Standup<small>Mon 9:30 – 10:00</small>
                 </div>
-                <div className="sp-detect">
-                  <Icon n="spark" style={{ color: "var(--accent)" }} />
+                <div className="m-ev">
+                  Design review<small>Mon 11:00 – 12:00</small>
+                </div>
+                <div className="m-ev g">
+                  Focus: roadmap<small>Mon 1:00 – 1:30</small>
+                </div>
+                <div className="sp-detect" style={{ marginTop: 14 }}>
+                  <Icon n="cal" style={{ color: "var(--accent)" }} />
                   <span className="t">
-                    Reply to landlord about lease<small>Due today · found in this email</small>
+                    Dentist<small>Thu 4:00 PM · made in Fern</small>
                   </span>
                   <span className="addbtn">
-                    <span className="before">Add to tasks</span>
-                    <span className="after">Added</span>
+                    <span className="before">Syncing</span>
+                    <span className="after">In Google</span>
                   </span>
                 </div>
               </div>
@@ -537,9 +541,10 @@ export function Landing() {
               </div>
             </Rv>
             <Rv className="tile t2" style={{ transitionDelay: "70ms" }}>
-              <h3>Habits at a glance</h3>
-              <p>A heatmap that shows consistency, not guilt.</p>
+              <h3>Habits that fit your week</h3>
+              <p>Daily, certain days or a weekly goal. Count amounts too, and see the streak.</p>
               <div className="viz">
+                <div className="lm-amt"><b>Water</b><span className="lm-bar"><i /></span><small>1.5 / 2.5 L</small></div>
                 <div className="heat" id="heat">
                   {HEAT.map((c, i) => (
                     <i key={i} className={c} />
@@ -583,12 +588,32 @@ export function Landing() {
                 </div>
               </div>
             </Rv>
+            <Rv className="tile t4" style={{ transitionDelay: "0ms" }}>
+              <h3>Bills and renewals, in the order they hit</h3>
+              <p>See what is overdue, what is due this week and what subscriptions cost per year. Mark a bill paid in one tap.</p>
+              <div className="viz">
+                <div className="lm-row"><span>Rent</span><small>Fri</small><b>$850</b><em>Bill</em></div>
+                <div className="lm-row"><span>Electric</span><small>Dec 3</small><b>$64</b><em className="late">2 days late</em></div>
+                <div className="lm-row"><span>Streaming</span><small>Dec 19</small><b>$15</b><em>Renewal</em></div>
+              </div>
+            </Rv>
+            <Rv className="tile t2" style={{ transitionDelay: "70ms" }}>
+              <h3>List or board</h3>
+              <p>Switch tasks to a board when you want to see progress.</p>
+              <div className="viz">
+                <div className="lm-cols">
+                  <div><b>To do</b><i /><i /></div>
+                  <div><b>Doing</b><i /></div>
+                  <div><b>Done</b><i /><i /><i /></div>
+                </div>
+              </div>
+            </Rv>
           </div>
         </div>
       </section>
 
       <section className="marq" id="connect" ref={connect}>
-        <Rv as="h2">Connects to the tools you already use.</Rv>
+        <Rv as="h2">Everything you keep track of, on one page.</Rv>
         <div className="mrow" id="mrow1" ref={mrow1}>
           {MARQUEE.map((b, i) => (
             <span key={i}>
