@@ -1336,3 +1336,6 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
 a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 .pg-sub.add{color:var(--text-3);font-size:13.5px}
 .pg-sub.add:disabled{cursor:not-allowed;opacity:.5}
+.pg-doc h1{font-size:34px;letter-spacing:-.035em;line-height:1.15}
+.pg-doc .date{color:var(--text-3);margin:4px 0 22px;font-size:15px}
+@media (max-width:520px){.pg-doc h1{font-size:28px}}
