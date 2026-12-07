@@ -10,6 +10,7 @@ import { fmt, usd } from "@/lib/fern/utils";
 import { whenLabel } from "@/lib/fern/money-ui";
 import { pageTitle } from "@/lib/fern/page-tree";
 import type { CalEvent } from "@/lib/fern/types";
+import { BrandMark } from "../brand-mark";
 import { Icon, type IconName } from "../icon";
 import { useFern } from "../store";
 import { TaskRow } from "./shared";
@@ -164,6 +165,7 @@ function DueSoonCard({ now, rulesFor }: { now: number; rulesFor: (t: RemindType,
           const remind = next != null ? ` · reminder ${wallParts(next).ymd === wallParts(now).ymd ? "today" : dayWord(next, now)} ${fmt(wallParts(next).minutes)}` : "";
           return (
             <div className="td-line" key={c.key}>
+              <BrandMark name={c.name} size={32} />
               <div className="td-bd"><b>{c.name}</b><small>{whenLabel(c.days, c.kind === "bill" ? "Due" : "Renews")}{remind}</small></div>
               <span className="td-amt">{usd(c.amt, false)}</span>
             </div>
