@@ -36,6 +36,7 @@ export function PrivacyPage() {
         <li><b>Account details.</b> Your name and email address, and a password if you sign up with email. Passwords are stored only as a one-way hash. If you sign in with Google, Fern receives your name, email address and profile picture from Google.</li>
         <li><b>What you add.</b> Tasks, lists, notes, habits, bills and spending entries, calendar events, and your settings (theme, accent colour, time zone, monthly budget, dashboard layout).</li>
         <li><b>Google Calendar, only if you connect it.</b> Events from your primary calendar (title, start and end time, repeat rule and any meeting link), plus the permission token Google gives Fern so it can keep your calendar in sync.</li>
+        <li><b>Emails.</b> When you sign up with a password or ask to reset it, Fern sends you a one-off confirmation or reset link through Resend, an email delivery service. Fern does not send marketing email.</li>
         <li><b>Technical data.</b> A session cookie that keeps you signed in, and ordinary server logs. Fern has no analytics, advertising or tracking scripts.</li>
       </ul>
 
