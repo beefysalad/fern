@@ -1,5 +1,9 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeUser, resetDb, testDb } from "@/test/db";
+import { Prisma } from "@/generated/prisma/client";
+
+vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
+import { createVaultItem, deleteVaultItem, listVault, setVaultDone, updateVaultItem, VaultNotFoundError, type CreateVaultInput } from "./vault";
 
 beforeEach(resetDb);
 
@@ -9,7 +13,7 @@ describe("vault: database constraints", () => {
     for (const lengthMins of [0, -5, 1441]) {
       await expect(testDb.vaultItem.create({
         data: { userId, kind: "MOVIE", title: "A movie", lengthMins },
-      })).rejects.toThrow();
+      })).rejects.toThrow(/VaultItem_lengthMins_range_check/);
     }
     for (const lengthMins of [null, 1440]) {
       const item = await testDb.vaultItem.create({
@@ -35,5 +39,180 @@ describe("vault: database constraints", () => {
     }
     expect(await testDb.vaultItem.count({ where: { userId } })).toBe(2);
   });
+});
 
+describe("vault: unique constraints", () => {
+  it("enforces owner/kind/TMDB and owner/URL keys, while nulls never conflict", async () => {
+    const { id: userId } = await makeUser(), { id: other } = await makeUser();
+    const data = { userId, kind: "MOVIE" as const, title: "Movie", tmdbId: 42 };
+    await testDb.vaultItem.create({ data });
+    await expect(testDb.vaultItem.create({ data })).rejects.toThrow(/userId.*kind.*tmdbId/);
+    await testDb.vaultItem.create({ data: { ...data, kind: "SERIES" } });
+    await testDb.vaultItem.create({ data: { ...data, userId: other } });
+    const link = { userId, kind: "ARTICLE" as const, title: "Article", url: "https://a.com/", urlKey: "a.com" };
+    await testDb.vaultItem.create({ data: link });
+    await expect(testDb.vaultItem.create({ data: { ...link, kind: "VIDEO" } })).rejects.toThrow(/userId.*urlKey/);
+    await testDb.vaultItem.create({ data: { ...link, userId: other } });
+    for (let i = 0; i < 2; i++) {
+      await testDb.vaultItem.create({ data: { userId, kind: "MOVIE", title: "Manual", tmdbId: null, urlKey: null } });
+    }
+    expect(await testDb.vaultItem.count()).toBe(7);
+  });
+});
+
+const movie = { kind: "MOVIE" as const, title: "A movie", tmdbId: 42 };
+async function added(userId: string, input: CreateVaultInput = movie) {
+  const result = await createVaultItem(userId, input);
+  if (result.status !== "created") throw new Error("Expected a newly created fixture");
+  return result.item;
+}
+async function fill(userId: string, count: number, finished = false) {
+  await testDb.vaultItem.createMany({ data: Array.from({ length: count }, (_, i) => ({
+    userId, kind: "MOVIE", title: `Seed ${i}`, doneAt: finished ? new Date("2026-12-08T00:00:00Z") : null,
+  })) });
+}
+
+describe("vault: server functions", () => {
+  it("another user's id is not found for set done, update, delete and changes nothing", async () => {
+    const { id: a } = await makeUser(), { id: b } = await makeUser();
+    const secret = await added(b);
+    for (const id of [secret.id, "missing"]) {
+      await expect(setVaultDone(a, id, true)).rejects.toThrow(VaultNotFoundError);
+      await expect(updateVaultItem(a, id, { title: "Changed" })).rejects.toThrow(VaultNotFoundError);
+      await expect(deleteVaultItem(a, id)).rejects.toThrow(VaultNotFoundError);
+    }
+    expect(await listVault(a)).toEqual([]);
+    expect(await listVault(b)).toEqual([secret]);
+  });
+  it("listVault returns only my items, newest first, with ISO dates", async () => {
+    const { id: userId } = await makeUser(), { id: other } = await makeUser();
+    const old = await added(userId);
+    await testDb.vaultItem.update({ where: { id: old.id }, data: { createdAt: new Date("2020-01-01T00:00:00Z") } });
+    const recent = await added(userId, { ...movie, tmdbId: 43 });
+    await added(other);
+    const rows = await listVault(userId);
+    expect(rows.map((r) => r.id)).toEqual([recent.id, old.id]);
+    expect(rows[1].createdAt).toBe("2020-01-01T00:00:00.000Z");
+    expect(rows[0]).not.toHaveProperty("userId");
+  });
+  it("saving the same tmdbId and kind twice returns duplicate with the same id", async () => {
+    const { id: userId } = await makeUser(), { id: other } = await makeUser();
+    const first = await added(userId);
+    expect(await createVaultItem(userId, movie)).toEqual({ status: "duplicate", item: first, restored: false });
+    expect((await createVaultItem(userId, { ...movie, kind: "SERIES" })).status).toBe("created");
+    expect((await createVaultItem(other, movie)).status).toBe("created");
+  });
+  it("saving the same urlKey twice returns duplicate, even across kinds", async () => {
+    const { id: userId } = await makeUser();
+    const input = { kind: "ARTICLE" as const, title: "Article", url: "https://a.com/p", urlKey: "a.com/p" };
+    const first = await added(userId, input);
+    expect(await createVaultItem(userId, { ...input, kind: "VIDEO", url: "https://a.com/p?utm_source=x" })).toEqual({ status: "duplicate", item: first, restored: false });
+  });
+  it("manual rows with null tmdbId/urlKey never conflict", async () => {
+    const { id: userId } = await makeUser();
+    const a = await added(userId, { kind: "MOVIE", title: "Same name" });
+    const b = await added(userId, { kind: "MOVIE", title: "Same name" });
+    expect(a.id).not.toBe(b.id);
+    expect(await listVault(userId)).toHaveLength(2);
+  });
+  it("a duplicate of a finished item moves it back and reports restored: true, even at the cap", async () => {
+    const { id: userId } = await makeUser();
+    const first = await added(userId);
+    await setVaultDone(userId, first.id, true);
+    await fill(userId, 499);
+    expect(await createVaultItem(userId, movie)).toEqual({ status: "duplicate", item: first, restored: true });
+    expect(await testDb.vaultItem.count({ where: { userId } })).toBe(500);
+  });
+  it("two simultaneous creates of the same item produce one row for both unique keys", async () => {
+    const { id: userId } = await makeUser();
+    for (const input of [movie, { kind: "ARTICLE" as const, title: "Link", url: "https://a.com/", urlKey: "a.com" }]) {
+      const results = await Promise.all([createVaultItem(userId, input), createVaultItem(userId, input)]);
+      expect(results.map((r) => r.status).sort()).toEqual(["created", "duplicate"]);
+      const ids = results.map((r) => r.status === "full" ? null : r.item.id);
+      expect(ids[0]).toBe(ids[1]);
+    }
+    expect(await listVault(userId)).toHaveLength(2);
+  });
+  it("recovers a P2002 race by re-reading and restoring the winner in a new transaction", async () => {
+    const { id: userId } = await makeUser();
+    const first = await added(userId);
+    await setVaultDone(userId, first.id, true);
+    const transaction = vi.spyOn(testDb, "$transaction").mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError("Unique constraint failed", { code: "P2002", clientVersion: Prisma.prismaVersion.client }),
+    );
+    try {
+      expect(await createVaultItem(userId, movie)).toEqual({ status: "duplicate", item: first, restored: true });
+      expect(transaction).toHaveBeenCalledTimes(2);
+    } finally {
+      transaction.mockRestore();
+    }
+    expect(await testDb.vaultItem.count({ where: { userId } })).toBe(1);
+  });
+  it("at 499 items two simultaneous creates produce exactly one created and one full", async () => {
+    const { id: userId } = await makeUser();
+    await fill(userId, 499);
+    const results = await Promise.all([createVaultItem(userId, movie), createVaultItem(userId, { ...movie, tmdbId: 43 })]);
+    expect(results.map((r) => r.status).sort()).toEqual(["created", "full"]);
+    expect(await testDb.vaultItem.count({ where: { userId } })).toBe(500);
+  });
+  it("the 501st returns full, and finished items count", async () => {
+    const { id: userId } = await makeUser();
+    await fill(userId, 500, true);
+    expect(await createVaultItem(userId, movie)).toEqual({ status: "full" });
+    expect(await testDb.vaultItem.count({ where: { userId } })).toBe(500);
+  });
+  it("trims create/update titles and rejects empty, whitespace and over-limit titles", async () => {
+    const { id: userId } = await makeUser();
+    const first = await added(userId, { ...movie, title: "  Movie  " });
+    expect(first.title).toBe("Movie");
+    expect((await updateVaultItem(userId, first.id, { title: "  Renamed  " })).title).toBe("Renamed");
+    for (const title of ["", "   ", "x".repeat(201)]) {
+      await expect(createVaultItem(userId, { ...movie, title })).rejects.toThrow(/Title must be 1 to 200 characters/);
+      await expect(updateVaultItem(userId, first.id, { title })).rejects.toThrow(/Title must be 1 to 200 characters/);
+    }
+    expect((await listVault(userId))[0].title).toBe("Renamed");
+  });
+  it("rejects lengthMins 0, -5, 1441 and fractional values on create and update", async () => {
+    const { id: userId } = await makeUser();
+    const first = await added(userId);
+    for (const lengthMins of [0, -5, 1441, 1.5]) {
+      await expect(createVaultItem(userId, { ...movie, lengthMins })).rejects.toThrow(/Length must be a whole number from 1 to 1440/);
+      await expect(updateVaultItem(userId, first.id, { lengthMins })).rejects.toThrow(/Length must be a whole number from 1 to 1440/);
+    }
+    expect((await updateVaultItem(userId, first.id, { lengthMins: 1440 })).lengthMins).toBe(1440);
+    expect((await updateVaultItem(userId, first.id, { lengthMins: null })).lengthMins).toBeNull();
+  });
+  it("rejects null, malformed and mismatched URL keys as validation errors, not crashes", async () => {
+    const { id: userId } = await makeUser();
+    const invalid = [
+      { url: "http://", urlKey: null }, { url: "https://a.com", urlKey: null },
+      { url: "http://", urlKey: "a.com" }, { url: "https://a.com", urlKey: "different.com" },
+      { urlKey: "a.com" }, { urlKey: "" }, { url: "javascript:alert(1)" },
+      { url: `https://a.com/${"x".repeat(2000)}` },
+    ];
+    for (const extra of invalid) {
+      await expect(createVaultItem(userId, { ...movie, ...extra } as unknown as CreateVaultInput)).rejects.toMatchObject({ name: "ZodError", message: expect.stringMatching(/URL|urlKey/) });
+    }
+    const valid = await added(userId, { kind: "ARTICLE", title: "Link", url: "https://a.com/" });
+    expect(valid.url).toBe("https://a.com/");
+    expect((await createVaultItem(userId, { kind: "ARTICLE", title: "Again", url: "https://a.com/" })).status).toBe("duplicate");
+  });
+  it("kind change on an item with tmdbId is refused, allowed without", async () => {
+    const { id: userId } = await makeUser();
+    const matched = await added(userId);
+    await expect(updateVaultItem(userId, matched.id, { kind: "SERIES" })).rejects.toThrow(/Cannot change kind on a TMDB item/);
+    expect((await updateVaultItem(userId, matched.id, { kind: "MOVIE", title: "Renamed" })).title).toBe("Renamed");
+    const manual = await added(userId, { kind: "MOVIE", title: "Manual" });
+    expect((await updateVaultItem(userId, manual.id, { kind: "VIDEO" })).kind).toBe("VIDEO");
+  });
+  it("setVaultDone true then false sets and clears doneAt, and delete removes only the owned item", async () => {
+    const { id: userId } = await makeUser();
+    const first = await added(userId), second = await added(userId, { ...movie, tmdbId: 43 });
+    const done = await setVaultDone(userId, first.id, true);
+    expect(done.doneAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect((await listVault(userId)).find((r) => r.id === first.id)?.doneAt).toBe(done.doneAt);
+    expect((await setVaultDone(userId, first.id, false)).doneAt).toBeNull();
+    await deleteVaultItem(userId, first.id);
+    expect(await listVault(userId)).toEqual([second]);
+  });
 });
