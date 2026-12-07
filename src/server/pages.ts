@@ -14,7 +14,10 @@ export type SaveResult =
 
 const rowSelect = { id: true, parentId: true, title: true, position: true, pinnedToday: true, updatedAt: true } as const;
 const idSchema = z.string().min(1).max(64);
-const notFound = () => new Error("Page not found");
+export class PageNotFoundError extends Error {
+  constructor() { super("Page not found"); }
+}
+const notFound = () => new PageNotFoundError();
 
 /** Every structural write takes this lock, so creates, moves, trashes and restores never interleave. */
 async function lockUser(tx: Tx, userId: string): Promise<void> {
@@ -130,7 +133,8 @@ export async function movePage(userId: string, id: string, input: z.input<typeof
     if (depthOf(parentId, byId) + levels(id, kids) > PAGE_LIMITS.treeDepth) throw new Error("Pages can only go six levels deep");
     const target = await siblings(tx, userId, parentId, id);
     const index = Math.min(position, target.length);
-    await tx.page.updateMany({ where: { id, userId, deletedAt: null }, data: { parentId } });
+    // Moving a page is not editing it, so "last edited" stays put.
+    await tx.$executeRaw`UPDATE "Page" SET "parentId" = ${parentId} WHERE "id" = ${id} AND "userId" = ${userId} AND "deletedAt" IS NULL`;
     await renumber(tx, userId, parentId, [...target.slice(0, index), id, ...target.slice(index)]);
     if (page.parentId !== parentId) await renumber(tx, userId, page.parentId, await siblings(tx, userId, page.parentId));
   });
@@ -166,7 +170,7 @@ export async function trashPage(userId: string, id: string): Promise<void> {
     const kids = childrenOf(all);
     const branch: string[] = [], queue = [id];
     for (let next = queue.shift(); next; next = queue.shift()) { branch.push(next); queue.push(...(kids.get(next) ?? [])); }
-    await tx.page.updateMany({ where: { userId, id: { in: branch }, deletedAt: null }, data: { deletedAt: new Date(), trashRootId: id } });
+    await tx.$executeRaw`UPDATE "Page" SET "deletedAt" = now(), "trashRootId" = ${id} WHERE "userId" = ${userId} AND "id" = ANY(${branch}::text[]) AND "deletedAt" IS NULL`;
     await renumber(tx, userId, page.parentId, await siblings(tx, userId, page.parentId));
   });
 }
@@ -195,8 +199,9 @@ export async function restorePage(userId: string, id: string): Promise<void> {
     let parentId = root.parentId && byId.has(root.parentId) ? root.parentId : null;
     if (depthOf(parentId, byId) + levels(id, childrenOf(branch)) > PAGE_LIMITS.treeDepth) parentId = null;
     const last = await tx.page.aggregate({ where: { userId, parentId, deletedAt: null }, _max: { position: true } });
-    await tx.page.updateMany({ where: { userId, trashRootId: id }, data: { deletedAt: null, trashRootId: null } });
-    await tx.page.updateMany({ where: { id, userId }, data: { parentId, position: (last._max.position ?? -1) + 1 } });
+    const position = (last._max.position ?? -1) + 1;
+    await tx.$executeRaw`UPDATE "Page" SET "deletedAt" = NULL, "trashRootId" = NULL WHERE "userId" = ${userId} AND "trashRootId" = ${id}`;
+    await tx.$executeRaw`UPDATE "Page" SET "parentId" = ${parentId}, "position" = ${position} WHERE "id" = ${id} AND "userId" = ${userId}`;
   });
 }
 

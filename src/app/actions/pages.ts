@@ -4,7 +4,7 @@ import { z } from "zod";
 import { PageDocError } from "@/lib/fern/page-doc";
 import { requireUser } from "@/server/session";
 import {
-  createPage, deletePageForever, getPage, listPageTree, listTrash, movePage, pinPage, reorderPages, restorePage, savePage, searchPages, trashPage,
+  PageNotFoundError, createPage, deletePageForever, getPage, listPageTree, listTrash, movePage, pinPage, reorderPages, restorePage, savePage, searchPages, trashPage,
 } from "@/server/pages";
 
 type SaveInput = Parameters<typeof savePage>[2];
@@ -21,7 +21,7 @@ export async function writePage(id: string, input: SaveInput): Promise<WriteResu
   const u = await requireUser();
   try { return await savePage(u.id, id, input); } catch (error) {
     if (error instanceof PageDocError || error instanceof z.ZodError) return { ok: false, rejected: "invalid" };
-    if (error instanceof Error && /not found/i.test(error.message)) return { ok: false, rejected: "missing" };
+    if (error instanceof PageNotFoundError) return { ok: false, rejected: "missing" };
     throw error;
   }
 }

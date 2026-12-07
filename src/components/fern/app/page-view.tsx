@@ -9,7 +9,7 @@ import { addPage, fetchPage, removePage, writePage } from "@/app/actions/pages";
 import { qk } from "@/components/query-keys";
 import { PageSaver, type SaveStatus } from "@/lib/fern/page-saver";
 import { clearDraft, findDrafts, hashContent, pruneDrafts, writeDraft, type PageDraft } from "@/lib/fern/page-drafts";
-import type { PageBlock } from "@/lib/fern/page-doc";
+import { PAGE_LIMITS, type PageBlock } from "@/lib/fern/page-doc";
 import { ancestorsOf, pageTitle } from "@/lib/fern/page-tree";
 import type { PageFull } from "@/server/pages";
 import { Icon } from "../icon";
@@ -75,7 +75,11 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
     // One saver for the life of this editor. Next hides and re-shows a page you left, and its queue must survive that.
     const saver = saverRef.current ?? new PageSaver({
       revision: revisionRef.current,
-      save: (call) => writePage(page.id, call) as never,
+      save: (call) => {
+        // Too big to send at all (the server would refuse it before reading it): treat it like any refused document.
+        if (call.doc && new TextEncoder().encode(JSON.stringify(call.doc)).length > PAGE_LIMITS.bytes) return Promise.resolve({ ok: false, rejected: "invalid" } as const);
+        return writePage(page.id, call) as never;
+      },
       onStatus: setStatus,
       onConflict: (latest) => setConflict(latest),
       onSaved: ({ revision, moreWaiting }) => {

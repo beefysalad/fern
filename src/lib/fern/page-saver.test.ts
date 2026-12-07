@@ -93,15 +93,40 @@ describe("PageSaver", () => {
     expect(statuses.at(-1)).toBe("saved");
   });
 
+  it("keeps a rejected title and body unsaved, merges them into the next edit, and does not report Saved", async () => {
+    const calls: SaveCall[] = [];
+    const save = async (c: SaveCall): Promise<SaveReply> => {
+      calls.push(c);
+      return c.doc?.[0].id === "bad" ? { ok: false, rejected: "invalid" } : { ok: true, revision: c.baseRevision + 1 };
+    };
+    const { saver, statuses } = setup(save);
+    saver.edit({ title: "New title" });
+    saver.edit({ doc: doc("bad") });
+    await vi.advanceTimersByTimeAsync(800);
+    expect(statuses.at(-1)).toBe("invalid");
+    expect(saver.hasUnsaved).toBe(true);
+    await saver.flush(); // A blur must not turn "not saved" into "saved".
+    expect(statuses.at(-1)).toBe("invalid");
+    expect(calls).toHaveLength(1);
+    saver.edit({ doc: doc("fixed") });
+    await vi.advanceTimersByTimeAsync(800);
+    expect(calls[1]).toMatchObject({ title: "New title", doc: doc("fixed") });
+    expect(saver.hasUnsaved).toBe(false);
+  });
+
   it("stops when the page is gone", async () => {
-    const save = vi.fn(async (): Promise<SaveReply> => ({ ok: false, rejected: "missing" }));
+    const save = vi.fn(async (...args: [SaveCall]): Promise<SaveReply> => (args.length ? { ok: false, rejected: "missing" } : { ok: false, rejected: "missing" }));
     const { saver, statuses } = setup(save);
     saver.edit({ title: "x" });
     await vi.advanceTimersByTimeAsync(800);
-    saver.edit({ title: "y" });
-    await vi.advanceTimersByTimeAsync(5000);
     expect(statuses.at(-1)).toBe("missing");
-    expect(save).toHaveBeenCalledTimes(1);
+    expect(saver.hasUnsaved).toBe(true);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(save).toHaveBeenCalledTimes(1); // No retry loop.
+    saver.edit({ title: "y" }); // Once the page is restored, the next edit saves.
+    await vi.advanceTimersByTimeAsync(800);
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save.mock.calls[1][0]).toMatchObject({ title: "y" });
   });
 
   it("flush saves immediately, and dispose stops the timers", async () => {

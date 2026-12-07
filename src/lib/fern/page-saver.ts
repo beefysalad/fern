@@ -33,6 +33,8 @@ export class PageSaver {
   private failures = 0;
   private stopped = false;
   private conflicted = false;
+  /** Content the server refused. It stays unsaved, and joins the next edit, so nothing is lost or reported as saved. */
+  private held: Patch | null = null;
   private readonly o: Required<Omit<Options, "onSaved" | "revision">> & Pick<Options, "onSaved">;
 
   constructor(options: Options) {
@@ -40,11 +42,13 @@ export class PageSaver {
     this.o = { newId: () => crypto.randomUUID(), delay: 800, retryDelays: [2000, 5000, 15_000, 30_000], ...options };
   }
 
-  get hasUnsaved() { return !this.conflicted && (this.inflight !== null || this.pending.title !== undefined || this.pending.doc !== undefined); }
+  get hasUnsaved() { return this.conflicted || this.held !== null || this.inflight !== null || this.pending.title !== undefined || this.pending.doc !== undefined; }
 
   edit(patch: Patch): void {
     if (this.stopped || this.conflicted) return;
-    this.pending = { ...this.pending, ...patch };
+    // A new edit retries anything the server refused, with the newest text laid over it.
+    this.pending = { ...(this.held ?? {}), ...this.pending, ...patch };
+    this.held = null;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.flush(), this.o.delay);
   }
@@ -76,16 +80,13 @@ export class PageSaver {
       }
       this.failures = 0;
       if (!reply.ok && "rejected" in reply) {
+        // Refused for good (a bad document) or the page is gone. Keep the text, do not retry it as it is,
+        // and try again with the next edit. Status stays honest: it is not saved.
+        this.held = { ...this.inflight.patch, ...this.pending };
         this.inflight = null;
-        if (reply.rejected === "missing") {
-          this.conflicted = true; // Nothing more can be saved to a page that is gone.
-          this.o.onStatus("missing");
-          return;
-        }
-        // The server refused this content for good. Drop it so a corrected edit can still go through.
-        const more = this.pending.title !== undefined || this.pending.doc !== undefined;
-        if (!more) { this.o.onStatus("invalid"); return; }
-        continue;
+        this.pending = {};
+        this.o.onStatus(reply.rejected);
+        return;
       }
       if (!reply.ok) {
         this.conflicted = true;
@@ -99,6 +100,6 @@ export class PageSaver {
       const moreWaiting = this.pending.title !== undefined || this.pending.doc !== undefined;
       this.o.onSaved?.({ revision: this.revision, moreWaiting });
     }
-    if (!this.stopped && !this.conflicted) this.o.onStatus("saved");
+    if (!this.stopped && !this.conflicted && !this.held) this.o.onStatus("saved");
   }
 }

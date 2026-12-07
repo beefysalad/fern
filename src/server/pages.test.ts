@@ -118,6 +118,17 @@ describe("pages: tree", () => {
     expect((await getPage(u, a.id)).position).toBe(1);
   });
 
+  it("trash, restore and move do not make a page look freshly edited", async () => {
+    const u = await person();
+    const a = await createPage(u, { title: "A" }), b = await createPage(u, { title: "B" });
+    const before = (await getPage(u, a.id)).updatedAt;
+    await new Promise((r) => setTimeout(r, 20));
+    await movePage(u, a.id, { parentId: b.id, position: 0 });
+    await trashPage(u, a.id);
+    await restorePage(u, a.id);
+    expect((await getPage(u, a.id)).updatedAt).toEqual(before);
+  });
+
   it("pins and unpins", async () => {
     const u = await person();
     const p = await createPage(u, { title: "P" });
