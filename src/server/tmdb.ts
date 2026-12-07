@@ -1,3 +1,5 @@
+import { isLengthMins, isPosterPath } from "@/lib/fern/vault";
+
 export type TitleHit = {
   tmdbId: number;
   kind: "MOVIE" | "SERIES";
@@ -18,7 +20,6 @@ type Deps = { fetch?: typeof fetch };
 const BASE = "https://api.themoviedb.org/3";
 const MAX_RESULTS = 6;
 const TIMEOUT_MS = 5000;
-const POSTER_RE = /^\/[A-Za-z0-9._-]+$/;
 
 type RawTitle = {
   id?: unknown; media_type?: unknown; title?: unknown; name?: unknown;
@@ -51,8 +52,9 @@ function toYear(value: unknown): number | null {
   return year > 0 ? year : null;
 }
 
+/** Upstream metadata is optional: anything the Vault would refuse to store becomes null. */
 function toPoster(value: unknown): string | null {
-  return typeof value === "string" && POSTER_RE.test(value) ? value : null;
+  return isPosterPath(value) ? value : null;
 }
 
 function toHit(raw: RawTitle, kind: "MOVIE" | "SERIES"): TitleHit | null {
@@ -92,10 +94,9 @@ export async function getTitleDetails(
   if (!hit) throw new TmdbUnavailableError();
   let lengthMins: number | null = null;
   if (kind === "MOVIE") {
-    if (typeof raw!.runtime === "number" && Number.isInteger(raw!.runtime) && raw!.runtime > 0) lengthMins = raw!.runtime;
+    if (isLengthMins(raw!.runtime)) lengthMins = raw!.runtime;
   } else if (Array.isArray(raw!.episode_run_time)) {
-    const first = raw!.episode_run_time.find((n): n is number => typeof n === "number" && Number.isInteger(n) && n > 0);
-    lengthMins = first ?? null;
+    lengthMins = raw!.episode_run_time.find(isLengthMins) ?? null;
   }
   return { ...hit, lengthMins };
 }

@@ -35,13 +35,23 @@ export async function undoAfterDelete(deleting: Promise<boolean> | undefined, re
   await restore();
 }
 
+/** A length the Vault can store: a whole number of minutes from 1 to 1,440. */
+export function isLengthMins(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= VAULT_LIMITS.lengthMin && value <= VAULT_LIMITS.lengthMax;
+}
+
+/** A TMDB poster path the Vault can store and build an image URL from. */
+export function isPosterPath(value: unknown): value is string {
+  return typeof value === "string" && /^\/[A-Za-z0-9._-]+$/.test(value) && value !== "/." && value !== "/..";
+}
+
 /** Empty means "no length" (null). Anything else must be a whole number in range. */
 export function parseLength(raw: string): { ok: true; value: number | null } | { ok: false } {
   const text = raw.trim();
   if (text === "") return { ok: true, value: null };
   if (!/^\d+$/.test(text)) return { ok: false };
   const value = Number(text);
-  return value >= VAULT_LIMITS.lengthMin && value <= VAULT_LIMITS.lengthMax ? { ok: true, value } : { ok: false };
+  return isLengthMins(value) ? { ok: true, value } : { ok: false };
 }
 
 /** A fetched title fitted to the stored limit, never ending in half a surrogate pair. */
@@ -118,7 +128,7 @@ export function readMinutes(words: number): number {
 }
 
 export function posterUrl(path: string | null, size: "w185" | "w342"): string | null {
-  if (!path || !/^\/[A-Za-z0-9._-]+$/.test(path) || path === "/." || path === "/..") return null;
+  if (!isPosterPath(path)) return null;
   return `https://image.tmdb.org/t/p/${size}${path}`;
 }
 

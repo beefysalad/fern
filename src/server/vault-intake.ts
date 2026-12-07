@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { clipTitle, VAULT_LIMITS, urlKey } from "@/lib/fern/vault";
+import { clipTitle, isLengthMins, isPosterPath, VAULT_LIMITS, urlKey } from "@/lib/fern/vault";
 import { InvalidUrlError, previewLink, type LinkPreview } from "./link-preview";
 import { getTitleDetails } from "./tmdb";
 import { createVaultItem, findOrRestoreVaultDuplicate, type CreateResult, type VaultDuplicateKey } from "./vault";
@@ -61,10 +61,17 @@ export async function intakeTitle(
   if (!(await takeQuota(userId, "tmdb"))) return { status: "limited" };
   let details: Awaited<ReturnType<typeof getTitleDetails>>;
   try { details = await (deps.details ?? getTitleDetails)(kind, tmdbId); } catch { return { status: "unavailable" }; }
-  return createVaultItem(userId, {
-    kind, tmdbId, title: clipTitle(details.title), year: details.year ?? undefined,
-    lengthMins: details.lengthMins, posterPath: details.posterPath ?? undefined,
-  });
+  // Upstream metadata is optional: a value the Vault cannot store is dropped, never a reason to fail.
+  try {
+    return await createVaultItem(userId, {
+      kind, tmdbId, title: clipTitle(details.title), year: details.year ?? undefined,
+      lengthMins: isLengthMins(details.lengthMins) ? details.lengthMins : null,
+      posterPath: isPosterPath(details.posterPath) ? details.posterPath : undefined,
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) return { status: "unavailable" };
+    throw error;
+  }
 }
 
 export async function intakeText(userId: string, title: string): Promise<CreateResult | { status: "invalid" }> {

@@ -159,6 +159,23 @@ describe("intakeTitle", () => {
     expect(await testDb.vaultItem.findMany({ where: { userId: id }, select: { title: true, posterPath: true } })).toEqual([{ title: "The Matrix", posterPath: "/p.jpg" }]);
   });
 
+  it("details the Vault cannot store are normalized to null and the title still saves", async () => {
+    const cases: [number, string | null][] = [[1441, "/.."], [0, "/a/b.jpg"], [-3, "/."], [12.5, null]];
+    for (const [i, [lengthMins, posterPath]] of cases.entries()) {
+      const { id } = await makeUser();
+      const res = await intakeTitle(id, { kind: "MOVIE", tmdbId: 42 + i }, { details: async () => ({ ...details, tmdbId: 42 + i, title: "Long movie", lengthMins, posterPath }) });
+      expect(res.status).toBe("created");
+      if (res.status === "created") expect(res.item).toMatchObject({ title: "Long movie", lengthMins: null, posterPath: null });
+    }
+  });
+
+  it("any other validation failure on the TMDB path is a typed result, never a thrown error", async () => {
+    const { id } = await makeUser();
+    const res = await intakeTitle(id, { kind: "MOVIE", tmdbId: 603 }, { details: async () => ({ ...details, title: "  ", year: 12345 }) });
+    expect(res).toEqual({ status: "unavailable" });
+    expect(await testDb.vaultItem.count()).toBe(0);
+  });
+
   it("a limited user gets limited and no outbound call is made", async () => {
     const { id } = await makeUser();
     for (let i = 0; i < 30; i++) await takeQuota(id, "tmdb");

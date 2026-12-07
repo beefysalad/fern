@@ -52,6 +52,15 @@ describe("searchTitles", () => {
     expect(hits.map((h) => h.posterPath)).toEqual([null, "/ok-1_a.b.jpg", null, null, null]);
   });
 
+  it("search hits drop the dot-only poster paths the Vault refuses", async () => {
+    vi.stubEnv("TMDB_API_KEY", KEY);
+    const hits = await searchTitles("xx", { fetch: stub(json({ results: [
+      { media_type: "movie", id: 1, title: "A", poster_path: "/.." },
+      { media_type: "tv", id: 2, name: "B", poster_path: "/." },
+    ] })) });
+    expect(hits.map((h) => h.posterPath)).toEqual([null, null]);
+  });
+
   it("a query shorter than 2 chars sends no request", async () => {
     vi.stubEnv("TMDB_API_KEY", KEY);
     const f = stub(json({ results: [] }));
@@ -113,6 +122,25 @@ describe("getTitleDetails", () => {
     expect(d).toMatchObject({ kind: "SERIES", title: "Lost", year: 2004, lengthMins: 42 });
     expect((f as unknown as { mock: { calls: [string][] } }).mock.calls[0][0]).toContain("/3/tv/9");
     expect((await getTitleDetails("SERIES", 9, { fetch: stub(json({ id: 9, name: "L", episode_run_time: [] })) })).lengthMins).toBeNull();
+  });
+
+  it("a runtime the Vault cannot store becomes null, and the rest of the title still comes through", async () => {
+    vi.stubEnv("TMDB_API_KEY", KEY);
+    for (const runtime of [1441, 0, -3, 12.5]) {
+      const d = await getTitleDetails("MOVIE", 42, { fetch: stub(json({ id: 42, title: "Long movie", runtime })) });
+      expect(d).toMatchObject({ tmdbId: 42, title: "Long movie", lengthMins: null });
+    }
+    expect((await getTitleDetails("MOVIE", 42, { fetch: stub(json({ id: 42, title: "M", runtime: 1440 })) })).lengthMins).toBe(1440);
+    const series = await getTitleDetails("SERIES", 9, { fetch: stub(json({ id: 9, name: "S", episode_run_time: [1441, 12.5, 45] })) });
+    expect(series.lengthMins).toBe(45);
+  });
+
+  it("a poster path the Vault cannot store becomes null in details", async () => {
+    vi.stubEnv("TMDB_API_KEY", KEY);
+    for (const poster_path of ["/..", "/.", "/a/b.jpg"]) {
+      const d = await getTitleDetails("MOVIE", 42, { fetch: stub(json({ id: 42, title: "M", poster_path })) });
+      expect(d.posterPath).toBeNull();
+    }
   });
 
   it("upstream failure throws TmdbUnavailableError", async () => {
