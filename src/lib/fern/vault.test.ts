@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
-  VAULT_LIMITS, filterVault, lengthLabel, parseInput, posterUrl, readMinutes,
-  summaryLine, undoPlan, urlKey, latestOnly, youtubeId, type VaultItemView,
+  VAULT_LIMITS, clipTitle, filterVault, lengthLabel, parseInput, parseLength, posterUrl, readMinutes,
+  submitPlan, summaryLine, undoAfterDelete, undoPlan, urlKey, latestOnly, youtubeId, type VaultItemView,
 } from "./vault";
 
 const item = (id: string, patch: Partial<VaultItemView> = {}): VaultItemView => ({
@@ -155,5 +155,75 @@ describe("undoPlan", () => {
   it("re-creates a typed item through its title and kind", () => {
     expect(undoPlan(item("a", { kind: "ARTICLE", title: "Notes", lengthMins: 7 })))
       .toEqual({ action: "text", title: "Notes", kind: "ARTICLE", lengthMins: 7 });
+  });
+});
+
+describe("parseLength", () => {
+  it("treats blank as no length", () => {
+    expect(parseLength("")).toEqual({ ok: true, value: null });
+    expect(parseLength(" ")).toEqual({ ok: true, value: null });
+  });
+  it("accepts whole minutes from 1 to 1440", () => {
+    expect(parseLength("1")).toEqual({ ok: true, value: 1 });
+    expect(parseLength("1440")).toEqual({ ok: true, value: 1440 });
+  });
+  it.each(["0", "1441", "12.5", "abc", "-5"])("rejects %j", (raw) => {
+    expect(parseLength(raw)).toEqual({ ok: false });
+  });
+});
+
+describe("clipTitle", () => {
+  it("collapses whitespace and cuts at the title limit", () => {
+    expect(clipTitle("  a \n b  ")).toBe("a b");
+    expect(clipTitle("x".repeat(300))).toHaveLength(200);
+  });
+  it("never leaves half of a surrogate pair at the cut", () => {
+    const clipped = clipTitle("x".repeat(199) + "😀");
+    expect(clipped).toBe("x".repeat(199));
+  });
+});
+
+describe("submitPlan", () => {
+  const hit = { id: 1 };
+  it("does nothing for empty input", () => {
+    expect(submitPlan(parseInput("  "), { pending: false, hits: [] })).toEqual({ action: "none" });
+  });
+  it("saves a link at once, even while a search is pending", () => {
+    expect(submitPlan(parseInput("https://a.com/x"), { pending: true, hits: [] })).toEqual({ action: "link", url: "https://a.com/x" });
+  });
+  it("waits while the search for the typed text is pending", () => {
+    expect(submitPlan(parseInput("Dune"), { pending: true, hits: [] })).toEqual({ action: "wait" });
+    expect(submitPlan(parseInput("Dune"), { pending: true, hits: [hit] })).toEqual({ action: "wait" });
+  });
+  it("takes the first hit once results are in", () => {
+    expect(submitPlan(parseInput("Dune"), { pending: false, hits: [hit, { id: 2 }] })).toEqual({ action: "title", hit });
+  });
+  it("saves the typed text when there are no hits or search failed", () => {
+    expect(submitPlan(parseInput(" Dune "), { pending: false, hits: [] })).toEqual({ action: "text", title: "Dune" });
+  });
+});
+
+describe("undoAfterDelete", () => {
+  it("restores only after the delete in flight has finished", async () => {
+    let finish!: (ok: boolean) => void;
+    const deleting = new Promise<boolean>((resolve) => { finish = resolve; });
+    const restore = vi.fn(async () => undefined);
+    const done = undoAfterDelete(deleting, restore);
+    await Promise.resolve();
+    expect(restore).not.toHaveBeenCalled();
+    finish(true);
+    await done;
+    expect(restore).toHaveBeenCalledTimes(1);
+  });
+  it("does not restore when the delete did not go through", async () => {
+    const restore = vi.fn(async () => undefined);
+    await undoAfterDelete(Promise.resolve(false), restore);
+    await undoAfterDelete(Promise.reject(new Error("x")), restore);
+    expect(restore).not.toHaveBeenCalled();
+  });
+  it("restores at once when no delete is in flight", async () => {
+    const restore = vi.fn(async () => undefined);
+    await undoAfterDelete(undefined, restore);
+    expect(restore).toHaveBeenCalledTimes(1);
   });
 });

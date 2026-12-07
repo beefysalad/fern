@@ -29,7 +29,43 @@ export function undoPlan(item: VaultItemView): UndoPlan {
   return { action: "text", title: item.title, kind: item.kind, lengthMins: item.lengthMins };
 }
 
-type ParsedInput = { type: "empty" } | { type: "link"; url: string } | { type: "text"; title: string };
+/** Restores a deleted item only once its delete has finished, and only if the delete went through. */
+export async function undoAfterDelete(deleting: Promise<boolean> | undefined, restore: () => Promise<unknown>): Promise<void> {
+  if (deleting && !(await deleting.catch(() => false))) return;
+  await restore();
+}
+
+/** Empty means "no length" (null). Anything else must be a whole number in range. */
+export function parseLength(raw: string): { ok: true; value: number | null } | { ok: false } {
+  const text = raw.trim();
+  if (text === "") return { ok: true, value: null };
+  if (!/^\d+$/.test(text)) return { ok: false };
+  const value = Number(text);
+  return value >= VAULT_LIMITS.lengthMin && value <= VAULT_LIMITS.lengthMax ? { ok: true, value } : { ok: false };
+}
+
+/** A fetched title fitted to the stored limit, never ending in half a surrogate pair. */
+export function clipTitle(title: string): string {
+  return title.replace(/\s+/g, " ").trim().slice(0, VAULT_LIMITS.title).replace(/[\uD800-\uDBFF]$/, "").trim();
+}
+
+export type ParsedInput = { type: "empty" } | { type: "link"; url: string } | { type: "text"; title: string };
+
+export type SubmitPlan<H> = { action: "none" } | { action: "wait" } | { action: "title"; hit: H }
+  | { action: "link"; url: string } | { action: "text"; title: string };
+
+/**
+ * What Enter does in the add bar. Typed text waits while its title search is pending, so a quick
+ * Enter saves the first match rather than a poster-less copy; once results (or a failure) are in,
+ * it takes the first hit or else the text as typed.
+ */
+export function submitPlan<H>(parsed: ParsedInput, search: { pending: boolean; hits: readonly H[] }): SubmitPlan<H> {
+  if (parsed.type === "empty") return { action: "none" };
+  if (parsed.type === "link") return { action: "link", url: parsed.url };
+  if (search.pending) return { action: "wait" };
+  const first = search.hits[0];
+  return first !== undefined ? { action: "title", hit: first } : { action: "text", title: parsed.title };
+}
 
 /** Classifies input only; intake validates limits and fetch safety before using a link. */
 export function parseInput(text: string): ParsedInput {
