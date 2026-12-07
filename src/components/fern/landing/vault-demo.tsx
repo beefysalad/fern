@@ -5,8 +5,8 @@ import { posterUrl } from "@/lib/fern/vault";
 
 type Kind = "Movie" | "Series" | "Video" | "Article";
 const ITEMS: { title: string; kind: Kind; mins: number; src: string; poster?: string }[] = [
-  { title: "The Social Network", kind: "Movie", mins: 120, src: "Movie · 2010", poster: "/n0ybibhJtQ5icDqTp8eRytcIHJx.jpg" },
-  { title: "Severance", kind: "Series", mins: 50, src: "Series · per episode", poster: "/pPHpeI2X1qEd1CS1SeyrdhZ4qnT.jpg" },
+  { title: "FROM", kind: "Series", mins: 50, src: "Series · per episode", poster: "/pRtJagIxpfODzzb0T0NAvZSzErC.jpg" },
+  { title: "Dark", kind: "Series", mins: 55, src: "Series · per episode", poster: "/wiiyc3m6HKaQhFBYeuM7ySCNQsG.jpg" },
   { title: "How Stripe builds APIs", kind: "Article", mins: 12, src: "stripe.com" },
   { title: "Inside a one-person SaaS", kind: "Video", mins: 18, src: "youtube.com" },
   { title: "Dune: Part Two", kind: "Movie", mins: 166, src: "Movie · 2024", poster: "/6izwz7rsy95ARzTR3poZ8H6c5pp.jpg" },
