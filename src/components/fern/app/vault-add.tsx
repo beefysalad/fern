@@ -107,6 +107,7 @@ export function VaultAdd({ onSaved, inputRef: input }: { onSaved: (result: Creat
     if (inFlight.current) return;
     inFlight.current = true;
     setSaving(targetKey(target));
+    let refocus = false;
     try {
       const result: SaveOutcome = target.type === "title"
         ? await saveVaultTitle({ kind: target.hit.kind, tmdbId: target.hit.tmdbId })
@@ -119,13 +120,17 @@ export function VaultAdd({ onSaved, inputRef: input }: { onSaved: (result: Creat
         focusInput();
       } else {
         toast(MESSAGES[result.status]);
+        refocus = true;
       }
     } catch {
       toast(MESSAGES.failed);
+      refocus = true;
     } finally {
       inFlight.current = false;
       setSaving(null);
     }
+    // The row or button that was pressed was disabled while saving, which drops focus to the page. Put it back in the bar.
+    if (refocus && (document.activeElement === null || document.activeElement === document.body)) focusInput();
   }, [onSaved, toast, focusInput]);
 
   useEffect(() => {

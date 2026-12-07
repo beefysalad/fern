@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { editVaultItem } from "@/app/actions/vault";
 import { parseLength, VAULT_LIMITS, type VaultItemView, type VaultKind } from "@/lib/fern/vault";
@@ -12,6 +12,11 @@ const KIND_OPTIONS: [VaultKind, string][] = [["MOVIE", "Movie"], ["SERIES", "Ser
 const LENGTH_MESSAGE = `Enter a whole number of minutes from ${VAULT_LIMITS.lengthMin} to 1,440, or leave it empty.`;
 
 const FOCUSABLE = 'button:not(:disabled),input:not(:disabled),select:not(:disabled),a[href],[tabindex]:not([tabindex="-1"])';
+
+/** Phones and tablets: focusing a text field there opens the on-screen keyboard, which covers the sheet's buttons. */
+export function isCoarsePointer(): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+}
 
 /**
  * Edit one saved item: title, length and (for typed items) kind. Delete lives here too; after a
@@ -36,28 +41,40 @@ export function VaultEdit({ item, onClose, onDelete }: { item: VaultItemView; on
   const valid = titleOk && parsed.ok;
   const showLengthError = lengthError && (touched || length.trim() !== "");
 
+  const close = useRef(onClose);
+  useEffect(() => { close.current = onClose; });
+
   // Focus moves in, is trapped while open, and returns to whatever opened the sheet (unless it was deleted).
+  // Keys are handled on the document, so Escape and the trap work even when a click left focus on the page body.
   useEffect(() => {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const first = dialog.current?.querySelector<HTMLElement>("input");
-    first?.focus();
+    const root = dialog.current;
+    // On touch the sheet itself takes focus, so the keyboard does not open over Save and Delete.
+    if (isCoarsePointer()) root?.focus();
+    else root?.querySelector<HTMLElement>("input")?.focus();
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (!root) return;
+      if (e.key === "Escape") { e.preventDefault(); close.current(); return; }
+      if (e.key !== "Tab") return;
+      const nodes = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE));
+      if (!nodes.length) { e.preventDefault(); root.focus(); return; }
+      const firstNode = nodes[0], lastNode = nodes[nodes.length - 1];
+      const active = document.activeElement;
+      if (!(active instanceof Node) || active === root || !root.contains(active)) {
+        e.preventDefault();
+        (e.shiftKey ? lastNode : firstNode).focus();
+      } else if (e.shiftKey && active === firstNode) { e.preventDefault(); lastNode.focus(); }
+      else if (!e.shiftKey && active === lastNode) { e.preventDefault(); firstNode.focus(); }
+    };
+    document.addEventListener("keydown", onKey);
     return () => {
+      document.removeEventListener("keydown", onKey);
       document.body.style.overflow = previous;
       if (opener.current?.isConnected) opener.current.focus();
     };
   }, []);
-
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === "Escape") { e.stopPropagation(); onClose(); return; }
-    if (e.key !== "Tab") return;
-    const nodes = Array.from(dialog.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
-    if (!nodes.length) return;
-    const firstNode = nodes[0], lastNode = nodes[nodes.length - 1];
-    if (e.shiftKey && document.activeElement === firstNode) { e.preventDefault(); lastNode.focus(); }
-    else if (!e.shiftKey && document.activeElement === lastNode) { e.preventDefault(); firstNode.focus(); }
-  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -92,8 +109,8 @@ export function VaultEdit({ item, onClose, onDelete }: { item: VaultItemView; on
   return createPortal(
     <div className="vault-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <form
-        ref={dialog} className="vault-sheet" role="dialog" aria-modal="true" aria-labelledby={uid + "-h"}
-        onSubmit={submit} onKeyDown={onKeyDown} noValidate
+        ref={dialog} className="vault-sheet" role="dialog" aria-modal="true" aria-labelledby={uid + "-h"} tabIndex={-1}
+        onSubmit={submit} noValidate
       >
         <span className="vault-sheet-grab" aria-hidden="true" />
         <div className="vault-sheet-head">

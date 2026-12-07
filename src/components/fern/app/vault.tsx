@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { filterVault, lengthLabel, posterUrl, summaryLine, undoAfterDelete, type VaultItemView, type VaultKind } from "@/lib/fern/vault";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
+import { emptyState, filterVault, lengthLabel, nextUndo, posterUrl, summaryLine, undoAfterDelete, type VaultItemView, type VaultKind } from "@/lib/fern/vault";
 import { Icon, type IconName } from "../icon";
 import { useFern } from "../store";
 import { useVault } from "../hooks/vault";
 import { VaultAdd } from "./vault-add";
-import { VaultEdit } from "./vault-edit";
+import { isCoarsePointer, VaultEdit } from "./vault-edit";
 
 const KIND: Record<VaultKind, { label: string; plural: string; verb: "Watched" | "Read"; icon: IconName; css: string }> = {
   MOVIE: { label: "Movie", plural: "Movies", verb: "Watched", icon: "film", css: "movie" },
@@ -17,7 +17,10 @@ const KIND: Record<VaultKind, { label: string; plural: string; verb: "Watched" |
 const KINDS: VaultKind[] = ["MOVIE", "SERIES", "VIDEO", "ARTICLE"];
 const WINDOWS: [number | null, string][] = [[null, "Any"], [20, "20 min"], [60, "1 hour"], [120, "2 hours"]];
 const FINISHED_PREVIEW = 8;
-const UNDO_MS = 6000;
+/** Long enough to read and reach (WCAG 2.2.1), and paused while the toast is hovered or focused. */
+const UNDO_MS = 10_000;
+/** After a pause, the toast never vanishes sooner than this. */
+const UNDO_RESUME_MIN_MS = 2000;
 
 /** The day count only matters for "added today", "2d ago" and so on, so an hourly tick is plenty. */
 const HOUR = 3_600_000;
@@ -84,10 +87,19 @@ export function VaultView() {
   // Deletes still on their way to the server, so Undo can wait for one before saving the item again.
   const deleting = useRef(new Map<string, Promise<boolean>>());
   const addInput = useRef<HTMLInputElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const summary = useRef<HTMLParagraphElement>(null);
+
+  /** A place for focus that opens no on-screen keyboard: the list summary, or the heading once the Vault is empty. */
+  const focusSafe = useCallback((summaryStays: boolean) => {
+    (summaryStays && summary.current?.isConnected ? summary.current : heading.current)?.focus();
+  }, []);
 
   const onDelete = useCallback(async (item: VaultItemView) => {
-    // The card that opened the sheet is about to go, so focus lands on the add bar instead.
-    addInput.current?.focus();
+    // The card that opened the sheet is about to go. On desktop focus lands on the add bar; on touch it goes
+    // somewhere that opens no keyboard, so the keyboard does not cover the Undo toast.
+    if (isCoarsePointer()) focusSafe(items.length > 1);
+    else addInput.current?.focus();
     setEditing(null);
     setUndo(item);
     const pending = deleteItem(item);
@@ -95,25 +107,40 @@ export function VaultView() {
     const ok = await pending;
     if (deleting.current.get(item.id) === pending) deleting.current.delete(item.id);
     if (!ok) setUndo((cur) => (cur?.id === item.id ? null : cur));
-  }, [deleteItem]);
-  const onUndo = useCallback((item: VaultItemView) => {
+  }, [deleteItem, focusSafe, items.length]);
+  // The toast goes away while the item is saved again; a failed restore brings it back with the same item.
+  const onUndo = useCallback(async (item: VaultItemView) => {
+    focusSafe(true);
     setUndo(null);
-    void undoAfterDelete(deleting.current.get(item.id), () => restoreItem(item));
-  }, [restoreItem]);
+    const restored = await undoAfterDelete(deleting.current.get(item.id), () => restoreItem(item));
+    setUndo((cur) => nextUndo(cur, item, restored));
+  }, [restoreItem, focusSafe]);
 
   const toggle = (item: VaultItemView, done: boolean) => {
     setDone(item.id, done);
     toast(done ? "Moved to Finished" : "Back in your Vault");
   };
+  /** The row holding this control is about to leave its list: focus the same control on a neighbouring row, else the summary. */
+  const focusNeighbour = (e: MouseEvent<HTMLElement>, selector: string) => {
+    const row = e.currentTarget.closest("li");
+    const next = (row?.nextElementSibling ?? row?.previousElementSibling)?.querySelector<HTMLElement>(selector);
+    if (next) next.focus();
+    else focusSafe(true);
+  };
+  const kindOpen = kind === "all" ? counts.all : counts[kind];
+  const empty = emptyState({ kindOpen, totalOpen: counts.all, windowMins, plural: kind === "all" ? "items" : KIND[kind].plural });
 
   return (
     <div className="page vault">
       <header className="vault-head">
-        <h1>Vault</h1>
+        <h1 ref={heading} tabIndex={-1}>Vault</h1>
         <p className="date">Movies, series, videos and articles to get to when there&apos;s time.</p>
       </header>
 
       <VaultAdd inputRef={addInput} onSaved={(result) => { if (result.status !== "full") add(result.item); }} />
+
+      {/* Fixed on screen, but placed here in the DOM so Tab reaches Undo right after the add bar. */}
+      {undo && <UndoToast key={undo.id} item={undo} onUndo={(item) => void onUndo(item)} onExpire={() => setUndo((cur) => (cur?.id === undo.id ? null : cur))} />}
 
       {loading ? (
         <VaultSkeleton />
@@ -160,54 +187,78 @@ export function VaultView() {
             </div>
           </section>
 
-          <p className="vault-summary" aria-live="polite">
-            {summaryLine(shown.length, kind === "all" ? counts.all : counts[kind], windowMins)}
+          <p className="vault-summary" aria-live="polite" ref={summary} tabIndex={-1}>
+            {summaryLine(shown.length, kindOpen, windowMins)}
           </p>
 
           {shown.length > 0 ? (
             <ul className="vault-grid" aria-label="Saved">
-              {shown.map((item) => <VaultCard key={item.id} item={item} now={now} onDone={() => toggle(item, true)} onEdit={() => setEditing(item)} />)}
+              {shown.map((item) => (
+                <VaultCard key={item.id} item={item} now={now} onEdit={() => setEditing(item)}
+                  onDone={(e) => { focusNeighbour(e, ".vault-watched"); toggle(item, true); }} />
+              ))}
             </ul>
-          ) : windowMins !== null ? (
-            <section className="vault-empty">
-              <p className="vault-empty-t">Nothing fits that window</p>
-              <p className="vault-empty-s">Try a longer window, or save something shorter.</p>
-            </section>
           ) : (
             <section className="vault-empty">
-              <p className="vault-empty-t">{open.length === 0 ? "All caught up" : `No ${kind === "all" ? "items" : KIND[kind].plural.toLowerCase()} waiting`}</p>
-              <p className="vault-empty-s">{open.length === 0 ? "Everything you saved is finished. Save something new for later." : "Pick another type, or save something new."}</p>
+              <p className="vault-empty-t">{empty.title}</p>
+              <p className="vault-empty-s">{empty.body}</p>
             </section>
           )}
 
-          {finished.length > 0 && <FinishedList items={finished} onUndo={(item) => toggle(item, false)} onEdit={setEditing} />}
+          {finished.length > 0 && (
+            <FinishedList items={finished} onEdit={setEditing}
+              onUndo={(item, e) => { focusNeighbour(e, ".vault-undo"); toggle(item, false); }} />
+          )}
         </>
       )}
 
       {editingItem && <VaultEdit key={editingItem.id} item={editingItem} onClose={() => setEditing(null)} onDelete={onDelete} />}
-      {undo && <UndoToast key={undo.id} item={undo} onUndo={onUndo} onExpire={() => setUndo((cur) => (cur?.id === undo.id ? null : cur))} />}
     </div>
   );
 }
 
 /** Shown after a delete. The item is already gone; Undo saves the browser-held copy again. */
 function UndoToast({ item, onUndo, onExpire }: { item: VaultItemView; onUndo: (item: VaultItemView) => void; onExpire: () => void }) {
-  // The timer starts once per toast; re-renders of the page must not restart it.
+  // The timer starts once per toast; re-renders of the page must not restart it. Hover or focus inside pauses it.
   const expire = useRef(onExpire);
   useEffect(() => { expire.current = onExpire; });
-  useEffect(() => {
-    const timer = setTimeout(() => expire.current(), UNDO_MS);
-    return () => clearTimeout(timer);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const left = useRef(UNDO_MS);
+  const startedAt = useRef(0);
+  const held = useRef({ hover: false, focus: false });
+
+  const run = useCallback(() => {
+    if (timer.current !== null) return;
+    startedAt.current = Date.now();
+    timer.current = setTimeout(() => expire.current(), left.current);
   }, []);
+  const sync = () => {
+    if (!held.current.hover && !held.current.focus) return run();
+    if (timer.current === null) return;
+    clearTimeout(timer.current);
+    timer.current = null;
+    left.current = Math.max(UNDO_RESUME_MIN_MS, left.current - (Date.now() - startedAt.current));
+  };
+  useEffect(() => {
+    run();
+    return () => { if (timer.current !== null) clearTimeout(timer.current); timer.current = null; };
+  }, [run]);
+
   return (
-    <div className="vault-toast" role="status" aria-live="polite">
+    <div
+      className="vault-toast" role="status" aria-live="polite"
+      onPointerEnter={() => { held.current.hover = true; sync(); }}
+      onPointerLeave={() => { held.current.hover = false; sync(); }}
+      onFocus={() => { held.current.focus = true; sync(); }}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) { held.current.focus = false; sync(); } }}
+    >
       <span className="vault-toast-t">Deleted &ldquo;{item.title}&rdquo;</span>
       <button type="button" className="vault-toast-undo" onClick={() => onUndo(item)}>Undo</button>
     </div>
   );
 }
 
-function VaultCard({ item, now, onDone, onEdit }: { item: VaultItemView; now: number; onDone: () => void; onEdit: () => void }) {
+function VaultCard({ item, now, onDone, onEdit }: { item: VaultItemView; now: number; onDone: (e: MouseEvent<HTMLButtonElement>) => void; onEdit: () => void }) {
   const k = KIND[item.kind];
   const href = openHref(item);
   return (
@@ -228,7 +279,7 @@ function VaultCard({ item, now, onDone, onEdit }: { item: VaultItemView; now: nu
             Open<Icon n="out" />
           </a>
         )}
-        <button type="button" className="vault-act" onClick={onDone} aria-label={`Mark ${item.title} as ${k.verb.toLowerCase()}`}>
+        <button type="button" className="vault-act vault-watched" onClick={onDone} aria-label={`Mark ${item.title} as ${k.verb.toLowerCase()}`}>
           <Icon n="check" />
           {k.verb}
         </button>
@@ -264,7 +315,9 @@ function Cover({ item }: { item: VaultItemView }) {
   );
 }
 
-function FinishedList({ items, onUndo, onEdit }: { items: VaultItemView[]; onUndo: (item: VaultItemView) => void; onEdit: (item: VaultItemView) => void }) {
+function FinishedList({ items, onUndo, onEdit }: {
+  items: VaultItemView[]; onUndo: (item: VaultItemView, e: MouseEvent<HTMLButtonElement>) => void; onEdit: (item: VaultItemView) => void;
+}) {
   const [all, setAll] = useState(false);
   const visible = all ? items : items.slice(0, FINISHED_PREVIEW);
   return (
@@ -276,7 +329,7 @@ function FinishedList({ items, onUndo, onEdit }: { items: VaultItemView[]; onUnd
             <span className="vault-done-tick" aria-hidden="true"><Icon n="check" /></span>
             <button type="button" className="vault-done-title" onClick={() => onEdit(item)} aria-label={`Edit ${item.title}`}>{item.title}</button>
             <span className="vault-done-kind">{KIND[item.kind].label}</span>
-            <button type="button" className="vault-undo" onClick={() => onUndo(item)} aria-label={`Undo: move ${item.title} back to your Vault`}>Undo</button>
+            <button type="button" className="vault-undo" onClick={(e) => onUndo(item, e)} aria-label={`Undo: move ${item.title} back to your Vault`}>Undo</button>
           </li>
         ))}
       </ul>

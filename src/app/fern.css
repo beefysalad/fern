@@ -1408,6 +1408,8 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
 .vault-unknown.on .vault-unknown-box{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .vault-seg:active,.vault-chip:active,.vault-unknown:active,.vault-act:active,.vault-undo:active,.vault-more:active{transform:scale(.97)}
 .vault-summary{margin:14px 2px 14px;font-size:13.5px;color:var(--text-2)}
+/* Focus is parked on these after a card or the edit sheet goes away; they are not controls. */
+.vault-summary:focus,.vault-head h1:focus{outline:none}
 
 /* list: compact rows on a phone */
 .vault-grid{list-style:none;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
@@ -1481,6 +1483,7 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
 .vault-scrim{position:fixed;inset:0;z-index:110;display:flex;align-items:flex-end;justify-content:center;background:rgba(15,15,15,.4);animation:fade .2s}
 .vault-sheet{width:100%;max-width:480px;max-height:92vh;max-height:92dvh;overflow-y:auto;overscroll-behavior:contain;background:var(--bg);border:1px solid var(--line);
   border-radius:20px 20px 0 0;box-shadow:var(--shadow-lg);padding:8px 20px calc(20px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:16px;animation:vault-sheet-up .28s cubic-bezier(.2,.8,.2,1) both}
+.vault-sheet:focus{outline:none}
 @keyframes vault-sheet-up{from{transform:translateY(32px);opacity:0}to{transform:none;opacity:1}}
 .vault-sheet-grab{align-self:center;width:36px;height:4px;border-radius:2px;background:var(--line);flex:none}
 .vault-sheet-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -1511,7 +1514,8 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
 .vault-primary:disabled{opacity:.4;cursor:default}
 
 /* undo toast */
-.vault-toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:210;display:flex;align-items:center;gap:4px;
+/* Sits above the shared #toast (bottom 28px, up to two lines) so "Moved to Finished" never covers Undo. */
+.vault-toast{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:210;display:flex;align-items:center;gap:4px;
   width:max-content;max-width:calc(100% - 32px);padding:4px 4px 4px 18px;border-radius:14px;background:var(--text);color:var(--bg);box-shadow:var(--shadow-lg);
   animation:vault-toast-in .28s cubic-bezier(.2,.8,.2,1) both}
 @keyframes vault-toast-in{from{opacity:0;transform:translate(-50%,16px)}to{opacity:1;transform:translate(-50%,0)}}
