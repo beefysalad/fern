@@ -4,7 +4,7 @@ import { z } from "zod";
 import { VAULT_LIMITS } from "@/lib/fern/vault";
 import { requireUser } from "@/server/session";
 import { searchTitles, type TitleHit } from "@/server/tmdb";
-import { deleteVaultItem, listVault, setVaultDone, updateVaultItem, VaultNotFoundError } from "@/server/vault";
+import { deleteVaultItem, listVault, setVaultDone, updateVaultItem, VaultKindLockedError, VaultNotFoundError } from "@/server/vault";
 import { intakeLink, intakeText, intakeTitle } from "@/server/vault-intake";
 import { takeQuota } from "@/server/vault-quota";
 
@@ -45,7 +45,7 @@ export async function saveVaultText(title: string) { const u = await requireUser
 function reject(error: unknown): Rejected {
   if (error instanceof z.ZodError) return { ok: false, rejected: "invalid" };
   if (error instanceof VaultNotFoundError) return { ok: false, rejected: "missing" };
-  if (error instanceof Error && error.message === "Cannot change kind on a TMDB item") return { ok: false, rejected: "invalid" };
+  if (error instanceof VaultKindLockedError) return { ok: false, rejected: "invalid" };
   throw error;
 }
 

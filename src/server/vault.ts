@@ -15,6 +15,12 @@ export type CreateResult = { status: "created"; item: VaultItemView }
 export class VaultNotFoundError extends Error {
   constructor() { super("Vault item not found"); }
 }
+/** A TMDB title keeps the kind TMDB gave it. */
+export class VaultKindLockedError extends Error {
+  constructor() { super("Cannot change kind on a TMDB item"); this.name = "VaultKindLockedError"; }
+}
+export type VaultDuplicateKey = { urlKey: string } | { kind: "MOVIE" | "SERIES"; tmdbId: number };
+type DuplicateResult = Extract<CreateResult, { status: "duplicate" }>;
 
 const kindSchema = z.enum(["MOVIE", "SERIES", "VIDEO", "ARTICLE"]);
 const titleMessage = "Title must be 1 to 200 characters";
@@ -70,20 +76,34 @@ export async function listVault(userId: string): Promise<VaultItemView[]> {
   return rows.map(toView);
 }
 
+/** Finds the oldest item matching any key and moves it back from Finished. Runs under the user lock. */
+async function restoreDuplicate(tx: Tx, userId: string, keys: Prisma.VaultItemWhereInput[]): Promise<DuplicateResult | null> {
+  if (!keys.length) return null;
+  const existing = await tx.vaultItem.findFirst({ where: { userId, OR: keys }, select: itemSelect, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+  if (!existing) return null;
+  const restored = existing.doneAt !== null;
+  const row = restored ? await tx.vaultItem.update({ where: { id: existing.id, userId }, data: { doneAt: null }, select: itemSelect }) : existing;
+  return { status: "duplicate", item: toView(row), restored };
+}
+
+/**
+ * The intake's early exit: an existing match comes back as a duplicate (restored if finished),
+ * under the same lock as createVaultItem. Null means "no match yet"; it never creates anything.
+ */
+export async function findOrRestoreVaultDuplicate(userId: string, key: VaultDuplicateKey): Promise<DuplicateResult | null> {
+  const where: Prisma.VaultItemWhereInput = "urlKey" in key
+    ? { urlKey: z.string().min(1).max(VAULT_LIMITS.url).parse(key.urlKey) }
+    : { kind: z.enum(["MOVIE", "SERIES"]).parse(key.kind), tmdbId: z.number().int().positive().max(2_147_483_647).parse(key.tmdbId) };
+  return db.$transaction(async (tx) => { await lockUser(tx, userId); return restoreDuplicate(tx, userId, [where]); });
+}
+
 export async function createVaultItem(userId: string, input: CreateVaultInput): Promise<CreateResult> {
   const parsed = createSchema.parse(input);
   const data = { ...parsed, userId, urlKey: parsed.url ? canonicalUrlKey(parsed.url)! : undefined };
   const keys: Prisma.VaultItemWhereInput[] = [];
   if (data.tmdbId !== undefined) keys.push({ kind: data.kind, tmdbId: data.tmdbId });
   if (data.urlKey !== undefined) keys.push({ urlKey: data.urlKey });
-  const duplicate = async (tx: Tx): Promise<CreateResult | null> => {
-    if (!keys.length) return null;
-    const existing = await tx.vaultItem.findFirst({ where: { userId, OR: keys }, select: itemSelect, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
-    if (!existing) return null;
-    const restored = existing.doneAt !== null;
-    const row = restored ? await tx.vaultItem.update({ where: { id: existing.id, userId }, data: { doneAt: null }, select: itemSelect }) : existing;
-    return { status: "duplicate", item: toView(row), restored };
-  };
+  const duplicate = (tx: Tx) => restoreDuplicate(tx, userId, keys);
   try {
     return await db.$transaction(async (tx): Promise<CreateResult> => {
       await lockUser(tx, userId);
@@ -117,7 +137,7 @@ export async function updateVaultItem(userId: string, id: string, patch: { title
   return db.$transaction(async (tx) => {
     await lockUser(tx, userId);
     const item = await ownedItem(tx, userId, id);
-    if (item.tmdbId !== null && data.kind !== undefined && data.kind !== item.kind) throw new Error("Cannot change kind on a TMDB item");
+    if (item.tmdbId !== null && data.kind !== undefined && data.kind !== item.kind) throw new VaultKindLockedError();
     return toView(await tx.vaultItem.update({ where: { id, userId }, data, select: itemSelect }));
   });
 }

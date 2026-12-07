@@ -4,7 +4,7 @@ import { makeUser, resetDb, testDb } from "@/test/db";
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 import { intakeLink, intakeText, intakeTitle } from "./vault-intake";
 import { takeQuota } from "./vault-quota";
-import type { LinkPreview } from "./link-preview";
+import { InvalidUrlError, type LinkPreview } from "./link-preview";
 
 beforeEach(resetDb);
 
@@ -53,11 +53,34 @@ describe("intakeLink", () => {
     expect(await testDb.vaultItem.count()).toBe(0);
   });
 
-  it("a thrown Invalid URL from the preview returns invalid and saves nothing", async () => {
+  it("a thrown InvalidUrlError from the preview returns invalid and saves nothing", async () => {
     const { id } = await makeUser();
-    const res = await intakeLink(id, "https://example.com/a", { preview: async () => { throw new Error("Invalid URL"); } });
+    const res = await intakeLink(id, "https://example.com/a", { preview: async () => { throw new InvalidUrlError(); } });
     expect(res).toEqual({ status: "invalid" });
     expect(await testDb.vaultItem.count()).toBe(0);
+  });
+
+  it("an unrelated error that happens to say Invalid URL is not swallowed", async () => {
+    const { id } = await makeUser();
+    await expect(intakeLink(id, "https://example.com/a", { preview: async () => { throw new Error("Invalid URL"); } })).rejects.toThrow("Invalid URL");
+  });
+
+  it("clips an over-long preview title instead of failing", async () => {
+    const { id } = await makeUser();
+    const res = await intakeLink(id, "https://example.com/a", { preview: async () => preview({ title: "t".repeat(300) }) });
+    expect(res.status).toBe("created");
+    if (res.status === "created") expect(res.item.title).toHaveLength(200);
+  });
+
+  it("a match that vanishes after the duplicate check goes through the full save, never a placeholder", async () => {
+    const { id } = await makeUser();
+    const fetchPreview = vi.fn(async () => preview());
+    const duplicate = vi.fn(async () => null);
+    const res = await intakeLink(id, "https://example.com/a", { preview: fetchPreview, duplicate });
+    expect(duplicate).toHaveBeenCalledWith(id, { urlKey: "example.com/a" });
+    expect(res.status).toBe("created");
+    expect(fetchPreview).toHaveBeenCalledTimes(1);
+    expect(await testDb.vaultItem.findMany({ where: { userId: id }, select: { title: true } })).toEqual([{ title: "An article" }]);
   });
 
   it("a full Vault returns full without any outbound call", async () => {
@@ -106,6 +129,34 @@ describe("intakeTitle", () => {
     await intakeTitle(id, { kind: "MOVIE", tmdbId: 603 }, { details: d });
     expect((await intakeTitle(id, { kind: "MOVIE", tmdbId: 603 }, { details: d })).status).toBe("duplicate");
     expect(d).toHaveBeenCalledTimes(1);
+  });
+
+  it("clips an over-long TMDB title instead of failing", async () => {
+    const { id } = await makeUser();
+    const res = await intakeTitle(id, { kind: "MOVIE", tmdbId: 603 }, { details: async () => ({ ...details, title: "M".repeat(300) }) });
+    expect(res.status).toBe("created");
+    if (res.status === "created") expect(res.item.title).toBe("M".repeat(200));
+  });
+
+  it("a duplicate found by the check is returned as is, with nothing created", async () => {
+    const { id } = await makeUser();
+    const first = await intakeTitle(id, { kind: "MOVIE", tmdbId: 603 }, { details: async () => details });
+    const d = vi.fn(async () => details);
+    const again = await intakeTitle(id, { kind: "MOVIE", tmdbId: 603 }, { details: d });
+    expect(again).toEqual({ status: "duplicate", item: first.status === "created" ? first.item : null, restored: false });
+    expect(d).not.toHaveBeenCalled();
+    expect(await testDb.vaultItem.count({ where: { userId: id } })).toBe(1);
+  });
+
+  it("a match that vanishes after the duplicate check is saved with real details, never as \"Title\"", async () => {
+    const { id } = await makeUser();
+    const d = vi.fn(async () => details);
+    const duplicate = vi.fn(async () => null);
+    const res = await intakeTitle(id, { kind: "MOVIE", tmdbId: 603 }, { details: d, duplicate });
+    expect(duplicate).toHaveBeenCalledWith(id, { kind: "MOVIE", tmdbId: 603 });
+    expect(res.status).toBe("created");
+    expect(d).toHaveBeenCalledTimes(1);
+    expect(await testDb.vaultItem.findMany({ where: { userId: id }, select: { title: true, posterPath: true } })).toEqual([{ title: "The Matrix", posterPath: "/p.jpg" }]);
   });
 
   it("a limited user gets limited and no outbound call is made", async () => {

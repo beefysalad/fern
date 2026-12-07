@@ -3,7 +3,10 @@ import { makeUser, resetDb, testDb } from "@/test/db";
 import { Prisma } from "@/generated/prisma/client";
 
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
-import { createVaultItem, deleteVaultItem, listVault, setVaultDone, updateVaultItem, VaultNotFoundError, type CreateVaultInput } from "./vault";
+import {
+  createVaultItem, deleteVaultItem, findOrRestoreVaultDuplicate, listVault, setVaultDone, updateVaultItem,
+  VaultKindLockedError, VaultNotFoundError, type CreateVaultInput,
+} from "./vault";
 
 beforeEach(resetDb);
 
@@ -200,7 +203,7 @@ describe("vault: server functions", () => {
   it("kind change on an item with tmdbId is refused, allowed without", async () => {
     const { id: userId } = await makeUser();
     const matched = await added(userId);
-    await expect(updateVaultItem(userId, matched.id, { kind: "SERIES" })).rejects.toThrow(/Cannot change kind on a TMDB item/);
+    await expect(updateVaultItem(userId, matched.id, { kind: "SERIES" })).rejects.toBeInstanceOf(VaultKindLockedError);
     expect((await updateVaultItem(userId, matched.id, { kind: "MOVIE", title: "Renamed" })).title).toBe("Renamed");
     const manual = await added(userId, { kind: "MOVIE", title: "Manual" });
     expect((await updateVaultItem(userId, manual.id, { kind: "VIDEO" })).kind).toBe("VIDEO");
@@ -214,5 +217,35 @@ describe("vault: server functions", () => {
     expect((await setVaultDone(userId, first.id, false)).doneAt).toBeNull();
     await deleteVaultItem(userId, first.id);
     expect(await listVault(userId)).toEqual([second]);
+  });
+});
+
+describe("findOrRestoreVaultDuplicate", () => {
+  it("returns null when nothing matches and creates nothing", async () => {
+    const { id: userId } = await makeUser();
+    expect(await findOrRestoreVaultDuplicate(userId, { kind: "MOVIE", tmdbId: 42 })).toBeNull();
+    expect(await findOrRestoreVaultDuplicate(userId, { urlKey: "a.com/x" })).toBeNull();
+    expect(await testDb.vaultItem.count()).toBe(0);
+  });
+  it("finds a match by TMDB id or URL key without creating anything", async () => {
+    const { id: userId } = await makeUser();
+    const film = await added(userId);
+    const link = await added(userId, { kind: "ARTICLE", title: "Post", url: "https://a.com/x" });
+    expect(await findOrRestoreVaultDuplicate(userId, { kind: "MOVIE", tmdbId: 42 })).toEqual({ status: "duplicate", item: film, restored: false });
+    expect(await findOrRestoreVaultDuplicate(userId, { urlKey: "a.com/x" })).toEqual({ status: "duplicate", item: link, restored: false });
+    expect(await findOrRestoreVaultDuplicate(userId, { kind: "SERIES", tmdbId: 42 })).toBeNull();
+    expect(await testDb.vaultItem.count()).toBe(2);
+  });
+  it("moves a finished match back and reports restored", async () => {
+    const { id: userId } = await makeUser();
+    const film = await added(userId);
+    await setVaultDone(userId, film.id, true);
+    const found = await findOrRestoreVaultDuplicate(userId, { kind: "MOVIE", tmdbId: 42 });
+    expect(found).toMatchObject({ status: "duplicate", restored: true, item: { id: film.id, doneAt: null } });
+  });
+  it("never finds another user's item", async () => {
+    const a = await makeUser(), b = await makeUser();
+    await added(a.id);
+    expect(await findOrRestoreVaultDuplicate(b.id, { kind: "MOVIE", tmdbId: 42 })).toBeNull();
   });
 });

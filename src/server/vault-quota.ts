@@ -6,7 +6,11 @@ export const QUOTA_DEFAULTS = {
   preview: { limit: 20, windowSec: 60 },
 } as const;
 
+const PRUNE_CHANCE = 1 / 50;
+const PRUNE_AGE_MS = 3_600_000;
+
 // Atomic: one upsert increments the counter for the current window and returns it.
+// About one call in 50 also clears every user's counters older than an hour.
 export async function takeQuota(
   userId: string,
   bucket: QuotaBucket,
@@ -21,6 +25,10 @@ export async function takeQuota(
     ON CONFLICT ("userId", "bucket", "windowStart")
     DO UPDATE SET "count" = "VaultUsage"."count" + 1
     RETURNING "count"`;
+  if (Math.random() < PRUNE_CHANCE) {
+    // Housekeeping only: a failed prune must never refuse or fail the call.
+    await db.vaultUsage.deleteMany({ where: { windowStart: { lt: new Date(Date.now() - PRUNE_AGE_MS) } } }).catch(() => undefined);
+  }
   return Number(rows[0].count) <= limit;
 }
 
