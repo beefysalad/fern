@@ -205,7 +205,9 @@ function EventDialog() {
           </select>
         </label>
         <label className="fld" htmlFor="evUrl">
-          Link <span className="opt">optional</span>
+          <span>
+            Link <span className="opt">optional</span>
+          </span>
           <input id="evUrl" inputMode="url" autoComplete="off" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="meet.google.com/abc-defg-hij" />
         </label>
         <div className="frow">
@@ -221,7 +223,9 @@ function EventDialog() {
           </label>
           {repeat !== "none" && (
             <label className="fld" htmlFor="evUntil">
-              Until <span className="opt">optional</span>
+              <span>
+                Until <span className="opt">optional</span>
+              </span>
               <input id="evUntil" type="date" value={until} onChange={(e) => setUntil(e.target.value)} />
             </label>
           )}
