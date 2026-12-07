@@ -1241,7 +1241,7 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
 .rv-cm{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
 .rv-list{margin-top:6px}
 .rv-c{padding:14px 0;border-top:1px solid var(--line)}.rv-c:first-child{border-top:0}
-.rv-c>div{display:flex;align-items:center;gap:8px}.rv-c b{font-size:14px}.rv-c span:last-child{font-size:12.5px;color:var(--text-3);margin-left:auto}
+.rv-c>div{display:flex;align-items:center;gap:8px}.rv-c b{font-size:14px}.rv-c>div>.rv-when{font-size:12.5px;color:var(--text-3);margin-left:auto}
 .rv-c p{font-size:14.5px;color:var(--text-2);margin:4px 0 0;line-height:1.55;overflow-wrap:anywhere}
 .rv-link{background:none;border:0;padding:0;color:var(--accent);font:inherit;font-size:13px;text-decoration:underline;cursor:pointer}
 .rv-set{border:1px solid var(--line);background:var(--accent-soft);border-radius:14px;padding:22px 24px;max-width:640px}

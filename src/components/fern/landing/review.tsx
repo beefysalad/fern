@@ -70,7 +70,7 @@ export function ReviewPage({ summary, signedIn, initial }: { summary: ReviewSumm
                   <div className="rv-list">
                     {items?.map((c) => (
                       <div key={c.id} className="rv-c">
-                        <div><Stars value={c.rating} size={14} /><b>{c.name}</b><span>{ago(c.createdAt)}</span></div>
+                        <div><Stars value={c.rating} size={14} /><b>{c.name}</b><span className="rv-when">{ago(c.createdAt)}</span></div>
                         <p>{c.message}</p>
                       </div>
                     ))}
