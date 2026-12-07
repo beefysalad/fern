@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { parseHtmlPreview, previewLink } from "./link-preview";
+import { InvalidUrlError, parseHtmlPreview, previewLink } from "./link-preview";
 import { UnsafeUrlError, type safeFetch } from "./safe-fetch";
 
 type Fetch = typeof safeFetch;
@@ -44,6 +44,40 @@ describe("parseHtmlPreview", () => {
     const html = `<head><title>one two three</title></head><script>var a = "x y z w";</script><style>p { a: b }</style><body><p>alpha <b>beta</b> gamma</p></body>`;
     expect(parseHtmlPreview(html, page).words).toBe(3);
   });
+  it("excludes comments and uppercase raw-text blocks from the word count", () => {
+    const html = `<!-- one two --><SCRIPT type="x">a b</SCRIPT ><noscript>c</noscript><template><p>d</p></template><p>alpha beta</p>`;
+    expect(parseHtmlPreview(html, page).words).toBe(2);
+  });
+  it("refuses an og:image on an internal or non-public host", () => {
+    for (const bad of [
+      "http://cdn.example.net/i.png", "data:image/png;base64,AAAA", "javascript:alert(1)",
+      "https://192.168.1.1/x", "https://localhost/x", "https://10.0.0.1/x", "https://[::1]/x",
+      "https://127.0.0.1/x", "https://0x7f.1/x", "https://localhost./x", "https://app.localhost/x",
+      "https://printer.local/x", "https://db.internal/x", "https://intranet/x", "https://[fd00::1]/x",
+    ]) expect(image(og(bad)), bad).toBeNull();
+    expect(image(og("https://8.8.8.8/x"))).toBe("https://8.8.8.8/x");
+  });
+});
+
+describe("parseHtmlPreview on hostile input", () => {
+  const MB = 1024 * 1024;
+  it.each([["<"], ["<!--"], ["<meta "], ["<script"], ["<title"], ["<head"], ["<meta a"], ["&a"]])("parses 1 MB of %j quickly", (unit) => {
+    const html = unit.repeat(Math.ceil(MB / unit.length));
+    const started = performance.now();
+    parseHtmlPreview(html, page);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+  it("parses one huge meta tag of attribute-like text quickly", () => {
+    const started = performance.now();
+    parseHtmlPreview(`<meta ${"a".repeat(MB)}`, page);
+    parseHtmlPreview(`<meta ${"a".repeat(MB)}>`, page);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+  it("still reads a normal page after a large body", () => {
+    const words = Array(5000).fill("word").join(" ");
+    const html = `<html><head><title>Normal</title>${og("/i.png")}</head><body><!-- c --><script>x y</script><p>${words}</p></body></html>`;
+    expect(parseHtmlPreview(html, page)).toEqual({ title: "Normal", siteName: null, imageUrl: "https://example.com/i.png", words: 5000 });
+  });
 });
 
 describe("previewLink", () => {
@@ -62,6 +96,16 @@ describe("previewLink", () => {
   it("uses the host when the page has no title or text", async () => {
     const p = await previewLink(page, { fetch: stub("") });
     expect(p).toMatchObject({ title: "example.com", imageUrl: null, lengthMins: null });
+  });
+  it("refuses an invalid URL with InvalidUrlError", async () => {
+    await expect(previewLink("not a url", { fetch: stub("") })).rejects.toBeInstanceOf(InvalidUrlError);
+  });
+  it("caps a host-name fallback title at 200 characters", async () => {
+    const host = Array(4).fill("a".repeat(60)).join(".") + ".com";
+    const p = await previewLink(`https://${host}/x`, { fetch: stub("") });
+    expect(host.length).toBeGreaterThan(200);
+    expect(p.title).toHaveLength(200);
+    expect(p.sourceHost).toBe(host);
   });
   it("caps the title at 200 characters", async () => {
     const p = await previewLink(page, { fetch: stub(`<title>${"a".repeat(300)}</title>`) });
