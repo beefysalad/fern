@@ -50,7 +50,9 @@ export function CalendarSettings() {
   useEffect(() => {
     if (returned.current) return;
     returned.current = true;
-    const flag = new URLSearchParams(window.location.search).get("calendar");
+    const params = new URLSearchParams(window.location.search);
+    const flag = params.get("calendar");
+    const reason = params.get("error");
     if (flag) window.history.replaceState(null, "", window.location.pathname);
     /* eslint-disable react-hooks/set-state-in-effect -- load the saved status, or finish connecting when Google sends the person back */
     if (flag === "connected") {
@@ -65,7 +67,7 @@ export function CalendarSettings() {
         .finally(() => setBusy(false));
       return;
     }
-    if (flag === "error") toast("Google did not connect. Please try again.");
+    if (flag === "error") toast(`Google did not connect${reason ? ` (${reason.slice(0, 60)})` : ""}. Please try again.`);
     /* eslint-enable react-hooks/set-state-in-effect */
     getCalendarStatusAction().then((s) => setStatus(s[0])).catch(() => {});
   }, [router, toast]);
