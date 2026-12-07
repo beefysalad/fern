@@ -172,7 +172,7 @@ type EventFields = { title: string; start: number; dur: number; kind: EventDraft
 export function FernProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const hydrated = useHydrated();
-  const [s, setS] = useState<FernState>(() => ({ ...createInitialState(), habits: [], money: { budget: 0, tx: [], bills: [], subs: [] } }));
+  const [s, setS] = useState<FernState>(() => ({ ...createInitialState(), habits: [], money: { tx: [], bills: [], subs: [] } }));
   const uid = useRef(100);
   const nextId = () => ++uid.current;
 

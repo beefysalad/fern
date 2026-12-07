@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeUser, resetDb, testDb } from "@/test/db";
 import { fromDbDate, toDbDate } from "@/lib/fern/dates";
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
-import { addExpense, listMoney, payBill } from "./money";
+import { addBill, addExpense, addSubscription, listMoney, payBill, removeBill, removeSubscription } from "./money";
 
 async function person() {
   const user = await makeUser();
@@ -78,7 +78,6 @@ describe("money", () => {
     expect(overview.byCategory.FOOD).toBe(303);
     expect(overview.transactions.map((t) => t.occurredOn)).toEqual(["2026-03-31", "2026-03-01"]);
     expect(overview.today).toBe("2026-03-08");
-    expect(overview.budgetCents).toBe(50000);
   });
 
   it("rejects zero, fractional or oversized cents and invalid dates/categories", async () => {
@@ -114,5 +113,32 @@ describe("money", () => {
     expect(overview.bills[0].dueDate).toBe("2026-03-08");
     expect(overview.subscriptions[0].renewsOn).toBe("2026-03-30");
     expect(JSON.parse(JSON.stringify(overview))).toEqual(overview);
+  });
+
+  it("adds bills and subscriptions for the caller, validating input", async () => {
+    const userId = await person();
+    await addBill(userId, { name: "Rent", category: "HOUSING", amountCents: 900000, dueDate: "2026-03-12" });
+    await addSubscription(userId, { name: "Spotify", amountCents: 14900, renewsOn: "2026-03-20", interval: "MONTHLY" });
+    const overview = await listMoney(userId, "2026-03");
+    expect(overview.bills).toMatchObject([{ name: "Rent", amountCents: 900000, dueDate: "2026-03-12", paidAt: null }]);
+    expect(overview.subscriptions).toMatchObject([{ name: "Spotify", amountCents: 14900, renewsOn: "2026-03-20", interval: "MONTHLY" }]);
+    await expect(addBill(userId, { name: " ", category: "HOUSING", amountCents: 100, dueDate: "2026-03-12" })).rejects.toThrow();
+    await expect(addBill(userId, { name: "Rent", category: "HOUSING", amountCents: 0, dueDate: "2026-03-12" })).rejects.toThrow();
+    await expect(addBill(userId, { name: "Rent", category: "HOUSING", amountCents: 100, dueDate: "2026-02-30" })).rejects.toThrow();
+    await expect(addSubscription(userId, { name: "X", amountCents: 100, renewsOn: "2026-03-20", interval: "WEEKLY" as never })).rejects.toThrow();
+    expect(await testDb.bill.count()).toBe(1);
+    expect(await testDb.subscription.count()).toBe(1);
+  });
+
+  it("removing a bill or subscription only works on your own", async () => {
+    const a = await person(), b = await person();
+    const theirBill = await bill(b);
+    const theirSub = await addSubscription(b, { name: "Gym", amountCents: 100, renewsOn: "2026-03-20", interval: "YEARLY" });
+    expect(await removeBill(a, theirBill.id)).toBe(false);
+    expect(await removeSubscription(a, theirSub.id)).toBe(false);
+    expect(await testDb.bill.count()).toBe(1);
+    const mine = await addSubscription(a, { name: "Mine", amountCents: 100, renewsOn: "2026-03-20", interval: "YEARLY" });
+    expect(await removeSubscription(a, mine.id)).toBe(true);
+    expect(await testDb.subscription.count()).toBe(1);
   });
 });

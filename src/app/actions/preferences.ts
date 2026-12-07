@@ -31,8 +31,3 @@ export async function saveTimeZone(timeZone: string): Promise<void> {
   const user = await requireUser();
   await updateTimeZone(user.id, zoneSchema.parse(timeZone));
 }
-
-export async function saveMonthlyBudget(cents: number): Promise<void> {
-  const user = await requireUser();
-  await savePreferences(user.id, { monthlyBudgetCents: z.number().int().min(0).max(2147483647).parse(cents) });
-}

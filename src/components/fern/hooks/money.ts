@@ -2,15 +2,15 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { fetchMoney, markBillPaid, recordExpense } from "@/app/actions/money";
+import { createBill, createSubscription, deleteBill, deleteSubscription, fetchMoney, markBillPaid, recordExpense } from "@/app/actions/money";
 import { qk } from "@/components/query-keys";
 import { parseExpenseInput } from "@/lib/fern/money-input";
-import { moneyForView } from "@/lib/fern/money-ui";
+import { moneyForView, summarize } from "@/lib/fern/money-ui";
 import { usd } from "@/lib/fern/utils";
 import { useFern } from "../store";
 import { useAccountDay } from "./account";
 
-const empty = { budget: 0, spent: 0, subscriptionTotal: 0, cats: [], tx: [], bills: [], subs: [] };
+const empty = { spent: 0, subscriptionTotal: 0, tx: [], bills: [], subs: [], commitments: [], ...summarize([], [], "1970-01-01") } as ReturnType<typeof moneyForView>;
 
 export function useMoney() {
   const { userId, today } = useAccountDay();
@@ -34,6 +34,21 @@ export function useMoney() {
     },
     onError: () => toast("Could not pay the bill. Please try again."),
   });
+  const bill = useMutation({
+    mutationFn: createBill,
+    onSuccess: async (_, input) => { await refresh(); toast("Added " + input.name + " to your bills"); },
+    onError: () => toast("Could not save the bill. Please try again."),
+  });
+  const subscription = useMutation({
+    mutationFn: createSubscription,
+    onSuccess: async (_, input) => { await refresh(); toast("Added " + input.name + " to your subscriptions"); },
+    onError: () => toast("Could not save the subscription. Please try again."),
+  });
+  const removal = useMutation({
+    mutationFn: ({ kind, id }: { kind: "bill" | "renewal"; id: string }) => (kind === "bill" ? deleteBill(id) : deleteSubscription(id)),
+    onSuccess: async () => { await refresh(); toast("Removed"); },
+    onError: () => toast("Could not remove it. Please try again."),
+  });
   const money = query.data && today ? moneyForView(query.data, today) : empty;
   return {
     ...query, money, today,
@@ -44,5 +59,8 @@ export function useMoney() {
       try { await expense.mutateAsync(input); return true; } catch { return false; }
     },
     pay: payment.mutate,
+    addBill: async (input: Parameters<typeof createBill>[0]) => { try { await bill.mutateAsync(input); return true; } catch { return false; } },
+    addSubscription: async (input: Parameters<typeof createSubscription>[0]) => { try { await subscription.mutateAsync(input); return true; } catch { return false; } },
+    remove: removal.mutate,
   };
 }

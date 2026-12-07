@@ -90,7 +90,6 @@ export interface Sub {
 }
 
 export interface Money {
-  budget: number;
   tx: Tx[];
   bills: Bill[];
   subs: Sub[];

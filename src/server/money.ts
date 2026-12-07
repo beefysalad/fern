@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { fromDbDate, monthRange, toDbDate, todayIn } from "@/lib/fern/dates";
-import { expenseCategories, expenseSchema, type ExpenseInput, type ExpenseCategory } from "@/lib/fern/money-input";
+import { billSchema, expenseCategories, expenseSchema, subscriptionSchema, type BillInput, type ExpenseInput, type ExpenseCategory, type SubscriptionInput } from "@/lib/fern/money-input";
 import { getPreferences } from "./preferences";
 
 export async function listMoney(userId: string, month: string) {
@@ -15,7 +15,7 @@ export async function listMoney(userId: string, month: string) {
   const byCategory = Object.fromEntries(expenseCategories.map((category) => [category, 0])) as Record<ExpenseCategory, number>;
   for (const transaction of transactions) byCategory[transaction.category] += transaction.amountCents;
   return {
-    month, today: todayIn(preferences.timeZone), budgetCents: preferences.monthlyBudgetCents,
+    month, today: todayIn(preferences.timeZone),
     spentCents: transactions.reduce((sum, t) => sum + t.amountCents, 0), byCategory,
     monthlySubscriptionCents: Math.round(subscriptions.reduce((sum, s) => sum + s.amountCents / (s.interval === "YEARLY" ? 12 : 1), 0)),
     transactions: transactions.map((t) => ({ id: t.id, name: t.name, category: t.category, amountCents: t.amountCents, occurredOn: fromDbDate(t.occurredOn), billId: t.billId })),
@@ -51,4 +51,29 @@ export async function payBill(userId: string, billId: string): Promise<{ status:
     }
     return { status: "paid" };
   });
+}
+
+export async function addBill(userId: string, input: BillInput): Promise<{ id: string }> {
+  const valid = billSchema.parse(input);
+  return db.bill.create({
+    data: { userId, name: valid.name, category: valid.category, amountCents: valid.amountCents, dueDate: toDbDate(valid.dueDate) },
+    select: { id: true },
+  });
+}
+
+export async function addSubscription(userId: string, input: SubscriptionInput): Promise<{ id: string }> {
+  const valid = subscriptionSchema.parse(input);
+  return db.subscription.create({
+    data: { userId, name: valid.name, amountCents: valid.amountCents, renewsOn: toDbDate(valid.renewsOn), interval: valid.interval },
+    select: { id: true },
+  });
+}
+
+/** Deletes only the caller's own bill. Returns whether anything was removed. */
+export async function removeBill(userId: string, billId: string): Promise<boolean> {
+  return (await db.bill.deleteMany({ where: { id: billId, userId } })).count === 1;
+}
+
+export async function removeSubscription(userId: string, subscriptionId: string): Promise<boolean> {
+  return (await db.subscription.deleteMany({ where: { id: subscriptionId, userId } })).count === 1;
 }

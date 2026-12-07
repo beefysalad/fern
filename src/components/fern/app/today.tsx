@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { CAT } from "@/lib/fern/data";
 import type { WidgetKey } from "@/lib/fern/types";
 import { DAYS, dueLabel, evCls, fmt, greeting, nowMin, todayEv, usd } from "@/lib/fern/utils";
 import { Icon, type IconName } from "../icon";
@@ -9,6 +8,7 @@ import { useFern } from "../store";
 import { BillRow, TaskRow } from "./shared";
 import { useHabits } from "../hooks/habits";
 import { useMoney } from "../hooks/money";
+import { BrandMark } from "../brand-mark";
 import { addDays, toDbDate } from "@/lib/fern/dates";
 
 function Widget({
@@ -239,10 +239,9 @@ function WHabits({ dnd }: { dnd: Dnd }) {
 function WMoney({ dnd }: { dnd: Dnd }) {
   const { goView } = useFern();
   const { money } = useMoney();
-  const sp = money.spent, b = money.budget, den = Math.max(sp, b, 1);
-  const bills = money.bills.filter((b) => !b.paid).slice(0, 3);
+  const bills = money.bills.filter((b) => !b.paid).sort((x, y) => x.due - y.due).slice(0, 3);
   const subs = [...money.subs].sort((x, y) => x.renew - y.renew).slice(0, 3);
-  const cats = money.cats;
+  const late = money.overdueCount > 0;
   return (
     <Widget
       id="money" title="Money" icon="money" span={12} dnd={dnd}
@@ -250,22 +249,15 @@ function WMoney({ dnd }: { dnd: Dnd }) {
     >
       <div className="mny">
         <div>
-          <h4>Spent this month</h4>
+          <h4>Due this week</h4>
           <div className="big">
-            {usd(sp, false)} <small>of {usd(b, false)}</small>
-          </div>
-          <div className="stack">
-            {cats.map(([c, v]) => (
-              <i key={c} style={{ width: `${(v / den) * 100}%`, background: CAT[c] }} title={c} />
-            ))}
+            {usd(money.weekTotal, false)} <small>{money.weekCount} {money.weekCount === 1 ? "item" : "items"}</small>
           </div>
           <div className="legend">
-            {cats.slice(0, 5).map(([c, v]) => (
-              <span key={c}>
-                <span className="dot" style={{ background: CAT[c] }} />
-                {c} {usd(v, false)}
-              </span>
-            ))}
+            <span style={late ? { color: "var(--bad)" } : undefined}>
+              {late ? `${usd(money.overdueTotal, false)} overdue` : "Nothing overdue"}
+            </span>
+            <span>{usd(money.monthTotal, false)} in the next 30 days</span>
           </div>
         </div>
         <div>
@@ -276,6 +268,7 @@ function WMoney({ dnd }: { dnd: Dnd }) {
           <h4>Subscriptions renewing</h4>
           {subs.map((x) => (
             <div className="brow" key={x.id}>
+              <BrandMark name={x.name} size={28} />
               <div className="t">
                 {x.name}
                 <small>{dueLabel(x.renew)}</small>
