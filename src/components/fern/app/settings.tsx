@@ -8,6 +8,7 @@ import { DEFAULT_ORDER } from "@/lib/fern/data";
 import { parseBudgetInput } from "@/lib/fern/money-input";
 import { Icon } from "../icon";
 import { useFern, setTheme, originOf } from "../store";
+import { CalendarSettings } from "../calendar-sync";
 import { useAccountDay } from "../hooks/account";
 import { qk } from "../../query-keys";
 
@@ -178,6 +179,10 @@ export function SettingsView() {
             <Icon n="chevr" />
           </span>
         </label>
+      </Section>
+
+      <Section title="Calendars" hint="Two-way sync with your Google Calendar: events show up here, and events you make here show up there.">
+        <CalendarSettings />
       </Section>
 
       <Section title="Monthly budget" hint="Your spending target. Money shows progress against it. Leave empty for none.">

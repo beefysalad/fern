@@ -440,7 +440,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
   };
   const saveEvent = useCallback(
     (o: EventFields) => {
-      if (!evDraft || !taskCtx.current.today) return;
+      if (!evDraft || evDraft.readOnly || !taskCtx.current.today) return;
       const draft = evDraft;
       setEvDraft(null);
       toast(draft.isNew ? "Event added" : "Event updated");
@@ -486,7 +486,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
     [evDraft, s.events, toast],
   );
   const deleteEvent = useCallback(() => {
-    if (!evDraft) return;
+    if (!evDraft || evDraft.readOnly) return;
     const draft = evDraft;
     // Deleting any occurrence deletes the whole series.
     const gone = s.events.filter((v) => v.id === draft.id);

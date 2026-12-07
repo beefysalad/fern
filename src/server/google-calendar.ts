@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { GOOGLE_CALENDAR_SCOPE } from "@/lib/fern/calendar-sync/constants";
 import { fromGoogleEvent, toGoogleEvent, type GoogleEvent } from "@/lib/fern/calendar-sync/google-map";
 import {
   SyncAuthError,
@@ -10,7 +11,7 @@ import {
   type PushEvent,
 } from "@/lib/fern/calendar-sync/types";
 
-export const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events";
+export const CALENDAR_SCOPE = GOOGLE_CALENDAR_SCOPE;
 const BASE = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
 const TIMEOUT_MS = 10_000;
 const RATE_LIMIT_REASONS = ["rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded", "dailyLimitExceeded"];
