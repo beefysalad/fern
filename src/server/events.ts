@@ -73,6 +73,12 @@ export async function listEvents(userId: string, range: { from: Date; to: Date }
   return rows.map(toServerEvent);
 }
 
+/** Imported events Fern cannot represent are edited only in the outside calendar. */
+async function assertWritable(userId: string, eventId: string): Promise<void> {
+  const e = await db.event.findFirst({ where: { id: eventId, userId }, select: { readOnly: true } });
+  if (e?.readOnly) throw new Error("This event is managed in an outside calendar");
+}
+
 export async function saveEvent(userId: string, input: EventInput): Promise<ServerEvent> {
   const title = input.title.trim();
   if (!title || title.length > MAX_TITLE) throw new Error("Invalid title");
@@ -101,12 +107,14 @@ export async function saveEvent(userId: string, input: EventInput): Promise<Serv
   }
   const data = { title, startsAt, endsAt, kind: input.kind, taskId: input.taskId ?? null, url, repeat, repeatUntil };
   if (!input.id) return toServerEvent(await db.event.create({ data: { ...data, userId } }));
+  await assertWritable(userId, input.id);
   const { count } = await db.event.updateMany({ where: { id: input.id, userId }, data });
   if (count !== 1) throw new Error("Event not found");
   return toServerEvent(await db.event.findFirstOrThrow({ where: { id: input.id, userId } }));
 }
 
 export async function deleteEvent(userId: string, eventId: string): Promise<void> {
+  await assertWritable(userId, eventId);
   const { count } = await db.event.deleteMany({ where: { id: eventId, userId } });
   if (count !== 1) throw new Error("Event not found");
 }
