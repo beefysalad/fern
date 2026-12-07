@@ -1,10 +1,8 @@
 import { Suspense } from "react";
 import { PagesView } from "@/components/fern/app/pages";
 
-// One placeholder id lets the build prerender this route's shell. Real ids render on demand, per request.
-export function generateStaticParams() {
-  return [{ id: "_" }];
-}
+// A page id is only known per request, so this route renders on demand instead of from a prerendered shell.
+export const instant = false;
 
 // params is request data, so it is read below a Suspense boundary (cacheComponents).
 async function Open({ params }: { params: Promise<{ id: string }> }) {

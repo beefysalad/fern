@@ -94,14 +94,14 @@ function PageTree({ activeId, trashActive, onNavigate }: { activeId?: string; tr
       <div className="pg-rows">
         {q.trim() ? (
           results.data?.length ? results.data.map((h) => (
-            <Link key={h.id} className="pg-hit" href={`/pages/${h.id}`} onClick={onNavigate}><b>{pageTitle(h.title)}</b><span>{h.preview}</span></Link>
+            <Link key={h.id} className="pg-hit" href={`/pages/${h.id}`} onClick={onNavigate}><b><Icon n="doc" />{pageTitle(h.title)}</b><span>{h.preview}</span></Link>
           )) : <p className="pg-none">{results.isFetching ? "Searching…" : "No pages match."}</p>
         ) : !loaded ? <p className="pg-none">Loading…</p> : shown.length === 0 ? (
           <p className="pg-none">No pages yet.</p>
         ) : shown.map(({ node, depth }) => (
           <div key={node.id} className={"pg-row" + (node.id === activeId ? " on" : "")} style={{ paddingLeft: 6 + depth * 14 }}>
             <button className={"pg-chev" + (node.children.length ? "" : " none") + (expanded.has(node.id) || (activeId && ancestorsOf(rows, activeId).some((a) => a.id === node.id)) ? " open" : "")} type="button" aria-label={expanded.has(node.id) ? "Collapse" : "Expand"} tabIndex={node.children.length ? 0 : -1} onClick={() => toggle(node.id)}><Icon n="chevr" /></button>
-            <Link className="pg-name" href={`/pages/${node.id}`} onClick={onNavigate}>{node.pinnedToday && <Icon n="pin" />}{pageTitle(node.title)}</Link>
+            <Link className="pg-name" href={`/pages/${node.id}`} onClick={onNavigate}><Icon n="doc" /><span className="pg-t">{pageTitle(node.title)}</span>{node.pinnedToday && <Icon n="pin" />}</Link>
             <button className="pg-ico" type="button" aria-label={`More for ${pageTitle(node.title)}`} aria-haspopup="menu" aria-expanded={menu?.id === node.id} onClick={() => setMenu(menu?.id === node.id ? null : { id: node.id, moving: false })}><Icon n="dots" /></button>
             <button className="pg-ico" type="button" aria-label={`Add a page inside ${pageTitle(node.title)}`} title="Add a page inside" disabled={depth + 1 >= PAGE_LIMITS.treeDepth} onClick={() => { if (!expanded.has(node.id)) toggle(node.id); actions.create(node.id); }}><Icon n="plus" /></button>
             {menu?.id === node.id && menuRow && (
