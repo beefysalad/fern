@@ -911,7 +911,8 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
 .dlg .managed{font-size:13px;color:var(--text-2);background:var(--bg-soft);border-radius:8px;padding:8px 10px;margin:0 0 12px}
 
 /* Privacy and Terms pages */
-.legal{max-width:760px;margin:0 auto}
+.legal{max-width:760px;margin:0 auto;padding-bottom:96px}
+@media (max-width:640px){.legal{padding-bottom:64px}}
 .legal h1{font-size:clamp(30px,5vw,44px);margin:0 0 6px}
 .legal-date{color:var(--text-3);font-size:13px;margin:0 0 28px}
 .legal h2{font-size:19px;margin:30px 0 8px}
