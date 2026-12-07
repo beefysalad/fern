@@ -1640,3 +1640,6 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 .cl-item ul{display:grid;gap:8px;color:var(--text-2);font-size:15px;line-height:1.6;padding-left:18px}
 .cl-next{margin-top:28px}
 @media(max-width:640px){.cl-item{grid-template-columns:1fr;gap:6px}}
+.vd-row{min-height:72px}
+.vd-poster{width:36px;height:54px;border-radius:6px;object-fit:cover;flex:none;background:var(--bg-soft);box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.vd-credit{margin-top:10px;font-size:11.5px;color:var(--text-3)}
