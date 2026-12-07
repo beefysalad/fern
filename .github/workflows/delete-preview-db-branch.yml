@@ -1,0 +1,31 @@
+name: Delete preview database branch
+
+# Vercel's Neon integration makes a database branch named preview/<git branch> for every preview deployment.
+# Delete it when the PR is merged or closed so the plan's branch limit does not fill up.
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  delete:
+    # Forks cannot read secrets, and their branches never got a Neon branch.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      NEON_PROJECT_ID: quiet-sun-41779314
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      HAS_KEY: ${{ secrets.NEON_API_KEY != '' }}
+    steps:
+      - name: Check setup
+        id: check
+        run: |
+          if [ "$HAS_KEY" != "true" ]; then echo "NEON_API_KEY is not set, skipping."; echo "run=false" >> "$GITHUB_OUTPUT"; else echo "run=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Delete preview/${{ github.event.pull_request.head.ref }}
+        if: steps.check.outputs.run == 'true'
+        uses: neondatabase/delete-branch-action@v3
+        with:
+          project_id: ${{ env.NEON_PROJECT_ID }}
+          branch: preview/${{ env.HEAD_REF }}
+          api_key: ${{ secrets.NEON_API_KEY }}
