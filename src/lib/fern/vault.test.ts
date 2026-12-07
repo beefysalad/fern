@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+import {
+  VAULT_LIMITS, filterVault, lengthLabel, parseInput, posterUrl, readMinutes,
+  summaryLine, urlKey, youtubeId, type VaultItemView,
+} from "./vault";
+
+const item = (id: string, patch: Partial<VaultItemView> = {}): VaultItemView => ({
+  id, kind: "MOVIE", title: id, url: null, sourceHost: null, tmdbId: null,
+  year: null, lengthMins: null, posterPath: null, imageUrl: null, doneAt: null,
+  createdAt: "2026-12-08T00:00:00.000Z", ...patch,
+});
+
+describe("vault input", () => {
+  it("exports the agreed limits", () => {
+    expect(VAULT_LIMITS).toEqual({ items: 500, title: 200, url: 2000, lengthMin: 1, lengthMax: 1440 });
+  });
+  it("trims input and keeps dotted titles as text", () => {
+    expect(parseInput("  ")).toEqual({ type: "empty" });
+    for (const title of ["Mr. Robot", "my.notes", "v1.2 notes"]) {
+      expect(parseInput(`  ${title}  `)).toEqual({ type: "text", title });
+    }
+  });
+  it("classifies explicit HTTP links and domain/path links", () => {
+    expect(parseInput(" youtu.be/abc ")).toEqual({ type: "link", url: "https://youtu.be/abc" });
+    expect(parseInput("https://x.com/a")).toEqual({ type: "link", url: "https://x.com/a" });
+    expect(parseInput("http://localhost/a")).toEqual({ type: "link", url: "http://localhost/a" });
+    expect(parseInput("example.com/")).toEqual({ type: "link", url: "https://example.com/" });
+    expect(parseInput("notes about example.com/a")).toEqual({ type: "text", title: "notes about example.com/a" });
+    expect(parseInput("ftp://example.com/a")).toEqual({ type: "text", title: "ftp://example.com/a" });
+  });
+  it("preserves over-limit input so validation can refuse it rather than silently truncate", () => {
+    const title = "x".repeat(201);
+    expect(parseInput(title)).toEqual({ type: "text", title });
+  });
+});
+
+describe("vault URL identity", () => {
+  it("unifies supported YouTube links while retaining video identity", () => {
+    for (const url of ["https://youtu.be/ID?t=10", "https://www.youtube.com/watch?v=ID&t=99", "https://m.youtube.com/watch?v=ID"]) {
+      expect(urlKey(url)).toBe("youtube.com/watch?v=ID");
+      expect(youtubeId(new URL(url))).toBe("ID");
+    }
+    expect(urlKey("https://youtube.com/watch?v=one")).not.toBe(urlKey("https://youtube.com/watch?v=two"));
+  });
+  it("matches exact YouTube hosts and valid video paths only", () => {
+    for (const url of ["https://evilyoutube.com/watch?v=ID", "https://youtube.com.attacker.test/watch?v=ID", "https://youtube.com/playlist?list=ID", "https://youtu.be/", "https://youtu.be/ID/extra", "https://youtube.com/watch?v="]) {
+      expect(youtubeId(new URL(url))).toBeNull();
+      expect(urlKey(url)).not.toBe("youtube.com/watch?v=ID");
+    }
+  });
+  it("drops tracking, fragments, default ports and trailing slash, and sorts query keys", () => {
+    expect(urlKey("https://A.com/p/?utm_source=x&b=2&a=1#frag")).toBe("a.com/p?a=1&b=2");
+    expect(urlKey("https://A.com:443/p/?utm_medium=x&fbclid=y&gclid=z&a=1")).toBe("a.com/p?a=1");
+    expect(urlKey("http://a.com:80/")).toBe("a.com");
+    expect(urlKey("https://a.com/p?a=1&a=2&b=3")).toBe("a.com/p?a=1&a=2&b=3");
+    expect(urlKey("https://a.com/p?v=1")).not.toBe(urlKey("https://a.com/p?v=2"));
+    expect(urlKey("https://a.com:8080/p")).toBe("a.com:8080/p");
+  });
+  it("rejects normalized keys that exceed the limit after percent encoding", () => {
+    expect(urlKey(`https://a.com/?q=${"é".repeat(400)}`)).toBeNull();
+  });
+
+  it("returns null for malformed, unsupported, credential-bearing or overlong URLs", () => {
+    for (const url of ["bad URL", "javascript:alert(1)", "ftp://a.com/file", "https://user:pw@a.com/p", `https://a.com/${"x".repeat(2000)}`]) {
+      expect(urlKey(url)).toBeNull();
+    }
+  });
+});
+
+describe("vault duration and posters", () => {
+  it("estimates reading time with a one-minute minimum", () => {
+    expect(readMinutes(0)).toBe(1);
+    expect(readMinutes(230)).toBe(1);
+    expect(readMinutes(231)).toBe(2);
+    expect(readMinutes(460)).toBe(2);
+  });
+  it("only builds posters from safe single-segment paths", () => {
+    for (const path of [null, "", "/../x", "/..", "/.", "https://evil.test/x", "//evil.test/x", "/x?y=z", "/x#fragment"]) {
+      expect(posterUrl(path, "w185")).toBeNull();
+    }
+    expect(posterUrl("/abc.jpg", "w342")).toBe("https://image.tmdb.org/t/p/w342/abc.jpg");
+    expect(posterUrl("/abc-1_2.jpg", "w185")).toBe("https://image.tmdb.org/t/p/w185/abc-1_2.jpg");
+  });
+  it("labels runtimes, reading times, episodes and missing lengths", () => {
+    expect(lengthLabel(item("a", { lengthMins: 166 }))).toBe("2h 46m");
+    expect(lengthLabel(item("a", { lengthMins: 120 }))).toBe("2h");
+    expect(lengthLabel(item("a", { kind: "VIDEO", lengthMins: 24 }))).toBe("24 min");
+    expect(lengthLabel(item("a", { kind: "ARTICLE", lengthMins: 12 }))).toBe("12 min read");
+    expect(lengthLabel(item("a", { kind: "SERIES", lengthMins: 50 }))).toBe("50 min / ep");
+    expect(lengthLabel(item("a"))).toBeNull();
+  });
+});
+
+describe("vault filtering", () => {
+  const rows = [
+    item("short", { lengthMins: 20 }), item("long", { lengthMins: 120 }),
+    item("unknown", { kind: "VIDEO" }), item("article", { kind: "ARTICLE", lengthMins: 10 }),
+    item("finished", { lengthMins: 10, doneAt: "2026-12-08T01:00:00.000Z" }),
+  ];
+  it("filters by time inclusively and counts unknown lengths for the toggle", () => {
+    expect(filterVault(rows, { kind: "all", windowMins: 20, includeUnknown: false })).toEqual({
+      shown: [rows[0], rows[3]], hiddenUnknown: 1,
+    });
+    expect(filterVault(rows, { kind: "all", windowMins: 20, includeUnknown: true })).toEqual({
+      shown: [rows[0], rows[2], rows[3]], hiddenUnknown: 1,
+    });
+  });
+  it("applies kind before unknown counts, excludes Finished, preserves order and does not mutate", () => {
+    const before = structuredClone(rows);
+    expect(filterVault(rows, { kind: "MOVIE", windowMins: 20, includeUnknown: false })).toEqual({ shown: [rows[0]], hiddenUnknown: 0 });
+    expect(filterVault(rows, { kind: "all", windowMins: null, includeUnknown: false })).toEqual({ shown: rows.slice(0, 4), hiddenUnknown: 0 });
+    expect(filterVault([], { kind: "all", windowMins: 20, includeUnknown: false })).toEqual({ shown: [], hiddenUnknown: 0 });
+    expect(rows).toEqual(before);
+  });
+  it("summarizes the shown count and time window", () => {
+    expect(summaryLine(5, 8, 60)).toBe("5 of 8 fit in an hour");
+    expect(summaryLine(2, 8, 120)).toBe("2 of 8 fit in 2 hours");
+    expect(summaryLine(0, 8, 20)).toBe("0 of 8 fit in 20 minutes");
+    expect(summaryLine(1, 8, null)).toBe("1 item in your Vault");
+    expect(summaryLine(8, 8, null)).toBe("8 items in your Vault");
+  });
+});
