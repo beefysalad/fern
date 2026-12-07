@@ -78,6 +78,7 @@ model User {
   bills               Bill[]
   subscriptions       Subscription[]
   reminders           Reminder[]
+  feedback            Feedback?
   preference          Preference?
 
   @@unique([email])
@@ -388,4 +389,30 @@ model ReminderAck {
   updatedAt    DateTime @updatedAt @db.Timestamptz(3)
 
   @@unique([reminderId, occurrenceOn])
+}
+
+/// A rating and optional note about Fern. One per signed-in person (resubmitting replaces it); visitors without an account can send several.
+model Feedback {
+  id         String   @id @default(uuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  /// 1 to 5 stars.
+  rating     Int
+  message    String?
+  /// A first name for the public page. Falls back to the account name.
+  name       String?
+  /// Only if they want a reply. Never shown.
+  email      String?
+  /// They ticked "OK to show my comment publicly".
+  showPublic Boolean  @default(false)
+  /// Pulled off the public page by the owner.
+  hidden     Boolean  @default(false)
+  /// Salted hash of the sender's address, used only to slow down spam.
+  ipHash     String?
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([userId])
+  @@index([createdAt])
+  @@index([ipHash, createdAt])
 }

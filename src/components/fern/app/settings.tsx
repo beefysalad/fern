@@ -1,11 +1,15 @@
 "use client";
 
-import { useMemo, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { saveTheme, saveTimeZone, saveWidgetOrder } from "@/app/actions/preferences";
 import { authClient } from "@/lib/auth-client";
 import { DEFAULT_ORDER } from "@/lib/fern/data";
+import { fetchMyFeedback } from "@/app/actions/feedback";
+import type { MyFeedback } from "@/server/feedback";
+import Link from "next/link";
 import { Icon } from "../icon";
+import { FeedbackForm } from "../feedback-form";
 import { useFern, setTheme, originOf } from "../store";
 import { CalendarSettings } from "../calendar-sync";
 import { useAccountDay } from "../hooks/account";
@@ -30,6 +34,19 @@ function Section({ title, hint, children }: { title: string; hint: string; child
   );
 }
 
+
+function FeedbackCard() {
+  const [mine, setMine] = useState<MyFeedback | null | undefined>(undefined);
+  useEffect(() => { let live = true; fetchMyFeedback().then((m) => live && setMine(m), () => live && setMine(null)); return () => { live = false; }; }, []);
+  return (
+    <div className="rv-set">
+      <h3>Enjoyed Fern or found it useful?</h3>
+      <p>I would really appreciate your feedback. It is the best way to help me decide what to build next.</p>
+      {mine === undefined ? <p className="rv-empty">Loading…</p> : <FeedbackForm initial={mine} signedIn />}
+      <Link className="rv-link" href="/review">See what others said</Link>
+    </div>
+  );
+}
 
 export function SettingsView() {
   const { s, toast, setOrder } = useFern();
@@ -154,6 +171,10 @@ export function SettingsView() {
 
       <Section title="Calendars" hint="Two-way sync with your Google Calendar: events show up here, and events you make here show up there.">
         <CalendarSettings />
+      </Section>
+
+      <Section title="Feedback" hint="Rate Fern and tell me what to improve.">
+        <FeedbackCard />
       </Section>
 
       <Section title="Dashboard" hint="Drag cards on Today to reorder them. Reset puts them back.">

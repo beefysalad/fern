@@ -1202,3 +1202,49 @@ button.td-ck:hover{border-color:var(--c,var(--good));transform:scale(1.08)}
 .rm-prev b{font-weight:600;color:var(--text)}
 .rm-ev{margin:10px 0 4px;border:0;padding:0}
 @media (max-width:520px){.rm-prev{margin-left:0}.td-tt{width:52px}}
+
+/* Reviews: the public /review page and the Settings card */
+.rv{max-width:1160px;margin:0 auto;padding-bottom:96px}
+.rv-grid{display:flex;flex-wrap:wrap;gap:48px;align-items:flex-start}
+.rv-grid>div{flex:1 1 520px;min-width:0}.rv-side{flex:1 1 340px;max-width:440px;min-width:0}
+.rv-eyebrow{font-size:13px;font-weight:600;color:var(--accent);letter-spacing:.04em;text-transform:uppercase}
+.rv h1{font-size:clamp(32px,5vw,44px);line-height:1.1;letter-spacing:-.035em;margin:8px 0 0}
+.rv-lead{font-size:18px;color:var(--text-2);margin:16px 0 0;max-width:520px;line-height:1.55}
+.rv-card{margin-top:32px;padding:26px;border:1px solid var(--line);border-radius:16px;background:var(--bg)}
+.rv-side{background:var(--bg-soft)}
+.rv-side h2{font-size:15px;color:var(--text-2)}
+.rv-q{font-size:15px;font-weight:600}
+.rv-rate{display:flex;align-items:center;gap:12px;margin:10px 0 20px;flex-wrap:wrap}
+.rv-stars{display:inline-flex;gap:4px}
+.rv-star{display:inline-flex;padding:0;border:0;background:none;color:var(--line);cursor:default;border-radius:6px;transition:transform .12s,color .12s}
+button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
+.rv-star.on{color:#e8a317}
+.rv-lab{font-size:14px;color:var(--text-2)}
+.rv-lb{display:block;font-size:13.5px;font-weight:500;margin:14px 0 6px}.rv-lb span{font-weight:400;color:var(--text-3)}
+.rv-in{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;font-size:15px;color:var(--text);background:var(--bg);resize:vertical}
+.rv-in:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.rv-two{display:flex;flex-wrap:wrap;gap:14px}.rv-two>div{flex:1 1 200px;min-width:0}
+.rv-chk{display:flex;align-items:center;gap:8px;margin-top:16px;font-size:14px;color:var(--text-2)}
+.rv-chk input:disabled+*,.rv-chk:has(input:disabled){opacity:.6}
+.rv-hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+.rv-err{color:var(--bad,#c0392b);font-size:14px;margin:12px 0 0}
+.rv-act{display:flex;align-items:center;gap:14px;margin-top:20px;flex-wrap:wrap}.rv-act span{font-size:13px;color:var(--text-3)}
+.rv-thanks{display:flex;gap:18px;align-items:flex-start;padding:4px}
+.rv-thanks h3{font-size:19px;margin:0}.rv-thanks p{color:var(--text-2);margin:4px 0 14px}
+.rv-tick{width:44px;height:44px;border-radius:50%;background:var(--good,#0f7b6c);color:#fff;display:grid;place-items:center;flex:none}
+.rv-avg{display:flex;align-items:flex-end;gap:14px;margin-top:10px}.rv-avg b{font-size:56px;line-height:1;letter-spacing:-.04em;font-weight:600}
+.rv-avg div{display:flex;flex-direction:column;gap:2px;padding-bottom:6px}.rv-avg span{font-size:13.5px;color:var(--text-3)}
+.rv-bars{margin-top:20px;display:flex;flex-direction:column;gap:9px;font-size:13.5px;color:var(--text-2)}
+.rv-bars>div{display:flex;align-items:center;gap:10px}.rv-bars>div>span:first-child{width:26px}.rv-bars>div>span:last-child{width:24px;text-align:right}
+.rv-bars i{flex:1;height:8px;border-radius:8px;background:var(--line);overflow:hidden}.rv-bars u{display:block;height:100%;background:var(--accent);border-radius:8px}
+.rv-empty{color:var(--text-3);font-size:14px;margin:10px 0 0}
+.rv-cm{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
+.rv-list{margin-top:6px}
+.rv-c{padding:14px 0;border-top:1px solid var(--line)}.rv-c:first-child{border-top:0}
+.rv-c>div{display:flex;align-items:center;gap:8px}.rv-c b{font-size:14px}.rv-c span:last-child{font-size:12.5px;color:var(--text-3);margin-left:auto}
+.rv-c p{font-size:14.5px;color:var(--text-2);margin:4px 0 0;line-height:1.55;overflow-wrap:anywhere}
+.rv-link{background:none;border:0;padding:0;color:var(--accent);font:inherit;font-size:13px;text-decoration:underline;cursor:pointer}
+.rv-set{border:1px solid var(--line);background:var(--accent-soft);border-radius:14px;padding:22px 24px;max-width:640px}
+.rv-set h3{font-size:16px;margin:0}.rv-set>p{font-size:14.5px;color:var(--text-2);margin:6px 0 4px}
+.rv-set .rv-form{margin-top:8px}.rv-set .rv-link{display:inline-block;margin-top:14px}
+.rv-set .rv-in{background:var(--bg)}
