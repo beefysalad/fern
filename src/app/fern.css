@@ -1253,3 +1253,29 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
 .rv-set h3{font-size:16px;margin:0}.rv-set>p{font-size:14.5px;color:var(--text-2);margin:6px 0 4px}
 .rv-set .rv-form{margin-top:8px}.rv-set .rv-link{display:inline-block;margin-top:14px}
 .rv-set .rv-in{background:var(--bg)}
+
+/* Marketing pages: a cool slate ground in light mode (purple stays the lead colour) plus a few neon accents. */
+#landing,#aboutPage{--neon-mint:#17d6a3;--neon-pink:#ff5fa2;--neon-cyan:#2bb8ff;--neon-amber:#ffb020}
+:root:not([data-theme="dark"]) :is(#landing,#aboutPage){
+  --bg:#f4f6f9;--bg-soft:#e8ebf0;--bg-hover:#dde2ea;--line:#d2d8e1;
+  --text:#1e2330;--text-2:#566075;--text-3:#737d91;--accent-soft:#e6dcf3;
+  background:var(--bg-soft)}
+:root:not([data-theme="dark"]) #landing .mrow span{background:var(--bg)}
+#landing .hero-bg{background:
+  radial-gradient(520px circle at var(--mx) var(--my),color-mix(in srgb,var(--accent) 16%,transparent),transparent 70%),
+  radial-gradient(640px circle at 88% 8%,color-mix(in srgb,var(--neon-cyan) 14%,transparent),transparent 70%),
+  radial-gradient(560px circle at 8% 30%,color-mix(in srgb,var(--neon-pink) 10%,transparent),transparent 70%)}
+#landing .tile::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--tc,var(--accent))}
+#landing .bento .tile:nth-child(2){--tc:var(--neon-mint)}
+#landing .bento .tile:nth-child(3){--tc:var(--neon-cyan)}
+#landing .bento .tile:nth-child(4){--tc:var(--neon-amber)}
+#landing .bento .tile:nth-child(6){--tc:var(--neon-pink)}
+#landing .bento .tile:nth-child(7){--tc:var(--neon-cyan)}
+#landing .lm-bar i{background:var(--neon-mint)}
+#landing .mrow span:nth-child(4n+2) i{background:var(--neon-mint)}
+#landing .mrow span:nth-child(4n+3) i{background:var(--neon-pink)}
+#landing .mrow span:nth-child(4n) i{background:var(--neon-cyan)}
+#landing .cta::before{content:"";position:absolute;inset:0;pointer-events:none;background:
+  radial-gradient(520px circle at 20% 90%,color-mix(in srgb,var(--neon-pink) 14%,transparent),transparent 70%),
+  radial-gradient(560px circle at 82% 10%,color-mix(in srgb,var(--neon-cyan) 14%,transparent),transparent 70%)}
+#landing .cta>*{position:relative}
