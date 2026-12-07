@@ -2,7 +2,7 @@ import Link from "next/link";
 import { FernLogo } from "../logo";
 
 const COLUMNS: { title: string; links: [string, string][] }[] = [
-  { title: "Product", links: [["How it works", "/#story"], ["Features", "/#features"], ["Integrations", "/#connect"]] },
+  { title: "Product", links: [["How it works", "/#story"], ["Features", "/#features"], ["Vault", "/#vault"], ["Integrations", "/#connect"], ["Changelog", "/changelog"]] },
   { title: "Company", links: [["About the developer", "/about"], ["Leave a review", "/review"], ["Privacy Policy", "/privacy"], ["Terms of Service", "/terms"]] },
   { title: "Get started", links: [["Create an account", "/auth"], ["Sign in", "/auth"], ["Open the app", "/today"]] },
 ];

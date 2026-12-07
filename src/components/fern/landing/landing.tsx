@@ -8,6 +8,7 @@ import { ThemeToggle } from "../theme";
 import { originOf, setTheme } from "../store";
 import { Rv } from "./reveal";
 import { TourVideo } from "./tour-video";
+import { VaultDemo } from "./vault-demo";
 import { LogoLink } from "./site-nav";
 import { SiteFooter } from "./site-footer";
 
@@ -20,7 +21,7 @@ const HEAT = (() => {
   });
 })();
 
-const TOPICS = ["Tasks", "Board view", "Reminders", "Google Calendar sync", "Habits", "Streaks", "Bills", "Subscriptions", "Quick capture", "Light and dark", "Keyboard shortcuts"];
+const TOPICS = ["Tasks", "Board view", "Reminders", "Google Calendar sync", "Habits", "Streaks", "Bills", "Subscriptions", "Vault for movies and reading", "Quick capture", "Light and dark", "Keyboard shortcuts"];
 const MARQUEE = [...Array(4)].flatMap(() => TOPICS);
 
 function TypingDemo() {
@@ -249,6 +250,9 @@ export function Landing() {
               Watch the tour
             </button>
           </div>
+          <p className="hero-note rise" style={{ animationDelay: ".34s" }}>
+            Free · email or Google sign-in · set up in about a minute
+          </p>
         </div>
 
         <div className="stage rise" style={{ animationDelay: ".4s" }} ref={stage}>
@@ -608,6 +612,50 @@ export function Landing() {
                 </div>
               </div>
             </Rv>
+          </div>
+        </div>
+      </section>
+
+      <section className="sec" id="vault">
+        <div className="wrap vault-grid">
+          <div>
+            <Rv className="eyebrow">Vault</Rv>
+            <Rv as="h2">
+              Save it now.
+              <br />
+              Watch it when you have time.
+            </Rv>
+            <Rv as="p" className="sub">
+              Park a movie, a series, a video or an article in seconds, by searching a title or pasting a link. Then tell Vault how long you have and it shows only what fits.
+            </Rv>
+            <Rv as="ul" className="vault-pts">
+              <li>Search movies and series, or paste any link</li>
+              <li>Filter by 20 minutes, 1 hour or 2 hours</li>
+              <li>Mark it watched, and undo if you slip</li>
+            </Rv>
+          </div>
+          <Rv className="vault-card">
+            <VaultDemo />
+          </Rv>
+        </div>
+      </section>
+
+      <section className="sec isnt" id="honest">
+        <div className="wrap">
+          <Rv className="eyebrow">Straight answers</Rv>
+          <Rv as="h2">What Fern is not.</Rv>
+          <div className="isnt-grid">
+            {[
+              ["Not a team tool", "Fern is one calm page for one person. No shared boards, no assignees, no notifications for other people."],
+              ["Not a calendar replacement", "It syncs both ways with Google Calendar and sits next to it. Your calendar stays where it is."],
+              ["Not a pile of integrations", "Google Calendar is connected. Gmail and others are not, and the page says so instead of implying more."],
+              ["Not a streaming guide", "Vault remembers what you want to watch. It does not tell you where to stream it."],
+            ].map(([h, p]) => (
+              <Rv className="acard" key={h}>
+                <h3>{h}</h3>
+                <p>{p}</p>
+              </Rv>
+            ))}
           </div>
         </div>
       </section>
