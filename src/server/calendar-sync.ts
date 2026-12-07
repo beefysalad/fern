@@ -41,6 +41,14 @@ export async function recordSyncFailure(userId: string, provider: ProviderName, 
   if (c) await recordFailure(c.id, error);
 }
 
+/** Server log only: what went wrong, with the access token and the end of the message (where the reason is) kept short. */
+function logUnexpected(error: unknown): void {
+  if (!(error instanceof Error)) return console.error("[calendar-sync] unexpected non-error thrown:", typeof error);
+  const { code, meta } = error as { code?: string; meta?: unknown };
+  const tail = error.message.replace(/Bearer\s+\S+/g, "Bearer [redacted]").slice(-300);
+  console.error(`[calendar-sync] unexpected ${error.name}${code ? ` ${code}` : ""}${meta ? ` ${JSON.stringify(meta).slice(0, 200)}` : ""}: ${tail}`);
+}
+
 const RECONNECT_AFTER_TOKEN_FAILURES = 3;
 const TOKEN_EXPIRED = "Google Calendar access expired. Reconnect Google Calendar in Settings.";
 
@@ -51,6 +59,7 @@ const TOKEN_EXPIRED = "Google Calendar access expired. Reconnect Google Calendar
  */
 async function recordFailure(connectionId: string, error: unknown): Promise<void> {
   const known = error instanceof SyncAuthError || error instanceof SyncRetryError || error instanceof SyncEventError;
+  if (!known) logUnexpected(error);
   const c = await db.calendarConnection.update({
     where: { id: connectionId },
     data: {
