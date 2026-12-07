@@ -1262,6 +1262,8 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
 .pg-name{flex:1;min-width:0;display:flex;align-items:center;gap:6px;padding:5px 4px;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pg-name .i{width:15px;height:15px;color:var(--text-3);flex:none}
 .pg-name .i:last-child:not(:first-child){width:13px;height:13px;color:var(--accent);margin-left:auto}
+.pg-t{min-width:0;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pg-sub .pg-t{overflow-wrap:anywhere;white-space:normal}
 .pg-chev,.pg-ico{display:grid;place-items:center;width:22px;height:22px;border-radius:5px;color:var(--text-3);flex:none}
 .pg-chev:hover,.pg-ico:hover{background:var(--line);color:var(--text)}
 .pg-chev .i{width:14px;height:14px;transition:transform .15s}
@@ -1323,7 +1325,8 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
 }
 @media (prefers-reduced-motion:reduce){.pg-skel{animation:none}.pg-tree{transition:none}}
 
-.pg-crumbs a{display:inline-flex;align-items:center;gap:4px}
+.pg-crumbs a{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:40ch}
+.pg-crumbs a .pg-t{overflow:hidden;text-overflow:ellipsis}
 .pg-crumbs a .i{width:14px;height:14px;color:var(--text-3)}
 .pg-hit b{display:flex;align-items:center;gap:6px;font-weight:500}
 .pg-hit b .i{width:15px;height:15px;color:var(--text-3);flex:none}

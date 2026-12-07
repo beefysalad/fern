@@ -101,7 +101,7 @@ function PageTree({ activeId, trashActive, onNavigate }: { activeId?: string; tr
         ) : shown.map(({ node, depth }) => (
           <div key={node.id} className={"pg-row" + (node.id === activeId ? " on" : "")} style={{ paddingLeft: 6 + depth * 14 }}>
             <button className={"pg-chev" + (node.children.length ? "" : " none") + (expanded.has(node.id) || (activeId && ancestorsOf(rows, activeId).some((a) => a.id === node.id)) ? " open" : "")} type="button" aria-label={expanded.has(node.id) ? "Collapse" : "Expand"} tabIndex={node.children.length ? 0 : -1} onClick={() => toggle(node.id)}><Icon n="chevr" /></button>
-            <Link className="pg-name" href={`/pages/${node.id}`} onClick={onNavigate}><Icon n="doc" />{pageTitle(node.title)}{node.pinnedToday && <Icon n="pin" />}</Link>
+            <Link className="pg-name" href={`/pages/${node.id}`} onClick={onNavigate}><Icon n="doc" /><span className="pg-t">{pageTitle(node.title)}</span>{node.pinnedToday && <Icon n="pin" />}</Link>
             <button className="pg-ico" type="button" aria-label={`More for ${pageTitle(node.title)}`} aria-haspopup="menu" aria-expanded={menu?.id === node.id} onClick={() => setMenu(menu?.id === node.id ? null : { id: node.id, moving: false })}><Icon n="dots" /></button>
             <button className="pg-ico" type="button" aria-label={`Add a page inside ${pageTitle(node.title)}`} title="Add a page inside" disabled={depth + 1 >= PAGE_LIMITS.treeDepth} onClick={() => { if (!expanded.has(node.id)) toggle(node.id); actions.create(node.id); }}><Icon n="plus" /></button>
             {menu?.id === node.id && menuRow && (
