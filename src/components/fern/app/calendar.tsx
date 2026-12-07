@@ -113,7 +113,7 @@ export function CalendarView() {
                           style={{ top, height: Math.max(22, (v.dur / 60) * PX - 2) }}
                           onClick={(e) => {
                             e.stopPropagation();
-                            openEvent({ id: v.id, day: v.day, start: v.start, dur: v.dur, kind: v.kind, title: v.title, url: v.url, repeat: v.repeat, until: v.until, anchor: v.anchor, isNew: false });
+                            openEvent({ id: v.id, day: v.day, start: v.start, dur: v.dur, kind: v.kind, title: v.title, url: v.url, repeat: v.repeat, until: v.until, anchor: v.anchor, readOnly: v.readOnly, source: v.source, isNew: false });
                           }}
                         >
                           <b>

@@ -1,0 +1,274 @@
+import { db } from "@/lib/db";
+import { fromDbDate, toDbDate, todayIn } from "@/lib/fern/dates";
+import {
+  fernExternalId,
+  SyncAuthError,
+  SyncEventError,
+  SyncRetryError,
+  SyncTokenError,
+  SyncTokenExpiredError,
+  type CalendarAdapter,
+  type ExternalEvent,
+  type PushEvent,
+} from "@/lib/fern/calendar-sync/types";
+import { calendarWindow } from "./event-view";
+
+export type ProviderName = "GOOGLE" | "OUTLOOK";
+export type SyncSummary = { created: number; updated: number; deleted: number; status: "ok" | "skipped" | "error" };
+
+type Connection = NonNullable<Awaited<ReturnType<typeof findConnection>>>;
+type EventRow = NonNullable<Awaited<ReturnType<typeof db.event.findFirst>>>;
+
+const findConnection = (userId: string, provider: ProviderName) => db.calendarConnection.findUnique({ where: { userId_provider: { userId, provider } } });
+const activeConnection = async (userId: string, provider: ProviderName) => {
+  const c = await findConnection(userId, provider);
+  return c && c.status === "ACTIVE" ? c : null;
+};
+const isUniqueViolation = (e: unknown) => typeof e === "object" && e !== null && (e as { code?: string }).code === "P2002";
+
+const toPush = (e: EventRow): PushEvent => ({
+  title: e.title,
+  startsAt: e.startsAt.toISOString(),
+  endsAt: e.endsAt.toISOString(),
+  url: e.url,
+  repeat: e.repeat,
+  repeatUntil: e.repeatUntil ? fromDbDate(e.repeatUntil) : null,
+});
+
+/** Stores why a sync failed, for code that could not even build an adapter. */
+export async function recordSyncFailure(userId: string, provider: ProviderName, error: unknown): Promise<void> {
+  const c = await findConnection(userId, provider);
+  if (c) await recordFailure(c.id, error);
+}
+
+/** Server log only: what went wrong, with the access token and the end of the message (where the reason is) kept short. */
+function logUnexpected(error: unknown): void {
+  if (!(error instanceof Error)) return console.error("[calendar-sync] unexpected non-error thrown:", typeof error);
+  const { code, meta } = error as { code?: string; meta?: unknown };
+  const tail = error.message.replace(/Bearer\s+\S+/g, "Bearer [redacted]").slice(-300);
+  console.error(`[calendar-sync] unexpected ${error.name}${code ? ` ${code}` : ""}${meta ? ` ${JSON.stringify(meta).slice(0, 200)}` : ""}: ${tail}`);
+}
+
+const RECONNECT_AFTER_TOKEN_FAILURES = 3;
+const TOKEN_EXPIRED = "Google Calendar access expired. Reconnect Google Calendar in Settings.";
+
+/**
+ * Stores why a sync failed. A revoked sign-in stops syncing; other failures are retried.
+ * Several token failures in a row mean the grant was revoked or expired (Better Auth does not say which), so they ask for a reconnect.
+ * Never stores unexpected error text.
+ */
+async function recordFailure(connectionId: string, error: unknown): Promise<void> {
+  const known = error instanceof SyncAuthError || error instanceof SyncRetryError || error instanceof SyncEventError;
+  if (!known) logUnexpected(error);
+  const c = await db.calendarConnection.update({
+    where: { id: connectionId },
+    data: {
+      lastError: known ? error.message.slice(0, 300) : "Sync failed unexpectedly",
+      ...(error instanceof SyncAuthError ? { status: "NEEDS_RECONNECT" as const } : {}),
+      ...(error instanceof SyncTokenError ? { failureCount: { increment: 1 } } : {}),
+    },
+  });
+  if (error instanceof SyncTokenError && c.failureCount >= RECONNECT_AFTER_TOKEN_FAILURES) {
+    await db.calendarConnection.update({ where: { id: connectionId }, data: { status: "NEEDS_RECONNECT", lastError: TOKEN_EXPIRED } });
+  }
+}
+
+/** Connects (or reconnects) a provider. A reconnect clears the error and does a full import next. */
+export async function connectCalendar(userId: string, provider: ProviderName): Promise<void> {
+  await db.calendarConnection.upsert({
+    where: { userId_provider: { userId, provider } },
+    create: { userId, provider },
+    update: { status: "ACTIVE", lastError: null, syncToken: null, failureCount: 0 },
+  });
+}
+
+/**
+ * Removes the link. Events stay in Fern as ordinary editable events and nothing is sent to the provider.
+ * Each keeps the outside id it had, so connecting again recognises it instead of importing a copy.
+ */
+export async function disconnectCalendar(userId: string, provider: ProviderName): Promise<void> {
+  const c = await findConnection(userId, provider);
+  if (!c) return;
+  await db.$transaction([
+    db.event.updateMany({ where: { connectionId: c.id }, data: { readOnly: false } }),
+    db.calendarConnection.delete({ where: { id: c.id } }),
+  ]);
+}
+
+/** Which provider and outside id an event is linked to, so a deletion can be pushed after it is removed here. */
+export async function linkOf(userId: string, eventId: string): Promise<{ provider: ProviderName; externalId: string } | null> {
+  const e = await db.event.findFirst({ where: { id: eventId, userId }, include: { connection: true } });
+  return e?.connection && e.externalId ? { provider: e.connection.provider, externalId: e.externalId } : null;
+}
+
+async function applyUpsert(userId: string, conn: Connection, e: ExternalEvent): Promise<"created" | "updated" | "same"> {
+  const where = { connectionId_externalId: { connectionId: conn.id, externalId: e.externalId } };
+  const remoteAt = new Date(e.updatedAt);
+  const data = {
+    title: e.title,
+    startsAt: new Date(e.startsAt),
+    endsAt: new Date(e.endsAt),
+    url: e.url,
+    repeat: e.repeat,
+    repeatUntil: e.repeatUntil ? toDbDate(e.repeatUntil) : null,
+    readOnly: e.readOnly,
+    externalEtag: e.etag,
+    externalUpdatedAt: remoteAt,
+    updatedAt: remoteAt, // Fern's copy now matches the provider's, so it is not "edited since the last sync"
+  };
+  const update = async (): Promise<"updated" | "same"> => {
+    const existing = await db.event.findUnique({ where });
+    if (!existing) return "same";
+    if (existing.externalEtag === e.etag) return "same"; // the version we already have, including our own pushes coming back
+    const editedHere = existing.externalUpdatedAt !== null && existing.updatedAt > existing.externalUpdatedAt;
+    if (editedHere && existing.updatedAt >= remoteAt) return "same"; // the later edit wins; the push pass sends ours
+    await db.event.update({ where, data });
+    return "updated";
+  };
+
+  if (!(await db.event.findUnique({ where, select: { id: true } }))) {
+    // Left over from an earlier connection (disconnected, now connecting again): take it back instead of importing a copy.
+    const adoptable = await db.event.findFirst({ where: { userId, connectionId: null, externalId: e.externalId }, select: { id: true } });
+    if (adoptable) await db.event.update({ where: { id: adoptable.id }, data: { connectionId: conn.id } });
+  }
+  if (await db.event.findUnique({ where, select: { id: true } })) return update();
+  try {
+    await db.event.create({ data: { ...data, userId, connectionId: conn.id, externalId: e.externalId, kind: e.url ? "MEETING" : "PERSONAL" } });
+    return "created";
+  } catch (err) {
+    if (!isUniqueViolation(err)) throw err;
+    return update(); // another pull created it first
+  }
+}
+
+/**
+ * Sends Fern-side changes that have not reached the provider yet: linked events edited since the last sync, and
+ * events that `pushSaved` marked for this connection but could not create there. Events that were already in Fern
+ * when the calendar was connected are never marked, so they are never sent by a sync.
+ * An event the provider refuses is settled and skipped from then on; it never blocks the others.
+ */
+async function pushPending(conn: Connection, adapter: CalendarAdapter): Promise<void> {
+  const mine = await db.event.findMany({ where: { connectionId: conn.id, readOnly: false } });
+  let refused = 0;
+  for (const ev of mine) {
+    const notCreatedYet = ev.externalId === null || ev.externalUpdatedAt === null;
+    const edited = !notCreatedYet && ev.updatedAt > ev.externalUpdatedAt!;
+    if (!notCreatedYet && !edited) continue;
+    try {
+      await pushOne(ev, conn, adapter);
+    } catch (err) {
+      if (!(err instanceof SyncEventError)) throw err; // sign-in or outage problems stop the run
+      await settleRefused(ev);
+      refused += 1;
+    }
+  }
+  if (refused) {
+    await db.calendarConnection.update({ where: { id: conn.id }, data: { lastError: `${refused} event${refused === 1 ? "" : "s"} could not be updated in Google.` } });
+  }
+}
+
+/** The provider will not take this event: stop retrying it. A refused edit stays only in Fern; a refused create leaves a plain Fern event. */
+async function settleRefused(ev: EventRow): Promise<void> {
+  if (ev.externalId && ev.externalUpdatedAt) {
+    await db.event.update({ where: { id: ev.id }, data: { externalUpdatedAt: ev.updatedAt, updatedAt: ev.updatedAt } });
+  } else {
+    await db.event.update({ where: { id: ev.id }, data: { connectionId: null, externalId: null, updatedAt: ev.updatedAt } });
+  }
+}
+
+async function pushOne(ev: EventRow, conn: Connection, adapter: CalendarAdapter): Promise<void> {
+  if (ev.externalId === null || ev.externalUpdatedAt === null) {
+    // New to the provider. Fern picks the id and stores it first, so a repeated or simultaneous push cannot create a
+    // second copy, and a pull that sees the new event before the answer arrives finds this row.
+    const externalId = ev.externalId ?? fernExternalId(ev.id);
+    if (ev.externalId === null) await db.event.update({ where: { id: ev.id }, data: { connectionId: conn.id, externalId, updatedAt: ev.updatedAt } });
+    const r = await adapter.create(toPush(ev), externalId);
+    const at = new Date(r.updatedAt);
+    await db.event.update({ where: { id: ev.id }, data: { externalEtag: r.etag, externalUpdatedAt: at, updatedAt: at } });
+    return;
+  }
+  const r = await adapter.update(ev.externalId, toPush(ev), { fernOriginated: ev.externalId === fernExternalId(ev.id) });
+  const at = new Date(r.updatedAt);
+  await db.event.update({ where: { id: ev.id }, data: { externalEtag: r.etag, externalUpdatedAt: at, updatedAt: at } });
+}
+
+/**
+ * Brings the provider's changes into Fern, then sends Fern's pending changes out. Never throws:
+ * a failure is stored on the connection and shown in Settings.
+ */
+export async function pullChanges(userId: string, provider: ProviderName, adapter: CalendarAdapter, now: Date = new Date()): Promise<SyncSummary> {
+  const conn = await activeConnection(userId, provider);
+  if (!conn) return { created: 0, updated: 0, deleted: 0, status: "skipped" };
+  const out: SyncSummary = { created: 0, updated: 0, deleted: 0, status: "ok" };
+  try {
+    const pref = await db.preference.findUnique({ where: { userId }, select: { timeZone: true } });
+    const window = calendarWindow(todayIn(pref?.timeZone ?? "UTC", now), pref?.timeZone ?? "UTC");
+    let full = conn.syncToken === null;
+    let result;
+    try {
+      result = await adapter.list({ syncToken: conn.syncToken, window });
+    } catch (err) {
+      if (!(err instanceof SyncTokenExpiredError)) throw err;
+      full = true;
+      result = await adapter.list({ syncToken: null, window });
+    }
+    const seen = new Set<string>();
+    for (const e of result.upserts) {
+      seen.add(e.externalId);
+      const r = await applyUpsert(userId, conn, e);
+      if (r === "created") out.created += 1;
+      else if (r === "updated") out.updated += 1;
+    }
+    if (result.deletedIds.length) {
+      out.deleted += (await db.event.deleteMany({ where: { connectionId: conn.id, externalId: { in: result.deletedIds } } })).count;
+    }
+    if (full) {
+      // A full import shows everything the provider has in the window, so linked events missing from it were deleted there.
+      const stale = await db.event.findMany({
+        where: {
+          connectionId: conn.id,
+          externalId: { not: null },
+          externalUpdatedAt: { not: null }, // only events that reached the provider; a new one still waiting to be created is not "deleted there"
+          startsAt: { lt: window.to },
+          OR: [{ endsAt: { gt: window.from } }, { repeat: { not: "NONE" } }],
+        },
+        select: { id: true, externalId: true },
+      });
+      const gone = stale.filter((s) => s.externalId && !seen.has(s.externalId)).map((s) => s.id);
+      if (gone.length) out.deleted += (await db.event.deleteMany({ where: { id: { in: gone } } })).count;
+    }
+    await db.calendarConnection.update({ where: { id: conn.id }, data: { syncToken: result.nextSyncToken, lastSyncedAt: now, lastError: null, failureCount: 0 } });
+    await pushPending(conn, adapter);
+  } catch (err) {
+    await recordFailure(conn.id, err);
+    return { ...out, status: "error" };
+  }
+  return out;
+}
+
+/** After an event is saved in Fern: sends it to the provider. The Fern save already succeeded; a failure is only recorded. */
+export async function pushSaved(userId: string, provider: ProviderName, eventId: string, adapter: CalendarAdapter): Promise<void> {
+  const conn = await activeConnection(userId, provider);
+  if (!conn) return;
+  const ev = await db.event.findFirst({ where: { id: eventId, userId } });
+  if (!ev || ev.readOnly || (ev.connectionId && ev.connectionId !== conn.id)) return;
+  try {
+    // Mark it as this connection's first, so a failed create is retried by the next sync.
+    const marked = ev.connectionId ? ev : await db.event.update({ where: { id: ev.id }, data: { connectionId: conn.id } });
+    await pushOne(marked, conn, adapter);
+  } catch (err) {
+    if (err instanceof SyncEventError) await settleRefused(ev).catch(() => {});
+    await recordFailure(conn.id, err);
+  }
+}
+
+/** After a linked event is deleted in Fern: deletes it at the provider. A failure is only recorded. */
+export async function pushDeleted(userId: string, provider: ProviderName, externalId: string, adapter: CalendarAdapter): Promise<void> {
+  const conn = await activeConnection(userId, provider);
+  if (!conn) return;
+  try {
+    await adapter.remove(externalId);
+  } catch (err) {
+    await recordFailure(conn.id, err);
+  }
+}

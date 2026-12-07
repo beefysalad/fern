@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Icon, type IconName } from "../icon";
 import { Rv } from "./reveal";
 import { AboutNav } from "./site-nav";
+import { SiteFooter } from "./site-footer";
 
 const DOES: [IconName, string, string][] = [
   ["sun", "A Today view", "What is due, planned and worth doing, on one page, in the order you will actually do it."],
@@ -203,13 +204,7 @@ export function AboutPage() {
           Get started <Icon n="arrow" />
         </Link>
       </section>
-      <footer className="foot">
-        <div>
-          <span>Fern</span>
-          <Link href="/">Back to site</Link>
-          <span>Made by Patrick</span>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

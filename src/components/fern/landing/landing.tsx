@@ -10,6 +10,7 @@ import { originOf, setTheme } from "../store";
 import { Rv } from "./reveal";
 import { TourVideo } from "./tour-video";
 import { LogoLink } from "./site-nav";
+import { SiteFooter } from "./site-footer";
 
 const HEAT = (() => {
   let seed = 7;
@@ -616,12 +617,7 @@ export function Landing() {
           Get started <Icon n="arrow" />
         </Link>
       </section>
-      <footer className="foot">
-        <div>
-          <span>Fern</span>
-          <Link href="/about">About the developer</Link>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

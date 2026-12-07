@@ -113,6 +113,7 @@ const fromClock = (v: string) => {
 function EventDialog() {
   const { evDraft, closeEvent, saveEvent, deleteEvent } = useFern();
   const open = !!evDraft;
+  const locked = !!evDraft?.readOnly;
   const [title, setTitle] = useState("");
   const [start, setStart] = useState("09:00");
   const [dur, setDur] = useState("60");
@@ -157,7 +158,9 @@ function EventDialog() {
       }}
     >
       <div className="dlg" role="dialog" aria-label="Event">
-        <h3 id="evHead">{evDraft?.isNew === false ? "Edit event" : "New event"}</h3>
+        <h3 id="evHead">{evDraft?.isNew === false ? (locked ? "Event" : "Edit event") : "New event"}</h3>
+        {locked && <p className="managed">This event is managed in {evDraft?.source === "outlook" ? "Outlook" : "Google Calendar"}. Edit it there.</p>}
+        <fieldset disabled={locked}>
         <label className="fld" htmlFor="evName">
           Title
           <input
@@ -229,14 +232,15 @@ function EventDialog() {
             This event repeats. Changes and deleting apply to every event in the series.
           </div>
         )}
+        </fieldset>
         <div className="dact">
-          <button className="btn btn-s btn-sm del" id="evDel" style={{ display: evDraft?.isNew ? "none" : "" }} onClick={deleteEvent}>
+          <button className="btn btn-s btn-sm del" id="evDel" style={{ display: evDraft?.isNew || locked ? "none" : "" }} onClick={deleteEvent}>
             {evDraft?.repeat && evDraft.repeat !== "none" ? "Delete series" : "Delete"}
           </button>
           <button className="btn btn-s btn-sm" id="evCancel" onClick={closeEvent}>
-            Cancel
+            {locked ? "Close" : "Cancel"}
           </button>
-          <button className="btn btn-a btn-sm" id="evSave" onClick={save}>
+          <button className="btn btn-a btn-sm" id="evSave" style={{ display: locked ? "none" : "" }} onClick={save}>
             Save
           </button>
         </div>

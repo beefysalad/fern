@@ -185,3 +185,18 @@ describe("event links and repeats", () => {
     expect(e.startsAt).toBe("2026-12-07T03:30:00.000Z");
   });
 });
+
+describe("events from an outside calendar", () => {
+  beforeEach(resetDb);
+
+  it("lists whether an event is read-only and which calendar it came from", async () => {
+    const a = await person();
+    const c = await testDb.calendarConnection.create({ data: { userId: a, provider: "GOOGLE" } });
+    const start = at("2026-12-07T09:00:00Z");
+    const end = at("2026-12-07T10:00:00Z");
+    await testDb.event.create({ data: { userId: a, title: "Plain", kind: "MEETING", startsAt: start, endsAt: end } });
+    await testDb.event.create({ data: { userId: a, title: "Imported", kind: "MEETING", startsAt: start, endsAt: end, connectionId: c.id, externalId: "g1", readOnly: true } });
+    const got = await listEvents(a, { from: at("2026-12-07T00:00:00Z"), to: at("2026-12-08T00:00:00Z") });
+    expect(got.map((e) => [e.title, e.readOnly, e.source])).toEqual([["Plain", false, null], ["Imported", true, "GOOGLE"]]);
+  });
+});

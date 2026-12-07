@@ -37,6 +37,8 @@ export function toClientEvents(events: ServerEvent[], today: string, timeZone: s
       };
       if (e.url) ev.url = e.url;
       if (e.repeatUntil) ev.until = e.repeatUntil;
+      if (e.readOnly) ev.readOnly = true;
+      if (e.source) ev.source = e.source.toLowerCase() as "google" | "outlook";
       return ev;
     });
   });

@@ -54,6 +54,10 @@ export interface CalEvent {
   until?: string;
   /** Day the series was first scheduled, in days from today. Equals `day` for a single event. */
   anchor: number;
+  /** Imported event that can only be edited in its own calendar. */
+  readOnly?: boolean;
+  /** The outside calendar this event is synced with. */
+  source?: "google" | "outlook";
 }
 
 export interface Habit {
@@ -116,6 +120,8 @@ export interface EventDraft {
   until?: string;
   /** Day the series was first scheduled (days from today); edits save against this, not the clicked day */
   anchor?: number;
+  readOnly?: boolean;
+  source?: "google" | "outlook";
   /** id of the event being edited; absent for a new event */
   id?: string;
 }
