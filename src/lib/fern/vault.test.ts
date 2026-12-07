@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   VAULT_LIMITS, clipTitle, filterVault, lengthLabel, parseInput, parseLength, posterUrl, readMinutes,
-  submitPlan, summaryLine, undoAfterDelete, undoPlan, urlKey, latestOnly, youtubeId, type VaultItemView,
+  emptyState, nextUndo, submitPlan, summaryLine, undoAfterDelete, undoPlan, urlKey, latestOnly, youtubeId, type VaultItemView,
 } from "./vault";
 
 const item = (id: string, patch: Partial<VaultItemView> = {}): VaultItemView => ({
@@ -215,7 +215,7 @@ describe("undoAfterDelete", () => {
   it("restores only after the delete in flight has finished", async () => {
     let finish!: (ok: boolean) => void;
     const deleting = new Promise<boolean>((resolve) => { finish = resolve; });
-    const restore = vi.fn(async () => undefined);
+    const restore = vi.fn(async () => true);
     const done = undoAfterDelete(deleting, restore);
     await Promise.resolve();
     expect(restore).not.toHaveBeenCalled();
@@ -224,14 +224,56 @@ describe("undoAfterDelete", () => {
     expect(restore).toHaveBeenCalledTimes(1);
   });
   it("does not restore when the delete did not go through", async () => {
-    const restore = vi.fn(async () => undefined);
+    const restore = vi.fn(async () => true);
     await undoAfterDelete(Promise.resolve(false), restore);
     await undoAfterDelete(Promise.reject(new Error("x")), restore);
     expect(restore).not.toHaveBeenCalled();
   });
   it("restores at once when no delete is in flight", async () => {
-    const restore = vi.fn(async () => undefined);
+    const restore = vi.fn(async () => true);
     await undoAfterDelete(undefined, restore);
     expect(restore).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("undoAfterDelete result", () => {
+  it("reports whether the restore went through", async () => {
+    expect(await undoAfterDelete(undefined, async () => true)).toBe(true);
+    expect(await undoAfterDelete(Promise.resolve(true), async () => false)).toBe(false);
+    expect(await undoAfterDelete(undefined, async () => { throw new Error("x"); })).toBe(false);
+  });
+  it("has nothing left to undo when the delete did not go through", async () => {
+    expect(await undoAfterDelete(Promise.resolve(false), async () => false)).toBe(true);
+  });
+});
+
+describe("nextUndo", () => {
+  const a = item("a"), b = item("b");
+  it("a failed restore keeps the undo armed with the same item", () => {
+    expect(nextUndo(null, a, false)).toBe(a);
+    expect(nextUndo(a, a, false)).toBe(a);
+  });
+  it("a successful restore clears it", () => {
+    expect(nextUndo(null, a, true)).toBeNull();
+    expect(nextUndo(a, a, true)).toBeNull();
+  });
+  it("never replaces the undo for a newer delete", () => {
+    expect(nextUndo(b, a, true)).toBe(b);
+    expect(nextUndo(b, a, false)).toBe(b);
+  });
+});
+
+describe("emptyState", () => {
+  it("says the kind has nothing yet when it has no open items, even with a window set", () => {
+    expect(emptyState({ kindOpen: 0, totalOpen: 3, windowMins: 20, plural: "Movies" }).title).toBe("No movies waiting");
+    expect(emptyState({ kindOpen: 0, totalOpen: 3, windowMins: null, plural: "Movies" }).title).toBe("No movies waiting");
+  });
+  it("blames the window only when the kind has items the window excludes", () => {
+    expect(emptyState({ kindOpen: 2, totalOpen: 3, windowMins: 20, plural: "Movies" })).toEqual({
+      title: "Nothing fits that window", body: "Try a longer window, or save something shorter.",
+    });
+  });
+  it("is all caught up when nothing at all is open", () => {
+    expect(emptyState({ kindOpen: 0, totalOpen: 0, windowMins: 20, plural: "Movies" }).title).toBe("All caught up");
   });
 });

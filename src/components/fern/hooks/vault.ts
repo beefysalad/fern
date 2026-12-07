@@ -97,18 +97,22 @@ export function useVault() {
     }
   }, [client, userId, remove, add, toast]);
 
-  /** Undo: saves the browser-held copy again through the intake action it came from, then re-applies length and kind. */
-  const restoreItem = useCallback(async (item: VaultItemView) => {
+  /**
+   * Undo: saves the browser-held copy again through the intake action it came from, then re-applies length and kind.
+   * Resolves true once the item is back (or was already there), false when the caller should offer Undo again.
+   */
+  const restoreItem = useCallback(async (item: VaultItemView): Promise<boolean> => {
     const plan = undoPlan(item);
     try {
       const saved = plan.action === "title" ? await saveVaultTitle({ kind: plan.kind, tmdbId: plan.tmdbId })
         : plan.action === "link" ? await saveVaultLink(plan.url)
         : await saveVaultText(plan.title);
-      if (saved.status === "full") return toast("Your Vault is full. Delete or finish some items to add more.");
-      if (saved.status !== "created" && saved.status !== "duplicate") return toast("Could not restore the item. Please try again.");
+      if (saved.status === "full") { toast("Your Vault is full. Delete or finish some items to add more."); return false; }
+      if (saved.status !== "created" && saved.status !== "duplicate") { toast("Could not restore the item. Please try again."); return false; }
       if (saved.status === "duplicate") {
         add(saved.item);
-        return toast(saved.restored ? "Back in your Vault" : "Already in your Vault");
+        toast(saved.restored ? "Back in your Vault" : "Already in your Vault");
+        return true;
       }
       let restored = saved.item;
       const patch: { lengthMins?: number | null; kind?: VaultItemView["kind"] } = {};
@@ -124,8 +128,10 @@ export function useVault() {
       }
       add(restored);
       toast(item.doneAt !== null ? "Restored to Finished" : "Back in your Vault");
+      return true;
     } catch {
       toast("Could not restore the item. Please try again.");
+      return false;
     }
   }, [add, toast]);
 

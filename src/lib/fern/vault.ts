@@ -29,10 +29,32 @@ export function undoPlan(item: VaultItemView): UndoPlan {
   return { action: "text", title: item.title, kind: item.kind, lengthMins: item.lengthMins };
 }
 
-/** Restores a deleted item only once its delete has finished, and only if the delete went through. */
-export async function undoAfterDelete(deleting: Promise<boolean> | undefined, restore: () => Promise<unknown>): Promise<void> {
-  if (deleting && !(await deleting.catch(() => false))) return;
-  await restore();
+/**
+ * Restores a deleted item only once its delete has finished, and only if the delete went through.
+ * Resolves true when nothing is left to undo, false when the restore failed and Undo should stay offered.
+ */
+export async function undoAfterDelete(deleting: Promise<boolean> | undefined, restore: () => Promise<boolean>): Promise<boolean> {
+  if (deleting && !(await deleting.catch(() => false))) return true;
+  return restore().catch(() => false);
+}
+
+/**
+ * The Undo toast after a restore attempt: a failure offers Undo again for the same item, a success
+ * clears it. An Undo for a newer delete that appeared meanwhile is never replaced.
+ */
+export function nextUndo<T extends { id: string }>(current: T | null, item: T, restored: boolean): T | null {
+  if (current !== null && current.id !== item.id) return current;
+  return restored ? null : item;
+}
+
+/**
+ * What the list says when no card is shown (and the Vault is not empty). The time window is only
+ * blamed when the chosen type has open items that it excludes.
+ */
+export function emptyState(f: { kindOpen: number; totalOpen: number; windowMins: number | null; plural: string }): { title: string; body: string } {
+  if (f.totalOpen === 0) return { title: "All caught up", body: "Everything you saved is finished. Save something new for later." };
+  if (f.kindOpen > 0 && f.windowMins !== null) return { title: "Nothing fits that window", body: "Try a longer window, or save something shorter." };
+  return { title: `No ${f.plural.toLowerCase()} waiting`, body: "Pick another type, or save something new." };
 }
 
 /** A length the Vault can store: a whole number of minutes from 1 to 1,440. */
