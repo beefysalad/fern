@@ -207,6 +207,8 @@ export function AboutPage() {
         <div>
           <span>Fern</span>
           <Link href="/">Back to site</Link>
+          <Link href="/privacy">Privacy Policy</Link>
+          <Link href="/terms">Terms of Service</Link>
           <span>Made by Patrick</span>
         </div>
       </footer>

@@ -909,3 +909,14 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
 .cal-conn-t .bad{color:var(--warn)}
 .dlg fieldset{border:0;padding:0;margin:0;min-width:0}
 .dlg .managed{font-size:13px;color:var(--text-2);background:var(--bg-soft);border-radius:8px;padding:8px 10px;margin:0 0 12px}
+
+/* Privacy and Terms pages */
+.legal{max-width:760px;margin:0 auto}
+.legal h1{font-size:clamp(30px,5vw,44px);margin:0 0 6px}
+.legal-date{color:var(--text-3);font-size:13px;margin:0 0 28px}
+.legal h2{font-size:19px;margin:30px 0 8px}
+.legal p,.legal li{color:var(--text-2);line-height:1.65;font-size:15.5px}
+.legal ul{padding-left:20px;margin:8px 0}
+.legal li{margin:6px 0}
+.legal a{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+.legal code{font-family:var(--mono);font-size:13px;background:var(--bg-soft);padding:1px 5px;border-radius:4px}

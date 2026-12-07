@@ -620,6 +620,8 @@ export function Landing() {
         <div>
           <span>Fern</span>
           <Link href="/about">About the developer</Link>
+          <Link href="/privacy">Privacy Policy</Link>
+          <Link href="/terms">Terms of Service</Link>
         </div>
       </footer>
     </div>
