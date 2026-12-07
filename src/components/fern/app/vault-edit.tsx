@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { editVaultItem } from "@/app/actions/vault";
-import { VAULT_LIMITS, type VaultItemView, type VaultKind } from "@/lib/fern/vault";
+import { parseLength, VAULT_LIMITS, type VaultItemView, type VaultKind } from "@/lib/fern/vault";
 import { Icon } from "../icon";
 import { useVault } from "../hooks/vault";
 import { useFern } from "../store";
@@ -11,18 +11,12 @@ import { useFern } from "../store";
 const KIND_OPTIONS: [VaultKind, string][] = [["MOVIE", "Movie"], ["SERIES", "Series"], ["VIDEO", "Video"], ["ARTICLE", "Article"]];
 const LENGTH_MESSAGE = `Enter a whole number of minutes from ${VAULT_LIMITS.lengthMin} to 1,440, or leave it empty.`;
 
-/** Empty means "no length" (null). Anything else must be a whole number in range. */
-export function parseLength(raw: string): { ok: true; value: number | null } | { ok: false } {
-  const text = raw.trim();
-  if (text === "") return { ok: true, value: null };
-  if (!/^\d+$/.test(text)) return { ok: false };
-  const value = Number(text);
-  return value >= VAULT_LIMITS.lengthMin && value <= VAULT_LIMITS.lengthMax ? { ok: true, value } : { ok: false };
-}
-
 const FOCUSABLE = 'button:not(:disabled),input:not(:disabled),select:not(:disabled),a[href],[tabindex]:not([tabindex="-1"])';
 
-/** Edit one saved item: title, length and (for typed items) kind. Delete lives here too. */
+/**
+ * Edit one saved item: title, length and (for typed items) kind. Delete lives here too; after a
+ * delete the opener is about to disappear, so the caller places focus instead (onDelete).
+ */
 export function VaultEdit({ item, onClose, onDelete }: { item: VaultItemView; onClose: () => void; onDelete?: (item: VaultItemView) => void }) {
   const { replace, remove } = useVault();
   const { toast } = useFern();
@@ -42,7 +36,7 @@ export function VaultEdit({ item, onClose, onDelete }: { item: VaultItemView; on
   const valid = titleOk && parsed.ok;
   const showLengthError = lengthError && (touched || length.trim() !== "");
 
-  // Focus moves in, is trapped while open, and returns to whatever opened the sheet.
+  // Focus moves in, is trapped while open, and returns to whatever opened the sheet (unless it was deleted).
   useEffect(() => {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const first = dialog.current?.querySelector<HTMLElement>("input");
@@ -141,7 +135,7 @@ export function VaultEdit({ item, onClose, onDelete }: { item: VaultItemView; on
 
         <div className="vault-sheet-act">
           {onDelete && (
-            <button type="button" className="vault-del" onClick={() => onDelete(item)}>
+            <button type="button" className="vault-del" disabled={busy} onClick={() => { opener.current = null; onDelete(item); }}>
               <Icon n="trash" />Delete
             </button>
           )}

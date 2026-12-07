@@ -1499,7 +1499,8 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
 .vault-sheet-act button{height:48px;padding:0 20px;border-radius:12px;font-size:15px;font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:background .18s,opacity .18s,transform .18s}
 .vault-sheet-act button:active:not(:disabled){transform:scale(.97)}
 .vault-del{margin-right:auto;color:var(--bad);padding:0 14px}
-.vault-del:hover{background:var(--bad-soft)}
+.vault-del:hover:not(:disabled){background:var(--bad-soft)}
+.vault-del:disabled{opacity:.4;cursor:default}
 .vault-del svg.i{width:16px;height:16px}
 .vault-ghost{color:var(--text-2)}
 .vault-ghost:hover{background:var(--bg-soft);color:var(--text)}

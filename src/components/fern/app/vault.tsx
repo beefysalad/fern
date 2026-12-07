@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { filterVault, lengthLabel, posterUrl, summaryLine, type VaultItemView, type VaultKind } from "@/lib/fern/vault";
+import { filterVault, lengthLabel, posterUrl, summaryLine, undoAfterDelete, type VaultItemView, type VaultKind } from "@/lib/fern/vault";
 import { Icon, type IconName } from "../icon";
 import { useFern } from "../store";
 import { useVault } from "../hooks/vault";
@@ -81,14 +81,24 @@ export function VaultView() {
   // The sheet always shows the current copy of the item, so an edit made elsewhere is not overwritten by a stale one.
   const editingItem = editing ? items.find((i) => i.id === editing.id) ?? null : null;
 
+  // Deletes still on their way to the server, so Undo can wait for one before saving the item again.
+  const deleting = useRef(new Map<string, Promise<boolean>>());
+  const addInput = useRef<HTMLInputElement>(null);
+
   const onDelete = useCallback(async (item: VaultItemView) => {
+    // The card that opened the sheet is about to go, so focus lands on the add bar instead.
+    addInput.current?.focus();
     setEditing(null);
     setUndo(item);
-    if (!(await deleteItem(item))) setUndo((cur) => (cur?.id === item.id ? null : cur));
+    const pending = deleteItem(item);
+    deleting.current.set(item.id, pending);
+    const ok = await pending;
+    if (deleting.current.get(item.id) === pending) deleting.current.delete(item.id);
+    if (!ok) setUndo((cur) => (cur?.id === item.id ? null : cur));
   }, [deleteItem]);
   const onUndo = useCallback((item: VaultItemView) => {
     setUndo(null);
-    void restoreItem(item);
+    void undoAfterDelete(deleting.current.get(item.id), () => restoreItem(item));
   }, [restoreItem]);
 
   const toggle = (item: VaultItemView, done: boolean) => {
@@ -103,7 +113,7 @@ export function VaultView() {
         <p className="date">Movies, series, videos and articles to get to when there&apos;s time.</p>
       </header>
 
-      <VaultAdd onSaved={(result) => { if (result.status !== "full") add(result.item); }} />
+      <VaultAdd inputRef={addInput} onSaved={(result) => { if (result.status !== "full") add(result.item); }} />
 
       {loading ? (
         <VaultSkeleton />

@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { saveVaultLink, saveVaultText, saveVaultTitle, searchVaultTitles } from "@/app/actions/vault";
-import { latestOnly, parseInput, posterUrl, VAULT_LIMITS } from "@/lib/fern/vault";
+import { latestOnly, parseInput, posterUrl, submitPlan, VAULT_LIMITS, type SubmitPlan } from "@/lib/fern/vault";
 import type { CreateResult } from "@/server/vault";
 import type { TitleHit } from "@/server/tmdb";
 import { Icon } from "../icon";
@@ -35,17 +35,23 @@ function hostOf(url: string): string {
 const KIND_CSS = { MOVIE: "movie", SERIES: "series" } as const;
 const KIND_LABEL = { MOVIE: "Movie", SERIES: "Series" } as const;
 
-export function VaultAdd({ onSaved }: { onSaved: (result: CreateResult) => void }) {
+/** `inputRef` is the bar's text input, which the page also uses as a safe place for focus. */
+export function VaultAdd({ onSaved, inputRef: input }: { onSaved: (result: CreateResult) => void; inputRef: RefObject<HTMLInputElement | null> }) {
   const { toast } = useFern();
   const panelId = useId();
   const root = useRef<HTMLDivElement>(null);
-  const input = useRef<HTMLInputElement>(null);
   const begin = useRef(latestOnly());
   const inFlight = useRef(false);
+  // The query whose results an early Enter is waiting for; cleared by any edit or Escape.
+  const pendingSubmit = useRef<string | null>(null);
+  const runPlan = useRef<(plan: SubmitPlan<TitleHit>) => void>(() => undefined);
+  // Set while focus is moved back to the input on purpose, so that focus does not reopen the panel.
+  const keepClosed = useRef(false);
   const [draft, setDraft] = useState("");
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState<Search | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState(false);
 
   const parsed = parseInput(draft);
   const query = parsed.type === "text" ? parsed.title : "";
@@ -54,14 +60,23 @@ export function VaultAdd({ onSaved }: { onSaved: (result: CreateResult) => void 
   const searching = canSearch && !current;
 
   // Debounced search. Only a newer keystroke or an unmount can make an answer stale, and latestOnly drops those.
+  // An Enter pressed before the answer came is carried out once it lands.
   useEffect(() => {
     const guard = begin.current;
     if (!canSearch) { guard.cancel(); return; }
     const isLatest = guard();
+    const land = (result: Search) => {
+      if (!isLatest()) return;
+      setSearch(result);
+      if (pendingSubmit.current !== query) return;
+      pendingSubmit.current = null;
+      setWaiting(false);
+      runPlan.current(submitPlan({ type: "text", title: query }, { pending: false, hits: result.hits }));
+    };
     const timer = setTimeout(() => {
       searchVaultTitles(query).then(
-        (r) => { if (isLatest()) setSearch({ q: query, hits: r.ok ? r.hits : [], failure: r.ok ? null : r.reason }); },
-        () => { if (isLatest()) setSearch({ q: query, hits: [], failure: "unavailable" }); },
+        (r) => land({ q: query, hits: r.ok ? r.hits : [], failure: r.ok ? null : r.reason }),
+        () => land({ q: query, hits: [], failure: "unavailable" }),
       );
     }, DEBOUNCE_MS);
     return () => clearTimeout(timer);
@@ -77,6 +92,17 @@ export function VaultAdd({ onSaved }: { onSaved: (result: CreateResult) => void 
     return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("focusin", away); };
   }, [open]);
 
+  const focusInput = useCallback(() => {
+    keepClosed.current = true;
+    input.current?.focus();
+    keepClosed.current = false;
+  }, [input]);
+
+  const cancelPending = () => {
+    pendingSubmit.current = null;
+    setWaiting(false);
+  };
+
   const save = useCallback(async (target: Target) => {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -89,6 +115,8 @@ export function VaultAdd({ onSaved }: { onSaved: (result: CreateResult) => void 
         onSaved(result);
         toast(result.status === "created" ? MESSAGES.created : result.restored ? MESSAGES.restored : MESSAGES.duplicate);
         setDraft(""); setSearch(null); setOpen(false);
+        // A saved row disappears with the panel; keep focus in the bar rather than losing it to the page.
+        focusInput();
       } else {
         toast(MESSAGES[result.status]);
       }
@@ -98,14 +126,21 @@ export function VaultAdd({ onSaved }: { onSaved: (result: CreateResult) => void 
       inFlight.current = false;
       setSaving(null);
     }
-  }, [onSaved, toast]);
+  }, [onSaved, toast, focusInput]);
 
-  /** What Enter and the bar's Save button do: the first result when there is one, else the typed text or link. */
+  useEffect(() => {
+    runPlan.current = (plan) => {
+      if (plan.action === "title") void save({ type: "title", hit: plan.hit });
+      else if (plan.action === "link") void save({ type: "link", url: plan.url });
+      else if (plan.action === "text") void save({ type: "text", title: plan.title });
+    };
+  }, [save]);
+
+  /** What Enter and the bar's Save button do: the first result when there is one, else the typed text or link. Waits for a pending search. */
   const submit = () => {
-    if (parsed.type === "empty") return;
-    const first = current?.hits[0];
-    if (first) void save({ type: "title", hit: first });
-    else void save(parsed.type === "link" ? { type: "link", url: parsed.url } : { type: "text", title: parsed.title });
+    const plan = submitPlan(parsed, { pending: searching, hits: current?.hits ?? [] });
+    if (plan.action === "wait") { pendingSubmit.current = query; setWaiting(true); return; }
+    runPlan.current(plan);
   };
 
   const focusRow = (from: Element | null, step: 1 | -1) => {
@@ -118,15 +153,19 @@ export function VaultAdd({ onSaved }: { onSaved: (result: CreateResult) => void 
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); input.current?.focus(); }
-    else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && parsed.type !== "empty") {
+    if (e.key === "Escape" && (open || pendingSubmit.current !== null)) {
+      e.stopPropagation();
+      cancelPending();
+      setOpen(false);
+      focusInput();
+    } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && parsed.type !== "empty") {
       e.preventDefault();
       if (!open) setOpen(true);
       else focusRow(document.activeElement === input.current ? null : document.activeElement, e.key === "ArrowDown" ? 1 : -1);
     }
   };
 
-  const busy = saving !== null;
+  const busy = saving !== null || waiting;
   const tooLong = draft.trim().length > VAULT_LIMITS.title && parsed.type === "text";
   const showPanel = open && parsed.type !== "empty";
   const hits = current?.hits ?? [];
@@ -153,11 +192,11 @@ export function VaultAdd({ onSaved }: { onSaved: (result: CreateResult) => void 
           spellCheck={false}
           enterKeyHint="done"
           value={draft}
-          onChange={(e) => { setDraft(e.target.value); setOpen(true); }}
-          onFocus={() => setOpen(true)}
+          onChange={(e) => { cancelPending(); setDraft(e.target.value); setOpen(true); }}
+          onFocus={() => { if (!keepClosed.current) setOpen(true); }}
         />
         {draft && (
-          <button type="button" className="vault-clear" aria-label="Clear" onClick={() => { setDraft(""); setSearch(null); setOpen(false); input.current?.focus(); }}>
+          <button type="button" className="vault-clear" aria-label="Clear" onClick={() => { cancelPending(); setDraft(""); setSearch(null); setOpen(false); focusInput(); }}>
             <Icon n="x" />
           </button>
         )}
