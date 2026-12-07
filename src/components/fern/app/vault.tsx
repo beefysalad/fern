@@ -178,18 +178,21 @@ export function VaultView() {
                   {label}
                 </button>
               ))}
-              {windowMins !== null && hiddenUnknown > 0 && (
-                <button type="button" className={"vault-unknown" + (includeUnknown ? " on" : "")} aria-pressed={includeUnknown} onClick={() => setIncludeUnknown(!includeUnknown)}>
-                  <span className="vault-unknown-box" aria-hidden="true"><Icon n="check" /></span>
-                  Include unknown length ({hiddenUnknown})
-                </button>
-              )}
             </div>
           </section>
 
-          <p className="vault-summary" aria-live="polite" ref={summary} tabIndex={-1}>
-            {summaryLine(shown.length, kindOpen, windowMins)}
-          </p>
+          {/* The unknown-length toggle lives on the summary row, so picking a time chip never resizes the filter row. */}
+          <div className="vault-sumrow">
+            <p className="vault-summary" aria-live="polite" ref={summary} tabIndex={-1}>
+              {summaryLine(shown.length, kindOpen, windowMins)}
+            </p>
+            {windowMins !== null && hiddenUnknown > 0 && (
+              <button type="button" className={"vault-unknown" + (includeUnknown ? " on" : "")} aria-pressed={includeUnknown} onClick={() => setIncludeUnknown(!includeUnknown)}>
+                <span className="vault-unknown-box" aria-hidden="true"><Icon n="check" /></span>
+                Include unknown length ({hiddenUnknown})
+              </button>
+            )}
+          </div>
 
           {shown.length > 0 ? (
             <ul className="vault-grid" aria-label="Saved">
