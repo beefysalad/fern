@@ -4,9 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { LISTS as LIST_COLORS } from "@/lib/fern/data";
 import type { EventKind, ListName, RepeatKind, TaskStatus } from "@/lib/fern/types";
 import { Icon } from "./icon";
-import { addDays } from "@/lib/fern/dates";
 import { normalizeSetting, rulesToSetting, type ReminderSetting } from "@/lib/fern/reminders";
-import { useAccountDay } from "./hooks/account";
 import { useReminderRules } from "./hooks/reminders";
 import { RemindField } from "./remind-field";
 import { palItems, useFern } from "./store";
@@ -126,11 +124,6 @@ function EventDialog() {
   const [url, setUrl] = useState("");
   const [repeat, setRepeat] = useState<RepeatKind>("none");
   const [until, setUntil] = useState("");
-  const [remind, setRemind] = useState<ReminderSetting>({ leads: [], atMinutes: null });
-  // Only write reminders back if the person changed them, so an edit made before they load cannot erase them.
-  const [remindDirty, setRemindDirty] = useState(false);
-  const { today } = useAccountDay();
-  const { saveFor, rulesFor, loaded } = useReminderRules();
   const name = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -143,20 +136,10 @@ function EventDialog() {
     setUrl(evDraft.url ?? "");
     setRepeat(evDraft.repeat ?? "none");
     setUntil(evDraft.until ?? "");
-    setRemind(evDraft.id ? rulesToSetting(rulesFor("EVENT", evDraft.id)) : { leads: [], atMinutes: null });
-    setRemindDirty(false);
     /* eslint-enable react-hooks/set-state-in-effect */
     const t = setTimeout(() => name.current?.focus(), 20);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only reset when a new draft opens
   }, [evDraft]);
-
-  // If the reminders arrive after the dialog opened, show them (unless the person already started changing them).
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- show reminders that finished loading after the dialog opened
-    if (loaded && evDraft?.id && !remindDirty) setRemind(rulesToSetting(rulesFor("EVENT", evDraft.id)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when loading finishes
-  }, [loaded]);
 
   useEffect(() => {
     if (!open) return;
@@ -167,18 +150,7 @@ function EventDialog() {
     return () => document.removeEventListener("keydown", h);
   }, [open, closeEvent]);
 
-  const startMin = fromClock(start) ?? evDraft?.start ?? 540;
-  const saveRemind = (id: string) => void saveFor("EVENT", id, normalizeSetting(remind, false), false);
-  const save = () =>
-    saveEvent(
-      { title: title.trim() || "New event", start: startMin, dur: +dur, kind, url, repeat, until: repeat === "none" ? undefined : until || undefined },
-      (evDraft?.isNew === false && remindDirty) || (evDraft?.isNew !== false && remind.leads.length) ? saveRemind : undefined,
-    );
-  // Events imported from another calendar cannot be edited here, but a reminder is only ours.
-  const saveReminderOnly = () => {
-    if (evDraft?.id && remindDirty) saveRemind(evDraft.id);
-    closeEvent();
-  };
+  const save = () => saveEvent({ title: title.trim() || "New event", start: fromClock(start) ?? evDraft?.start ?? 540, dur: +dur, kind, url, repeat, until: repeat === "none" ? undefined : until || undefined });
 
   return (
     <div
@@ -264,9 +236,6 @@ function EventDialog() {
           </div>
         )}
         </fieldset>
-        <div className="nt-props rm-ev">
-          <RemindField idPrefix="evRemind" value={remind} onChange={(v) => { setRemind(v); setRemindDirty(true); }} ymd={today && evDraft ? addDays(today, evDraft.day) : null} minutes={startMin} type="EVENT" disabled={(locked && !evDraft?.id) || !loaded} />
-        </div>
         <div className="dact">
           <button className="btn btn-s btn-sm del" id="evDel" style={{ display: evDraft?.isNew || locked ? "none" : "" }} onClick={deleteEvent}>
             {evDraft?.repeat && evDraft.repeat !== "none" ? "Delete series" : "Delete"}
@@ -277,11 +246,6 @@ function EventDialog() {
           <button className="btn btn-a btn-sm" id="evSave" style={{ display: locked ? "none" : "" }} onClick={save}>
             Save
           </button>
-          {locked && (
-            <button className="btn btn-a btn-sm" type="button" onClick={saveReminderOnly}>
-              Save reminder
-            </button>
-          )}
         </div>
       </div>
     </div>
