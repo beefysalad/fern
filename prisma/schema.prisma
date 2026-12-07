@@ -22,6 +22,16 @@ enum Category {
   OTHER
 }
 
+enum CalendarProvider {
+  GOOGLE
+  OUTLOOK
+}
+
+enum ConnectionStatus {
+  ACTIVE
+  NEEDS_RECONNECT
+}
+
 enum Recurrence {
   NONE
   DAILY
@@ -58,15 +68,16 @@ model User {
   sessions      Session[]
   accounts      Account[]
 
-  lists         List[]
-  tasks         Task[]
-  events        Event[]
-  habits        Habit[]
-  habitLogs     HabitLog[]
-  transactions  Transaction[]
-  bills         Bill[]
-  subscriptions Subscription[]
-  preference    Preference?
+  lists               List[]
+  tasks               Task[]
+  events              Event[]
+  calendarConnections CalendarConnection[]
+  habits              Habit[]
+  habitLogs           HabitLog[]
+  transactions        Transaction[]
+  bills               Bill[]
+  subscriptions       Subscription[]
+  preference          Preference?
 
   @@unique([email])
   @@map("user")
@@ -157,23 +168,48 @@ model Task {
 }
 
 model Event {
-  id          String     @id @default(uuid())
-  userId      String
-  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  title       String
-  startsAt    DateTime   @db.Timestamptz(3)
-  endsAt      DateTime   @db.Timestamptz(3)
-  kind        EventKind
-  url         String?
-  repeat      Recurrence @default(NONE)
-  repeatUntil DateTime?  @db.Date
-  taskId      String?
-  task        Task?      @relation(fields: [taskId], references: [id], onDelete: SetNull)
-  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime   @updatedAt @db.Timestamptz(3)
+  id                String              @id @default(uuid())
+  userId            String
+  user              User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title             String
+  startsAt          DateTime            @db.Timestamptz(3)
+  endsAt            DateTime            @db.Timestamptz(3)
+  kind              EventKind
+  url               String?
+  repeat            Recurrence          @default(NONE)
+  repeatUntil       DateTime?           @db.Date
+  taskId            String?
+  task              Task?               @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  /// Set when the event is synced with an outside calendar.
+  connectionId      String?
+  connection        CalendarConnection? @relation(fields: [connectionId], references: [id], onDelete: SetNull)
+  externalId        String?
+  externalEtag      String?
+  externalUpdatedAt DateTime?           @db.Timestamptz(3)
+  /// True for imported events Fern cannot represent (for example an unusual repeat); they are edited at the source.
+  readOnly          Boolean             @default(false)
+  createdAt         DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime            @updatedAt @db.Timestamptz(3)
 
+  @@unique([connectionId, externalId])
   @@index([userId, startsAt])
   @@index([taskId])
+}
+
+model CalendarConnection {
+  id           String           @id @default(uuid())
+  userId       String
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider     CalendarProvider
+  calendarId   String           @default("primary")
+  syncToken    String?
+  lastSyncedAt DateTime?        @db.Timestamptz(3)
+  lastError    String?
+  status       ConnectionStatus @default(ACTIVE)
+  connectedAt  DateTime         @default(now()) @db.Timestamptz(3)
+  events       Event[]
+
+  @@unique([userId, provider])
 }
 
 model Habit {

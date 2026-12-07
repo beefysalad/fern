@@ -127,4 +127,44 @@ describe("application database constraints", () => {
     const preference = await testDb.preference.create({ data: { userId } });
     expect(preference).toMatchObject({ timeZone: "UTC", theme: "SYSTEM", monthlyBudgetCents: 0, widgetOrder: ["focus", "schedule", "inbox", "reminders", "habits", "money"] });
   });
+
+  describe("calendar connections", () => {
+    const base = { title: "Event", kind: "MEETING" as const, startsAt: start, endsAt: end };
+
+    it("allows one connection per user and provider", async () => {
+      const { id: userId } = await makeUser();
+      await testDb.calendarConnection.create({ data: { userId, provider: "GOOGLE" } });
+      await expect(testDb.calendarConnection.create({ data: { userId, provider: "GOOGLE" } })).rejects.toThrow(/unique/i);
+      await expect(testDb.calendarConnection.create({ data: { userId, provider: "OUTLOOK" } })).resolves.toBeTruthy();
+    });
+
+    it("rejects two events with the same connection and external id", async () => {
+      const { id: userId } = await makeUser();
+      const c = await testDb.calendarConnection.create({ data: { userId, provider: "GOOGLE" } });
+      await testDb.event.create({ data: { userId, ...base, connectionId: c.id, externalId: "g1" } });
+      await expect(testDb.event.create({ data: { userId, ...base, connectionId: c.id, externalId: "g1" } })).rejects.toThrow(/unique/i);
+    });
+
+    it("keeps events, unlinked, when the connection is deleted", async () => {
+      const { id: userId } = await makeUser();
+      const c = await testDb.calendarConnection.create({ data: { userId, provider: "GOOGLE" } });
+      const e = await testDb.event.create({ data: { userId, ...base, connectionId: c.id, externalId: "g1" } });
+      await testDb.calendarConnection.delete({ where: { id: c.id } });
+      expect(await testDb.event.findUniqueOrThrow({ where: { id: e.id } })).toMatchObject({ connectionId: null });
+    });
+
+    it("removes connections when the user is deleted", async () => {
+      const { id: userId } = await makeUser();
+      await testDb.calendarConnection.create({ data: { userId, provider: "GOOGLE" } });
+      await testDb.user.delete({ where: { id: userId } });
+      expect(await testDb.calendarConnection.count()).toBe(0);
+    });
+
+    it("defaults to the primary calendar, an active status and writable events", async () => {
+      const { id: userId } = await makeUser();
+      const c = await testDb.calendarConnection.create({ data: { userId, provider: "GOOGLE" } });
+      expect(c).toMatchObject({ calendarId: "primary", status: "ACTIVE", syncToken: null, lastSyncedAt: null, lastError: null });
+      expect(await testDb.event.create({ data: { userId, ...base } })).toMatchObject({ readOnly: false, connectionId: null, externalId: null });
+    });
+  });
 });
