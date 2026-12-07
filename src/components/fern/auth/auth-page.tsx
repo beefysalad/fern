@@ -2,6 +2,7 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { authClient } from "@/lib/auth-client";
 import { LogoLink } from "../landing/site-nav";
@@ -386,6 +387,8 @@ export function AuthPage() {
             {busy === "form" ? <span className="spin" /> : up ? "Create account" : "Sign in"}
           </button>
         </motion.form>
+
+        {up && <p className="auth-legal">By creating an account you agree to the <Link href="/terms" target="_blank">Terms of Service</Link> and <Link href="/privacy" target="_blank">Privacy Policy</Link>.</p>}
 
         <motion.div className="auth-switch" {...item(3)}>
           {up ? "Already have an account?" : "New to Fern?"}
