@@ -108,8 +108,13 @@ export function TurnstileWidget({ siteKey, onToken, resetKey = 0 }: Props) {
   }, [resetKey]);
 
   return (
-    <div style={{ height: 65, width: "100%", overflow: "hidden", borderRadius: 10, border: "1px solid var(--line, rgba(128,128,128,.25))", margin: "18px 0 16px" }}>
-      <div ref={containerRef} style={{ marginTop: -1, marginLeft: -1, width: "calc(100% + 2px)" }} />
+    <div style={{ position: "relative", height: 65, width: "100%", overflow: "hidden", borderRadius: 10, border: "1px solid var(--line, rgba(128,128,128,.25))", margin: "18px 0 16px" }}>
+      {/* Shown until Cloudflare's own box paints over it, so the gap never looks like a broken form. */}
+      <div role="status" style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, fontSize: 13, color: "var(--text-2)", background: "var(--bg-soft)" }}>
+        <span className="spin" aria-hidden="true" />
+        Checking that you&apos;re human…
+      </div>
+      <div ref={containerRef} style={{ position: "relative", marginTop: -1, marginLeft: -1, width: "calc(100% + 2px)" }} />
     </div>
   );
 }
