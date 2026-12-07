@@ -5,6 +5,7 @@ import { filterVault, lengthLabel, posterUrl, summaryLine, type VaultItemView, t
 import { Icon, type IconName } from "../icon";
 import { useFern } from "../store";
 import { useVault } from "../hooks/vault";
+import { VaultAdd } from "./vault-add";
 
 const KIND: Record<VaultKind, { label: string; plural: string; verb: "Watched" | "Read"; icon: IconName; css: string }> = {
   MOVIE: { label: "Movie", plural: "Movies", verb: "Watched", icon: "film", css: "movie" },
@@ -54,7 +55,7 @@ function openHref(item: VaultItemView): string | null {
 }
 
 export function VaultView() {
-  const { items, loading, error, retry, setDone } = useVault();
+  const { items, loading, error, retry, setDone, add } = useVault();
   const { toast } = useFern();
   const now = useHourClock();
   const [kind, setKind] = useState<"all" | VaultKind>("all");
@@ -85,7 +86,7 @@ export function VaultView() {
         <p className="date">Movies, series, videos and articles to get to when there&apos;s time.</p>
       </header>
 
-      {/* The add bar (Task 9, <VaultAdd />) mounts here and hands saved items to useVault().add. */}
+      <VaultAdd onSaved={(result) => { if (result.status !== "full") add(result.item); }} />
 
       {loading ? (
         <VaultSkeleton />

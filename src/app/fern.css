@@ -1334,6 +1334,53 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
 .vault-k-article{--vk-a:light-dark(#e3f3ef,#1a2c28);--vk-b:light-dark(#c6e7de,#21403a);--vk-ink:light-dark(#0b5e52,#6fd0bc)}
 .vault .date{margin-bottom:20px}
 
+/* add bar and search dropdown */
+.vault-add{position:relative;margin-bottom:22px}
+.vault-bar{display:flex;align-items:center;gap:6px;padding:6px 6px 6px 14px;border:1px solid var(--line);border-radius:14px;background:var(--bg);box-shadow:var(--shadow);
+  transition:border-color .2s,box-shadow .2s}
+.vault-bar:focus-within{border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.vault-bar-i{flex:none;display:grid;place-items:center;color:var(--text-2)}
+.vault-bar-i svg.i{width:18px;height:18px}
+.vault-in{flex:1;min-width:0;height:44px;border:0;outline:0;background:transparent;color:var(--text);font:inherit;font-size:16px;padding:0 4px}
+.vault-in::placeholder{color:var(--text-3)}
+.vault-clear{flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:10px;color:var(--text-2);transition:background .18s,color .18s}
+.vault-clear:hover{background:var(--bg-soft);color:var(--text)}
+.vault-clear svg.i{width:16px;height:16px}
+.vault-save{flex:none;height:44px;padding:0 20px;border-radius:10px;background:var(--text);color:var(--bg);font-size:14.5px;font-weight:500;transition:opacity .18s,transform .18s}
+.vault-save:disabled{opacity:.4;cursor:default}
+.vault-save:not(:disabled):active{transform:scale(.97)}
+.vault-sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.vault-panel{position:absolute;left:0;right:0;top:calc(100% + 8px);z-index:20;max-height:min(70vh,460px);overflow-y:auto;overscroll-behavior:contain;
+  background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-lg);animation:vault-pop .16s ease-out}
+@keyframes vault-pop{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.vault-hits{list-style:none;margin:0;padding:0}
+.vault-res{display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:14px;width:100%;min-height:64px;padding:10px 14px;text-align:left;
+  border-top:1px solid var(--bg-hover);transition:background .16s}
+.vault-panel>.vault-res:first-child,.vault-hits li:first-child .vault-res{border-top:0}
+.vault-res:hover:not(:disabled),.vault-res:focus-visible{background:var(--bg-soft)}
+.vault-res:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.vault-res:disabled{opacity:.55;cursor:default}
+.vault-res-t{min-width:0;display:flex;flex-direction:column;gap:2px}
+.vault-res-name{min-width:0;font-size:15px;font-weight:600;letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vault-res-meta{font-size:13px;color:var(--text-2)}
+.vault-link{padding:14px}
+.vault-link .vault-res-meta{white-space:normal}
+.vault-res-i{width:44px;height:44px;border-radius:10px;display:grid;place-items:center;background:var(--vk-a);color:var(--vk-ink)}
+.vault-res-i svg.i{width:20px;height:20px}
+.vault-thumb{width:44px;height:64px;border-radius:8px;display:grid;place-items:center;overflow:hidden;color:var(--vk-ink);
+  background:linear-gradient(160deg,var(--vk-a),var(--vk-b));box-shadow:inset 0 0 0 1px rgba(15,15,15,.06)}
+.vault-thumb svg.i{width:20px;height:20px}
+.vault-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.vault-pill{height:32px;padding:0 14px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:13px;font-weight:600;display:inline-flex;align-items:center}
+.vault-manual{grid-template-columns:44px minmax(0,1fr);min-height:56px}
+.vault-manual .vault-res-i{background:var(--bg-soft);color:var(--text-2)}
+.vault-manual .vault-res-name{font-size:14.5px;font-weight:500}
+.vault-note{margin:0;padding:16px;font-size:14px;color:var(--text-2)}
+.vault-credit{margin:0;padding:10px 16px;border-top:1px solid var(--bg-hover);font-size:12px;color:var(--text-2)}
+.vault-dots::after{content:"";animation:vault-dots 1.2s steps(4,end) infinite}
+@keyframes vault-dots{0%{content:""}25%{content:"."}50%{content:".."}75%,100%{content:"..."}}
+@media (prefers-reduced-motion:reduce){.vault-panel{animation:none}.vault-bar,.vault-save,.vault-clear,.vault-res{transition:none}.vault-dots::after{animation:none;content:"..."}}
+
 /* filters: on a phone both rows scroll sideways instead of wrapping */
 .vault-filters{display:flex;flex-direction:column;gap:12px}
 .vault-segs,.vault-times{display:flex;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}

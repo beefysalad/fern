@@ -104,3 +104,17 @@ export function summaryLine(shown: number, open: number, windowMins: number | nu
     : `${windowMins} ${windowMins === 1 ? "minute" : "minutes"}`;
   return `${shown} of ${open} fit in ${window}`;
 }
+
+/**
+ * Guards against out-of-order responses. Each `begin()` starts a request and returns a check
+ * that stays true only while no newer request has begun; `cancel()` invalidates all in flight.
+ */
+export function latestOnly(): { (): () => boolean; cancel: () => void } {
+  let current = 0;
+  const begin = () => {
+    const mine = ++current;
+    return () => mine === current;
+  };
+  begin.cancel = () => { current += 1; };
+  return begin;
+}

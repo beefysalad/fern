@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   VAULT_LIMITS, filterVault, lengthLabel, parseInput, posterUrl, readMinutes,
-  summaryLine, urlKey, youtubeId, type VaultItemView,
+  summaryLine, urlKey, latestOnly, youtubeId, type VaultItemView,
 } from "./vault";
 
 const item = (id: string, patch: Partial<VaultItemView> = {}): VaultItemView => ({
@@ -118,5 +118,27 @@ describe("vault filtering", () => {
     expect(summaryLine(0, 8, 20)).toBe("0 of 8 fit in 20 minutes");
     expect(summaryLine(1, 8, null)).toBe("1 item in your Vault");
     expect(summaryLine(8, 8, null)).toBe("8 items in your Vault");
+  });
+});
+
+describe("latestOnly", () => {
+  it("ignores an older response when a newer request started", () => {
+    const begin = latestOnly();
+    const first = begin();
+    const second = begin();
+    expect(first()).toBe(false);
+    expect(second()).toBe(true);
+  });
+
+  it("treats a lone request as current", () => {
+    const begin = latestOnly();
+    expect(begin()()).toBe(true);
+  });
+
+  it("can invalidate every request in flight", () => {
+    const begin = latestOnly();
+    const only = begin();
+    begin.cancel();
+    expect(only()).toBe(false);
   });
 });
