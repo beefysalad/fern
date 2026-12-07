@@ -163,7 +163,7 @@ describe("application database constraints", () => {
     it("defaults to the primary calendar, an active status and writable events", async () => {
       const { id: userId } = await makeUser();
       const c = await testDb.calendarConnection.create({ data: { userId, provider: "GOOGLE" } });
-      expect(c).toMatchObject({ calendarId: "primary", status: "ACTIVE", syncToken: null, lastSyncedAt: null, lastError: null });
+      expect(c).toMatchObject({ calendarId: "primary", status: "ACTIVE", syncToken: null, lastSyncedAt: null, lastError: null, failureCount: 0 });
       expect(await testDb.event.create({ data: { userId, ...base } })).toMatchObject({ readOnly: false, connectionId: null, externalId: null });
     });
   });

@@ -205,6 +205,8 @@ model CalendarConnection {
   syncToken    String?
   lastSyncedAt DateTime?        @db.Timestamptz(3)
   lastError    String?
+  /// Consecutive failures to get a usable Google token; three in a row ask for a reconnect.
+  failureCount Int              @default(0)
   status       ConnectionStatus @default(ACTIVE)
   connectedAt  DateTime         @default(now()) @db.Timestamptz(3)
   events       Event[]

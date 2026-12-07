@@ -5,7 +5,7 @@ vi.mock("@/lib/db", () => ({ db: testDb }));
 const getAccessToken = vi.fn();
 vi.mock("@/lib/auth", () => ({ auth: { api: { getAccessToken: (...a: unknown[]) => getAccessToken(...a) } } }));
 
-import { SyncAuthError, SyncRetryError, SyncTokenExpiredError } from "@/lib/fern/calendar-sync/types";
+import { SyncAuthError, SyncEventError, SyncRetryError, SyncTokenError, SyncTokenExpiredError } from "@/lib/fern/calendar-sync/types";
 import { CALENDAR_SCOPE, getGoogleAccessToken, googleAdapter } from "./google-calendar";
 
 const TOKEN = "ya29.SECRET-ACCESS-TOKEN";
@@ -36,17 +36,29 @@ const timed = (id: string, extra: object = {}) => ({
 });
 
 describe("googleAdapter.list", () => {
-  it("asks for the window on a first import, with the bearer token and no sync token", async () => {
+  it("imports everything on the first pass, with the bearer token and no sync token or time limits", async () => {
     const { adapter, calls } = setup(json({ items: [], nextSyncToken: "S1" }));
     expect(await adapter.list({ syncToken: null, window: WINDOW })).toEqual({ upserts: [], deletedIds: [], nextSyncToken: "S1" });
     const { url, init } = calls[0];
     expect(url.pathname).toBe("/calendar/v3/calendars/primary/events");
-    expect(url.searchParams.get("timeMin")).toBe(WINDOW.from.toISOString());
-    expect(url.searchParams.get("timeMax")).toBe(WINDOW.to.toISOString());
+    // Google may leave out the sync position when the request is time-limited, so the window is applied here instead.
+    expect(url.searchParams.has("timeMin")).toBe(false);
+    expect(url.searchParams.has("timeMax")).toBe(false);
     expect(url.searchParams.get("singleEvents")).toBe("false");
     expect(url.searchParams.get("showDeleted")).toBe("true");
     expect(url.searchParams.has("syncToken")).toBe(false);
     expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${TOKEN}`);
+  });
+
+  it("keeps only events inside the window on a first import, but every change on an incremental one", async () => {
+    const old = timed("old", { start: { dateTime: "2025-01-07T09:00:00+08:00" }, end: { dateTime: "2025-01-07T10:00:00+08:00" } });
+    const series = timed("series", { start: { dateTime: "2024-01-01T09:00:00+08:00" }, end: { dateTime: "2024-01-01T10:00:00+08:00" }, recurrence: ["RRULE:FREQ=WEEKLY"] });
+    const future = timed("future", { start: { dateTime: "2031-01-07T09:00:00+08:00" }, end: { dateTime: "2031-01-07T10:00:00+08:00" } });
+    const items = [timed("inside"), old, series, future];
+    const first = setup(json({ items, nextSyncToken: "S" }));
+    expect((await first.adapter.list({ syncToken: null, window: WINDOW })).upserts.map((e) => e.externalId)).toEqual(["inside", "series"]);
+    const later = setup(json({ items, nextSyncToken: "S" }));
+    expect((await later.adapter.list({ syncToken: "S0", window: WINDOW })).upserts).toHaveLength(4);
   });
 
   it("sends only the sync token on an incremental pull", async () => {
@@ -132,9 +144,36 @@ describe("googleAdapter writes", () => {
     }
   });
 
-  it("reports a failed update of a missing event as temporary", async () => {
-    const { adapter } = setup(err(404));
-    await expect(adapter.update("x", push)).rejects.toBeInstanceOf(SyncRetryError);
+  it("blames the event, not the connection, when Google refuses one write", async () => {
+    for (const response of [err(403, "forbiddenForNonOrganizer"), err(404), err(400)]) {
+      const { adapter } = setup(response);
+      await expect(adapter.update("x", push)).rejects.toBeInstanceOf(SyncEventError);
+    }
+    const { adapter } = setup(err(400));
+    await expect(adapter.create(push, "abc")).rejects.toBeInstanceOf(SyncEventError);
+  });
+
+  it("still asks for a reconnect or a retry when a write fails for those reasons", async () => {
+    await expect(setup(err(401)).adapter.update("x", push)).rejects.toBeInstanceOf(SyncAuthError);
+    await expect(setup(err(403, "insufficientPermissions")).adapter.update("x", push)).rejects.toBeInstanceOf(SyncAuthError);
+    await expect(setup(err(429)).adapter.update("x", push)).rejects.toBeInstanceOf(SyncRetryError);
+    await expect(setup(err(503)).adapter.create(push)).rejects.toBeInstanceOf(SyncRetryError);
+  });
+
+  it("creates with the id Fern chose, and updates instead when Google says it already exists", async () => {
+    const { adapter, calls } = setup(err(409), json({ id: "abc123", etag: '"e3"', updated: "2026-12-07T00:00:00.000Z" }));
+    expect(await adapter.create(push, "abc123")).toEqual({ externalId: "abc123", etag: '"e3"', updatedAt: "2026-12-07T00:00:00.000Z" });
+    expect(JSON.parse(String(calls[0].init.body)).id).toBe("abc123");
+    expect(calls[1].init.method).toBe("PATCH");
+    expect(calls[1].url.pathname).toBe("/calendar/v3/calendars/primary/events/abc123");
+  });
+
+  it("patches an event that came from Google with only its title and time", async () => {
+    const { adapter, calls } = setup(json({ id: "g1", etag: '"e4"', updated: "2026-12-07T00:00:00.000Z" }));
+    await adapter.update("g1", { ...push, url: "https://zoom.us/j/1" }, { fernOriginated: false });
+    const body = JSON.parse(String(calls[0].init.body));
+    expect(Object.keys(body).sort()).toEqual(["end", "start", "summary"]);
+    expect(body.start).not.toHaveProperty("timeZone");
   });
 });
 
@@ -172,6 +211,7 @@ describe("getGoogleAccessToken", () => {
     const { userId } = await link(CALENDAR_SCOPE);
     getAccessToken.mockRejectedValue(new Error(`refresh failed for ${TOKEN}`));
     const e = await getGoogleAccessToken(userId).catch((x: Error) => x);
+    expect(e).toBeInstanceOf(SyncTokenError);
     expect(e).toBeInstanceOf(SyncRetryError);
     expect((e as Error).message).not.toContain(TOKEN);
   });

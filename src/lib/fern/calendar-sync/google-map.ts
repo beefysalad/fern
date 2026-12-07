@@ -131,11 +131,23 @@ function rrule(e: PushEvent, tz: string): string[] {
   return [`RRULE:${base};UNTIL=${stamp}`];
 }
 
+/** What Fern writes to Google. */
+export type GoogleWrite = {
+  summary: string;
+  start: { dateTime: string; timeZone?: string };
+  end: { dateTime: string; timeZone?: string };
+  recurrence?: string[];
+  location?: string;
+};
+
 /**
  * The body to send to Google. Times are written as local wall-clock time plus the zone name,
  * so a repeating event keeps its time across daylight-saving changes.
+ * For an event that came from Google (`patchOfImported`), only the title and the start and end instants are sent:
+ * its location, repeat rule and time zone belong to Google and are left exactly as they are.
  */
-export function toGoogleEvent(e: PushEvent, timeZone: string) {
+export function toGoogleEvent(e: PushEvent, timeZone: string, opts: { patchOfImported?: boolean } = {}): GoogleWrite {
+  if (opts.patchOfImported) return { summary: e.title, start: { dateTime: e.startsAt }, end: { dateTime: e.endsAt } };
   return {
     summary: e.title,
     start: { dateTime: wall(e.startsAt, timeZone), timeZone },

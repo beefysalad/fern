@@ -26,8 +26,10 @@ export type PushResult = { externalId: string; etag: string; updatedAt: string }
 export interface CalendarAdapter {
   /** Changes since `syncToken`, or everything inside `window` when it is null. */
   list(opts: { syncToken: string | null; window: { from: Date; to: Date } }): Promise<ListResult>;
-  create(event: PushEvent): Promise<PushResult>;
-  update(externalId: string, event: PushEvent): Promise<Omit<PushResult, "externalId">>;
+  /** `externalId` is the id Fern wants the new event to have, so a retry or a concurrent push cannot create it twice. */
+  create(event: PushEvent, externalId?: string): Promise<PushResult>;
+  /** `fernOriginated` is false for events imported from the provider: only title and time are written, nothing else of theirs is touched. */
+  update(externalId: string, event: PushEvent, opts?: { fernOriginated?: boolean }): Promise<Omit<PushResult, "externalId">>;
   remove(externalId: string): Promise<void>;
 }
 
@@ -37,3 +39,10 @@ export class SyncAuthError extends Error {}
 export class SyncRetryError extends Error {}
 /** The saved sync position is too old for the provider: start over with a full import. */
 export class SyncTokenExpiredError extends Error {}
+/** The provider will not accept this one event (for example a meeting someone else organizes). Other events are unaffected. */
+export class SyncEventError extends Error {}
+/** The sign-in token could not be refreshed. Temporary at first; repeated failures mean it was revoked or expired. */
+export class SyncTokenError extends SyncRetryError {}
+
+/** The id Fern gives an event it creates at a provider: its own id as lowercase hex (valid for Google, unique per event). */
+export const fernExternalId = (eventId: string): string => eventId.replace(/-/g, "").toLowerCase();

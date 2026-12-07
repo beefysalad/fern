@@ -125,6 +125,11 @@ export function CalendarSettings() {
             <Icon n="repeat" />
             Sync now
           </button>
+          {status?.lastError && (
+            <button className="btn btn-s btn-sm" disabled={busy} onClick={connect}>
+              Reconnect
+            </button>
+          )}
           <button className="btn btn-s btn-sm" disabled={busy} onClick={disconnect}>
             Disconnect
           </button>

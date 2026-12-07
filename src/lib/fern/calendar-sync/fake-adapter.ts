@@ -1,4 +1,4 @@
-import { SyncTokenExpiredError, type CalendarAdapter, type ExternalEvent, type ListResult, type PushEvent, type PushResult } from "./types";
+import { SyncEventError, SyncTokenExpiredError, type CalendarAdapter, type ExternalEvent, type ListResult, type PushEvent, type PushResult } from "./types";
 
 /**
  * An in-memory calendar for tests. It behaves like a provider: every change bumps a version,
@@ -13,6 +13,13 @@ export class FakeCalendar implements CalendarAdapter {
   calls = { list: 0, create: 0, update: 0, remove: 0 };
   /** The next call of any kind throws this, once. */
   failNext: Error | null = null;
+  /** Milliseconds a `create` takes to answer after the provider has stored the event (a slow network). */
+  createDelayMs = 0;
+  /** `update` throws `SyncEventError` for these ids, every time. */
+  rejectUpdates = new Set<string>();
+  /** `create` throws `SyncEventError` while true. */
+  rejectCreates = false;
+  lastUpdate: { externalId: string; opts?: { fernOriginated?: boolean } } | null = null;
   /** When set, `list` with a sync token throws `SyncTokenExpiredError`, once. */
   expireToken = false;
 
@@ -78,16 +85,20 @@ export class FakeCalendar implements CalendarAdapter {
       nextSyncToken: `v${this.version}`,
     };
   }
-  async create(event: PushEvent): Promise<PushResult> {
+  async create(event: PushEvent, wanted?: string): Promise<PushResult> {
     this.calls.create += 1;
     this.check();
-    const externalId = `fake-${(this.serial += 1)}`;
-    const e = this.put({ ...event, externalId });
+    if (this.rejectCreates) throw new SyncEventError("rejected");
+    const externalId = wanted ?? `fake-${(this.serial += 1)}`;
+    const e = this.put({ ...event, externalId }); // a repeated create with the same id just rewrites it, as Google's 409 fallback does
+    if (this.createDelayMs) await new Promise((r) => setTimeout(r, this.createDelayMs));
     return { externalId, etag: e.etag, updatedAt: e.updatedAt };
   }
-  async update(externalId: string, event: PushEvent) {
+  async update(externalId: string, event: PushEvent, opts?: { fernOriginated?: boolean }) {
     this.calls.update += 1;
     this.check();
+    this.lastUpdate = { externalId, opts };
+    if (this.rejectUpdates.has(externalId)) throw new SyncEventError("rejected");
     if (!this.items.has(externalId)) throw new Error("not found");
     const e = this.put({ ...event, externalId });
     return { etag: e.etag, updatedAt: e.updatedAt };

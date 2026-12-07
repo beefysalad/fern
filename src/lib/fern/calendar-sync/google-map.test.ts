@@ -118,6 +118,11 @@ describe("toGoogleEvent", () => {
     expect(toGoogleEvent({ ...push, repeat, repeatUntil: until }, "Asia/Manila").recurrence).toEqual(recurrence);
   });
 
+  it("writes only title and instants when patching an event that came from Google", () => {
+    const body = toGoogleEvent({ ...push, url: "https://meet.google.com/abc", repeat: "WEEKLY" }, "Asia/Manila", { patchOfImported: true });
+    expect(body).toEqual({ summary: "Standup", start: { dateTime: "2026-12-07T01:00:00.000Z" }, end: { dateTime: "2026-12-07T01:30:00.000Z" } });
+  });
+
   it("round-trips through fromGoogleEvent", () => {
     const e = { ...push, url: "https://zoom.us/j/1", repeat: "WEEKDAYS" as const, repeatUntil: "2027-01-31" };
     const body = toGoogleEvent(e, "Asia/Manila");
