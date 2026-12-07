@@ -41,6 +41,8 @@ export default function PageEditor({ initial, editable, onDoc }: { initial: Page
         getItems={async (query) => {
           const q = query.toLowerCase();
           return getDefaultReactSlashMenuItems(editor)
+            // Pages keep headings to three levels.
+            .filter((item) => !/Heading [456]$/.test(item.title))
             .filter((item) => !q || item.title.toLowerCase().includes(q) || item.aliases?.some((a) => a.toLowerCase().includes(q)));
         }}
       />

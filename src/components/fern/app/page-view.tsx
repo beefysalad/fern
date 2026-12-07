@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { addPage, writePage } from "@/app/actions/pages";
+import { addPage, fetchPage, writePage } from "@/app/actions/pages";
 import { qk } from "@/components/query-keys";
 import { PageSaver, type SaveStatus } from "@/lib/fern/page-saver";
 import { clearDraft, findDrafts, hashContent, pruneDrafts, writeDraft, type PageDraft } from "@/lib/fern/page-drafts";
@@ -57,6 +57,7 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
   const titleRef = useRef(base.title);
   const docRef = useRef(base.doc);
   const revisionRef = useRef(base.revision);
+  const revealed = useRef(false);
   const saverRef = useRef<PageSaver | null>(null);
   const tabId = useMemo(() => crypto.randomUUID(), []);
   const titleInput = useRef<HTMLTextAreaElement>(null);
@@ -70,7 +71,7 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
 
   useEffect(() => {
     const saver = new PageSaver({
-      revision: base.revision,
+      revision: revisionRef.current,
       save: (call) => writePage(page.id, call) as never,
       onStatus: setStatus,
       onConflict: (latest) => setConflict(latest),
@@ -81,6 +82,13 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
       },
     });
     saverRef.current = saver;
+    // Next keeps a page you left mounted but hidden. When it comes back, pick up changes made elsewhere in the meantime.
+    if (revealed.current) {
+      void fetchPage(page.id).then((p) => {
+        if (p.revision > revisionRef.current && !saver.hasUnsaved) onReload({ title: p.title, doc: p.doc, revision: p.revision });
+      }).catch(() => undefined);
+    }
+    revealed.current = true;
     const flush = () => void saver.flush();
     const hide = () => document.visibilityState === "hidden" && flush();
     const warn = (e: BeforeUnloadEvent) => { if (saver.hasUnsaved) e.preventDefault(); };
@@ -94,7 +102,7 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
       void saver.flush().finally(() => saver.dispose());
       saverRef.current = null;
     };
-  }, [page.id, base.revision, userId, tabId, client]);
+  }, [page.id, userId, tabId, client, onReload]);
 
   // Unsaved text left behind by a closed tab or a lost connection.
   useEffect(() => {
