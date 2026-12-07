@@ -79,6 +79,7 @@ model User {
   subscriptions       Subscription[]
   reminders           Reminder[]
   feedback            Feedback?
+  pages               Page[]
   preference          Preference?
 
   @@unique([email])
@@ -334,7 +335,7 @@ model Preference {
   user               User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   timeZone           String          @default("UTC")
   theme              ThemePreference @default(SYSTEM)
-  widgetOrder        String[]        @default(["focus", "schedule", "inbox", "reminders", "habits", "money"])
+  widgetOrder        String[]        @default(["focus", "schedule", "pages", "reminders", "habits", "money"])
   monthlyBudgetCents Int             @default(0)
   onboardedAt        DateTime?       @db.Timestamptz(3)
   accent             String          @default("violet")
@@ -415,4 +416,33 @@ model Feedback {
   @@unique([userId])
   @@index([createdAt])
   @@index([ipHash, createdAt])
+}
+
+/// A document. Any page can have child pages. `doc` is the block editor's native JSON.
+/// Trashing a branch sets deletedAt and trashRootId on every page in it, so reads only ever filter on deletedAt.
+model Page {
+  id          String    @id @default(uuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parentId    String?
+  parent      Page?     @relation("PageTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children    Page[]    @relation("PageTree")
+  title       String    @default("")
+  doc         Json      @default("[]")
+  /// Plain text copy of `doc`, derived on the server, for search and the Today preview.
+  plainText   String    @default("")
+  position    Int       @default(0)
+  pinnedToday Boolean   @default(false)
+  /// Bumped on every content save. A save only applies if the caller saw the current revision.
+  revision    Int       @default(1)
+  /// Id of the last content save, so a retry of a save that already committed is recognised.
+  lastSaveId  String?
+  deletedAt   DateTime? @db.Timestamptz(3)
+  trashRootId String?
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([userId, parentId, position])
+  @@index([userId, deletedAt])
+  @@index([userId, pinnedToday])
 }

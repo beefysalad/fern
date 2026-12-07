@@ -125,7 +125,7 @@ describe("application database constraints", () => {
       await testDb.task.create({ data: { userId, title: "Task", dueDate: day, dueTime } });
     }
     const preference = await testDb.preference.create({ data: { userId } });
-    expect(preference).toMatchObject({ timeZone: "UTC", theme: "SYSTEM", monthlyBudgetCents: 0, widgetOrder: ["focus", "schedule", "inbox", "reminders", "habits", "money"] });
+    expect(preference).toMatchObject({ timeZone: "UTC", theme: "SYSTEM", monthlyBudgetCents: 0, widgetOrder: ["focus", "schedule", "pages", "reminders", "habits", "money"] });
   });
 
   describe("calendar connections", () => {
@@ -166,5 +166,12 @@ describe("application database constraints", () => {
       expect(c).toMatchObject({ calendarId: "primary", status: "ACTIVE", syncToken: null, lastSyncedAt: null, lastError: null, failureCount: 0 });
       expect(await testDb.event.create({ data: { userId, ...base } })).toMatchObject({ readOnly: false, connectionId: null, externalId: null });
     });
+  });
+
+  it("rejects bad page rows: long title, negative position, revision 0, half-set trash fields", async () => {
+    const { id: userId } = await makeUser();
+    const bad = [{ title: "x".repeat(201) }, { position: -1 }, { revision: 0 }, { deletedAt: day }, { trashRootId: "x" }];
+    for (const data of bad) await expect(testDb.page.create({ data: { userId, ...data } })).rejects.toThrow(/constraint/i);
+    await expect(testDb.page.create({ data: { userId, title: "ok", deletedAt: day, trashRootId: "self" } })).resolves.toBeTruthy();
   });
 });

@@ -52,7 +52,7 @@ describe("getPreferences / savePreferences", () => {
     expect(await getPreferences(id)).toEqual({
       timeZone: "UTC",
       theme: "SYSTEM",
-      widgetOrder: ["focus", "schedule", "inbox", "reminders", "habits", "money"],
+      widgetOrder: ["focus", "schedule", "pages", "reminders", "habits", "money"],
       monthlyBudgetCents: 0,
       accent: "violet",
       avatar: "leaf",
@@ -63,22 +63,22 @@ describe("getPreferences / savePreferences", () => {
   it("saves only the fields given and round trips them", async () => {
     const id = await userWithPreference();
     await savePreferences(id, { theme: "DARK" });
-    await savePreferences(id, { widgetOrder: ["money", "habits", "reminders", "inbox", "schedule", "focus"], monthlyBudgetCents: 250_000 });
+    await savePreferences(id, { widgetOrder: ["money", "habits", "reminders", "pages", "schedule", "focus"], monthlyBudgetCents: 250_000 });
     expect(await getPreferences(id)).toMatchObject({
       theme: "DARK",
-      widgetOrder: ["money", "habits", "reminders", "inbox", "schedule", "focus"],
+      widgetOrder: ["money", "habits", "reminders", "pages", "schedule", "focus"],
       monthlyBudgetCents: 250_000,
     });
   });
 
   it("rejects a widget order with an unknown id", async () => {
     const id = await userWithPreference();
-    await expect(savePreferences(id, { widgetOrder: ["focus", "schedule", "inbox", "reminders", "habits", "nope"] })).rejects.toThrow(/widget/i);
+    await expect(savePreferences(id, { widgetOrder: ["focus", "schedule", "pages", "reminders", "habits", "nope"] })).rejects.toThrow(/widget/i);
   });
 
   it("rejects a widget order with a duplicate or missing widget", async () => {
     const id = await userWithPreference();
-    await expect(savePreferences(id, { widgetOrder: ["focus", "focus", "inbox", "reminders", "habits", "money"] })).rejects.toThrow(/widget/i);
+    await expect(savePreferences(id, { widgetOrder: ["focus", "focus", "pages", "reminders", "habits", "money"] })).rejects.toThrow(/widget/i);
     await expect(savePreferences(id, { widgetOrder: ["focus", "schedule"] })).rejects.toThrow(/widget/i);
   });
 
@@ -112,5 +112,18 @@ describe("updateTimeZone", () => {
     await expect(updateTimeZone(id, "Mars/Base")).rejects.toThrow(/time zone/i);
     await expect(updateTimeZone(id, "")).rejects.toThrow(/time zone/i);
     expect(await zoneOf(id)).toBe("Asia/Manila");
+  });
+
+  it("reads an old saved layout with inbox as pages, and the widget migration rewrites stored rows", async () => {
+    const id = await userWithPreference();
+    await testDb.$executeRaw`UPDATE "Preference" SET "widgetOrder" = ARRAY['focus','schedule','inbox','reminders','habits','money'] WHERE "userId" = ${id}`;
+    expect((await getPreferences(id)).widgetOrder).toEqual(["focus", "schedule", "pages", "reminders", "habits", "money"]);
+    await testDb.$executeRaw`UPDATE "Preference" SET "widgetOrder" = ARRAY['inbox','focus'] WHERE "userId" = ${id}`;
+    expect((await getPreferences(id)).widgetOrder).toEqual(["pages", "focus", "schedule", "reminders", "habits", "money"]);
+    const { readFileSync } = await import("node:fs");
+    const sql = readFileSync("prisma/migrations/20261208120000_pages_widget/migration.sql", "utf8").split("\n").find((l) => l.startsWith("UPDATE"))!;
+    await testDb.$executeRawUnsafe(sql);
+    const [row] = await testDb.$queryRaw<{ widgetOrder: string[] }[]>`SELECT "widgetOrder" FROM "Preference" WHERE "userId" = ${id}`;
+    expect(row.widgetOrder).toEqual(["pages", "focus"]);
   });
 });

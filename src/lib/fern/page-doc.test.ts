@@ -1,0 +1,107 @@
+import { describe, expect, it } from "vitest";
+import { BlockNoteEditor } from "@blocknote/core";
+import { PAGE_LIMITS, PageDocError, docToPlainText, pageTitleSchema, parsePageDoc, previewOf } from "./page-doc";
+
+const props = { backgroundColor: "default", textColor: "default", textAlignment: "left" };
+const para = (id: string, text: string, children: unknown[] = []) => ({ id, type: "paragraph", props, content: [{ type: "text", text, styles: {} }], children });
+const bad = (doc: unknown) => expect(() => parsePageDoc(doc)).toThrow(PageDocError);
+
+describe("parsePageDoc", () => {
+  it("accepts what a real editor produces", () => {
+    const real = BlockNoteEditor.create().document; // The editor's own empty document.
+    expect(parsePageDoc(real)).toHaveLength(1);
+    expect(parsePageDoc([])).toEqual([]);
+  });
+
+  it("accepts every v1 block type, with nesting, links, styles and a table", () => {
+    const doc = [
+      { id: "h", type: "heading", props: { ...props, level: 2, isToggleable: false }, content: [{ type: "text", text: "Goals", styles: { bold: true, textColor: "red" } }], children: [] },
+      para("p", "Hello", [para("p2", "Nested")]),
+      { id: "b", type: "bulletListItem", props, content: [{ type: "link", href: "https://fern.test/x?a=1", content: [{ type: "text", text: "link", styles: {} }] }], children: [] },
+      { id: "n", type: "numberedListItem", props: { ...props, start: 3 }, content: [], children: [] },
+      { id: "c", type: "checkListItem", props: { ...props, checked: true }, content: [{ type: "text", text: "done", styles: { strike: true } }], children: [] },
+      { id: "t", type: "toggleListItem", props, content: [], children: [para("t2", "inside")] },
+      { id: "q", type: "quote", props: { backgroundColor: "default", textColor: "default" }, content: [{ type: "text", text: "wise", styles: {} }], children: [] },
+      { id: "k", type: "codeBlock", props: { language: "ts" }, content: [{ type: "text", text: "const a = 1", styles: {} }], children: [] },
+      { id: "d", type: "divider", props: {}, children: [] },
+      { id: "tb", type: "table", props: { textColor: "default" }, content: { type: "tableContent", columnWidths: [null, 120], rows: [
+        { cells: [{ type: "tableCell", props: { ...props, colspan: 1, rowspan: 1 }, content: [{ type: "text", text: "A", styles: {} }] }, [{ type: "text", text: "B", styles: {} }]] },
+        { cells: [[{ type: "text", text: "C", styles: {} }], [{ type: "text", text: "D", styles: {} }]] },
+      ] }, children: [] },
+    ];
+    expect(parsePageDoc(doc)).toHaveLength(10);
+  });
+
+  it("only allows blocks the editor offers in v1", () => {
+    bad([{ id: "i", type: "image", props: { url: "https://x.test/a.png" }, children: [] }]);
+    bad([{ id: "v", type: "video", props: {}, children: [] }]);
+    bad([{ id: "x", type: "script", children: [] }]);
+  });
+
+  it("rejects unsafe links and unknown keys", () => {
+    for (const href of ["javascript:alert(1)", "data:text/html,hi", "vbscript:x", "//evil.test", "not a url"]) {
+      bad([{ id: "a", type: "paragraph", props, content: [{ type: "link", href, content: [] }], children: [] }]);
+    }
+    bad([{ id: "a", type: "paragraph", props, content: [], children: [], onclick: "x" }]);
+    bad([{ id: "a", type: "paragraph", props: { ...props, evil: 1 }, content: [], children: [] }]);
+    bad([{ id: "a", type: "paragraph", props, content: [{ type: "text", text: "x", styles: { bold: "yes" } }], children: [] }]);
+    bad([{ id: "a", type: "heading", props: { ...props, level: 5 }, content: [], children: [] }]);
+    bad([{ id: "a", type: "paragraph", props: { ...props, textColor: "#ff0000" }, content: [], children: [] }]);
+  });
+
+  it("rejects duplicate ids, bad ids and non-arrays", () => {
+    bad([para("same", "a"), para("same", "b")]);
+    bad([para("has space", "a")]);
+    bad([para("", "a")]);
+    bad({ not: "a list" });
+    bad([null]);
+  });
+
+  it("limits nesting, block count, size and table shape", () => {
+    let deep: unknown[] = [];
+    for (let i = PAGE_LIMITS.nesting + 1; i > 0; i--) deep = [para(`d${i}`, "x", deep)];
+    bad(deep);
+    bad(Array.from({ length: PAGE_LIMITS.blocks + 1 }, (_, i) => para(`b${i}`, "")));
+    bad([para("big", "x".repeat(PAGE_LIMITS.bytes))]);
+    const uneven = { id: "t", type: "table", props: {}, content: { type: "tableContent", columnWidths: [null, null], rows: [{ cells: [[], []] }, { cells: [[]] }] }, children: [] };
+    bad([uneven]);
+    const huge = { id: "t", type: "table", props: {}, content: { type: "tableContent", columnWidths: [], rows: Array.from({ length: 50 }, () => ({ cells: Array.from({ length: 50 }, () => []) })) }, children: [] };
+    bad([huge]);
+  });
+
+  it("stays in step with the editor's own block list", () => {
+    const real = Object.keys(BlockNoteEditor.create().schema.blockSpecs);
+    for (const type of ["paragraph", "heading", "bulletListItem", "numberedListItem", "checkListItem", "toggleListItem", "quote", "codeBlock", "divider", "table"]) {
+      expect(real).toContain(type);
+    }
+    const heading = BlockNoteEditor.create().schema.blockSpecs.heading.config.propSchema;
+    for (const key of ["level", "isToggleable", "textColor", "backgroundColor", "textAlignment"]) expect(Object.keys(heading)).toContain(key);
+  });
+});
+
+describe("docToPlainText and previewOf", () => {
+  it("reads headings, lists, to-dos, links, tables, toggles and nesting", () => {
+    const doc = parsePageDoc([
+      { id: "h", type: "heading", props: { ...props, level: 1 }, content: [{ type: "text", text: "Plan", styles: {} }], children: [] },
+      { id: "t", type: "toggleListItem", props, content: [{ type: "text", text: "More", styles: {} }], children: [para("p", "inside")] },
+      { id: "l", type: "bulletListItem", props, content: [{ type: "link", href: "https://fern.test", content: [{ type: "text", text: "site", styles: {} }] }], children: [] },
+      { id: "tb", type: "table", props: {}, content: { type: "tableContent", columnWidths: [null], rows: [{ cells: [[{ type: "text", text: "cell", styles: {} }]] }] }, children: [] },
+    ]);
+    expect(docToPlainText(doc)).toBe("Plan More inside site cell");
+    expect(docToPlainText([])).toBe("");
+  });
+
+  it("cuts to the stored limit and builds short previews", () => {
+    expect(docToPlainText(parsePageDoc([para("a", "word ".repeat(10_000))])).length).toBeLessThanOrEqual(PAGE_LIMITS.plainText);
+    expect(previewOf("short")).toBe("short");
+    expect(previewOf("alpha beta gamma delta", 12)).toBe("alpha beta…");
+  });
+});
+
+describe("pageTitleSchema", () => {
+  it("collapses whitespace and caps length", () => {
+    expect(pageTitleSchema.parse("  Q1   notes \n")).toBe("Q1 notes");
+    expect(pageTitleSchema.safeParse("x".repeat(201)).success).toBe(false);
+    expect(pageTitleSchema.parse("")).toBe("");
+  });
+});

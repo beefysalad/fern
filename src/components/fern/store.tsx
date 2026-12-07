@@ -89,7 +89,7 @@ export function palItems(q: string): PalItem[] {
   (
     [
       ["Go to Today", "today"],
-      ["Go to Inbox", "inbox"],
+      ["Go to Pages", "pages"],
       ["Go to Tasks", "tasks"],
       ["Go to Calendar", "calendar"],
       ["Go to Habits", "habits"],
@@ -134,10 +134,6 @@ interface Ctx {
   loadTasks: (tasks: Task[], ctx: TaskContext) => void;
   /** Loads this account's calendar events from the server (replaces whatever is in memory). */
   loadEvents: (events: CalEvent[]) => void;
-  // email
-  selectMail: (id: string) => void;
-  mailAdd: (id: string) => void;
-  archive: (id: string) => void;
   // calendar
   setWk: (d: number) => void;
   evDraft: (EventDraft & { isNew: boolean }) | null;
@@ -399,33 +395,6 @@ export function FernProvider({ children }: { children: ReactNode }) {
     [patchTask, toast],
   );
 
-  /* ----- email ----- */
-  const selectMail = useCallback(
-    (id: string) => setS((p) => ({ ...p, sel: id, emails: p.emails.map((m) => (m.id === id ? { ...m, unread: false } : m)) })),
-    [],
-  );
-  const mailAdd = useCallback(
-    (id: string) => {
-      const m = s.emails.find((x) => x.id === id);
-      if (!m || !m.act || m.added) return;
-      const act = m.act;
-      setS((p) => ({ ...p, emails: p.emails.map((x) => (x.id === id ? { ...x, added: true } : x)) }));
-      addTask({ title: act.title, due: act.due, time: act.time ?? null, list: act.list, email: m.id });
-      toast("Added to your tasks");
-    },
-    [s.emails, addTask, toast],
-  );
-  const archive = useCallback(
-    (id: string) => {
-      setS((p) => {
-        const emails = p.emails.filter((x) => x.id !== id);
-        return { ...p, emails, sel: emails[0]?.id };
-      });
-      toast("Archived");
-    },
-    [toast],
-  );
-
   /* ----- calendar ----- */
   const setWk = useCallback((d: number) => setS((p) => ({ ...p, wk: d === 0 ? 0 : p.wk + d })), []);
   const [evDraft, setEvDraft] = useState<(EventDraft & { isNew: boolean }) | null>(null);
@@ -554,12 +523,12 @@ export function FernProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Ctx>(
     () => ({
       s, hydrated, toast, toastMsg, toastShow, sideOpen, setSideOpen, goView, goList, setTab,
-      addTask, taskDraft, openTaskDialog, openTaskEdit, closeTaskDialog, saveTaskDialog, toggleTask, setTaskStatus, delTask, blockTask, rescheduleTask, selectMail, mailAdd, archive,
+      addTask, taskDraft, openTaskDialog, openTaskEdit, closeTaskDialog, saveTaskDialog, toggleTask, setTaskStatus, delTask, blockTask, rescheduleTask,
       setWk, evDraft, openEvent, closeEvent, saveEvent, deleteEvent,
       newEvent, reorder, setOrder, loadTasks, loadEvents, palOpen, openPal, closePal, palRun,
     }),
     [s, hydrated, toast, toastMsg, toastShow, sideOpen, goView, goList, setTab, addTask, taskDraft, openTaskDialog, openTaskEdit, closeTaskDialog, saveTaskDialog, toggleTask, setTaskStatus,
-      delTask, blockTask, rescheduleTask, selectMail, mailAdd, archive, setWk, evDraft,
+      delTask, blockTask, rescheduleTask, setWk, evDraft,
       openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, loadTasks, loadEvents, palOpen, openPal, closePal, palRun],
   );
 

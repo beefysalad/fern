@@ -9,6 +9,9 @@ export const qk = {
   reminders: (userId: string) => ["reminders", userId] as const,
   habits: (userId: string) => ["habits", userId] as const,
   money: (userId: string, month: string) => ["money", userId, month] as const,
+  pageTree: (userId: string) => ["pages", userId, "tree"] as const,
+  page: (userId: string, id: string) => ["pages", userId, "page", id] as const,
+  pageTrash: (userId: string) => ["pages", userId, "trash"] as const,
   preferences: (userId: string) => ["preferences", userId] as const,
 };
 

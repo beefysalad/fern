@@ -2,8 +2,8 @@ export type ListName = "Work" | "Personal" | "Health" | "Home";
 export type Category = "Housing" | "Food" | "Transport" | "Fun" | "Health" | "Other";
 export type EventKind = "meeting" | "focus" | "personal";
 export type RepeatKind = "none" | "daily" | "weekdays" | "weekly" | "monthly";
-export type ViewKey = "today" | "inbox" | "tasks" | "calendar" | "habits" | "money" | "settings";
-export type WidgetKey = "focus" | "schedule" | "inbox" | "reminders" | "habits" | "money";
+export type ViewKey = "today" | "pages" | "tasks" | "calendar" | "habits" | "money" | "settings";
+export type WidgetKey = "focus" | "schedule" | "pages" | "reminders" | "habits" | "money";
 export type TabKey = "all" | "today" | "upcoming" | "done";
 
 export type TaskStatus = "NOT_STARTED" | "IN_PROGRESS" | "DONE";
@@ -17,27 +17,6 @@ export interface Task {
   done: boolean;
   status: TaskStatus;
   list: ListName;
-  email?: string;
-}
-
-export interface EmailAction {
-  title: string;
-  due: number;
-  time?: number;
-  list: ListName;
-}
-
-export interface Email {
-  id: string;
-  from: string;
-  role: string;
-  time: string;
-  unread: boolean;
-  subj: string;
-  body: string;
-  act: EmailAction | null;
-  added: boolean;
-  col: string;
 }
 
 export interface CalEvent {
@@ -98,11 +77,9 @@ export interface Money {
 export interface FernState {
   list: "all" | ListName;
   tab: TabKey;
-  sel: string | undefined;
   order: WidgetKey[];
   wk: number;
   tasks: Task[];
-  emails: Email[];
   events: CalEvent[];
   habits: Habit[];
   money: Money;

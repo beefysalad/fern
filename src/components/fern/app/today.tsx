@@ -1,12 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type CSSProperties } from "react";
 import { addDays, toDbDate } from "@/lib/fern/dates";
 import { formatAmount, scheduleLabel, streakLabel } from "@/lib/fern/habit-ui";
 import { buildTimeline, countdown, durationLabel, EVENT_COLOR, type TimelineEntry } from "@/lib/fern/today-ui";
 import { fireAt, leadLabel, wallParts, type ReminderItem, type ReminderRule, type RemindType } from "@/lib/fern/reminders";
-import { dueLabel, fmt, usd } from "@/lib/fern/utils";
+import { fmt, usd } from "@/lib/fern/utils";
 import { whenLabel } from "@/lib/fern/money-ui";
+import { pageTitle } from "@/lib/fern/page-tree";
 import type { CalEvent } from "@/lib/fern/types";
 import { Icon, type IconName } from "../icon";
 import { useFern } from "../store";
@@ -14,6 +16,7 @@ import { TaskRow } from "./shared";
 import { useAccountDay } from "../hooks/account";
 import { useHabits } from "../hooks/habits";
 import { useMoney } from "../hooks/money";
+import { usePageTree } from "../hooks/pages";
 import { useReminders } from "../hooks/reminders";
 
 const EVENING_FROM = 19 * 60;
@@ -163,19 +166,18 @@ const dayWord = (wall: number, now: number) => {
   return a === addDays(b, 1) ? "tomorrow" : toDbDate(a).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short" });
 };
 
-function NeedsActionCard() {
-  const { s, mailAdd } = useFern();
-  const items = s.emails.filter((e) => e.act && !e.added);
+function PinnedPagesCard() {
+  const { rows, loaded } = usePageTree();
+  const pinned = rows.filter((r) => r.pinnedToday).sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt)).slice(0, 5);
   return (
-    <Card title="Needs action" icon="mail" extra={`${items.length} from email`}>
+    <Card title="Pages" icon="doc" extra={pinned.length ? `${pinned.length} pinned` : undefined}>
       <div className="td-pad">
-        {items.length ? items.map((e) => (
-          <div className="erow" key={e.id}>
-            <span className="av" style={{ background: `color-mix(in srgb,${e.col} 16%,transparent)`, color: e.col }}>{e.from[0]}</span>
-            <div className="t"><b>{e.act!.title}</b><small>{e.from} · {dueLabel(e.act!.due)}</small></div>
-            <button className="link" onClick={() => mailAdd(e.id)}>Add</button>
-          </div>
-        )) : <div className="empty">All caught up.</div>}
+        {pinned.length ? pinned.map((p) => (
+          <Link className="erow" key={p.id} href={`/pages/${p.id}`}>
+            <span className="av"><Icon n="doc" /></span>
+            <div className="t"><b>{pageTitle(p.title)}</b><small>Edited {new Date(p.updatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</small></div>
+          </Link>
+        )) : <div className="empty">{loaded ? <>Pin a page to keep it here. <Link className="link" href="/pages">Open Pages</Link></> : " "}</div>}
       </div>
     </Card>
   );
@@ -335,7 +337,7 @@ export function TodayView() {
           <FocusCard />
           <HabitsCard today={today} />
           <DueSoonCard now={now.wall} rulesFor={rulesFor} />
-          <NeedsActionCard />
+          <PinnedPagesCard />
         </div>
       </div>
     </div>
