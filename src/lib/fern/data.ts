@@ -84,6 +84,7 @@ export function createInitialState(): FernState {
 export const NAVMETA = {
   today: ["Today", "sun"],
   pages: ["Pages", "doc"],
+  vault: ["Vault", "bookmark"],
   tasks: ["Tasks", "tasks"],
   calendar: ["Calendar", "cal"],
   habits: ["Habits", "flame"],

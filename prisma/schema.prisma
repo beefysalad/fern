@@ -57,6 +57,13 @@ enum ThemePreference {
   DARK
 }
 
+enum VaultKind {
+  MOVIE
+  SERIES
+  VIDEO
+  ARTICLE
+}
+
 model User {
   id            String    @id
   name          String
@@ -79,6 +86,8 @@ model User {
   subscriptions       Subscription[]
   reminders           Reminder[]
   feedback            Feedback?
+  vaultItems          VaultItem[]
+  vaultUsage          VaultUsage[]
   pages               Page[]
   preference          Preference?
 
@@ -445,4 +454,37 @@ model Page {
   @@index([userId, parentId, position])
   @@index([userId, deletedAt])
   @@index([userId, pinnedToday])
+}
+
+model VaultItem {
+  id         String    @id @default(uuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind       VaultKind
+  title      String
+  url        String?
+  urlKey     String?
+  sourceHost String?
+  tmdbId     Int?
+  year       Int?
+  lengthMins Int?
+  posterPath String?
+  imageUrl   String?
+  doneAt     DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@unique([userId, kind, tmdbId])
+  @@unique([userId, urlKey])
+  @@index([userId, doneAt, createdAt])
+}
+
+model VaultUsage {
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bucket      String
+  windowStart DateTime @db.Timestamptz(3)
+  count       Int
+
+  @@id([userId, bucket, windowStart])
 }

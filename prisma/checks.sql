@@ -44,3 +44,8 @@ ALTER TABLE "Page" ADD CONSTRAINT "Page_revision_positive_check"
   CHECK ("revision" >= 1);
 ALTER TABLE "Page" ADD CONSTRAINT "Page_trash_fields_together_check"
   CHECK (("deletedAt" IS NULL) = ("trashRootId" IS NULL));
+
+ALTER TABLE "VaultItem" ADD CONSTRAINT "VaultItem_lengthMins_range_check"
+  CHECK ("lengthMins" IS NULL OR "lengthMins" BETWEEN 1 AND 1440);
+ALTER TABLE "VaultItem" ADD CONSTRAINT "VaultItem_title_length_check"
+  CHECK (char_length("title") BETWEEN 1 AND 200);

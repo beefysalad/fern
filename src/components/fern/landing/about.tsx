@@ -204,6 +204,11 @@ export function AboutPage() {
           Get started <Icon n="arrow" />
         </Link>
       </section>
+      <p style={{ textAlign: "center", fontSize: 13, color: "var(--text-3)", padding: "0 20px 24px" }}>
+        <a href="https://www.themoviedb.org" target="_blank" rel="noopener noreferrer" style={{ color: "inherit", textDecoration: "underline" }}>
+          Movie and series data from TMDB
+        </a>
+      </p>
       <SiteFooter />
     </div>
   );
