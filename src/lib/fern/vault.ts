@@ -54,9 +54,22 @@ export function parseLength(raw: string): { ok: true; value: number | null } | {
   return isLengthMins(value) ? { ok: true, value } : { ok: false };
 }
 
+/** C0 control characters that are not whitespace (whitespace is collapsed separately). PostgreSQL refuses NUL in text. */
+const CONTROL_CHARS = /[\u0000-\u0008\u000E-\u001F]/g;
+
+/** Fetched text with its control characters made visible as U+FFFD instead of breaking the save. */
+export function replaceControls(text: string): string {
+  return text.replace(CONTROL_CHARS, "\uFFFD");
+}
+
+/** Typed text with NUL is refused rather than rewritten: the database cannot store it. */
+export function hasNul(text: string): boolean {
+  return text.includes("\u0000");
+}
+
 /** A fetched title fitted to the stored limit, never ending in half a surrogate pair. */
 export function clipTitle(title: string): string {
-  return title.replace(/\s+/g, " ").trim().slice(0, VAULT_LIMITS.title).replace(/[\uD800-\uDBFF]$/, "").trim();
+  return replaceControls(title).replace(/\s+/g, " ").trim().slice(0, VAULT_LIMITS.title).replace(/[\uD800-\uDBFF]$/, "").trim();
 }
 
 export type ParsedInput = { type: "empty" } | { type: "link"; url: string } | { type: "text"; title: string };

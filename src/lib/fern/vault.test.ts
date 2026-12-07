@@ -183,6 +183,14 @@ describe("clipTitle", () => {
   });
 });
 
+describe("clipTitle control characters", () => {
+  it("replaces NUL and other C0 controls with U+FFFD, and still collapses tab and newline", () => {
+    expect(clipTitle("Hello\u0000world")).toBe("Hello\uFFFDworld");
+    expect(clipTitle("a\u0001b\u001Fc")).toBe("a\uFFFDb\uFFFDc");
+    expect(clipTitle("a\tb\nc")).toBe("a b c");
+  });
+});
+
 describe("submitPlan", () => {
   const hit = { id: 1 };
   it("does nothing for empty input", () => {

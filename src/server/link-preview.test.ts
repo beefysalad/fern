@@ -14,6 +14,11 @@ describe("parseHtmlPreview", () => {
     expect(parseHtmlPreview(`<title> Plain\n Title </title>`, page).title).toBe("Plain Title");
     expect(parseHtmlPreview(`<p>x</p>`, page).title).toBeNull();
   });
+  it("replaces NUL and other control characters in the title and site name", () => {
+    expect(parseHtmlPreview(`<title>Hello\u0000world</title>`, page).title).toBe("Hello\uFFFDworld");
+    expect(parseHtmlPreview(`<title>a&#1;b</title>`, page).title).toBe("a\uFFFDb");
+    expect(parseHtmlPreview(`<meta property="og:site_name" content="Bl\u0000og">`, page).siteName).toBe("Bl\uFFFDog");
+  });
   it("reads og:site_name", () => {
     expect(parseHtmlPreview(`<meta property="og:site_name" content="Blog">`, page).siteName).toBe("Blog");
   });
@@ -96,6 +101,10 @@ describe("previewLink", () => {
   it("uses the host when the page has no title or text", async () => {
     const p = await previewLink(page, { fetch: stub("") });
     expect(p).toMatchObject({ title: "example.com", imageUrl: null, lengthMins: null });
+  });
+  it("a fetched title with NUL comes back with U+FFFD in its place", async () => {
+    const p = await previewLink(page, { fetch: stub("<title>Hello\u0000world</title>") });
+    expect(p.title).toBe("Hello\uFFFDworld");
   });
   it("refuses an invalid URL with InvalidUrlError", async () => {
     await expect(previewLink("not a url", { fetch: stub("") })).rejects.toBeInstanceOf(InvalidUrlError);

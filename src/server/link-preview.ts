@@ -1,6 +1,6 @@
 import { isIP } from "node:net";
 import { z } from "zod";
-import { clipTitle, readMinutes, urlKey, VAULT_LIMITS, youtubeId } from "@/lib/fern/vault";
+import { clipTitle, readMinutes, replaceControls, urlKey, VAULT_LIMITS, youtubeId } from "@/lib/fern/vault";
 import { isPublicAddress, safeFetch } from "./safe-fetch";
 
 export class InvalidUrlError extends Error {
@@ -38,7 +38,7 @@ function metaContent(html: string, key: string): string | null {
     for (const m of tag.matchAll(/(?<![a-z:_-])([a-z:_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)) {
       attrs[m[1].toLowerCase()] = m[2] ?? m[3] ?? m[4] ?? "";
     }
-    if ((attrs.property ?? attrs.name ?? "").toLowerCase() === key && attrs.content?.trim()) return decode(attrs.content).trim();
+    if ((attrs.property ?? attrs.name ?? "").toLowerCase() === key && attrs.content?.trim()) return replaceControls(decode(attrs.content)).trim();
   }
   return null;
 }
@@ -99,7 +99,7 @@ function safeImage(value: string | null | undefined, base?: string): string | nu
 export function parseHtmlPreview(html: string, pageUrl: string): { title: string | null; siteName: string | null; imageUrl: string | null; words: number } {
   const head = html.slice(0, META_SCAN_BYTES);
   const titleTag = titleText(head);
-  const title = metaContent(head, "og:title") ?? (titleTag ? decode(titleTag).replace(/\s+/g, " ").trim() || null : null);
+  const title = metaContent(head, "og:title") ?? (titleTag ? replaceControls(decode(titleTag)).replace(/\s+/g, " ").trim() || null : null);
   const body = stripBlocks(html).replace(/<[^<>]*>/g, " ");
   const words = decode(body).split(/\s+/).filter(Boolean).length;
   return { title, siteName: metaContent(head, "og:site_name"), imageUrl: safeImage(metaContent(head, "og:image"), pageUrl), words };

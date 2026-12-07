@@ -4,7 +4,7 @@ import { makeUser, resetDb, testDb } from "@/test/db";
 const session = vi.hoisted(() => ({ id: "" }));
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 vi.mock("@/server/session", () => ({ requireUser: async () => ({ id: session.id }) }));
-import { editVaultItem, markVaultDone, removeVaultItem, saveVaultTitle } from "./vault";
+import { editVaultItem, markVaultDone, removeVaultItem, saveVaultText, saveVaultTitle } from "./vault";
 
 beforeEach(async () => { await resetDb(); session.id = (await makeUser()).id; });
 
@@ -19,6 +19,13 @@ describe("vault actions", () => {
     expect(await editVaultItem("missing-id", { title: "x" })).toEqual({ ok: false, rejected: "missing" });
     const ok = await editVaultItem(own.id, { title: " Renamed ", lengthMins: 12 });
     expect(ok).toMatchObject({ ok: true, item: { title: "Renamed", lengthMins: 12 } });
+  });
+
+  it("a typed title with NUL comes back as invalid from save and edit, never a throw", async () => {
+    const own = await testDb.vaultItem.create({ data: { userId: session.id, kind: "VIDEO", title: "Clip" } });
+    expect(await saveVaultText("Du\u0000ne")).toEqual({ status: "invalid" });
+    expect(await editVaultItem(own.id, { title: "Cl\u0000ip" })).toEqual({ ok: false, rejected: "invalid" });
+    expect(await testDb.vaultItem.findUniqueOrThrow({ where: { id: own.id } })).toMatchObject({ title: "Clip" });
   });
 
   it("another user's item is missing and untouched", async () => {

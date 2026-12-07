@@ -43,6 +43,13 @@ describe("intakeLink", () => {
     expect(await testDb.vaultItem.count({ where: { userId: id } })).toBe(1);
   });
 
+  it("a fetched title with NUL saves with U+FFFD instead of failing", async () => {
+    const { id } = await makeUser();
+    const res = await intakeLink(id, "https://example.com/a", { preview: async () => preview({ title: "Hello\u0000world" }) });
+    expect(res.status).toBe("created");
+    if (res.status === "created") expect(res.item.title).toBe("Hello\uFFFDworld");
+  });
+
   it("an unparsable URL returns invalid and saves nothing", async () => {
     const { id } = await makeUser();
     const fetchPreview = vi.fn();
@@ -191,6 +198,7 @@ describe("intakeText", () => {
     expect(await intakeText(id, "   ")).toEqual({ status: "invalid" });
     expect(await intakeText(id, "x".repeat(201))).toEqual({ status: "invalid" });
     expect(await intakeText(id, 7 as unknown as string)).toEqual({ status: "invalid" });
+    expect(await intakeText(id, "Du\u0000ne")).toEqual({ status: "invalid" });
     const res = await intakeText(id, "  Dune  ");
     expect(res.status).toBe("created");
     if (res.status === "created") expect(res.item).toMatchObject({ kind: "MOVIE", title: "Dune", posterPath: null, tmdbId: null });

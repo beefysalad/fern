@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeUser, resetDb, testDb } from "@/test/db";
+import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
@@ -174,6 +175,13 @@ describe("vault: server functions", () => {
       await expect(updateVaultItem(userId, first.id, { title })).rejects.toThrow(/Title must be 1 to 200 characters/);
     }
     expect((await listVault(userId))[0].title).toBe("Renamed");
+  });
+  it("rejects a typed title with NUL on create and update", async () => {
+    const { id: userId } = await makeUser();
+    const first = await added(userId);
+    await expect(createVaultItem(userId, { kind: "MOVIE", title: "Du\u0000ne" })).rejects.toBeInstanceOf(z.ZodError);
+    await expect(updateVaultItem(userId, first.id, { title: "Du\u0000ne" })).rejects.toBeInstanceOf(z.ZodError);
+    expect(await testDb.vaultItem.count({ where: { userId } })).toBe(1);
   });
   it("rejects lengthMins 0, -5, 1441 and fractional values on create and update", async () => {
     const { id: userId } = await makeUser();

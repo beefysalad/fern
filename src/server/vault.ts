@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
-import { VAULT_LIMITS, posterUrl, urlKey as canonicalUrlKey, type VaultItemView, type VaultKind } from "@/lib/fern/vault";
+import { VAULT_LIMITS, hasNul, posterUrl, urlKey as canonicalUrlKey, type VaultItemView, type VaultKind } from "@/lib/fern/vault";
 
 type Tx = Prisma.TransactionClient;
 export type CreateVaultInput = {
@@ -24,7 +24,8 @@ type DuplicateResult = Extract<CreateResult, { status: "duplicate" }>;
 
 const kindSchema = z.enum(["MOVIE", "SERIES", "VIDEO", "ARTICLE"]);
 const titleMessage = "Title must be 1 to 200 characters";
-const titleSchema = z.string().trim().min(1, titleMessage).max(VAULT_LIMITS.title, titleMessage);
+const titleSchema = z.string().trim().min(1, titleMessage).max(VAULT_LIMITS.title, titleMessage)
+  .refine((title) => !hasNul(title), "Title must not contain NUL characters");
 const lengthMessage = "Length must be a whole number from 1 to 1440";
 const lengthSchema = z.number().int(lengthMessage).min(VAULT_LIMITS.lengthMin, lengthMessage).max(VAULT_LIMITS.lengthMax, lengthMessage).nullable();
 const idSchema = z.string().min(1).max(64);

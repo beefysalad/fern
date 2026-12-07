@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { clipTitle, isLengthMins, isPosterPath, VAULT_LIMITS, urlKey } from "@/lib/fern/vault";
+import { clipTitle, hasNul, isLengthMins, isPosterPath, VAULT_LIMITS, urlKey } from "@/lib/fern/vault";
 import { InvalidUrlError, previewLink, type LinkPreview } from "./link-preview";
 import { getTitleDetails } from "./tmdb";
 import { createVaultItem, findOrRestoreVaultDuplicate, type CreateResult, type VaultDuplicateKey } from "./vault";
@@ -11,7 +11,7 @@ type LinkDeps = DuplicateDeps & { preview?: (url: string) => Promise<LinkPreview
 type TitleDeps = DuplicateDeps & { details?: typeof getTitleDetails };
 
 const urlSchema = z.string().max(VAULT_LIMITS.url);
-const titleSchema = z.string().trim().min(1).max(VAULT_LIMITS.title);
+const titleSchema = z.string().trim().min(1).max(VAULT_LIMITS.title).refine((title) => !hasNul(title));
 const titleInput = z.object({
   kind: z.enum(["MOVIE", "SERIES"]),
   tmdbId: z.number().int().positive().max(2_147_483_647),
