@@ -77,6 +77,7 @@ model User {
   transactions        Transaction[]
   bills               Bill[]
   subscriptions       Subscription[]
+  reminders           Reminder[]
   preference          Preference?
 
   @@unique([email])
@@ -160,6 +161,7 @@ model Task {
   updatedAt   DateTime   @updatedAt @db.Timestamptz(3)
   events      Event[]
   bills       Bill[]
+  reminders   Reminder[]
 
   @@index([userId, dueDate])
   @@index([userId, doneAt])
@@ -190,6 +192,8 @@ model Event {
   readOnly          Boolean             @default(false)
   createdAt         DateTime            @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime            @updatedAt @db.Timestamptz(3)
+
+  reminders         Reminder[]
 
   @@unique([connectionId, externalId])
   @@index([userId, startsAt])
@@ -250,6 +254,7 @@ model Habit {
   createdAt    DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime      @updatedAt @db.Timestamptz(3)
   logs         HabitLog[]
+  reminders    Reminder[]
 
   @@index([userId, archivedAt, position])
 }
@@ -299,6 +304,7 @@ model Bill {
   taskId      String?
   task        Task?        @relation(fields: [taskId], references: [id], onDelete: SetNull)
   transaction Transaction?
+  reminders   Reminder[]
   createdAt   DateTime     @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime     @updatedAt @db.Timestamptz(3)
 
@@ -314,6 +320,7 @@ model Subscription {
   amountCents Int
   renewsOn    DateTime             @db.Date
   interval    SubscriptionInterval
+  reminders   Reminder[]
   createdAt   DateTime             @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime             @updatedAt @db.Timestamptz(3)
 
@@ -335,4 +342,50 @@ model Preference {
   useFor             String[]        @default([])
   createdAt          DateTime        @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime        @updatedAt @db.Timestamptz(3)
+}
+
+/// A "remind me" setting on one task, event, bill, subscription or habit. Exactly one target is set.
+/// The reminder fires `leadMinutes` before the target's moment. When `atMinutes` is set, the moment is that
+/// clock time on the target's day (for items that only have a date); otherwise it is the item's own time.
+model Reminder {
+  id             String        @id @default(uuid())
+  userId         String
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  taskId         String?
+  task           Task?         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  eventId        String?
+  event          Event?        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  billId         String?
+  bill           Bill?         @relation(fields: [billId], references: [id], onDelete: Cascade)
+  subscriptionId String?
+  subscription   Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  habitId        String?
+  habit          Habit?        @relation(fields: [habitId], references: [id], onDelete: Cascade)
+  leadMinutes    Int           @default(0)
+  atMinutes      Int?
+  acks           ReminderAck[]
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+
+  /// One reminder per lead per item. A null target column never matches, so each item type keeps its own set.
+  @@unique([taskId, leadMinutes])
+  @@unique([eventId, leadMinutes])
+  @@unique([billId, leadMinutes])
+  @@unique([subscriptionId, leadMinutes])
+  @@unique([habitId, leadMinutes])
+  @@index([userId])
+}
+
+/// What the person did with one reminder on one occurrence: read it, dismissed it, or snoozed it.
+/// `snoozedUntil` is a wall-clock minute count (minutes since 1970-01-01 on the person's own clock).
+model ReminderAck {
+  id           String   @id @default(uuid())
+  reminderId   String
+  reminder     Reminder @relation(fields: [reminderId], references: [id], onDelete: Cascade)
+  occurrenceOn DateTime @db.Date
+  readAt       DateTime? @db.Timestamptz(3)
+  dismissed    Boolean  @default(false)
+  snoozedUntil Int?
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([reminderId, occurrenceOn])
 }

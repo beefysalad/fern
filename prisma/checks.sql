@@ -28,3 +28,9 @@ ALTER TABLE "Habit" ADD CONSTRAINT "Habit_color_hex_check"
   CHECK ("color" ~ '^#[0-9A-Fa-f]{6}$');
 ALTER TABLE "HabitLog" ADD CONSTRAINT "HabitLog_amount_positive_check"
   CHECK ("amount" IS NULL OR "amount" > 0);
+ALTER TABLE "Reminder" ADD CONSTRAINT "Reminder_one_target_check"
+  CHECK (num_nonnulls("taskId", "eventId", "billId", "subscriptionId", "habitId") = 1);
+ALTER TABLE "Reminder" ADD CONSTRAINT "Reminder_leadMinutes_range_check"
+  CHECK ("leadMinutes" BETWEEN 0 AND 20160);
+ALTER TABLE "Reminder" ADD CONSTRAINT "Reminder_atMinutes_range_check"
+  CHECK ("atMinutes" IS NULL OR "atMinutes" BETWEEN 0 AND 1439);

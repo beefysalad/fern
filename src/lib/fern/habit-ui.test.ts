@@ -63,10 +63,19 @@ describe("weekdayPattern", () => {
   it("names the weakest weekday only when there is enough behind it", () => {
     const cells = Array(84).fill("rest") as Cell[];
     for (let w = 1; w <= 6; w++) { cells[83 - 7 * w - 1] = "miss"; cells[83 - 7 * w] = "done"; } // Wed misses, Thu done
-    const pattern = weekdayPattern([{ cells }], today);
+    const pattern = weekdayPattern([{ cells, schedule: "DAILY" }], today);
     expect(pattern.bars[2]).toMatchObject({ letter: "W", rate: 0 });
     expect(pattern.weakest).toEqual({ name: "Wednesday", missed: 6, of: 6 });
-    expect(weekdayPattern([{ cells: Array(84).fill("rest") }], today).weakest).toBeNull();
+    expect(weekdayPattern([{ cells: Array(84).fill("rest"), schedule: "DAILY" }], today).weakest).toBeNull();
+  });
+  it("leaves flexible weekly habits out, so they cannot inflate the rates", () => {
+    const daily = Array(84).fill("rest") as Cell[];
+    for (let w = 1; w <= 6; w++) daily[83 - 7 * w] = "miss"; // Thursdays missed
+    const weekly = Array(84).fill("open") as Cell[];
+    for (let w = 1; w <= 6; w++) weekly[83 - 7 * w] = "done"; // always "done", never a counted miss
+    const both = weekdayPattern([{ cells: daily, schedule: "DAILY" }, { cells: weekly, schedule: "WEEKLY" }], today);
+    expect(both.bars[3].rate).toBe(0);
+    expect(both).toEqual(weekdayPattern([{ cells: daily, schedule: "DAILY" }], today));
   });
 });
 

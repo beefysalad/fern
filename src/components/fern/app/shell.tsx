@@ -10,6 +10,7 @@ import type { ViewKey } from "@/lib/fern/types";
 import { openTasks, todayEv } from "@/lib/fern/utils";
 import { Icon, type IconName } from "../icon";
 import { ThemeToggle } from "../theme";
+import { ReminderBell } from "../reminder-bell";
 import { useFern, useHydrated } from "../store";
 import { useHabits } from "../hooks/habits";
 import { useMoney } from "../hooks/money";
@@ -169,6 +170,7 @@ export function AppShell({ children, userSlot }: { children: ReactNode; userSlot
               <Icon n="search" />
               Quick add<kbd>Ctrl K</kbd>
             </button>
+            <ReminderBell />
             <ThemeToggle />
           </div>
         </div>

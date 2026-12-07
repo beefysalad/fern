@@ -1,16 +1,21 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { HABIT_COLORS, HABIT_ICONS, defaultHabit, habitInputSchema, type HabitInput } from "@/lib/fern/habit-input";
 import type { HabitSummary } from "@/server/habits";
 import { DAY_LETTERS } from "@/lib/fern/habit-ui";
 import { Icon } from "../icon";
 import { useHabits } from "../hooks/habits";
+import { useReminderRules } from "../hooks/reminders";
+import { RemindField } from "../remind-field";
+import { normalizeSetting, rulesToSetting, type ReminderSetting } from "@/lib/fern/reminders";
 
 type Schedule = HabitInput["schedule"];
 const SCHEDULES: [Schedule, string][] = [["DAILY", "Every day"], ["WEEKDAYS", "Weekdays"], ["DAYS", "Pick days"], ["WEEKLY", "Times a week"]];
 /** Monday first. Values are 0 = Sunday to 6 = Saturday. */
 const DAY_VALUES = [1, 2, 3, 4, 5, 6, 0];
+const COLOR_NAMES: Record<string, string> = { "#0f7b6c": "Green", "#2383e2": "Blue", "#7a2fc2": "Purple", "#d9730d": "Orange", "#d44c47": "Red", "#b7791f": "Gold" };
 const toTime = (m: number | null) => (m == null ? "" : `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`);
 
 /** Add a habit, or edit one. Mirrors the New task and Money dialogs. */
@@ -22,15 +27,27 @@ export function HabitDialog({ open, habit, onClose }: { open: boolean; habit: Ha
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  return (
+  // Rendered at the top of the document: the page animates with a transform, which would otherwise trap the full-screen scrim inside the page.
+  return createPortal(
     <div className={"scrim" + (open ? " open" : "")} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       {open && <DialogBody key={habit?.id ?? "new"} habit={habit} onClose={onClose} />}
-    </div>
+    </div>,
+    document.body,
   );
 }
 
 function DialogBody({ habit, onClose }: { habit: HabitSummary | null; onClose: () => void }) {
   const { create, update, archive } = useHabits();
+  const { saveFor, rulesFor, loaded } = useReminderRules();
+  const [remind, setRemind] = useState<ReminderSetting>(() => (habit ? rulesToSetting(rulesFor("HABIT", habit.id)) : { leads: [], atMinutes: null }));
+  // Only write reminders back if the person changed them, so an edit made before they load cannot erase them.
+  const [remindDirty, setRemindDirty] = useState(false);
+  const [confirmArchive, setConfirmArchive] = useState(false);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- show reminders that finished loading after the dialog opened
+    if (loaded && habit && !remindDirty) setRemind(rulesToSetting(rulesFor("HABIT", habit.id)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when loading finishes
+  }, [loaded]);
   const [name, setName] = useState(habit?.name ?? "");
   const [schedule, setSchedule] = useState<Schedule>(habit?.schedule ?? "DAILY");
   const [days, setDays] = useState<number[]>(habit?.weekdays ?? [1, 3, 5]);
@@ -62,9 +79,11 @@ function DialogBody({ habit, onClose }: { habit: HabitSummary | null; onClose: (
     if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? "Check the details and try again.");
     setError("");
     setBusy(true);
-    const ok = habit ? await update(habit.id, input) : await create(input);
+    const id = habit ? ((await update(habit.id, input)) ? habit.id : null) : await create(input);
+    // Habit reminders are relative to the habit's own time, so they only exist when it has one.
+    if (id && ((habit && remindDirty) || (!habit && remind.leads.length) || (habit && !time && remind.leads.length))) await saveFor("HABIT", id, time ? normalizeSetting(remind, false, "HABIT") : { leads: [], atMinutes: null }, false);
     setBusy(false);
-    if (ok) onClose();
+    if (id) onClose();
   };
 
   return (
@@ -140,11 +159,12 @@ function DialogBody({ habit, onClose }: { habit: HabitSummary | null; onClose: (
             {!time && <span className="hb-hint">Anytime</span>}
           </div>
         </div>
+        <RemindField idPrefix="hbRemind" value={remind} onChange={(v) => { setRemind(v); setRemindDirty(true); }} ymd={null} minutes={time ? 0 : null} type="HABIT" disabled={!time || !loaded} />
         <div className="nt-row">
           <span className="nt-k" id="hbColor"><Icon n="spark" />Color</span>
           <div className="nt-v hb-swatches" role="radiogroup" aria-labelledby="hbColor">
             {HABIT_COLORS.map((c) => (
-              <button type="button" key={c} role="radio" aria-checked={color === c} aria-label={c} className={color === c ? "on" : ""} style={{ background: c }} onClick={() => setColor(c)} />
+              <button type="button" key={c} role="radio" aria-checked={color === c} aria-label={COLOR_NAMES[c] ?? c} title={COLOR_NAMES[c]} className={color === c ? "on" : ""} style={{ background: c }} onClick={() => setColor(c)} />
             ))}
           </div>
         </div>
@@ -160,7 +180,11 @@ function DialogBody({ habit, onClose }: { habit: HabitSummary | null; onClose: (
         </div>
       </div>
       <div className="dact">
-        {habit && <button type="button" className="btn btn-s btn-sm del" onClick={() => { archive(habit.id); onClose(); }}>Archive habit</button>}
+        {habit && (
+          <button type="button" className="btn btn-s btn-sm del" onClick={() => { if (!confirmArchive) return setConfirmArchive(true); archive(habit.id); onClose(); }} onBlur={() => setConfirmArchive(false)}>
+            {confirmArchive ? "Click again to archive" : "Archive habit"}
+          </button>
+        )}
         <span className="mn-err" role="alert">{error}</span>
         <button type="button" className="btn btn-s btn-sm" onClick={onClose}>Cancel</button>
         <button type="submit" className="btn btn-a btn-sm" disabled={busy}>{habit ? "Save" : "Add habit"}</button>

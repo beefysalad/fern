@@ -55,9 +55,10 @@ export function tonightNudge(habits: HabitSummary[]): { id: string; text: string
 
 export type WeekdayPattern = { bars: { letter: string; name: string; rate: number | null }[]; weakest: { name: string; missed: number; of: number } | null };
 
-/** Completion by weekday over the last 8 weeks. The weakest day is only named with at least 4 scheduled check-ins behind it. */
-export function weekdayPattern(habits: Pick<HabitSummary, "cells">[], today: string): WeekdayPattern {
-  const rates = weekdayRates(habits.map((h) => h.cells), today);
+/** Completion by weekday over the last 8 weeks, across habits with scheduled days. The weakest day is only named with at least 4 scheduled check-ins behind it. */
+export function weekdayPattern(habits: Pick<HabitSummary, "cells" | "schedule">[], today: string): WeekdayPattern {
+  // A flexible "N times a week" habit has no scheduled days, so it says nothing about which weekday is weak.
+  const rates = weekdayRates(habits.filter((h) => h.schedule !== "WEEKLY").map((h) => h.cells), today);
   const bars = rates.map((r, i) => ({ letter: DAY_LETTERS[i], name: DAY_NAMES[i], rate: r.rate }));
   let weakest: WeekdayPattern["weakest"] = null, low = 1;
   rates.forEach((r, i) => {

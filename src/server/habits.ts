@@ -21,6 +21,7 @@ export type HabitSummary = {
 
 export async function listHabits(userId: string, today: string): Promise<HabitSummary[]> {
   const end = toDbDate(today);
+  const { timeZone } = await getPreferences(userId);
   const habits = await db.habit.findMany({
     where: { userId, archivedAt: null }, orderBy: [{ position: "asc" }, { id: "asc" }],
     include: { logs: { where: { userId, date: { lte: end } }, orderBy: { date: "asc" } } },
@@ -28,7 +29,9 @@ export async function listHabits(userId: string, today: string): Promise<HabitSu
   return habits.map((habit) => {
     const rule: HabitRule = { schedule: habit.schedule, days: habit.days, weeklyTarget: habit.weeklyTarget, target: habit.target };
     const logs = new Map<string, DayLog>(habit.logs.map((log) => [fromDbDate(log.date), { status: log.status, amount: log.amount }]));
-    const stats = habitStats(rule, logs, today);
+    // The habit starts the day it was made, or the day of its oldest log if someone filled in earlier days.
+    const created = todayIn(timeZone, habit.createdAt), oldestLog = [...logs.keys()].sort()[0];
+    const stats = habitStats(rule, logs, today, oldestLog && oldestLog < created ? oldestLog : created);
     const todayLog = logs.get(today);
     const doneToday = isCompleted(rule, todayLog);
     const skippedToday = todayLog?.status === "SKIPPED";

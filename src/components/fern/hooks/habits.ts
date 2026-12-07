@@ -29,7 +29,7 @@ export function useHabits() {
     toggle: (id: string, day: string) => log.mutate({ id, day, action: { type: "toggle" } }),
     add: (id: string, day: string, amount: number) => log.mutate({ id, day, action: { type: "add", amount } }),
     skip: (id: string, day: string) => log.mutate({ id, day, action: { type: "skip" } }),
-    create: async (input: HabitInput) => { try { await create.mutateAsync(input); return true; } catch { return false; } },
+    create: async (input: HabitInput): Promise<string | null> => { try { return (await create.mutateAsync(input)).id; } catch { return null; } },
     update: async (id: string, input: HabitInput) => { try { await update.mutateAsync({ id, input }); return true; } catch { return false; } },
     archive: archive.mutate, reorder: reorder.mutate,
   };

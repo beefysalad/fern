@@ -59,8 +59,8 @@ export function useMoney() {
       try { await expense.mutateAsync(input); return true; } catch { return false; }
     },
     pay: payment.mutate,
-    addBill: async (input: Parameters<typeof createBill>[0]) => { try { await bill.mutateAsync(input); return true; } catch { return false; } },
-    addSubscription: async (input: Parameters<typeof createSubscription>[0]) => { try { await subscription.mutateAsync(input); return true; } catch { return false; } },
+    addBill: async (input: Parameters<typeof createBill>[0]) => { try { return (await bill.mutateAsync(input)).id; } catch { return null; } },
+    addSubscription: async (input: Parameters<typeof createSubscription>[0]) => { try { return (await subscription.mutateAsync(input)).id; } catch { return null; } },
     remove: removal.mutate,
   };
 }

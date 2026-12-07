@@ -102,3 +102,18 @@ describe("weekdayRates", () => {
     expect(rates[0]).toEqual({ rate: null, attempted: 0 });
   });
 });
+
+describe("a habit that was just created", () => {
+  const daily: HabitRule = { schedule: "DAILY", days: [], weeklyTarget: null, target: null };
+  it("does not count the days before it existed as misses", () => {
+    const stats = habitStats(daily, new Map(), today, addDays(today, -2));
+    expect(stats.cells.slice(0, 81).every((c) => c === "rest")).toBe(true);
+    expect(stats.cells.slice(81, 83)).toEqual(["miss", "miss"]);
+    expect(stats.cells[83]).toBe("open");
+    expect(weekdayRates([stats.cells], today).reduce((n, r) => n + r.attempted, 0)).toBe(2);
+  });
+  it("still shows an earlier day that was logged by hand", () => {
+    const logs = new Map<string, DayLog>([[addDays(today, -10), { status: "DONE", amount: null }]]);
+    expect(habitStats(daily, logs, today, addDays(today, -2)).cells[73]).toBe("done");
+  });
+});

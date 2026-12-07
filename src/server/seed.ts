@@ -143,12 +143,17 @@ export async function seedUser(client: PrismaClient, userId: string, now: Date =
       const id = seedId(userId, `bill:${i}`);
       const data = { name, category, amountCents, dueDate: toDbDate(addDays(today, due)), taskId: taskTitle ? (taskIds.get(taskTitle) ?? null) : null };
       await tx.bill.upsert({ where: { id }, create: { id, userId, ...data }, update: data });
+      // Every sample bill reminds you the day before at 9:00, so the bell has something to show.
+      const reminderId = seedId(userId, `bill:${i}:reminder`);
+      await tx.reminder.upsert({ where: { id: reminderId }, create: { id: reminderId, userId, billId: id, leadMinutes: 1440, atMinutes: 540 }, update: { leadMinutes: 1440, atMinutes: 540 } });
     }
 
     for (const [i, [name, amountCents, renew]] of SUBS.entries()) {
       const id = seedId(userId, `sub:${i}`);
       const data = { name, amountCents, renewsOn: toDbDate(addDays(today, renew)), interval: "MONTHLY" as const };
       await tx.subscription.upsert({ where: { id }, create: { id, userId, ...data }, update: data });
+      const reminderId = seedId(userId, `sub:${i}:reminder`);
+      await tx.reminder.upsert({ where: { id: reminderId }, create: { id: reminderId, userId, subscriptionId: id, leadMinutes: 1440, atMinutes: 540 }, update: { leadMinutes: 1440, atMinutes: 540 } });
     }
   });
 }

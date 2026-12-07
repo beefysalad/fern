@@ -1,227 +1,116 @@
 "use client";
 
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import type { WidgetKey } from "@/lib/fern/types";
-import { dueLabel, evCls, fmt, greeting, nowMin, todayEv, usd } from "@/lib/fern/utils";
+import { useState, type CSSProperties } from "react";
+import { addDays, toDbDate } from "@/lib/fern/dates";
+import { formatAmount, scheduleLabel, streakLabel } from "@/lib/fern/habit-ui";
+import { buildTimeline, countdown, durationLabel, EVENT_COLOR, type TimelineEntry } from "@/lib/fern/today-ui";
+import { fireAt, leadLabel, wallParts, type ReminderItem, type ReminderRule, type RemindType } from "@/lib/fern/reminders";
+import { dueLabel, fmt, usd } from "@/lib/fern/utils";
+import { whenLabel } from "@/lib/fern/money-ui";
+import type { CalEvent } from "@/lib/fern/types";
 import { Icon, type IconName } from "../icon";
 import { useFern } from "../store";
-import { BillRow, TaskRow } from "./shared";
+import { TaskRow } from "./shared";
+import { useAccountDay } from "../hooks/account";
 import { useHabits } from "../hooks/habits";
 import { useMoney } from "../hooks/money";
-import { BrandMark } from "../brand-mark";
-import { formatAmount, scheduleLabel, streakLabel } from "@/lib/fern/habit-ui";
+import { useReminders } from "../hooks/reminders";
 
-function Widget({
-  id, title, icon, extra, span, children, dnd,
-}: {
-  id: WidgetKey; title: string; icon: IconName; extra?: ReactNode; span: number; children: ReactNode;
-  dnd: ReturnType<typeof useDnd>;
-}) {
-  const { armed, dragId, overId, setArmed, setDragId, setOverId, drop } = dnd;
+const EVENING_FROM = 19 * 60;
+
+function Card({ title, icon, extra, children }: { title: string; icon: IconName; extra?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section
-      className={`w wc-${span}` + (dragId === id ? " dragging" : "") + (overId === id && dragId !== id ? " over" : "")}
-      data-w={id}
-      draggable={armed === id}
-      onDragStart={(e) => {
-        setDragId(id);
-        e.dataTransfer.effectAllowed = "move";
-        try {
-          e.dataTransfer.setData("text/plain", id);
-        } catch {}
-      }}
-      onDragOver={(e) => {
-        if (!dragId) return;
-        e.preventDefault();
-        setOverId(id);
-      }}
-      onDrop={(e) => {
-        if (!dragId) return;
-        e.preventDefault();
-        drop(id);
-      }}
-      onDragEnd={() => {
-        setDragId(null);
-        setOverId(null);
-        setArmed(null);
-      }}
-    >
-      <header className="wh">
-        <span className="grip" title="Drag to reorder" onMouseDown={() => setArmed(id)}>
-          <Icon n="grip" />
-        </span>
+    <section className="td-card">
+      <header className="td-ch">
         <Icon n={icon} />
         <h3>{title}</h3>
         {extra != null && <span className="x">{extra}</span>}
       </header>
-      <div className="wb">{children}</div>
+      {children}
     </section>
   );
 }
 
-function useDnd() {
-  const { reorder } = useFern();
-  const [armed, setArmed] = useState<WidgetKey | null>(null);
-  const [dragId, setDragId] = useState<WidgetKey | null>(null);
-  const [overId, setOverId] = useState<WidgetKey | null>(null);
-  useEffect(() => {
-    const up = () => setArmed(null);
-    document.addEventListener("mouseup", up);
-    return () => document.removeEventListener("mouseup", up);
-  }, []);
-  const drop = (to: WidgetKey) => {
-    if (dragId) reorder(dragId, to);
-    setDragId(null);
-    setOverId(null);
-    setArmed(null);
-  };
-  return { armed, dragId, overId, setArmed, setDragId, setOverId, drop };
+/** A small bell with the earliest reminder on an item, so you can see at a glance that it will nudge you. */
+function RemindTag({ rules, ymd, minutes }: { rules: ReminderRule[]; ymd: string; minutes: number | null }) {
+  if (!rules.length) return null;
+  const first = [...rules].sort((a, b) => fireAt(a, { ymd, minutes }) - fireAt(b, { ymd, minutes }))[0];
+  return (
+    <span className="td-bl" title={rules.length > 1 ? `${rules.length} reminders` : undefined}>
+      <Icon n="bell" />
+      {leadLabel(first, { ymd, minutes })}
+    </span>
+  );
 }
 
-type Dnd = ReturnType<typeof useDnd>;
+const TYPE_OF: Record<TimelineEntry["kind"], RemindType> = { event: "EVENT", task: "TASK", habit: "HABIT" };
 
-function WFocus({ dnd }: { dnd: Dnd }) {
+function TimelineRow({ e, today, isNext, rules }: { e: TimelineEntry; today: string; isNext: boolean; rules: ReminderRule[] }) {
+  const { toggleTask } = useFern();
+  const { toggle, add } = useHabits();
+  const check = e.kind !== "event";
+  const onCheck = () => (e.kind === "task" ? toggleTask(e.id) : e.addStep && !e.done ? add(e.id, today, e.addStep) : toggle(e.id, today));
+  return (
+    <div className="td-tl" style={{ "--c": e.color } as CSSProperties}>
+      <span className="td-tt">{fmt(e.minutes)}</span>
+      <span className="td-rail"><i /></span>
+      <div className={"td-it" + (e.done ? " done" : "") + (isNext ? " next" : "")}>
+        {check && <button className={"td-ck" + (e.done ? " on" : "")} aria-label={e.done ? `${e.title} done. Undo` : e.addStep ? `Add to ${e.title}` : `Mark ${e.title} done`} onClick={onCheck} />}
+        <div className="td-bd">
+          <b>{e.title}</b>
+          <small>{e.sub}</small>
+        </div>
+        <RemindTag rules={rules} ymd={today} minutes={e.minutes} />
+        {e.url && !e.done && <a className="btn btn-s btn-sm" href={e.url} target="_blank" rel="noopener noreferrer" aria-label={`Open the link for ${e.title}`}>Join</a>}
+      </div>
+    </div>
+  );
+}
+
+function NextUp({ ev, now, rules, today }: { ev: CalEvent; now: number; rules: ReminderRule[]; today: string }) {
+  const live = ev.start <= now;
+  const color = EVENT_COLOR[ev.kind];
+  return (
+    <div className="td-next" style={{ "--c": color } as CSSProperties}>
+      <span className="td-nic" aria-hidden="true"><Icon n="cal" /></span>
+      <div className="td-nbd">
+        <span className="td-ncap">{live ? `HAPPENING NOW · ENDS IN ${countdown(ev.start + ev.dur - now)}` : `NEXT UP · IN ${countdown(ev.start - now)}`}</span>
+        <b>{ev.title}</b>
+        <span>{fmt(ev.start)} to {fmt(ev.start + ev.dur)} · {durationLabel(ev.dur)}</span>
+      </div>
+      <RemindTag rules={rules} ymd={today} minutes={ev.start} />
+      {ev.url && <a className="btn btn-a btn-sm" href={ev.url} target="_blank" rel="noopener noreferrer">Join meeting</a>}
+    </div>
+  );
+}
+
+function FocusCard() {
   const { s, openTaskDialog } = useFern();
-  const list = s.tasks
-    .filter((t) => t.due != null && t.due <= 0)
-    .sort((a, b) => Number(a.done) - Number(b.done) || (a.time ?? 9999) - (b.time ?? 9999));
+  const list = s.tasks.filter((t) => t.due != null && t.due <= 0).sort((a, b) => Number(a.done) - Number(b.done) || (a.time ?? 9999) - (b.time ?? 9999));
   const done = list.filter((t) => t.done).length;
-  const pct = list.length ? Math.round((done / list.length) * 100) : 0;
   return (
-    <Widget id="focus" title="Focus" icon="tasks" extra={`${done} of ${list.length} done`} span={6} dnd={dnd}>
-      <div className="bar">
-        <i style={{ width: `${pct}%` }} />
+    <Card title="Focus" icon="tasks" extra={`${done} of ${list.length} done`}>
+      <div className="td-pad">
+        <div className="bar"><i style={{ width: `${list.length ? Math.round((done / list.length) * 100) : 0}%` }} /></div>
+        {list.length ? list.map((t) => <TaskRow key={t.id} t={t} />) : <div className="empty">Nothing due today.</div>}
+        <button className="addrow addbtn" type="button" id="focusAdd" onClick={() => openTaskDialog()}>
+          <Icon n="plus" />
+          New task
+        </button>
       </div>
-      {list.length ? list.map((t) => <TaskRow key={t.id} t={t} />) : <div className="empty">Nothing due today.</div>}
-      <button className="addrow addbtn" type="button" id="focusAdd" onClick={() => openTaskDialog()}>
-        <Icon n="plus" />
-        New task
-      </button>
-    </Widget>
+    </Card>
   );
 }
 
-function WSchedule({ dnd }: { dnd: Dnd }) {
-  const { s } = useFern();
-  const H0 = 8, H1 = 19, PX = 44, n = nowMin();
-  const evs = todayEv(s);
-  const hrs = [];
-  for (let x = H0; x <= H1; x++) hrs.push(x);
-  return (
-    <Widget id="schedule" title="Schedule" icon="cal" extra={`${evs.length} events`} span={6} dnd={dnd}>
-      <div className="tl" style={{ height: (H1 - H0) * PX + 10 }}>
-        {hrs.map((x) => (
-          <div key={x} className="hr" style={{ top: (x - H0) * PX }}>
-            <span>
-              {x % 12 || 12} {x < 12 ? "AM" : "PM"}
-            </span>
-          </div>
-        ))}
-        {evs.map((v) => (
-          <div
-            key={v.id + ":" + v.day}
-            className={"ev " + evCls(v.kind) + (v.url ? " has-link" : "")}
-            style={{ top: ((v.start - H0 * 60) / 60) * PX, height: Math.max(24, (v.dur / 60) * PX - 3) }}
-          >
-            <b style={{ fontWeight: 500 }}>
-              {v.repeat !== "none" && <Icon n="repeat" />}
-              {v.title}
-            </b>
-            {v.url && (
-              <a className="ev-join" href={v.url} target="_blank" rel="noopener noreferrer" aria-label={"Open the link for " + v.title} title="Open meeting link">
-                <Icon n="link" />
-              </a>
-            )}
-            {v.dur >= 45 && (
-              <small>
-                {fmt(v.start)} – {fmt(v.start + v.dur)}
-              </small>
-            )}
-          </div>
-        ))}
-        {n >= H0 * 60 && n <= H1 * 60 && <div className="now" style={{ top: ((n - H0 * 60) / 60) * PX }} />}
-      </div>
-    </Widget>
-  );
-}
-
-function WInbox({ dnd }: { dnd: Dnd }) {
-  const { s, mailAdd } = useFern();
-  const items = s.emails.filter((e) => e.act && !e.added);
-  return (
-    <Widget id="inbox" title="Needs action" icon="mail" extra={`${items.length} from email`} span={4} dnd={dnd}>
-      {items.length ? (
-        items.map((e) => (
-          <div className="erow" key={e.id}>
-            <span className="av" style={{ background: `color-mix(in srgb,${e.col} 16%,transparent)`, color: e.col }}>
-              {e.from[0]}
-            </span>
-            <div className="t">
-              <b>{e.act!.title}</b>
-              <small>
-                {e.from} · {dueLabel(e.act!.due)}
-              </small>
-            </div>
-            <button className="link" onClick={() => mailAdd(e.id)}>
-              Add
-            </button>
-          </div>
-        ))
-      ) : (
-        <div className="empty">All caught up.</div>
-      )}
-    </Widget>
-  );
-}
-
-function WRem({ dnd }: { dnd: Dnd }) {
-  const { s, snooze } = useFern();
-  const n = nowMin();
-  const r = s.tasks
-    .filter((t) => !t.done && t.time != null && (t.due === 0 || t.due === 1))
-    .sort((a, b) => a.due! - b.due! || a.time! - b.time!);
-  return (
-    <Widget id="reminders" title="Reminders" icon="bell" extra={`${r.length} upcoming`} span={4} dnd={dnd}>
-      {r.length ? (
-        r.map((t) => {
-          const late = t.due === 0 && t.time! <= n;
-          return (
-            <div className="remrow" key={t.id}>
-              <span className={"tm" + (late ? " due" : "")}>
-                {t.due === 1 ? "Tmrw " : ""}
-                {fmt(t.time!)}
-              </span>
-              <span className="tt">{t.title}</span>
-              <button className="link" onClick={() => snooze(t.id)}>
-                Snooze
-              </button>
-            </div>
-          );
-        })
-      ) : (
-        <div className="empty">No reminders set.</div>
-      )}
-    </Widget>
-  );
-}
-
-function WHabits({ dnd }: { dnd: Dnd }) {
+function HabitsCard({ today }: { today: string }) {
   const { goView } = useFern();
-  const { due, doneCount, today, toggle, add } = useHabits();
+  const { due, doneCount, toggle, add } = useHabits();
   const rows = [...due].sort((x, y) => Number(x.doneToday) - Number(y.doneToday) || (x.timeMinutes ?? 1e4) - (y.timeMinutes ?? 1e4) || x.position - y.position);
   return (
-    <Widget
-      id="habits" title="Habits today" icon="flame" span={4} dnd={dnd}
-      extra={
-        <span className="hw-extra">
-          {due.length ? `${doneCount} of ${due.length} done` : ""}
-          <button className="link" onClick={() => goView("habits")}>Open</button>
-        </span>
-      }
-    >
-      {rows.length === 0 && <div className="empty">Nothing due today.</div>}
-      <div className="hw">
-        {today && rows.map((h) => {
+    <Card title="Habits today" icon="flame" extra={<span className="hw-extra">{due.length ? `${doneCount} of ${due.length} done` : ""}<button className="link" onClick={() => goView("habits")}>Open</button></span>}>
+      <div className="td-pad hw">
+        {rows.length === 0 && <div className="empty">Nothing due today.</div>}
+        {rows.map((h) => {
           const hasAmount = h.target != null;
           const pct = hasAmount ? Math.min(100, ((h.amountToday ?? 0) / h.target!) * 100) : 0;
           const tap = () => (hasAmount && !h.doneToday ? add(h.id, today, h.step ?? 1) : toggle(h.id, today));
@@ -234,122 +123,231 @@ function WHabits({ dnd }: { dnd: Dnd }) {
                 onClick={tap}
                 aria-label={hasAmount && !h.doneToday ? `Add ${formatAmount(h.step ?? 1, h.unit)} to ${h.name}` : h.doneToday ? `${h.name} done. Undo` : `Mark ${h.name} done`}
               />
-              <div className="hw-nm">
-                {h.name}
-                <small>{sub}</small>
-              </div>
+              <div className="hw-nm">{h.name}<small>{sub}</small></div>
               {hasAmount && !h.doneToday ? <button className="hw-add" onClick={tap}>+{formatAmount(h.step ?? 1, h.unit)}</button> : h.timeMinutes != null && <span className="hw-tm">{fmt(h.timeMinutes)}</span>}
             </div>
           );
         })}
       </div>
-    </Widget>
+    </Card>
   );
 }
 
-function WMoney({ dnd }: { dnd: Dnd }) {
+function DueSoonCard({ now, rulesFor }: { now: number; rulesFor: (t: RemindType, id: string) => ReminderRule[] }) {
   const { goView } = useFern();
   const { money } = useMoney();
-  const bills = money.bills.filter((b) => !b.paid).sort((x, y) => x.due - y.due).slice(0, 3);
-  const subs = [...money.subs].sort((x, y) => x.renew - y.renew).slice(0, 3);
-  const late = money.overdueCount > 0;
+  const soon = money.commitments.filter((c) => c.days >= 0 && c.days <= 7).slice(0, 4);
   return (
-    <Widget
-      id="money" title="Money" icon="money" span={12} dnd={dnd}
-      extra={<button className="link" onClick={() => goView("money")}>Open</button>}
-    >
-      <div className="mny">
-        <div>
-          <h4>Due this week</h4>
-          <div className="big">
-            {usd(money.weekTotal, false)} <small>{money.weekCount} {money.weekCount === 1 ? "item" : "items"}</small>
+    <Card title="Due soon" icon="money" extra={<button className="link" onClick={() => goView("money")}>Open</button>}>
+      <div className="td-pad">
+        {soon.length === 0 && <div className="empty">Nothing due this week.</div>}
+        {soon.map((c) => {
+          const rules = rulesFor(c.kind === "bill" ? "BILL" : "SUBSCRIPTION", c.id);
+          const next = rules.map((r) => fireAt(r, { ymd: c.ymd, minutes: null })).filter((w) => w > now).sort((a, b) => a - b)[0];
+          const remind = next != null ? ` · reminder ${wallParts(next).ymd === wallParts(now).ymd ? "today" : dayWord(next, now)} ${fmt(wallParts(next).minutes)}` : "";
+          return (
+            <div className="td-line" key={c.key}>
+              <div className="td-bd"><b>{c.name}</b><small>{whenLabel(c.days, c.kind === "bill" ? "Due" : "Renews")}{remind}</small></div>
+              <span className="td-amt">{usd(c.amt, false)}</span>
+            </div>
+          );
+        })}
+        <div className="td-foot">{money.overdueCount ? `${usd(money.overdueTotal, false)} overdue · ` : ""}{usd(money.weekTotal, false)} due this week{money.overdueCount ? "" : " · nothing overdue"}</div>
+      </div>
+    </Card>
+  );
+}
+
+const dayWord = (wall: number, now: number) => {
+  const a = wallParts(wall).ymd, b = wallParts(now).ymd;
+  return a === addDays(b, 1) ? "tomorrow" : toDbDate(a).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short" });
+};
+
+function NeedsActionCard() {
+  const { s, mailAdd } = useFern();
+  const items = s.emails.filter((e) => e.act && !e.added);
+  return (
+    <Card title="Needs action" icon="mail" extra={`${items.length} from email`}>
+      <div className="td-pad">
+        {items.length ? items.map((e) => (
+          <div className="erow" key={e.id}>
+            <span className="av" style={{ background: `color-mix(in srgb,${e.col} 16%,transparent)`, color: e.col }}>{e.from[0]}</span>
+            <div className="t"><b>{e.act!.title}</b><small>{e.from} · {dueLabel(e.act!.due)}</small></div>
+            <button className="link" onClick={() => mailAdd(e.id)}>Add</button>
           </div>
-          <div className="legend">
-            <span style={late ? { color: "var(--bad)" } : undefined}>
-              {late ? `${usd(money.overdueTotal, false)} overdue` : "Nothing overdue"}
-            </span>
-            <span>{usd(money.monthTotal, false)} in the next 30 days</span>
-          </div>
-        </div>
+        )) : <div className="empty">All caught up.</div>}
+      </div>
+    </Card>
+  );
+}
+
+function WrapUp({ today, onTimeline }: { today: string; onTimeline: () => void }) {
+  const { s, rescheduleTask, toggleTask } = useFern();
+  const { due, toggle, add } = useHabits();
+  const { items } = useReminders();
+  const tasks = s.tasks.filter((t) => t.due === 0);
+  const openTasks = s.tasks.filter((t) => !t.done && t.due != null && t.due <= 0);
+  const openHabits = due.filter((h) => !h.doneToday);
+  const total = tasks.length + due.length;
+  const finished = tasks.filter((t) => t.done).length + due.filter((h) => h.doneToday).length;
+  const pct = total ? Math.round((finished / total) * 100) : 100;
+  const tomorrow = addDays(today, 1);
+  const rows: { key: string; minutes: number | null; title: string; sub: string }[] = [
+    ...items.filter((i: ReminderItem) => i.state === "soon" && wallParts(i.fireAt).ymd === tomorrow).map((i) => ({ key: i.key, minutes: wallParts(i.fireAt).minutes, title: "Reminder: " + i.headline, sub: i.target.detail ?? "" })),
+    ...s.events.filter((v) => v.day === 1).map((v) => ({ key: v.id + ":1", minutes: v.start, title: v.title, sub: `Event · ${durationLabel(v.dur)}` })),
+  ].sort((a, b) => (a.minutes ?? 0) - (b.minutes ?? 0));
+  const tomorrowTasks = s.tasks.filter((t) => !t.done && t.due === 1);
+  return (
+    <>
+      <div className="td-wrap">
+        <span className="td-ring" style={{ background: `conic-gradient(var(--good) 0 ${pct}%, var(--bg) 0)` }}><b>{finished}/{total}</b></span>
         <div>
-          <h4>Bills coming up</h4>
-          {bills.length ? bills.map((x) => <BillRow key={x.id} b={x} />) : <div className="empty">All paid.</div>}
+          <b>{total ? `You finished ${finished} of ${total} things today` : "Nothing was planned today"}</b>
+          <p>{openTasks.length + openHabits.length ? `${openTasks.length} task${openTasks.length === 1 ? "" : "s"} and ${openHabits.length} habit${openHabits.length === 1 ? "" : "s"} are still open. Move them, or tick them off now.` : "Everything is done. Enjoy your evening."}</p>
         </div>
-        <div>
-          <h4>Subscriptions renewing</h4>
-          {subs.map((x) => (
-            <div className="brow" key={x.id}>
-              <BrandMark name={x.name} size={28} />
-              <div className="t">
-                {x.name}
-                <small>{dueLabel(x.renew)}</small>
-              </div>
-              <span className="amt">{usd(x.amt)}</span>
+        <button className="btn btn-s btn-sm" onClick={onTimeline}>See today&apos;s timeline</button>
+      </div>
+      <Card title="Still open" icon="tasks" extra="Move to tomorrow, or finish tonight">
+        <div className="td-pad">
+          {openTasks.length + openHabits.length === 0 && <div className="empty">Nothing left open.</div>}
+          {openTasks.map((t) => (
+            <div className="td-line" key={t.id}>
+              <button className="td-ck" aria-label={`Mark ${t.title} done`} onClick={() => toggleTask(t.id)} />
+              <div className="td-bd"><b>{t.title}</b><small>Task · {t.due! < 0 ? "overdue" : "was due today"}</small></div>
+              <button className="btn btn-s btn-sm" onClick={() => rescheduleTask(t.id, 1)}>Tomorrow</button>
+              <button className="btn btn-s btn-sm" onClick={() => toggleTask(t.id)}>Done</button>
+            </div>
+          ))}
+          {openHabits.map((h) => (
+            <div className="td-line" key={h.id}>
+              <span className="td-ck" style={{ cursor: "default", borderColor: h.color }} aria-hidden="true" />
+              <div className="td-bd"><b>{h.name}</b><small>{h.target != null ? `${formatAmount(h.amountToday ?? 0, h.unit)} of ${formatAmount(h.target, h.unit)}` : `Habit${h.timeMinutes != null ? " · " + fmt(h.timeMinutes) : ""}${h.streak > 0 ? " · " + streakLabel(h) : ""}`}</small></div>
+              {h.target != null ? <button className="btn btn-s btn-sm" onClick={() => add(h.id, today, h.step ?? 1)}>+{formatAmount(h.step ?? 1, h.unit)}</button> : <button className="btn btn-a btn-sm" onClick={() => toggle(h.id, today)}>Mark done</button>}
             </div>
           ))}
         </div>
-      </div>
-    </Widget>
-  );
-}
-
-function Brief() {
-  const { s } = useFern();
-  const due = s.tasks.filter((t) => !t.done && t.due != null && t.due <= 0).length;
-  const n = nowMin();
-  const evs = todayEv(s);
-  const nx = evs.filter((v) => v.start > n).sort((a, b) => a.start - b.start)[0];
-  const need = s.emails.filter((e) => e.act && !e.added).length;
-  return (
-    <>
-      <b>
-        {due} task{due === 1 ? "" : "s"}
-      </b>{" "}
-      still due today and <b>{evs.length} events</b> on the calendar.{" "}
-      {nx ? (
-        <>
-          Next up is <b>{nx.title}</b> at {fmt(nx.start)}.
-        </>
-      ) : (
-        "No more meetings today."
-      )}{" "}
-      {need ? (
-        <>
-          <b>
-            {need} email{need === 1 ? "" : "s"}
-          </b>{" "}
-          ha{need === 1 ? "s" : "ve"} action items waiting in your inbox.
-        </>
-      ) : (
-        "Your inbox has nothing waiting on you."
-      )}
+      </Card>
+      <Card title="Tomorrow" icon="cal" extra={toDbDate(tomorrow).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long" })}>
+        <div className="td-pad">
+          {rows.map((r) => (
+            <div className="td-line" key={r.key}>
+              <span className="td-tm">{r.minutes != null ? fmt(r.minutes) : ""}</span>
+              <div className="td-bd"><b>{r.title}</b>{r.sub && <small>{r.sub}</small>}</div>
+            </div>
+          ))}
+          {tomorrowTasks.length > 0 && (
+            <div className="td-line">
+              <span className="td-tm">Anytime</span>
+              <div className="td-bd"><b>{tomorrowTasks.length} task{tomorrowTasks.length === 1 ? "" : "s"} due</b><small>{tomorrowTasks.slice(0, 2).map((t) => t.title).join(" · ")}{tomorrowTasks.length > 2 ? ` and ${tomorrowTasks.length - 2} more` : ""}</small></div>
+            </div>
+          )}
+          {rows.length === 0 && tomorrowTasks.length === 0 && <div className="empty">Nothing planned for tomorrow yet.</div>}
+        </div>
+      </Card>
     </>
   );
 }
 
 export function TodayView() {
-  const { s } = useFern();
-  const dnd = useDnd();
-  const d = new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
-  const W: Record<WidgetKey, (p: { dnd: Dnd }) => ReactNode> = {
-    focus: WFocus, schedule: WSchedule, inbox: WInbox, reminders: WRem, habits: WHabits, money: WMoney,
-  };
+  const { s, openTaskDialog } = useFern();
+  const { today, now } = useAccountDay();
+  const { habits, due, doneCount } = useHabits();
+  const { money, pay } = useMoney();
+  const { rulesFor } = useReminders();
+  const [timeline, setTimeline] = useState(false);
+
+  if (!today || !now) return <div className="page td"><h1>Today</h1></div>;
+  const m = now.minutes;
+  const hello = m < 12 * 60 ? "Good morning" : m < 18 * 60 ? "Good afternoon" : "Good evening";
+  const date = toDbDate(today).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" });
+  const evening = m >= EVENING_FROM && !timeline;
+
+  const events = s.events.filter((v) => v.day === 0);
+  const entries = buildTimeline({ events, tasks: s.tasks, habits, now: m });
+  const anytime = s.tasks.filter((t) => !t.done && t.due === 0 && t.time == null);
+  const billsToday = money.commitments.filter((c) => c.kind === "bill" && c.days === 0);
+  const eventsLeft = events.filter((v) => v.start + v.dur > m);
+  const tasksDue = s.tasks.filter((t) => !t.done && t.due != null && t.due <= 0).length;
+  const habitsToGo = due.length - doneCount;
+  const focusEvent = [...eventsLeft].sort((a, b) => a.start - b.start)[0];
+  const nextKey = entries.find((e) => !e.done && e.minutes >= m)?.key;
+  const nowAt = entries.findIndex((e) => e.minutes > m);
+
   return (
-    <div className="page">
-      <h1>{greeting()}</h1>
-      <div className="date">{d}</div>
-      <div className="callout">
-        <Icon n="spark" />
+    <div className="page td">
+      <div className="td-head">
         <div>
-          <Brief />
+          <h1>{hello}</h1>
+          <div className="date">{date}</div>
+        </div>
+        {m >= EVENING_FROM && (
+          <div className="seg" role="group" aria-label="Today view">
+            <button className={evening ? "on" : ""} aria-pressed={evening} onClick={() => setTimeline(false)}>Wrap-up</button>
+            <button className={!evening ? "on" : ""} aria-pressed={!evening} onClick={() => setTimeline(true)}>Timeline</button>
+          </div>
+        )}
+      </div>
+      <div className="td-chips">
+        <span className="td-chip"><b>{eventsLeft.length}</b> event{eventsLeft.length === 1 ? "" : "s"} left</span>
+        <span className="td-chip"><b>{tasksDue}</b> task{tasksDue === 1 ? "" : "s"} due</span>
+        {billsToday.length > 0 && <span className="td-chip"><b>{billsToday.length === 1 ? usd(billsToday[0].amt, false) : billsToday.length}</b> {billsToday.length === 1 ? "bill today" : "bills today"}</span>}
+        <span className="td-chip"><b>{Math.max(0, habitsToGo)}</b> habit{habitsToGo === 1 ? "" : "s"} to go</span>
+      </div>
+
+      <div className="td-grid">
+        <div className="td-main">
+          {evening ? (
+            <WrapUp today={today} onTimeline={() => setTimeline(true)} />
+          ) : (
+            <>
+              {focusEvent && <NextUp ev={focusEvent} now={m} today={today} rules={rulesFor("EVENT", focusEvent.id)} />}
+              <Card title="Your day" icon="clock" extra="Events, tasks and habits in order">
+                {(anytime.length > 0 || billsToday.length > 0) && (
+                  <div className="td-any">
+                    <span>Anytime today</span>
+                    {anytime.map((t) => <ChipTask key={t.id} id={t.id} title={t.title} />)}
+                    {billsToday.map((c) => (
+                      <span className="td-chip sm" key={c.key}>
+                        {c.name} {usd(c.amt, false)}
+                        <button className="link" onClick={() => pay(c.id)} aria-label={`Mark ${c.name} as paid`}>Mark paid</button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {entries.length === 0 && (
+                  <div className="empty" style={{ padding: "8px 18px 18px" }}>
+                    Nothing is scheduled for today.
+                    <button className="link" onClick={() => openTaskDialog()}> Add a task</button>
+                  </div>
+                )}
+                {entries.map((e, i) => (
+                  <div key={e.key}>
+                    {i === nowAt && <div className="td-now"><span>{fmt(m)}</span><div /></div>}
+                    <TimelineRow e={e} today={today} isNext={e.key === nextKey} rules={rulesFor(TYPE_OF[e.kind], e.id)} />
+                  </div>
+                ))}
+                {entries.length > 0 && nowAt === -1 && <div className="td-now"><span>{fmt(m)}</span><div /></div>}
+              </Card>
+            </>
+          )}
+        </div>
+        <div className="td-rail-col">
+          <FocusCard />
+          <HabitsCard today={today} />
+          <DueSoonCard now={now.wall} rulesFor={rulesFor} />
+          <NeedsActionCard />
         </div>
       </div>
-      <div className="grid" id="grid">
-        {s.order.map((k) => {
-          const C = W[k];
-          return <C key={k} dnd={dnd} />;
-        })}
-      </div>
     </div>
+  );
+}
+
+function ChipTask({ id, title }: { id: string; title: string }) {
+  const { toggleTask } = useFern();
+  return (
+    <button className="td-chip sm btn-chip" onClick={() => toggleTask(id)} aria-label={`Mark ${title} done`}>
+      <span className="td-ck mini" aria-hidden="true" />
+      {title}
+    </button>
   );
 }

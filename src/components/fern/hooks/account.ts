@@ -3,7 +3,8 @@
 import { useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { authClient } from "@/lib/auth-client";
-import { todayIn } from "@/lib/fern/dates";
+import { todayIn, utcToZoned } from "@/lib/fern/dates";
+import { wallMinutes } from "@/lib/fern/reminders";
 import { fetchAccountPreferences } from "@/app/actions/account-preferences";
 import { qk } from "@/components/query-keys";
 
@@ -19,5 +20,8 @@ export function useAccountDay() {
   const preferences = useQuery({ queryKey: qk.preferences(userId), queryFn: fetchAccountPreferences, enabled: !!userId, refetchInterval: 60_000 });
   const minute = useSyncExternalStore(subscribeClock, () => Math.floor(Date.now() / 60_000), () => 0);
   const today = preferences.data ? todayIn(preferences.data.timeZone, new Date(minute * 60_000)) : null;
-  return { userId, today, preferences };
+  // The person's own clock: today's date and the minute of the day in their saved zone.
+  const zoned = preferences.data ? utcToZoned(new Date(minute * 60_000), preferences.data.timeZone) : null;
+  const now = zoned ? { ymd: zoned.ymd, minutes: zoned.minutes, wall: wallMinutes(zoned.ymd, zoned.minutes) } : null;
+  return { userId, today, now, preferences };
 }

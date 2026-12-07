@@ -6,6 +6,7 @@ export const qk = {
   tasks: (userId: string) => ["tasks", userId] as const,
   lists: (userId: string) => ["lists", userId] as const,
   events: (userId: string, range: { from: string; to: string }) => ["events", userId, range.from, range.to] as const,
+  reminders: (userId: string) => ["reminders", userId] as const,
   habits: (userId: string) => ["habits", userId] as const,
   money: (userId: string, month: string) => ["money", userId, month] as const,
   preferences: (userId: string) => ["preferences", userId] as const,

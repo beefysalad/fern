@@ -34,10 +34,12 @@ export function isPartial(rule: HabitRule, log: DayLog | undefined): boolean {
   return !!log && log.status === "DONE" && rule.target != null && log.amount != null && log.amount > 0 && log.amount < rule.target;
 }
 
-function cellFor(rule: HabitRule, log: DayLog | undefined, ymd: string, today: string): Cell {
+function cellFor(rule: HabitRule, log: DayLog | undefined, ymd: string, today: string, startsOn?: string): Cell {
   if (log?.status === "SKIPPED") return "skip";
   if (isCompleted(rule, log)) return "done";
   if (isPartial(rule, log)) return ymd < today || rule.schedule !== "WEEKLY" ? "part" : "open";
+  // Days before the habit existed are not misses.
+  if (startsOn && ymd < startsOn) return "rest";
   if (rule.schedule === "WEEKLY") return "open";
   if (!isScheduled(rule, ymd)) return "rest";
   return ymd < today ? "miss" : "open";
@@ -57,10 +59,10 @@ export type HabitStats = {
  * Streaks count scheduled days in a row. Rest days and skips never break one, and a day still to do today neither
  * breaks nor adds to it. A weekly "N times" habit counts whole weeks that hit their target.
  */
-export function habitStats(rule: HabitRule, logs: Map<string, DayLog>, today: string): HabitStats {
+export function habitStats(rule: HabitRule, logs: Map<string, DayLog>, today: string, startsOn?: string): HabitStats {
   const cells = Array.from({ length: HISTORY_DAYS }, (_, i) => {
     const ymd = addDays(today, i - (HISTORY_DAYS - 1));
-    return cellFor(rule, logs.get(ymd), ymd, today);
+    return cellFor(rule, logs.get(ymd), ymd, today, startsOn);
   });
   const weekStart = mondayOf(today);
   let weekDone = 0;
