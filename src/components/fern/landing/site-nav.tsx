@@ -10,15 +10,18 @@ export function LogoLink() {
   );
 }
 
-export function AboutNav() {
+export function AboutNav({ current = "about" }: { current?: "about" | "changelog" }) {
   return (
     <nav className="nav scrolled">
       <div className="nav-in">
         <LogoLink />
         <div className="nav-links">
           <Link href="/">Home</Link>
-          <Link href="/about" className="on">
+          <Link href="/about" className={current === "about" ? "on" : undefined}>
             About
+          </Link>
+          <Link href="/changelog" className={current === "changelog" ? "on" : undefined}>
+            Changelog
           </Link>
         </div>
         <div className="nav-r">

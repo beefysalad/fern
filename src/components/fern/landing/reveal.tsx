@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
-type Tag = "div" | "h1" | "h2" | "p";
+type Tag = "div" | "h1" | "h2" | "p" | "ul";
 
 /**
  * Scroll-reveal wrapper. Below-the-fold elements start hidden (`rv-pending`) and fade up when
