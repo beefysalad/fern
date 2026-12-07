@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ackReminderAction, fetchReminders, readAllRemindersAction, saveReminders } from "@/app/actions/reminders";
 import { qk } from "@/components/query-keys";
 import { buildTargets } from "@/lib/fern/reminder-targets";
-import { dueReminders, SNOOZE_MINUTES, type ReminderAck, type ReminderItem, type ReminderRule, type RemindType, type ReminderSetting } from "@/lib/fern/reminders";
+import { dueReminders, snoozeUntil, type ReminderAck, type ReminderItem, type ReminderRule, type RemindType, type ReminderSetting } from "@/lib/fern/reminders";
 import { useFern } from "../store";
 import { useAccountDay } from "./account";
 import { useHabits } from "./habits";
@@ -55,9 +55,9 @@ export function useReminders() {
 
   const ack = useMutation({
     mutationFn: ({ item, action }: { item: ReminderItem; action: "read" | "dismiss" | "snooze" }) =>
-      ackReminderAction({ ruleId: item.ruleId, occurrenceOn: item.target.ymd, action, snoozedUntil: action === "snooze" && now ? now.wall + SNOOZE_MINUTES : undefined }),
+      ackReminderAction({ ruleId: item.ruleId, occurrenceOn: item.target.ymd, action, snoozedUntil: action === "snooze" && now ? snoozeUntil(item.fireAt, now.wall) : undefined }),
     onMutate: ({ item, action }) => {
-      const snoozedUntil = action === "snooze" && now ? now.wall + SNOOZE_MINUTES : null;
+      const snoozedUntil = action === "snooze" && now ? snoozeUntil(item.fireAt, now.wall) : null;
       patchAcks((acks) => upsert(acks, { reminderId: item.ruleId, occurrenceOn: item.target.ymd, read: action !== "snooze", dismissed: action === "dismiss", snoozedUntil }));
     },
     onSuccess: (_, { action }) => { if (action === "snooze") toast("Snoozed for 1 hour"); },

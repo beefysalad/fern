@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dueReminders, fireAt, headline, leadLabel, previewTimes, rulesToSetting, settingToRules, wallMinutes, wallParts, type ReminderAck, type ReminderRule, type RemindTarget } from "./reminders";
+import { HABIT_LEADS, normalizeSetting, snoozeUntil, dueReminders, fireAt, headline, leadLabel, previewTimes, rulesToSetting, settingToRules, wallMinutes, wallParts, type ReminderAck, type ReminderRule, type RemindTarget } from "./reminders";
 
 const at = (ymd: string, h: number, m = 0) => wallMinutes(ymd, h * 60 + m);
 const rule = (over: Partial<ReminderRule> = {}): ReminderRule => ({ id: "r1", type: "EVENT", targetId: "e1", leadMinutes: 15, atMinutes: null, ...over });
@@ -116,5 +116,42 @@ describe("labels", () => {
     expect(leadLabel({ leadMinutes: 1440, atMinutes: 540 }, bill())).toBe("1 day before");
     expect(leadLabel({ leadMinutes: 0, atMinutes: 540 }, bill())).toBe("On the day, 9:00 AM");
     expect(leadLabel({ leadMinutes: 120, atMinutes: null }, event())).toBe("2 hours before");
+  });
+});
+
+describe("habit reminders", () => {
+  const habit = (): RemindTarget => ({ type: "HABIT", id: "h1", title: "Read", ymd: "2026-12-10", minutes: 7 * 60 });
+  const hr = (leadMinutes: number): ReminderRule => ({ id: "hr", type: "HABIT", targetId: "h1", leadMinutes, atMinutes: null });
+  it("only offers leads that stay inside the habit's own day", () => {
+    expect(HABIT_LEADS.map((l) => l.minutes)).toEqual([0, 10, 60]);
+    expect(normalizeSetting({ leads: [0, 60, 1440], atMinutes: null }, false, "HABIT").leads).toEqual([0, 60]);
+    expect(normalizeSetting({ leads: [1440], atMinutes: null }, false, "TASK").leads).toEqual([1440]);
+  });
+  it("ignores a lead that would fire before the habit's day starts", () => {
+    expect(dueReminders([hr(1440)], [habit()], [], at("2026-12-10", 0, 5))).toEqual([]);
+    expect(dueReminders([hr(60)], [habit()], [], at("2026-12-10", 6, 30))).toHaveLength(1);
+    const late = { ...habit(), minutes: 30 };
+    expect(dueReminders([hr(60)], [late], [], at("2026-12-10", 0, 10))).toEqual([]);
+  });
+});
+
+describe("snoozeUntil", () => {
+  it("snoozes a fired reminder an hour from now, and a future one an hour past its own time", () => {
+    expect(snoozeUntil(100, 500)).toBe(560);
+    expect(snoozeUntil(900, 500)).toBe(960);
+  });
+  it("actually moves a coming-up reminder", () => {
+    const r = rule({ id: "r2", type: "BILL", targetId: "b1", leadMinutes: 0, atMinutes: 540 });
+    const before = at("2026-12-12", 4);
+    const [soon] = dueReminders([r], [bill()], [], before);
+    const snoozed = { reminderId: "r2", occurrenceOn: "2026-12-12", read: false, dismissed: false, snoozedUntil: snoozeUntil(soon.fireAt, before) };
+    expect(dueReminders([r], [bill()], [snoozed], before)[0].fireAt).toBe(at("2026-12-12", 10));
+  });
+});
+
+describe("headline at the start time", () => {
+  it("says now, not 1 minute", () => {
+    expect(headline(event(), at("2026-12-10", 15, 15))).toBe("Design review starts now");
+    expect(headline(event(), at("2026-12-10", 15, 14))).toBe("Design review starts in 1 minute");
   });
 });

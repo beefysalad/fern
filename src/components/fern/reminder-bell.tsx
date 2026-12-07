@@ -91,11 +91,22 @@ export function ReminderBell() {
   useReminderAlerts(items, now?.wall ?? null, notify.on);
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+
+  // Move focus into the panel when it opens, and back to the bell when it closes with Escape.
+  useEffect(() => {
+    if (open) pop.current?.focus();
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      button.current?.focus();
+    };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
@@ -106,12 +117,12 @@ export function ReminderBell() {
   const count = unread.length;
   return (
     <div className="rm-bell" ref={box}>
-      <button className="icon-btn" aria-label={count ? `Reminders, ${count} new` : "Reminders"} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((v) => !v)}>
+      <button ref={button} className="icon-btn" aria-label={count ? `Reminders, ${count} new` : "Reminders"} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((v) => !v)}>
         <Icon n="bell" />
         {count > 0 && <span className="rm-badge">{count > 9 ? "9+" : count}</span>}
       </button>
       {open && today && (
-        <div className="rm-pop" role="dialog" aria-label="Reminders">
+        <div className="rm-pop" role="dialog" aria-label="Reminders" tabIndex={-1} ref={pop}>
           <div className="rm-hd">
             <h3>Reminders</h3>
             {count > 0 && <span className="rm-new">{count} new</span>}

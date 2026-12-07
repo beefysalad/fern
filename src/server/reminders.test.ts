@@ -38,6 +38,37 @@ describe("reminders", () => {
     expect((await listReminders(userId)).rules).toEqual([]);
   });
 
+  it("keeps a reminder's read state when an edit leaves its lead alone, and drops it when the lead goes", async () => {
+    const userId = await person(), due = await bill(userId);
+    const target = { type: "BILL" as const, id: due.id };
+    await setReminders(userId, { target, setting: { leads: [0, 1440], atMinutes: 540 }, dated: true });
+    const { rules } = await listReminders(userId);
+    const day = rules.find((r) => r.leadMinutes === 0)!, before = rules.find((r) => r.leadMinutes === 1440)!;
+    await ackReminder(userId, { ruleId: day.id, occurrenceOn: "2026-12-12", action: "dismiss" });
+    await setReminders(userId, { target, setting: { leads: [0], atMinutes: 600 }, dated: true });
+    const after = await listReminders(userId);
+    expect(after.rules).toEqual([{ id: day.id, type: "BILL", targetId: due.id, leadMinutes: 0, atMinutes: 600 }]);
+    expect(after.acks).toMatchObject([{ reminderId: day.id, dismissed: true }]);
+    expect(after.rules.some((r) => r.id === before.id)).toBe(false);
+  });
+
+  it("does not create duplicates when the same save runs twice at once", async () => {
+    const userId = await person(), item = await task(userId);
+    const save = () => setReminders(userId, { target: { type: "TASK", id: item.id }, setting: { leads: [0, 10], atMinutes: null }, dated: false });
+    await Promise.all([save(), save(), save()]);
+    expect(await testDb.reminder.count({ where: { taskId: item.id } })).toBe(2);
+    await expect(testDb.reminder.create({ data: { userId, taskId: item.id, leadMinutes: 10 } })).rejects.toThrow();
+  });
+
+  it("clears acknowledgements older than a month when a new one is saved", async () => {
+    const userId = await person(), due = await bill(userId);
+    await setReminders(userId, { target: { type: "BILL", id: due.id }, setting: { leads: [0], atMinutes: 540 }, dated: true });
+    const [rule] = (await listReminders(userId)).rules;
+    await testDb.reminderAck.create({ data: { reminderId: rule.id, occurrenceOn: toDbDate("2026-10-01"), readAt: new Date() } });
+    await ackReminder(userId, { ruleId: rule.id, occurrenceOn: "2026-12-12", action: "read" });
+    expect(await testDb.reminderAck.count()).toBe(1);
+  });
+
   it("never lets one person remind on, read or change another person's items", async () => {
     const a = await person(), b = await person();
     const theirs = await bill(b);

@@ -1,6 +1,6 @@
 "use client";
 
-import { DEFAULT_AT, leadOptions, normalizeSetting, previewTimes, type ReminderSetting } from "@/lib/fern/reminders";
+import { DEFAULT_AT, leadOptions, normalizeSetting, previewTimes, type RemindType, type ReminderSetting } from "@/lib/fern/reminders";
 import { Icon } from "./icon";
 
 const toClock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -9,18 +9,20 @@ const toClock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:$
  * The "Remind me" rows used by every dialog. An item with its own time (an event, a task with a time) is reminded
  * relative to that time; an item with only a date (a bill, a task without a time) is reminded at a clock time you pick.
  */
-export function RemindField({ value, onChange, ymd, minutes, disabled = false, idPrefix = "rm" }: {
+export function RemindField({ value, onChange, ymd, minutes, type, disabled = false, idPrefix = "rm" }: {
   value: ReminderSetting;
   onChange: (next: ReminderSetting) => void;
   /** The day the item happens, when known. Used for the preview. */
   ymd: string | null;
   /** The item's own time, or null when it only has a date. */
   minutes: number | null;
+  /** What the reminder is on. A habit only offers leads within its own day. */
+  type?: RemindType;
   disabled?: boolean;
   idPrefix?: string;
 }) {
   const dated = minutes == null;
-  const setting = normalizeSetting(value, dated);
+  const setting = normalizeSetting(value, dated, type);
   const toggle = (lead: number) => onChange({ ...setting, leads: setting.leads.includes(lead) ? setting.leads.filter((l) => l !== lead) : [...setting.leads, lead] });
   const preview = ymd && setting.leads.length ? previewTimes(setting, { ymd, minutes }) : [];
   return (
@@ -31,15 +33,13 @@ export function RemindField({ value, onChange, ymd, minutes, disabled = false, i
           Remind me
         </span>
         <div className="nt-v lp-row" role="group" aria-labelledby={idPrefix + "Label"}>
-          <label className={"lp" + (setting.leads.length === 0 ? " on" : "")}>
-            <input type="checkbox" checked={setting.leads.length === 0} disabled={disabled} onChange={() => onChange({ ...setting, leads: [] })} />
+          <button type="button" className={"lp" + (setting.leads.length === 0 ? " on" : "")} aria-pressed={setting.leads.length === 0} disabled={disabled} onClick={() => onChange({ ...setting, leads: [] })}>
             Off
-          </label>
-          {leadOptions(dated).map((o) => (
-            <label key={o.minutes} className={"lp" + (setting.leads.includes(o.minutes) ? " on" : "")}>
-              <input type="checkbox" checked={setting.leads.includes(o.minutes)} disabled={disabled} onChange={() => toggle(o.minutes)} />
+          </button>
+          {leadOptions(dated, type).map((o) => (
+            <button type="button" key={o.minutes} className={"lp" + (setting.leads.includes(o.minutes) ? " on" : "")} aria-pressed={setting.leads.includes(o.minutes)} disabled={disabled} onClick={() => toggle(o.minutes)}>
               {o.label}
-            </label>
+            </button>
           ))}
         </div>
       </div>

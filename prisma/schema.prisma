@@ -366,12 +366,13 @@ model Reminder {
   acks           ReminderAck[]
   createdAt      DateTime      @default(now()) @db.Timestamptz(3)
 
+  /// One reminder per lead per item. A null target column never matches, so each item type keeps its own set.
+  @@unique([taskId, leadMinutes])
+  @@unique([eventId, leadMinutes])
+  @@unique([billId, leadMinutes])
+  @@unique([subscriptionId, leadMinutes])
+  @@unique([habitId, leadMinutes])
   @@index([userId])
-  @@index([taskId])
-  @@index([eventId])
-  @@index([billId])
-  @@index([subscriptionId])
-  @@index([habitId])
 }
 
 /// What the person did with one reminder on one occurrence: read it, dismissed it, or snoozed it.

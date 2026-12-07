@@ -504,7 +504,8 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
 .mn-row .brand-mark,.mn-sub .brand-mark{margin-right:-4px}
 .mn-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 .mn-top .btn{margin-top:6px;flex:none}
-.dlg.mn-dlg{width:min(560px,calc(100% - 32px));max-height:calc(100vh - 14vh - 24px);overflow-y:auto;overscroll-behavior:contain}
+.scrim:has(.mn-dlg){align-items:center;padding:24px 0}
+.dlg.mn-dlg{width:min(560px,calc(100% - 32px));max-height:calc(100vh - 48px);max-height:calc(100dvh - 48px);overflow-y:auto;overscroll-behavior:contain}
 .mn-titlebox{display:flex;align-items:center;gap:14px;padding-bottom:12px}
 .mn-titlebox .nt-title{padding:2px 0}
 .mn-peso{color:var(--text-3);font-size:14px;padding-left:8px}
@@ -834,7 +835,8 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
 .lp:hover{background:var(--line)}
 .lp input{position:absolute;opacity:0;pointer-events:none}
 .lp.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
-.lp:focus-within{outline:2px solid var(--accent-soft)}
+.lp:focus-within,.lp:focus-visible{outline:2px solid var(--accent-soft)}
+button.lp:disabled{opacity:.5;cursor:not-allowed}
 .nt-title{padding-bottom:4px}
 .nt-desc{width:100%;border:0;outline:0;background:none;resize:none;font:inherit;font-size:14.5px;line-height:1.5;color:var(--text);padding:4px 0 14px;min-height:64px}
 .nt-desc::placeholder{color:var(--text-3)}
@@ -1163,6 +1165,7 @@ button.td-ck:hover{border-color:var(--c,var(--good));transform:scale(1.08)}
 .rm-bell{position:relative}
 .rm-bell .icon-btn{position:relative}
 .rm-badge{position:absolute;top:-4px;right:-4px;min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:var(--bad);color:#fff;font-size:11px;font-weight:600;display:grid;place-items:center;animation:pop .3s cubic-bezier(.2,.7,.2,1)}
+.rm-pop:focus{outline:none}
 .rm-pop{position:absolute;right:0;top:calc(100% + 8px);z-index:60;width:min(420px,calc(100vw - 24px));background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:0 2px 4px rgba(15,15,15,.05),0 24px 64px rgba(15,15,15,.18);overflow:hidden;animation:pg .22s cubic-bezier(.2,.7,.2,1) both;transform-origin:top right}
 .rm-hd{display:flex;align-items:center;gap:8px;padding:14px 16px}
 .rm-hd h3{margin:0;font-size:16px;font-weight:600}

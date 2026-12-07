@@ -305,7 +305,6 @@ export function FernProvider({ children }: { children: ReactNode }) {
       if (!before) return;
       patchTask(editing, { title, description, due, time, list: o.list, status: o.status, done: o.status === "DONE" });
       toast("Task updated");
-      after?.(editing);
       void updateTaskAction(editing, {
         title,
         description: description ?? null,
@@ -313,10 +312,12 @@ export function FernProvider({ children }: { children: ReactNode }) {
         dueTime: time,
         listId: taskCtx.current.listIds[o.list] ?? null,
         status: o.status,
-      }).catch(() => {
-        patchTask(editing, before);
-        toast("Could not update the task. Try again.");
-      });
+      })
+        .then(() => after?.(editing)) // only once the task itself has saved
+        .catch(() => {
+          patchTask(editing, before);
+          toast("Could not update the task. Try again.");
+        });
     },
     [addTask, patchTask, taskDraft, toast],
   );
@@ -481,9 +482,11 @@ export function FernProvider({ children }: { children: ReactNode }) {
       setS((p) => ({ ...p, events: p.events.map((v) => (v.id === draft.id ? { ...v, title: o.title, start: o.start, dur: o.dur, kind: o.kind, url } : v)) }));
       if (!draft.id || draft.id.startsWith("tmp-")) return;
       const id = draft.id;
-      after?.(id);
       void saveEventAction({ id, ...body })
-        .then((saved) => replaceSeries(id, [saved]))
+        .then((saved) => {
+          replaceSeries(id, [saved]);
+          after?.(id); // only once the event itself has saved
+        })
         .catch(() => {
           setS((p) => ({ ...p, events: [...p.events.filter((v) => v.id !== id), ...before] }));
           toast("Could not update the event. Try again.");

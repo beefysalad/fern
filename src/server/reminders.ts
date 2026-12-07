@@ -39,17 +39,36 @@ export async function listReminders(userId: string): Promise<{ rules: ReminderRu
   };
 }
 
-/** Replaces every reminder on one item with the given setting. An empty setting turns reminders off. */
+/**
+ * Makes the item's reminders match the setting. Existing reminders are kept (and their read and dismissed state with
+ * them) when their lead is unchanged; only the differences are written. An empty setting turns reminders off.
+ */
 export async function setReminders(userId: string, input: SetRemindersInput): Promise<{ count: number }> {
   const { target, setting, dated } = setRemindersSchema.parse(input);
   if (!(await ownsTarget(userId, target.type, target.id))) throw new Error("Not found");
   const key = column[target.type];
-  const rules = settingToRules(setting, dated);
-  await db.$transaction([
-    db.reminder.deleteMany({ where: { userId, [key]: target.id } }),
-    db.reminder.createMany({ data: rules.map((r) => ({ userId, [key]: target.id, leadMinutes: r.leadMinutes, atMinutes: r.atMinutes })) }),
-  ]);
-  return { count: rules.length };
+  const want = settingToRules(setting, dated);
+  await db.$transaction(async (tx) => {
+    // Saves for one person run one at a time, so a double submit cannot create the same reminder twice.
+    await tx.$queryRaw`SELECT "id" FROM "user" WHERE "id" = ${userId} FOR UPDATE`;
+    const have = await tx.reminder.findMany({ where: { userId, [key]: target.id } });
+    const wanted = new Map(want.map((r) => [r.leadMinutes, r]));
+    const kept = new Map(have.map((r) => [r.leadMinutes, r]));
+    const stale = have.filter((r) => !wanted.has(r.leadMinutes)).map((r) => r.id);
+    if (stale.length) await tx.reminder.deleteMany({ where: { id: { in: stale }, userId } });
+    for (const rule of want) {
+      const existing = kept.get(rule.leadMinutes);
+      if (!existing) await tx.reminder.create({ data: { userId, [key]: target.id, leadMinutes: rule.leadMinutes, atMinutes: rule.atMinutes } });
+      else if (existing.atMinutes !== rule.atMinutes) await tx.reminder.update({ where: { id: existing.id }, data: { atMinutes: rule.atMinutes } });
+    }
+  });
+  return { count: want.length };
+}
+
+/** Old acknowledgements can never match a live reminder again, so they are cleared whenever a new one is written. */
+async function pruneAcks(userId: string): Promise<void> {
+  const { timeZone } = await getPreferences(userId);
+  await db.reminderAck.deleteMany({ where: { reminder: { userId }, occurrenceOn: { lt: toDbDate(addDays(todayIn(timeZone), -30)) } } });
 }
 
 export async function ackReminder(userId: string, input: AckInput): Promise<void> {
@@ -67,6 +86,7 @@ export async function ackReminder(userId: string, input: AckInput): Promise<void
     create: { reminderId: ruleId, occurrenceOn: occurrence, ...data },
     update: data,
   });
+  await pruneAcks(userId);
 }
 
 export async function readAllReminders(userId: string, items: { ruleId: string; occurrenceOn: string }[]): Promise<{ count: number }> {
@@ -84,5 +104,6 @@ export async function readAllReminders(userId: string, items: { ruleId: string; 
       });
     }),
   );
+  await pruneAcks(userId);
   return { count: mine.length };
 }

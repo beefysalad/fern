@@ -127,8 +127,10 @@ function EventDialog() {
   const [repeat, setRepeat] = useState<RepeatKind>("none");
   const [until, setUntil] = useState("");
   const [remind, setRemind] = useState<ReminderSetting>({ leads: [], atMinutes: null });
+  // Only write reminders back if the person changed them, so an edit made before they load cannot erase them.
+  const [remindDirty, setRemindDirty] = useState(false);
   const { today } = useAccountDay();
-  const { saveFor, rulesFor } = useReminderRules();
+  const { saveFor, rulesFor, loaded } = useReminderRules();
   const name = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -142,11 +144,19 @@ function EventDialog() {
     setRepeat(evDraft.repeat ?? "none");
     setUntil(evDraft.until ?? "");
     setRemind(evDraft.id ? rulesToSetting(rulesFor("EVENT", evDraft.id)) : { leads: [], atMinutes: null });
+    setRemindDirty(false);
     /* eslint-enable react-hooks/set-state-in-effect */
     const t = setTimeout(() => name.current?.focus(), 20);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only reset when a new draft opens
   }, [evDraft]);
+
+  // If the reminders arrive after the dialog opened, show them (unless the person already started changing them).
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- show reminders that finished loading after the dialog opened
+    if (loaded && evDraft?.id && !remindDirty) setRemind(rulesToSetting(rulesFor("EVENT", evDraft.id)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when loading finishes
+  }, [loaded]);
 
   useEffect(() => {
     if (!open) return;
@@ -162,11 +172,11 @@ function EventDialog() {
   const save = () =>
     saveEvent(
       { title: title.trim() || "New event", start: startMin, dur: +dur, kind, url, repeat, until: repeat === "none" ? undefined : until || undefined },
-      evDraft?.isNew === false || remind.leads.length ? saveRemind : undefined,
+      (evDraft?.isNew === false && remindDirty) || (evDraft?.isNew !== false && remind.leads.length) ? saveRemind : undefined,
     );
   // Events imported from another calendar cannot be edited here, but a reminder is only ours.
   const saveReminderOnly = () => {
-    if (evDraft?.id) saveRemind(evDraft.id);
+    if (evDraft?.id && remindDirty) saveRemind(evDraft.id);
     closeEvent();
   };
 
@@ -255,7 +265,7 @@ function EventDialog() {
         )}
         </fieldset>
         <div className="nt-props rm-ev">
-          <RemindField idPrefix="evRemind" value={remind} onChange={setRemind} ymd={today && evDraft ? addDays(today, evDraft.day) : null} minutes={startMin} disabled={locked && !evDraft?.id} />
+          <RemindField idPrefix="evRemind" value={remind} onChange={(v) => { setRemind(v); setRemindDirty(true); }} ymd={today && evDraft ? addDays(today, evDraft.day) : null} minutes={startMin} type="EVENT" disabled={(locked && !evDraft?.id) || !loaded} />
         </div>
         <div className="dact">
           <button className="btn btn-s btn-sm del" id="evDel" style={{ display: evDraft?.isNew || locked ? "none" : "" }} onClick={deleteEvent}>
@@ -297,7 +307,8 @@ function TaskDialog() {
   const [remind, setRemind] = useState<ReminderSetting>({ leads: [], atMinutes: null });
   // Until the person touches the Remind me row, setting a time turns on "At the time" for them.
   const [remindTouched, setRemindTouched] = useState(false);
-  const { saveFor, rulesFor } = useReminderRules();
+  const [remindDirty, setRemindDirty] = useState(false);
+  const { saveFor, rulesFor, loaded } = useReminderRules();
   const name = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -311,11 +322,18 @@ function TaskDialog() {
     setStatus(taskDraft.status ?? "NOT_STARTED");
     setRemind(taskDraft.id ? rulesToSetting(rulesFor("TASK", taskDraft.id)) : { leads: [], atMinutes: null });
     setRemindTouched(!!taskDraft.id);
+    setRemindDirty(false);
     /* eslint-enable react-hooks/set-state-in-effect */
     const t = setTimeout(() => name.current?.focus(), 20);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only reset when a new draft opens
   }, [taskDraft]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- show reminders that finished loading after the dialog opened
+    if (loaded && taskDraft?.id && !remindDirty) setRemind(rulesToSetting(rulesFor("TASK", taskDraft.id)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when loading finishes
+  }, [loaded]);
 
   useEffect(() => {
     if (!open) return;
@@ -336,12 +354,15 @@ function TaskDialog() {
     const setting = date ? normalizeSetting(remind, minutes == null) : { leads: [], atMinutes: null };
     saveTaskDialog(
       { title, description, date: date || null, time: minutes, list, status },
-      taskDraft?.id || setting.leads.length ? (id) => void saveFor("TASK", id, setting, minutes == null) : undefined,
+      (taskDraft?.id && remindDirty) || (!taskDraft?.id && setting.leads.length) ? (id) => void saveFor("TASK", id, setting, minutes == null) : undefined,
     );
   };
   const changeTime = (v: string) => {
     setTime(v);
-    if (!remindTouched) setRemind(v ? { leads: [0], atMinutes: null } : { leads: [], atMinutes: null });
+    if (!remindTouched) {
+      setRemind(v ? { leads: [0], atMinutes: null } : { leads: [], atMinutes: null });
+      setRemindDirty(true);
+    }
   };
   const taskMinutes = date && time ? Number(time.split(":")[0]) * 60 + Number(time.split(":")[1]) : null;
 
@@ -409,7 +430,7 @@ function TaskDialog() {
               )}
             </div>
           </div>
-          <RemindField idPrefix="taskRemind" value={remind} onChange={(v) => { setRemind(v); setRemindTouched(true); }} ymd={date || null} minutes={taskMinutes} disabled={!date} />
+          <RemindField idPrefix="taskRemind" value={remind} onChange={(v) => { setRemind(v); setRemindTouched(true); setRemindDirty(true); }} ymd={date || null} minutes={taskMinutes} type="TASK" disabled={!date || !loaded} />
           <div className="nt-row">
             <span className="nt-k" id="taskStatusLabel">
               <Icon n="spark" />

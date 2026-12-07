@@ -46,6 +46,8 @@ export const TIMED_LEADS = [
   { minutes: 60, label: "1 hour before" },
   { minutes: 1440, label: "1 day before" },
 ] as const;
+/** A habit repeats every day, so a reminder can only be set within the habit's own day. */
+export const HABIT_LEADS = TIMED_LEADS.filter((l) => l.minutes <= 60);
 export const DATED_LEADS = [
   { minutes: 0, label: "On the day" },
   { minutes: 1440, label: "1 day before" },
@@ -99,7 +101,8 @@ export function headline(t: RemindTarget, now: number): string {
   const when = dayWord(delta, weekday);
   if (t.type === "EVENT" && t.minutes != null) {
     const left = wallMinutes(t.ymd, t.minutes) - now;
-    if (left >= 0 && left < 60) return `${t.title} starts in ${left <= 1 ? "1 minute" : left + " minutes"}`;
+    if (left === 0) return `${t.title} starts now`;
+    if (left > 0 && left < 60) return `${t.title} starts in ${left === 1 ? "1 minute" : left + " minutes"}`;
     return delta === 0 ? `${t.title} starts at ${fmt(t.minutes)}` : `${t.title} is ${when} at ${fmt(t.minutes)}`;
   }
   if (t.type === "HABIT") return t.minutes != null && delta === 0 ? `Time for ${t.title} (${fmt(t.minutes)})` : `Time for ${t.title}`;
@@ -130,7 +133,7 @@ export function dueReminders(rules: ReminderRule[], targets: RemindTarget[], ack
         const start = wallMinutes(target.ymd, target.minutes);
         if (now > start || effective > start) continue;
       }
-      if (target.type === "HABIT" && now >= wallMinutes(addDays(target.ymd, 1), 0)) continue;
+      if (target.type === "HABIT" && (now >= wallMinutes(addDays(target.ymd, 1), 0) || fire < wallMinutes(target.ymd, 0))) continue;
       const key = `${rule.id}|${target.ymd}`;
       const base = { key, ruleId: rule.id, rule, target, fireAt: effective, headline: headline(target, now) };
       if (effective > now) {
@@ -166,10 +169,13 @@ export function previewTimes(setting: ReminderSetting, target: Pick<RemindTarget
 }
 
 /** The lead choices offered for an item, depending on whether it has a time of its own. */
-export const leadOptions = (dated: boolean): readonly { minutes: number; label: string }[] => (dated ? DATED_LEADS : TIMED_LEADS);
+export const leadOptions = (dated: boolean, type?: RemindType): readonly { minutes: number; label: string }[] => (dated ? DATED_LEADS : type === "HABIT" ? HABIT_LEADS : TIMED_LEADS);
 
 /** Drops leads the item cannot use (for example "10 min before" on an item that only has a date). */
-export function normalizeSetting(setting: ReminderSetting, dated: boolean): ReminderSetting {
-  const allowed = new Set(leadOptions(dated).map((o) => o.minutes));
+export function normalizeSetting(setting: ReminderSetting, dated: boolean, type?: RemindType): ReminderSetting {
+  const allowed = new Set(leadOptions(dated, type).map((o) => o.minutes));
   return { leads: [...new Set(setting.leads)].filter((l) => allowed.has(l)).sort((a, b) => a - b), atMinutes: dated ? (setting.atMinutes ?? DEFAULT_AT) : null };
 }
+
+/** Where a snooze should wake. A reminder that has not fired yet moves an hour past its own time, never earlier. */
+export const snoozeUntil = (fireAtWall: number, now: number): number => Math.max(fireAtWall, now) + SNOOZE_MINUTES;
