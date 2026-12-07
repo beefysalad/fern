@@ -1261,10 +1261,6 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
   --text:#1e2330;--text-2:#566075;--text-3:#737d91;--accent-soft:#e6dcf3;
   background:var(--bg-soft)}
 :root:not([data-theme="dark"]) #landing .mrow span{background:var(--bg)}
-#landing .hero-bg{background:
-  radial-gradient(520px circle at var(--mx) var(--my),color-mix(in srgb,var(--accent) 16%,transparent),transparent 70%),
-  radial-gradient(640px circle at 88% 8%,color-mix(in srgb,var(--neon-cyan) 14%,transparent),transparent 70%),
-  radial-gradient(560px circle at 8% 30%,color-mix(in srgb,var(--neon-pink) 10%,transparent),transparent 70%)}
 #landing .tile::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--tc,var(--accent))}
 #landing .bento .tile:nth-child(2){--tc:var(--neon-mint)}
 #landing .bento .tile:nth-child(3){--tc:var(--neon-cyan)}
@@ -1275,7 +1271,3 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
 #landing .mrow span:nth-child(4n+2) i{background:var(--neon-mint)}
 #landing .mrow span:nth-child(4n+3) i{background:var(--neon-pink)}
 #landing .mrow span:nth-child(4n) i{background:var(--neon-cyan)}
-#landing .cta::before{content:"";position:absolute;inset:0;pointer-events:none;background:
-  radial-gradient(520px circle at 20% 90%,color-mix(in srgb,var(--neon-pink) 14%,transparent),transparent 70%),
-  radial-gradient(560px circle at 82% 10%,color-mix(in srgb,var(--neon-cyan) 14%,transparent),transparent 70%)}
-#landing .cta>*{position:relative}
