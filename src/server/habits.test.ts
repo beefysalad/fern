@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeUser, resetDb, testDb } from "@/test/db";
 import { addDays, toDbDate } from "@/lib/fern/dates";
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
-import { archiveHabit, createHabit, listHabits, reorderHabits, toggleHabitDay } from "./habits";
+import { defaultHabit } from "@/lib/fern/habit-input";
+import { archiveHabit, createHabit, listHabits, logHabit, reorderHabits, toggleHabitDay, updateHabit } from "./habits";
 
 const today = "2026-03-08";
 async function person() {
@@ -26,7 +27,7 @@ describe("habits", () => {
     await expect(toggleHabitDay(a, habit.id, today)).rejects.toThrow(/habit/i);
     await expect(archiveHabit(a, habit.id)).rejects.toThrow(/habit/i);
     await expect(reorderHabits(a, [habit.id])).rejects.toThrow(/order/i);
-    expect((await listHabits(b, today))[0].days.at(-1)).toBe(true);
+    expect((await listHabits(b, today))[0].doneToday).toBe(true);
   });
 
   it("streak counts back from yesterday when today is not done", async () => {
@@ -34,11 +35,11 @@ describe("habits", () => {
     const habit = await createHabit(userId, "Read");
     for (const n of [-3, -2, -1]) await toggleHabitDay(userId, habit.id, addDays(today, n));
     const [row] = await listHabits(userId, today);
-    expect(row.days).toHaveLength(84);
-    expect(row.days.every((v) => typeof v === "boolean")).toBe(true);
+    expect(row.cells).toHaveLength(84);
+    expect(row.cells.slice(-4)).toEqual(["done", "done", "done", "open"]);
     expect(row.streak).toBe(3);
     expect(row.best).toBe(3);
-    expect(row.days.at(-1)).toBe(false);
+    expect(row.doneToday).toBe(false);
     await toggleHabitDay(userId, habit.id, today);
     expect((await listHabits(userId, today))[0].streak).toBe(4);
   });
@@ -90,7 +91,7 @@ describe("habits", () => {
     const a = await person(), b = await person();
     const habit = await createHabit(a, "A");
     await testDb.habitLog.create({ data: { userId: b, habitId: habit.id, date: toDbDate(today) } });
-    expect((await listHabits(a, today))[0].days.at(-1)).toBe(false);
+    expect((await listHabits(a, today))[0].doneToday).toBe(false);
   });
 
   it("concurrent creates get distinct dense positions and blank names are rejected", async () => {
@@ -98,5 +99,116 @@ describe("habits", () => {
     await Promise.all([createHabit(userId, "A"), createHabit(userId, "B")]);
     expect((await listHabits(userId, today)).map((h) => h.position)).toEqual([0, 1]);
     await expect(createHabit(userId, " ")).rejects.toThrow();
+  });
+});
+
+describe("habit schedules and amounts", () => {
+  const water = { ...defaultHabit("Water"), target: 2000, unit: "ml", step: 250 };
+
+  it("stores the schedule, target and look, and fills in a step for amount habits", async () => {
+    const userId = await person();
+    await createHabit(userId, { ...defaultHabit("Workout"), schedule: "WEEKLY", weeklyTarget: 3, timeMinutes: 420, color: "#0f7b6c", icon: "dumbbell" });
+    await createHabit(userId, { ...water, step: null });
+    await createHabit(userId, { ...defaultHabit("Gym"), schedule: "DAYS", days: [5, 1, 1, 3], target: null, unit: "ignored", step: 9 });
+    const [workout, drink, gym] = await listHabits(userId, today);
+    expect(workout).toMatchObject({ schedule: "WEEKLY", weeklyTarget: 3, timeMinutes: 420, color: "#0f7b6c", icon: "dumbbell", streakUnit: "weeks" });
+    expect(drink).toMatchObject({ target: 2000, unit: "ml", step: 250 });
+    expect(gym).toMatchObject({ weekdays: [1, 3, 5], target: null, unit: null, step: null });
+  });
+
+  it("rejects incomplete or out-of-range habits", async () => {
+    const userId = await person();
+    const bad = [
+      { ...defaultHabit("A"), schedule: "DAYS" as const, days: [] },
+      { ...defaultHabit("A"), schedule: "WEEKLY" as const, weeklyTarget: null },
+      { ...defaultHabit("A"), schedule: "WEEKLY" as const, weeklyTarget: 8 },
+      { ...defaultHabit("A"), target: 0 },
+      { ...defaultHabit("A"), timeMinutes: 1440 },
+      { ...defaultHabit("A"), color: "purple" },
+      { ...defaultHabit("A"), icon: "skull" as never },
+      { ...defaultHabit("A"), days: [7], schedule: "DAYS" as const },
+    ];
+    for (const input of bad) await expect(createHabit(userId, input)).rejects.toThrow();
+    expect(await testDb.habit.count()).toBe(0);
+  });
+
+  it("adds amounts toward the target, completes the habit at the target, and removes it at zero", async () => {
+    const userId = await person();
+    const { id } = await createHabit(userId, water);
+    await logHabit(userId, id, today, { type: "add", amount: 750 });
+    let [row] = await listHabits(userId, today);
+    expect(row).toMatchObject({ amountToday: 750, doneToday: false });
+    expect(row.cells.at(-1)).toBe("part");
+    await logHabit(userId, id, today, { type: "add", amount: 1250 });
+    [row] = await listHabits(userId, today);
+    expect(row).toMatchObject({ amountToday: 2000, doneToday: true, streak: 1 });
+    await logHabit(userId, id, today, { type: "add", amount: -5000 });
+    expect(await testDb.habitLog.count({ where: { userId } })).toBe(0);
+  });
+
+  it("toggling an amount habit logs the full target, and toggling a partial day completes it", async () => {
+    const userId = await person();
+    const { id } = await createHabit(userId, water);
+    await logHabit(userId, id, today, { type: "add", amount: 500 });
+    await toggleHabitDay(userId, id, today);
+    expect((await listHabits(userId, today))[0]).toMatchObject({ amountToday: 2000, doneToday: true });
+    await toggleHabitDay(userId, id, today);
+    expect(await testDb.habitLog.count({ where: { userId } })).toBe(0);
+  });
+
+  it("adding an amount to a check-off habit is refused", async () => {
+    const userId = await person();
+    const { id } = await createHabit(userId, "Read");
+    await expect(logHabit(userId, id, today, { type: "add", amount: 5 })).rejects.toThrow(/amount/i);
+  });
+
+  it("a skipped day keeps the streak and skipping again undoes it", async () => {
+    const userId = await person();
+    const { id } = await createHabit(userId, "Read");
+    await toggleHabitDay(userId, id, addDays(today, -3));
+    await logHabit(userId, id, addDays(today, -2), { type: "skip" });
+    await toggleHabitDay(userId, id, addDays(today, -1));
+    expect((await listHabits(userId, today))[0]).toMatchObject({ streak: 2 });
+    expect((await listHabits(userId, today))[0].cells.slice(-3)).toEqual(["skip", "done", "open"]);
+    await logHabit(userId, id, addDays(today, -2), { type: "skip" });
+    expect((await listHabits(userId, today))[0]).toMatchObject({ streak: 1 });
+  });
+
+  it("a weekly habit stays due until its target is met, and is never marked missed", async () => {
+    const userId = await person();
+    const { id } = await createHabit(userId, { ...defaultHabit("Workout"), schedule: "WEEKLY", weeklyTarget: 2 });
+    expect((await listHabits(userId, today))[0]).toMatchObject({ dueToday: true, weekDone: 0 });
+    await toggleHabitDay(userId, id, "2026-03-02"); // Monday of this week.
+    await toggleHabitDay(userId, id, "2026-03-05");
+    const [row] = await listHabits(userId, today);
+    expect(row).toMatchObject({ dueToday: false, weekDone: 2, streak: 1, streakUnit: "weeks" });
+    expect(row.cells).not.toContain("miss");
+  });
+
+  it("a habit not scheduled today is not due, unless it was done anyway", async () => {
+    const userId = await person();
+    const { id } = await createHabit(userId, { ...defaultHabit("Weekdays"), schedule: "WEEKDAYS" });
+    const sunday = await listHabits(userId, "2026-03-08"); // March 8, 2026 is a Sunday.
+    expect(sunday[0].dueToday).toBe(false);
+    await toggleHabitDay(userId, id, "2026-03-08");
+    expect((await listHabits(userId, "2026-03-08"))[0]).toMatchObject({ dueToday: true, doneToday: true });
+  });
+
+  it("updates a habit's settings without touching its history, and only for its owner", async () => {
+    const a = await person(), b = await person();
+    const { id } = await createHabit(a, "Read");
+    await toggleHabitDay(a, id, today);
+    await updateHabit(a, id, { ...defaultHabit("Read more"), target: 30, unit: "min", color: "#d9730d" });
+    expect((await listHabits(a, today))[0]).toMatchObject({ name: "Read more", target: 30, unit: "min", color: "#d9730d", doneToday: true });
+    await expect(updateHabit(b, id, defaultHabit("Hijacked"))).rejects.toThrow(/habit/i);
+    expect((await listHabits(a, today))[0].name).toBe("Read more");
+  });
+
+  it("can only log against the caller's own habit", async () => {
+    const a = await person(), b = await person();
+    const { id } = await createHabit(b, water);
+    await expect(logHabit(a, id, today, { type: "add", amount: 250 })).rejects.toThrow(/habit/i);
+    await expect(logHabit(a, id, today, { type: "skip" })).rejects.toThrow(/habit/i);
+    expect(await testDb.habitLog.count()).toBe(0);
   });
 });

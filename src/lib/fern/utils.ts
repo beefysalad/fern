@@ -1,4 +1,4 @@
-import type { Bill, Category, FernState, Habit, Task } from "./types";
+import type { Bill, Category, FernState, Task } from "./types";
 
 export const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export const FULL = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -85,7 +85,6 @@ export function bestStreak(d: number[]) {
   });
   return b;
 }
-export const habitDone = (h: Habit) => h.d[h.d.length - 1];
 
 export function nextSlot(s: FernState): number | null {
   let t = Math.max(480, Math.ceil(nowMin() / 30) * 30);

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { addDays, toDbDate, todayIn, zonedTimeToUtc } from "@/lib/fern/dates";
+import { defaultHabit, habitInputSchema, type HabitInput } from "@/lib/fern/habit-input";
 
 type Category = "HOUSING" | "FOOD" | "TRANSPORT" | "FUN" | "HEALTH" | "OTHER";
 type Kind = "MEETING" | "FOCUS" | "PERSONAL";
@@ -44,11 +45,11 @@ const EVENTS: [string, number, number, number, Kind][] = [
   ["Dinner with friends", 1140, 120, 5, "PERSONAL"],
   ["Flight to Lisbon", 600, 120, 6, "PERSONAL"],
 ];
-const HABITS: [string, number[]][] = [
-  ["Read 20 minutes", history([1, 1, 0, 1, 1, 1, 0], 3, 0.62)],
-  ["Workout", history([1, 0, 1, 1, 0, 1, 1], 11, 0.55)],
-  ["Water, 2 litres", history([0, 1, 1, 1, 1, 1, 0], 23, 0.7)],
-  ["Meditate", history([0, 0, 1, 0, 1, 1, 0], 41, 0.4)],
+const HABITS: [string, number[], Omit<HabitInput, "name">][] = [
+  ["Read 20 minutes", history([1, 1, 0, 1, 1, 1, 0], 3, 0.62), { ...defaultHabit(""), timeMinutes: 1290, color: "#7a2fc2", icon: "book" }],
+  ["Workout", history([1, 0, 1, 1, 0, 1, 1], 11, 0.55), { ...defaultHabit(""), schedule: "WEEKLY", weeklyTarget: 4, timeMinutes: 420, color: "#0f7b6c", icon: "dumbbell" }],
+  ["Water, 2 litres", history([0, 1, 1, 1, 1, 1, 0], 23, 0.7), { ...defaultHabit(""), target: 2000, unit: "ml", step: 250, color: "#2383e2", icon: "drop" }],
+  ["Meditate", history([0, 0, 1, 0, 1, 1, 0], 41, 0.4), { ...defaultHabit(""), schedule: "WEEKDAYS", timeMinutes: 510, color: "#d9730d", icon: "sun" }],
 ];
 const TX: [string, Category, number, number][] = [
   ["Rent", "HOUSING", 115000, -6],
@@ -119,13 +120,15 @@ export async function seedUser(client: PrismaClient, userId: string, now: Date =
       await tx.event.upsert({ where: { id }, create: { id, userId, ...data }, update: data });
     }
 
-    for (const [i, [name, days]] of HABITS.entries()) {
+    for (const [i, [name, days, config]] of HABITS.entries()) {
       const habitId = seedId(userId, `habit:${i}`);
-      await tx.habit.upsert({ where: { id: habitId }, create: { id: habitId, userId, name, position: i }, update: { name, position: i, archivedAt: null } });
+      const settings = habitInputSchema.parse({ ...config, name });
+      await tx.habit.upsert({ where: { id: habitId }, create: { id: habitId, userId, position: i, ...settings }, update: { position: i, archivedAt: null, ...settings } });
       for (const [d, on] of days.entries()) {
         const date = toDbDate(addDays(today, d - (days.length - 1)));
         const id = seedId(userId, `habit:${i}:${d}`);
-        if (on) await tx.habitLog.upsert({ where: { id }, create: { id, userId, habitId, date }, update: {} });
+        const data = { status: "DONE" as const, amount: settings.target };
+        if (on) await tx.habitLog.upsert({ where: { id }, create: { id, userId, habitId, date, ...data }, update: data });
         else await tx.habitLog.deleteMany({ where: { id, userId } });
       }
     }

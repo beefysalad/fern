@@ -1,15 +1,15 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import type { WidgetKey } from "@/lib/fern/types";
-import { DAYS, dueLabel, evCls, fmt, greeting, nowMin, todayEv, usd } from "@/lib/fern/utils";
+import { dueLabel, evCls, fmt, greeting, nowMin, todayEv, usd } from "@/lib/fern/utils";
 import { Icon, type IconName } from "../icon";
 import { useFern } from "../store";
 import { BillRow, TaskRow } from "./shared";
 import { useHabits } from "../hooks/habits";
 import { useMoney } from "../hooks/money";
 import { BrandMark } from "../brand-mark";
-import { addDays, toDbDate } from "@/lib/fern/dates";
+import { formatAmount, scheduleLabel, streakLabel } from "@/lib/fern/habit-ui";
 
 function Widget({
   id, title, icon, extra, span, children, dnd,
@@ -206,31 +206,42 @@ function WRem({ dnd }: { dnd: Dnd }) {
 }
 
 function WHabits({ dnd }: { dnd: Dnd }) {
-  const { habits, today, habit } = useHabits();
-  const lab = [...Array(7)].map((_, i) => today ? DAYS[toDbDate(addDays(today, i - 6)).getUTCDay()][0] : "");
+  const { goView } = useFern();
+  const { due, doneCount, today, toggle, add } = useHabits();
+  const rows = [...due].sort((x, y) => Number(x.doneToday) - Number(y.doneToday) || (x.timeMinutes ?? 1e4) - (y.timeMinutes ?? 1e4) || x.position - y.position);
   return (
-    <Widget id="habits" title="Habits" icon="flame" extra="This week" span={4} dnd={dnd}>
-      <div className="hab">
-        <span />
-        {lab.map((l, i) => (
-          <span className="dh" key={i}>
-            {l}
-          </span>
-        ))}
-        {habits.map((h, hi) => [
-          <span className="nm" key={"n" + hi}>
-            {h.n}
-            <small>{h.streak} day streak</small>
-          </span>,
-          ...h.d.slice(-7).map((v, di) => (
-            <button
-              key={`${hi}-${di}`}
-              className={"hc" + (v ? " on" : "")}
-              aria-label={`${h.n} ${v ? "done" : "not done"}`}
-              onClick={() => today && habit(h.id, addDays(today, di - 6))}
-            />
-          )),
-        ])}
+    <Widget
+      id="habits" title="Habits today" icon="flame" span={4} dnd={dnd}
+      extra={
+        <span className="hw-extra">
+          {due.length ? `${doneCount} of ${due.length} done` : ""}
+          <button className="link" onClick={() => goView("habits")}>Open</button>
+        </span>
+      }
+    >
+      {rows.length === 0 && <div className="empty">Nothing due today.</div>}
+      <div className="hw">
+        {today && rows.map((h) => {
+          const hasAmount = h.target != null;
+          const pct = hasAmount ? Math.min(100, ((h.amountToday ?? 0) / h.target!) * 100) : 0;
+          const tap = () => (hasAmount && !h.doneToday ? add(h.id, today, h.step ?? 1) : toggle(h.id, today));
+          const sub = hasAmount ? `${formatAmount(h.amountToday ?? 0, h.unit)} of ${formatAmount(h.target!, h.unit)}` : h.schedule === "WEEKLY" ? `${h.weekDone} of ${h.weeklyTarget} this week` : h.streak > 0 ? `Streak: ${streakLabel(h)}` : scheduleLabel(h);
+          return (
+            <div className={"hw-row" + (h.doneToday ? " done" : "")} key={h.id} style={{ "--c": h.color } as CSSProperties}>
+              <button
+                className={"hw-ck" + (h.doneToday ? " on" : "")}
+                style={hasAmount && !h.doneToday && pct > 0 ? { background: `conic-gradient(${h.color} ${pct}%, transparent 0)` } : undefined}
+                onClick={tap}
+                aria-label={hasAmount && !h.doneToday ? `Add ${formatAmount(h.step ?? 1, h.unit)} to ${h.name}` : h.doneToday ? `${h.name} done. Undo` : `Mark ${h.name} done`}
+              />
+              <div className="hw-nm">
+                {h.name}
+                <small>{sub}</small>
+              </div>
+              {hasAmount && !h.doneToday ? <button className="hw-add" onClick={tap}>+{formatAmount(h.step ?? 1, h.unit)}</button> : h.timeMinutes != null && <span className="hw-tm">{fmt(h.timeMinutes)}</span>}
+            </div>
+          );
+        })}
       </div>
     </Widget>
   );
