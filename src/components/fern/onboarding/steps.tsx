@@ -73,7 +73,7 @@ function CardStep({ draft, dispatch, dir }: Props) {
   return (
     <Slide dir={dir}>
       <span className="ob-pill accent">Your card</span>
-      <h1 className="ob-h-sm">Welcome to Fern, {draft.name.trim() || "friend"} 👋</h1>
+      <h1 className="ob-h-sm">Welcome to Fern, {draft.name.trim().split(/\s+/)[0] || "friend"} 👋</h1>
       <p className="ob-sub">Pick a colour and a picture for your card. The colour tints your dashboard.</p>
       <div
         className="ob-stage"

@@ -41,7 +41,9 @@ export function parseOnboarding(raw: unknown): OnboardingInput {
   return schema.parse(raw);
 }
 
-const BRAND_VIOLET = "#7a2fc2";
+// The Fern mark keeps its brand colours (same pairs as .logo-mark in fern.css), whatever accent is chosen.
+const MARK_LIGHT = "background:#7a2fc2;color:#f6f1e8";
+const MARK_DARK = "background:#b58af0;color:#1a0e2a";
 
 function vars(accent: string, dark: boolean): string {
   const soft = `color-mix(in srgb,${accent} ${dark ? 22 : 12}%,var(--bg))`;
@@ -60,6 +62,8 @@ export function accentCss(key: AccentKey): string {
     `#app{${vars(light, false)}}`,
     `:root[data-theme="dark"] #app{${vars(dark, true)}}`,
     `@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) #app{${vars(dark, true)}}}`,
-    `#app .logo-mark{background:${BRAND_VIOLET}}`,
+    `#app .logo-mark{${MARK_LIGHT}}`,
+    `:root[data-theme="dark"] #app .logo-mark{${MARK_DARK}}`,
+    `@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) #app .logo-mark{${MARK_DARK}}}`,
   ].join("\n");
 }

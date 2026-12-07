@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { Icon, type IconName } from "../icon";
 import { FernLogo } from "../logo";
 import { LISTS } from "@/lib/fern/data";
@@ -18,6 +18,12 @@ export function ShellPreview({ step, name, useFor }: { step: StepId; name: strin
     animate: { opacity: on ? 1 : 0, x: on ? 0 : -14 },
     transition: { duration: 0.6, ease: EASE, delay: on ? i * 0.07 : 0 },
   });
+  const grow = {
+    initial: { opacity: 0, x: -14, height: 0 },
+    animate: { opacity: 1, x: 0, height: "auto" },
+    exit: { opacity: 0, x: -14, height: 0 },
+    transition: { duration: 0.45, ease: EASE },
+  };
   return (
     <aside className="side ob-side" aria-hidden="true">
       <div className="ws">
@@ -32,15 +38,23 @@ export function ShellPreview({ step, name, useFor }: { step: StepId; name: strin
         </motion.div>
       ))}
       <div className="sgap" />
-      <motion.div className="sh" initial={false} {...reveal(useFor.length > 0, 0)}>
-        Lists
-      </motion.div>
-      {(Object.keys(LIST_OF) as UseFor[]).map((k) => (
-        <motion.div key={k} className="sbtn" initial={false} {...reveal(useFor.includes(k), 0)}>
-          <span className="dot" style={{ background: LISTS[LIST_OF[k]], margin: "0 4px" }} />
-          <span className="lbl">{LIST_OF[k]}</span>
-        </motion.div>
-      ))}
+      <AnimatePresence initial={false}>
+        {useFor.length > 0 && (
+          <motion.div key="lists-head" className="ob-collapse" {...grow}>
+            <div className="sh">Lists</div>
+          </motion.div>
+        )}
+        {(Object.keys(LIST_OF) as UseFor[])
+          .filter((k) => useFor.includes(k))
+          .map((k) => (
+            <motion.div key={k} className="ob-collapse" {...grow}>
+              <div className="sbtn">
+                <span className="dot" style={{ background: LISTS[LIST_OF[k]], margin: "0 4px" }} />
+                <span className="lbl">{LIST_OF[k]}</span>
+              </div>
+            </motion.div>
+          ))}
+      </AnimatePresence>
     </aside>
   );
 }

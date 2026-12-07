@@ -42,8 +42,11 @@ describe("accentCss", () => {
     expect(css).toContain("prefers-color-scheme:dark");
   });
 
-  it("keeps the logo mark violet", () => {
-    expect(accentCss("rose")).toMatch(/#app \.logo-mark\{[^}]*#7a2fc2/);
+  it("keeps the logo mark violet, with a readable glyph, in light and dark", () => {
+    const css = accentCss("rose");
+    expect(css).toMatch(/#app \.logo-mark\{[^}]*#7a2fc2[^}]*#f6f1e8/);
+    expect(css).toMatch(/data-theme="dark"\] #app \.logo-mark\{[^}]*#b58af0[^}]*#1a0e2a/);
+    expect(css).toMatch(/prefers-color-scheme:dark\)\{:root:not\(\[data-theme="light"\]\) #app \.logo-mark\{[^}]*#b58af0/);
   });
 
   it("never emits anything that could close the style tag", () => {
