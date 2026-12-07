@@ -1,15 +1,15 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
-import { CAT } from "@/lib/fern/data";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import type { WidgetKey } from "@/lib/fern/types";
-import { DAYS, dueLabel, evCls, fmt, greeting, nowMin, todayEv, usd } from "@/lib/fern/utils";
+import { dueLabel, evCls, fmt, greeting, nowMin, todayEv, usd } from "@/lib/fern/utils";
 import { Icon, type IconName } from "../icon";
 import { useFern } from "../store";
 import { BillRow, TaskRow } from "./shared";
 import { useHabits } from "../hooks/habits";
 import { useMoney } from "../hooks/money";
-import { addDays, toDbDate } from "@/lib/fern/dates";
+import { BrandMark } from "../brand-mark";
+import { formatAmount, scheduleLabel, streakLabel } from "@/lib/fern/habit-ui";
 
 function Widget({
   id, title, icon, extra, span, children, dnd,
@@ -206,31 +206,42 @@ function WRem({ dnd }: { dnd: Dnd }) {
 }
 
 function WHabits({ dnd }: { dnd: Dnd }) {
-  const { habits, today, habit } = useHabits();
-  const lab = [...Array(7)].map((_, i) => today ? DAYS[toDbDate(addDays(today, i - 6)).getUTCDay()][0] : "");
+  const { goView } = useFern();
+  const { due, doneCount, today, toggle, add } = useHabits();
+  const rows = [...due].sort((x, y) => Number(x.doneToday) - Number(y.doneToday) || (x.timeMinutes ?? 1e4) - (y.timeMinutes ?? 1e4) || x.position - y.position);
   return (
-    <Widget id="habits" title="Habits" icon="flame" extra="This week" span={4} dnd={dnd}>
-      <div className="hab">
-        <span />
-        {lab.map((l, i) => (
-          <span className="dh" key={i}>
-            {l}
-          </span>
-        ))}
-        {habits.map((h, hi) => [
-          <span className="nm" key={"n" + hi}>
-            {h.n}
-            <small>{h.streak} day streak</small>
-          </span>,
-          ...h.d.slice(-7).map((v, di) => (
-            <button
-              key={`${hi}-${di}`}
-              className={"hc" + (v ? " on" : "")}
-              aria-label={`${h.n} ${v ? "done" : "not done"}`}
-              onClick={() => today && habit(h.id, addDays(today, di - 6))}
-            />
-          )),
-        ])}
+    <Widget
+      id="habits" title="Habits today" icon="flame" span={4} dnd={dnd}
+      extra={
+        <span className="hw-extra">
+          {due.length ? `${doneCount} of ${due.length} done` : ""}
+          <button className="link" onClick={() => goView("habits")}>Open</button>
+        </span>
+      }
+    >
+      {rows.length === 0 && <div className="empty">Nothing due today.</div>}
+      <div className="hw">
+        {today && rows.map((h) => {
+          const hasAmount = h.target != null;
+          const pct = hasAmount ? Math.min(100, ((h.amountToday ?? 0) / h.target!) * 100) : 0;
+          const tap = () => (hasAmount && !h.doneToday ? add(h.id, today, h.step ?? 1) : toggle(h.id, today));
+          const sub = hasAmount ? `${formatAmount(h.amountToday ?? 0, h.unit)} of ${formatAmount(h.target!, h.unit)}` : h.schedule === "WEEKLY" ? `${h.weekDone} of ${h.weeklyTarget} this week` : h.streak > 0 ? `Streak: ${streakLabel(h)}` : scheduleLabel(h);
+          return (
+            <div className={"hw-row" + (h.doneToday ? " done" : "")} key={h.id} style={{ "--c": h.color } as CSSProperties}>
+              <button
+                className={"hw-ck" + (h.doneToday ? " on" : "")}
+                style={hasAmount && !h.doneToday && pct > 0 ? { background: `conic-gradient(${h.color} ${pct}%, transparent 0)` } : undefined}
+                onClick={tap}
+                aria-label={hasAmount && !h.doneToday ? `Add ${formatAmount(h.step ?? 1, h.unit)} to ${h.name}` : h.doneToday ? `${h.name} done. Undo` : `Mark ${h.name} done`}
+              />
+              <div className="hw-nm">
+                {h.name}
+                <small>{sub}</small>
+              </div>
+              {hasAmount && !h.doneToday ? <button className="hw-add" onClick={tap}>+{formatAmount(h.step ?? 1, h.unit)}</button> : h.timeMinutes != null && <span className="hw-tm">{fmt(h.timeMinutes)}</span>}
+            </div>
+          );
+        })}
       </div>
     </Widget>
   );
@@ -239,10 +250,9 @@ function WHabits({ dnd }: { dnd: Dnd }) {
 function WMoney({ dnd }: { dnd: Dnd }) {
   const { goView } = useFern();
   const { money } = useMoney();
-  const sp = money.spent, b = money.budget, den = Math.max(sp, b, 1);
-  const bills = money.bills.filter((b) => !b.paid).slice(0, 3);
+  const bills = money.bills.filter((b) => !b.paid).sort((x, y) => x.due - y.due).slice(0, 3);
   const subs = [...money.subs].sort((x, y) => x.renew - y.renew).slice(0, 3);
-  const cats = money.cats;
+  const late = money.overdueCount > 0;
   return (
     <Widget
       id="money" title="Money" icon="money" span={12} dnd={dnd}
@@ -250,22 +260,15 @@ function WMoney({ dnd }: { dnd: Dnd }) {
     >
       <div className="mny">
         <div>
-          <h4>Spent this month</h4>
+          <h4>Due this week</h4>
           <div className="big">
-            {usd(sp, false)} <small>of {usd(b, false)}</small>
-          </div>
-          <div className="stack">
-            {cats.map(([c, v]) => (
-              <i key={c} style={{ width: `${(v / den) * 100}%`, background: CAT[c] }} title={c} />
-            ))}
+            {usd(money.weekTotal, false)} <small>{money.weekCount} {money.weekCount === 1 ? "item" : "items"}</small>
           </div>
           <div className="legend">
-            {cats.slice(0, 5).map(([c, v]) => (
-              <span key={c}>
-                <span className="dot" style={{ background: CAT[c] }} />
-                {c} {usd(v, false)}
-              </span>
-            ))}
+            <span style={late ? { color: "var(--bad)" } : undefined}>
+              {late ? `${usd(money.overdueTotal, false)} overdue` : "Nothing overdue"}
+            </span>
+            <span>{usd(money.monthTotal, false)} in the next 30 days</span>
           </div>
         </div>
         <div>
@@ -276,6 +279,7 @@ function WMoney({ dnd }: { dnd: Dnd }) {
           <h4>Subscriptions renewing</h4>
           {subs.map((x) => (
             <div className="brow" key={x.id}>
+              <BrandMark name={x.name} size={28} />
               <div className="t">
                 {x.name}
                 <small>{dueLabel(x.renew)}</small>

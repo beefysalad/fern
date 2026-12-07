@@ -24,11 +24,27 @@ export function parseExpenseInput(raw: string, today: string): ExpenseInput | nu
   return result.success ? result.data : null;
 }
 
-/** Parses a typed monthly budget ("1200", "₱1,200.50") into cents. Empty clears it (0); junk is null. */
-export function parseBudgetInput(raw: string): number | null {
-  const text = raw.trim().replace(/^[$₱]/, "").replace(/,/g, "");
-  if (text === "") return 0;
-  const match = text.match(/^(\d{1,7})(?:\.(\d{1,2}))?$/);
+const dateField = z.string().refine((value) => { try { toDbDate(value); return true; } catch { return false; } }, "Invalid date");
+const amountField = z.number().int().positive().max(2147483647);
+export const billSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  category: z.enum(expenseCategories),
+  amountCents: amountField,
+  dueDate: dateField,
+}).strict();
+export type BillInput = z.infer<typeof billSchema>;
+export const subscriptionSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  amountCents: amountField,
+  renewsOn: dateField,
+  interval: z.enum(["MONTHLY", "YEARLY"]),
+}).strict();
+export type SubscriptionInput = z.infer<typeof subscriptionSchema>;
+
+/** Parses a typed peso amount ("1200", "₱1,200.50") into exact centavos. Null for junk, zero or negatives. */
+export function parseAmountInput(raw: string): number | null {
+  const match = raw.trim().replace(/^[$₱]\s*/, "").replace(/,/g, "").match(/^(\d{1,9})(?:\.(\d{1,2}))?$/);
   if (!match) return null;
-  return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0") || 0);
+  const cents = Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0") || 0);
+  return cents > 0 && cents <= 2147483647 ? cents : null;
 }

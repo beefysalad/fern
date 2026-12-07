@@ -50,7 +50,6 @@ export function createInitialState(): FernState {
       { n: "Meditate", d: mkH([0, 0, 1, 0, 1, 1, 0], 41, 0.4) },
     ],
     money: {
-      budget: 2400,
       tx: [
         { id: 1, name: "Rent", cat: "Housing", amt: 1150, day: -6 },
         { id: 2, name: "Groceries", cat: "Food", amt: 96.4, day: -5 },

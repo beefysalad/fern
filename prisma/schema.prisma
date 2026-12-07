@@ -214,29 +214,58 @@ model CalendarConnection {
   @@unique([userId, provider])
 }
 
+enum HabitSchedule {
+  DAILY
+  WEEKDAYS
+  DAYS
+  WEEKLY
+}
+
+enum HabitLogStatus {
+  DONE
+  SKIPPED
+}
+
 model Habit {
-  id         String     @id @default(uuid())
-  userId     String
-  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name       String
-  position   Int
-  archivedAt DateTime?  @db.Timestamptz(3)
-  createdAt  DateTime   @default(now()) @db.Timestamptz(3)
-  updatedAt  DateTime   @updatedAt @db.Timestamptz(3)
-  logs       HabitLog[]
+  id           String        @id @default(uuid())
+  userId       String
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  position     Int
+  /// DAILY every day, WEEKDAYS Mon to Fri, DAYS the weekdays in `days`, WEEKLY `weeklyTarget` times any day of the week.
+  schedule     HabitSchedule @default(DAILY)
+  /// Weekdays for DAYS, 0 = Sunday to 6 = Saturday.
+  days         Int[]         @default([])
+  weeklyTarget Int?
+  /// Amount per day (for example 2000 ml). Null means a plain check-off.
+  target       Int?
+  unit         String?
+  /// Size of the quick-add button for amount habits.
+  step         Int?
+  /// Minutes after midnight the habit usually happens, to show it on Today.
+  timeMinutes  Int?
+  color        String        @default("#7a2fc2")
+  icon         String        @default("flame")
+  archivedAt   DateTime?     @db.Timestamptz(3)
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime      @updatedAt @db.Timestamptz(3)
+  logs         HabitLog[]
 
   @@index([userId, archivedAt, position])
 }
 
 model HabitLog {
-  id        String   @id @default(uuid())
+  id        String         @id @default(uuid())
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   habitId   String
-  habit     Habit    @relation(fields: [habitId], references: [id], onDelete: Cascade)
-  date      DateTime @db.Date
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  habit     Habit          @relation(fields: [habitId], references: [id], onDelete: Cascade)
+  date      DateTime       @db.Date
+  status    HabitLogStatus @default(DONE)
+  /// How much was done that day. Null on plain check-offs and skips.
+  amount    Int?
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime       @updatedAt @db.Timestamptz(3)
 
   @@unique([habitId, date])
   @@index([userId, date])

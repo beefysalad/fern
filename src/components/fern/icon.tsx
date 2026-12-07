@@ -34,6 +34,10 @@ const IC = {
   link: <path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1" />,
   repeat: <path d="M17 2l4 4-4 4M3 11V9a3 3 0 013-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 01-3 3H3" />,
   code: <path d="M8 9l-4 3 4 3M16 9l4 3-4 3M14 5l-4 14" />,
+  drop: <path d="M12 3s6 6.5 6 11a6 6 0 01-12 0c0-4.5 6-11 6-11z" />,
+  book: <><path d="M5 4h10a3 3 0 013 3v13H8a3 3 0 01-3-3z" /><path d="M5 17a3 3 0 013-3h10" /></>,
+  dumbbell: <path d="M6 8v8M9 6v12M15 6v12M18 8v8M9 12h6" />,
+  pen: <path d="M4 20l4-1 11-11-3-3L5 16z" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof IC;

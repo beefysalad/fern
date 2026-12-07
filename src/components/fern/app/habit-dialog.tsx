@@ -1,0 +1,170 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import { HABIT_COLORS, HABIT_ICONS, defaultHabit, habitInputSchema, type HabitInput } from "@/lib/fern/habit-input";
+import type { HabitSummary } from "@/server/habits";
+import { DAY_LETTERS } from "@/lib/fern/habit-ui";
+import { Icon } from "../icon";
+import { useHabits } from "../hooks/habits";
+
+type Schedule = HabitInput["schedule"];
+const SCHEDULES: [Schedule, string][] = [["DAILY", "Every day"], ["WEEKDAYS", "Weekdays"], ["DAYS", "Pick days"], ["WEEKLY", "Times a week"]];
+/** Monday first. Values are 0 = Sunday to 6 = Saturday. */
+const DAY_VALUES = [1, 2, 3, 4, 5, 6, 0];
+const toTime = (m: number | null) => (m == null ? "" : `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`);
+
+/** Add a habit, or edit one. Mirrors the New task and Money dialogs. */
+export function HabitDialog({ open, habit, onClose }: { open: boolean; habit: HabitSummary | null; onClose: () => void }) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  return (
+    <div className={"scrim" + (open ? " open" : "")} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      {open && <DialogBody key={habit?.id ?? "new"} habit={habit} onClose={onClose} />}
+    </div>
+  );
+}
+
+function DialogBody({ habit, onClose }: { habit: HabitSummary | null; onClose: () => void }) {
+  const { create, update, archive } = useHabits();
+  const [name, setName] = useState(habit?.name ?? "");
+  const [schedule, setSchedule] = useState<Schedule>(habit?.schedule ?? "DAILY");
+  const [days, setDays] = useState<number[]>(habit?.weekdays ?? [1, 3, 5]);
+  const [weekly, setWeekly] = useState(habit?.weeklyTarget ?? 3);
+  const [amount, setAmount] = useState(habit?.target != null);
+  const [target, setTarget] = useState(habit?.target != null ? String(habit.target) : "");
+  const [unit, setUnit] = useState(habit?.unit ?? "");
+  const [step, setStep] = useState(habit?.step != null ? String(habit.step) : "");
+  const [time, setTime] = useState(toTime(habit?.timeMinutes ?? null));
+  const [color, setColor] = useState<string>(habit?.color ?? HABIT_COLORS[2]);
+  const [icon, setIcon] = useState<string>(habit?.icon ?? "flame");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const count = Number(target), size = Number(step);
+    if (!name.trim()) return setError("Give the habit a name.");
+    if (amount && (!Number.isInteger(count) || count <= 0)) return setError("Enter a whole-number goal, like 2000.");
+    if (amount && step.trim() && (!Number.isInteger(size) || size <= 0)) return setError("The quick-add size must be a whole number.");
+    const [h, m] = time ? time.split(":").map(Number) : [0, 0];
+    const input: HabitInput = {
+      ...defaultHabit(name), name, schedule, color, icon: icon as HabitInput["icon"],
+      days: schedule === "DAYS" ? days : [], weeklyTarget: schedule === "WEEKLY" ? weekly : null,
+      target: amount ? count : null, unit: amount ? unit : null, step: amount && step.trim() ? size : null,
+      timeMinutes: time ? h * 60 + m : null,
+    };
+    const parsed = habitInputSchema.safeParse(input);
+    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? "Check the details and try again.");
+    setError("");
+    setBusy(true);
+    const ok = habit ? await update(habit.id, input) : await create(input);
+    setBusy(false);
+    if (ok) onClose();
+  };
+
+  return (
+    <form className="dlg ntask mn-dlg" role="dialog" aria-label={habit ? "Edit habit" : "New habit"} onSubmit={submit} noValidate>
+      <div className="mn-titlebox">
+        <span className="hb-ic big" style={{ background: color }} aria-hidden="true"><Icon n={icon as never} /></span>
+        <input className="nt-title" autoFocus autoComplete="off" value={name} maxLength={200} onChange={(e) => { setName(e.target.value); setError(""); }} placeholder="Water, read, workout…" aria-label="Name" />
+      </div>
+      <div className="nt-props">
+        <div className="nt-row">
+          <span className="nt-k" id="hbRepeat"><Icon n="repeat" />Repeat</span>
+          <div className="nt-v lp-row" role="radiogroup" aria-labelledby="hbRepeat">
+            {SCHEDULES.map(([v, text]) => (
+              <label key={v} className={"lp" + (schedule === v ? " on" : "")}>
+                <input type="radio" name="hbRepeat" checked={schedule === v} onChange={() => setSchedule(v)} />
+                {text}
+              </label>
+            ))}
+          </div>
+        </div>
+        {schedule === "DAYS" && (
+          <div className="nt-row">
+            <span className="nt-k" id="hbDays"><Icon n="cal" />On</span>
+            <div className="nt-v hb-days" role="group" aria-labelledby="hbDays">
+              {DAY_VALUES.map((d, i) => (
+                <button type="button" key={d} className={days.includes(d) ? "on" : ""} aria-pressed={days.includes(d)} aria-label={["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][i]} onClick={() => setDays((cur) => (cur.includes(d) ? cur.filter((x) => x !== d) : [...cur, d]))}>
+                  {DAY_LETTERS[i]}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {schedule === "WEEKLY" && (
+          <div className="nt-row">
+            <span className="nt-k" id="hbWeekly"><Icon n="cal" />Per week</span>
+            <div className="nt-v lp-row" role="radiogroup" aria-labelledby="hbWeekly">
+              {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+                <label key={n} className={"lp" + (weekly === n ? " on" : "")}>
+                  <input type="radio" name="hbWeekly" checked={weekly === n} onChange={() => setWeekly(n)} />
+                  {n}×
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+        <div className="nt-row">
+          <span className="nt-k" id="hbGoal"><Icon n="sliders" />Goal</span>
+          <div className="nt-v lp-row" role="radiogroup" aria-labelledby="hbGoal">
+            {([[false, "Check it off"], [true, "An amount"]] as const).map(([v, text]) => (
+              <label key={text} className={"lp" + (amount === v ? " on" : "")}>
+                <input type="radio" name="hbGoal" checked={amount === v} onChange={() => setAmount(v)} />
+                {text}
+              </label>
+            ))}
+          </div>
+        </div>
+        {amount && (
+          <div className="nt-row">
+            <label className="nt-k" htmlFor="hbTarget"><Icon n="pulse" />Daily amount</label>
+            <div className="nt-v hb-amount">
+              <input id="hbTarget" inputMode="numeric" placeholder="2000" value={target} onChange={(e) => { setTarget(e.target.value); setError(""); }} aria-label="Daily amount" />
+              <input inputMode="text" placeholder="unit, like ml" maxLength={24} value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="Unit" />
+              <span>quick add</span>
+              <input inputMode="numeric" placeholder="250" value={step} onChange={(e) => setStep(e.target.value)} aria-label="Quick-add size" />
+            </div>
+          </div>
+        )}
+        <div className="nt-row">
+          <label className="nt-k" htmlFor="hbTime"><Icon n="clock" />Time</label>
+          <div className="nt-v">
+            <input id="hbTime" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+            {time && <button className="nt-x" type="button" aria-label="Clear time" onClick={() => setTime("")}><Icon n="x" /></button>}
+            {!time && <span className="hb-hint">Anytime</span>}
+          </div>
+        </div>
+        <div className="nt-row">
+          <span className="nt-k" id="hbColor"><Icon n="spark" />Color</span>
+          <div className="nt-v hb-swatches" role="radiogroup" aria-labelledby="hbColor">
+            {HABIT_COLORS.map((c) => (
+              <button type="button" key={c} role="radio" aria-checked={color === c} aria-label={c} className={color === c ? "on" : ""} style={{ background: c }} onClick={() => setColor(c)} />
+            ))}
+          </div>
+        </div>
+        <div className="nt-row" style={{ alignItems: "flex-start", paddingTop: 4 }}>
+          <span className="nt-k" id="hbIcon" style={{ paddingTop: 7 }}><Icon n="flame" />Icon</span>
+          <div className="nt-v hb-icons" role="radiogroup" aria-labelledby="hbIcon">
+            {HABIT_ICONS.map((n) => (
+              <button type="button" key={n} role="radio" aria-checked={icon === n} aria-label={n} className={icon === n ? "on" : ""} style={icon === n ? { background: color } : undefined} onClick={() => setIcon(n)}>
+                <Icon n={n} />
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="dact">
+        {habit && <button type="button" className="btn btn-s btn-sm del" onClick={() => { archive(habit.id); onClose(); }}>Archive habit</button>}
+        <span className="mn-err" role="alert">{error}</span>
+        <button type="button" className="btn btn-s btn-sm" onClick={onClose}>Cancel</button>
+        <button type="submit" className="btn btn-a btn-sm" disabled={busy}>{habit ? "Save" : "Add habit"}</button>
+      </div>
+    </form>
+  );
+}

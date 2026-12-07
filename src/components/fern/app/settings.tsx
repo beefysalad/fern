@@ -1,11 +1,10 @@
 "use client";
 
-import { useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useMemo, type MouseEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { saveMonthlyBudget, saveTheme, saveTimeZone, saveWidgetOrder } from "@/app/actions/preferences";
+import { saveTheme, saveTimeZone, saveWidgetOrder } from "@/app/actions/preferences";
 import { authClient } from "@/lib/auth-client";
 import { DEFAULT_ORDER } from "@/lib/fern/data";
-import { parseBudgetInput } from "@/lib/fern/money-input";
 import { Icon } from "../icon";
 import { useFern, setTheme, originOf } from "../store";
 import { CalendarSettings } from "../calendar-sync";
@@ -31,7 +30,6 @@ function Section({ title, hint, children }: { title: string; hint: string; child
   );
 }
 
-const centsToInput = (c: number) => (c > 0 ? (c / 100).toFixed(2).replace(/\.00$/, "") : "");
 
 export function SettingsView() {
   const { s, toast, setOrder } = useFern();
@@ -40,11 +38,6 @@ export function SettingsView() {
   const { data: session } = authClient.useSession();
   const prefs = preferences.data;
   const user = session?.user;
-
-  // null = not editing, so the field shows the saved value.
-  const [draft, setBudget] = useState<string | null>(null);
-  const budget = draft ?? centsToInput(prefs?.monthlyBudgetCents ?? 0);
-  const [budgetErr, setBudgetErr] = useState(false);
 
   const zones = useMemo(() => {
     const all = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
@@ -84,28 +77,6 @@ export function SettingsView() {
         toast("Time zone updated");
       })
       .catch(() => rollback("Couldn't save your time zone. Please try again."));
-  };
-
-  const commitBudget = () => {
-    if (!prefs) return;
-    const cents = parseBudgetInput(budget);
-    if (cents === null) {
-      setBudgetErr(true);
-      return;
-    }
-    setBudgetErr(false);
-    setBudget(null);
-    if (cents === prefs.monthlyBudgetCents) return;
-    patch({ monthlyBudgetCents: cents });
-    saveMonthlyBudget(cents)
-      .then(() => {
-        void qc.invalidateQueries({ queryKey: ["money", userId] });
-        toast(cents ? "Monthly budget saved" : "Monthly budget cleared");
-      })
-      .catch(() => rollback("Couldn't save your budget. Please try again."));
-  };
-  const onBudgetKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") e.currentTarget.blur();
   };
 
   const isDefaultOrder = s.order.join() === DEFAULT_ORDER.join();
@@ -183,30 +154,6 @@ export function SettingsView() {
 
       <Section title="Calendars" hint="Two-way sync with your Google Calendar: events show up here, and events you make here show up there.">
         <CalendarSettings />
-      </Section>
-
-      <Section title="Monthly budget" hint="Your spending target. Money shows progress against it. Leave empty for none.">
-        <label className="set-field">
-          <span className={"set-amt" + (budgetErr ? " bad" : "")}>
-            <b aria-hidden="true">₱</b>
-            <input
-              inputMode="decimal"
-              placeholder="0"
-              aria-label="Monthly budget in dollars"
-              aria-invalid={budgetErr}
-              value={budget}
-              disabled={!prefs}
-              onChange={(e) => {
-                setBudget(e.target.value);
-                setBudgetErr(false);
-              }}
-              onBlur={commitBudget}
-              onKeyDown={onBudgetKey}
-            />
-            <em>per month</em>
-          </span>
-          {budgetErr && <span className="set-err">Enter an amount like 1200 or 1,200.50.</span>}
-        </label>
       </Section>
 
       <Section title="Dashboard" hint="Drag cards on Today to reorder them. Reset puts them back.">
