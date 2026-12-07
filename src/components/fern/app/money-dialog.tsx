@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { CAT } from "@/lib/fern/data";
 import { BRANDS, findBrand } from "@/lib/fern/brands";
 import { expenseCategories, parseAmountInput } from "@/lib/fern/money-input";
@@ -8,6 +9,7 @@ import type { Category } from "@/lib/fern/types";
 import { Icon } from "../icon";
 import { BrandMark } from "../brand-mark";
 import { useMoney } from "../hooks/money";
+import { addDays } from "@/lib/fern/dates";
 import { useReminderRules } from "../hooks/reminders";
 import { RemindField } from "../remind-field";
 import { normalizeSetting, type ReminderSetting } from "@/lib/fern/reminders";
@@ -24,18 +26,21 @@ export function MoneyDialog({ open, today, onClose }: { open: boolean; today: st
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  return (
+  // Rendered at the top of the document: the page animates with a transform, which would otherwise trap the full-screen scrim inside the page.
+  return createPortal(
     <div className={"scrim" + (open ? " open" : "")} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       {open && today && <DialogBody today={today} onClose={onClose} />}
-    </div>
+    </div>,
+    document.body,
   );
 }
 
 function DialogBody({ today, onClose }: { today: string; onClose: () => void }) {
   const { addBill, addSubscription } = useMoney();
   const { saveFor } = useReminderRules();
-  // A day-before nudge is on by default for money, since a late bill costs something. Turn it off with one tap.
-  const [remind, setRemind] = useState<ReminderSetting>({ leads: [1440], atMinutes: 540 });
+  // A nudge is on by default for money, since a late bill costs something: the day before when there is time, otherwise the day itself.
+  const [remind, setRemind] = useState<ReminderSetting>({ leads: [0], atMinutes: 540 });
+  const [remindTouched, setRemindTouched] = useState(false);
   const [kind, setKind] = useState<Kind>("renewal");
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
@@ -103,9 +108,9 @@ function DialogBody({ today, onClose }: { today: string; onClose: () => void }) 
         </div>
         <div className="nt-row">
           <label className="nt-k" htmlFor="mnDate"><Icon n="cal" />{isBill ? "Due on" : "Renews on"}</label>
-          <div className="nt-v"><input id="mnDate" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
+          <div className="nt-v"><input id="mnDate" type="date" value={date} onChange={(e) => { setDate(e.target.value); if (!remindTouched) setRemind((r) => ({ ...r, leads: e.target.value > addDays(today, 1) ? [1440] : [0] })); }} /></div>
         </div>
-        <RemindField idPrefix="mnRemind" value={remind} onChange={setRemind} ymd={date || null} minutes={null} />
+        <RemindField idPrefix="mnRemind" value={remind} onChange={(v) => { setRemind(v); setRemindTouched(true); }} ymd={date || null} minutes={null} />
         {isBill ? (
           <div className="nt-row">
             <span className="nt-k" id="mnCat"><Icon n="tasks" />Category</span>

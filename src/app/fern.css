@@ -543,12 +543,14 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
 .hb-d.future{opacity:.35}
 .hb-d.today{box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 22%,transparent);border-color:var(--c)}
 .hb-act{width:156px;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.hb-act.amt{flex:1 1 100%;width:100%;flex-direction:row;align-items:center;gap:12px;padding-left:56px}
+.hb-act.amt .hb-bar{flex:1;min-width:60px}
 .hb-ok{background:var(--good-soft);border:1px solid transparent;color:var(--good)}
 .hb-ok:hover{filter:brightness(.97)}
 .hb-note{font-size:12.5px;color:var(--text-2)}
 .hb-link{font-size:12.5px;color:var(--text-2);border-radius:5px;padding:1px 4px}
 .hb-link:hover{color:var(--accent);background:var(--accent-soft)}
-.hb-amt{display:flex;align-items:center;gap:8px}
+.hb-amt{white-space:nowrap}
 .hb-amt b{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 .hb-amt b span{font-weight:400;color:var(--text-2)}
 .hb-bar{width:100%;height:6px;border-radius:6px;background:var(--bg-hover);overflow:hidden}

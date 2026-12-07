@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { HABIT_COLORS, HABIT_ICONS, defaultHabit, habitInputSchema, type HabitInput } from "@/lib/fern/habit-input";
 import type { HabitSummary } from "@/server/habits";
 import { DAY_LETTERS } from "@/lib/fern/habit-ui";
@@ -26,10 +27,12 @@ export function HabitDialog({ open, habit, onClose }: { open: boolean; habit: Ha
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  return (
+  // Rendered at the top of the document: the page animates with a transform, which would otherwise trap the full-screen scrim inside the page.
+  return createPortal(
     <div className={"scrim" + (open ? " open" : "")} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       {open && <DialogBody key={habit?.id ?? "new"} habit={habit} onClose={onClose} />}
-    </div>
+    </div>,
+    document.body,
   );
 }
 

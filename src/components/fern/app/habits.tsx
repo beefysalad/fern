@@ -30,6 +30,8 @@ function HabitRow({ h, today, i, onEdit }: { h: HabitSummary; today: string; i: 
   const amountTotal = h.amountToday ?? 0;
   const hasAmount = h.target != null;
   const left = weekly ? (h.weeklyTarget ?? 1) - h.weekDone : 0;
+  // An amount habit gets its own line under the row, so the progress bar has room to breathe.
+  const wideAmount = hasAmount && !h.skippedToday && !weekly && (h.dueToday || h.doneToday);
 
   return (
     <div className="hb-card" style={{ ...stagger(i), "--c": h.color } as CSSProperties}>
@@ -54,7 +56,7 @@ function HabitRow({ h, today, i, onEdit }: { h: HabitSummary; today: string; i: 
             </div>
           ))}
         </div>
-        <div className="hb-act">
+        <div className={"hb-act" + (wideAmount ? " amt" : "")}>
           {h.skippedToday ? (
             <>
               <span className="hb-note">Skipped today</span>
@@ -72,15 +74,13 @@ function HabitRow({ h, today, i, onEdit }: { h: HabitSummary; today: string; i: 
             <span className="hb-note">Rest day</span>
           ) : hasAmount ? (
             <>
-              <div className="hb-amt">
-                <b>{formatAmount(amountTotal, h.unit)} <span>/ {formatAmount(h.target!, h.unit)}</span></b>
-                {h.doneToday ? (
-                  <button className="btn btn-sm hb-ok" onClick={() => toggle(h.id, today)}><Icon n="check" />Done</button>
-                ) : (
-                  <button className="btn btn-sm btn-s" onClick={() => add(h.id, today, h.step ?? 1)} aria-label={`Add ${formatAmount(h.step ?? 1, h.unit)} to ${h.name}`}>+{formatAmount(h.step ?? 1, h.unit)}</button>
-                )}
-              </div>
+              <b className="hb-amt">{formatAmount(amountTotal, h.unit)} <span>/ {formatAmount(h.target!, h.unit)}</span></b>
               <div className="hb-bar"><i style={{ width: `${Math.min(100, (amountTotal / h.target!) * 100)}%` }} /></div>
+              {h.doneToday ? (
+                <button className="btn btn-sm hb-ok" onClick={() => toggle(h.id, today)}><Icon n="check" />Done</button>
+              ) : (
+                <button className="btn btn-sm btn-s" onClick={() => add(h.id, today, h.step ?? 1)} aria-label={`Add ${formatAmount(h.step ?? 1, h.unit)} to ${h.name}`}>+{formatAmount(h.step ?? 1, h.unit)}</button>
+              )}
             </>
           ) : (
             <>
