@@ -69,18 +69,27 @@ function ForgotPassword({ initialEmail, onBack }: { initialEmail: string; onBack
   const [email, setEmail] = useState(initialEmail);
   const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
   const [error, setError] = useState<string>();
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError("Enter a valid email address.");
+    // The bot check covers password reset too, so the server rejects the request without its token.
+    if (TURNSTILE_SITE_KEY && !captchaToken) return setError("Finish the security check first.");
     setError(undefined);
     setState("sending");
     try {
-      const res = await authClient.requestPasswordReset({ email: email.trim(), redirectTo: "/auth/reset" });
+      const res = await authClient.requestPasswordReset({
+        email: email.trim(), redirectTo: "/auth/reset",
+        fetchOptions: captchaToken ? { headers: { "x-captcha-response": captchaToken } } : undefined,
+      });
       if (res.error) throw new Error(res.error.code);
       setState("sent");
     } catch {
       setState("idle");
       setError("Couldn't send that. Try again in a minute.");
+      // A Turnstile token is single-use, so get a fresh one for the retry.
+      if (TURNSTILE_SITE_KEY) setCaptchaResetKey((k) => k + 1);
     }
   };
   if (state === "sent") {
@@ -101,7 +110,8 @@ function ForgotPassword({ initialEmail, onBack }: { initialEmail: string; onBack
         <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" />
         <FieldError msg={error} />
       </label>
-      <button className="btn btn-p auth-go" disabled={state === "sending"}>{state === "sending" ? <span className="spin" /> : "Send reset link"}</button>
+      {TURNSTILE_SITE_KEY ? <TurnstileWidget siteKey={TURNSTILE_SITE_KEY} onToken={setCaptchaToken} resetKey={captchaResetKey} /> : null}
+      <button className="btn btn-p auth-go" disabled={state === "sending" || (Boolean(TURNSTILE_SITE_KEY) && !captchaToken)}>{state === "sending" ? <span className="spin" /> : "Send reset link"}</button>
       <div className="auth-switch"><button type="button" onClick={onBack}>Back to sign in</button></div>
     </form>
   );
