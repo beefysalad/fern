@@ -1,0 +1,64 @@
+import type { PageBlock } from "./page-doc";
+
+/** What an unsaved edit looks like in this browser, in case the tab closes before the server hears about it. */
+export type PageDraft = { baseRevision: number; hash: string; title: string; doc: PageBlock[]; at: number };
+
+const PREFIX = "fern.page.draft.";
+const MAX_AGE = 30 * 24 * 60 * 60 * 1000;
+
+export type DraftStore = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
+
+/** A short, stable fingerprint of a title and document, for telling whether a draft is already saved. */
+export function hashContent(title: string, doc: unknown): string {
+  const text = title + "\u0000" + JSON.stringify(doc);
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return (h >>> 0).toString(36) + ":" + text.length;
+}
+
+const keyFor = (userId: string, pageId: string, tabId: string) => `${PREFIX}${userId}.${pageId}.${tabId}`;
+
+export function writeDraft(store: DraftStore, userId: string, pageId: string, tabId: string, draft: PageDraft): void {
+  try { store.setItem(keyFor(userId, pageId, tabId), JSON.stringify(draft)); } catch { /* Storage full or blocked: the in-memory copy still holds. */ }
+}
+
+export function clearDraft(store: DraftStore, userId: string, pageId: string, tabId: string): void {
+  try { store.removeItem(keyFor(userId, pageId, tabId)); } catch { /* Nothing to do. */ }
+}
+
+function parse(raw: string | null): PageDraft | null {
+  try {
+    const value = JSON.parse(raw ?? "null") as PageDraft | null;
+    return value && typeof value.baseRevision === "number" && typeof value.hash === "string" && Array.isArray(value.doc) && typeof value.title === "string" && typeof value.at === "number" ? value : null;
+  } catch { return null; }
+}
+
+/** Drafts for one page left by other tabs (or earlier visits), newest first. Never mixes users or pages. */
+export function findDrafts(store: DraftStore, userId: string, pageId: string, ownTabId: string): { tabId: string; draft: PageDraft }[] {
+  const prefix = `${PREFIX}${userId}.${pageId}.`;
+  const found: { tabId: string; draft: PageDraft }[] = [];
+  try {
+    for (let i = 0; i < store.length; i++) {
+      const key = store.key(i);
+      if (!key?.startsWith(prefix)) continue;
+      const tabId = key.slice(prefix.length);
+      const draft = parse(store.getItem(key));
+      if (draft && tabId !== ownTabId) found.push({ tabId, draft });
+    }
+  } catch { /* Unreadable storage means no drafts. */ }
+  return found.sort((a, b) => b.draft.at - a.draft.at);
+}
+
+/** Removes drafts older than 30 days, and any that cannot be read. */
+export function pruneDrafts(store: DraftStore, now = Date.now()): void {
+  try {
+    const stale: string[] = [];
+    for (let i = 0; i < store.length; i++) {
+      const key = store.key(i);
+      if (!key?.startsWith(PREFIX)) continue;
+      const draft = parse(store.getItem(key));
+      if (!draft || now - draft.at > MAX_AGE) stale.push(key);
+    }
+    for (const key of stale) store.removeItem(key);
+  } catch { /* Nothing to do. */ }
+}

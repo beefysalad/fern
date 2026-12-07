@@ -1,0 +1,91 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PageSaver, type SaveCall, type SaveReply, type SaveStatus } from "./page-saver";
+
+const doc = (n: string) => [{ id: n, type: "paragraph" }];
+let ids = 0;
+function setup(save: (c: SaveCall) => Promise<SaveReply>) {
+  const statuses: SaveStatus[] = [];
+  const conflicts: number[] = [];
+  const saver = new PageSaver({ revision: 1, save, onStatus: (s) => statuses.push(s), onConflict: (l) => conflicts.push(l.revision), newId: () => `id${++ids}` });
+  return { saver, statuses, conflicts };
+}
+
+beforeEach(() => { vi.useFakeTimers(); ids = 0; });
+afterEach(() => vi.useRealTimers());
+
+describe("PageSaver", () => {
+  it("waits for typing to pause, then saves the latest text once", async () => {
+    const save = vi.fn(async (c: SaveCall): Promise<SaveReply> => ({ ok: true, revision: c.baseRevision + 1 }));
+    const { saver, statuses } = setup(save);
+    saver.edit({ doc: doc("a") });
+    await vi.advanceTimersByTimeAsync(500);
+    saver.edit({ doc: doc("b") });
+    await vi.advanceTimersByTimeAsync(700);
+    expect(save).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0][0]).toMatchObject({ doc: doc("b"), baseRevision: 1 });
+    expect(statuses.at(-1)).toBe("saved");
+    expect(saver.hasUnsaved).toBe(false);
+  });
+
+  it("sends the next save with the new revision, one at a time, in order", async () => {
+    let release: (r: SaveReply) => void = () => {};
+    const calls: SaveCall[] = [];
+    const save = (c: SaveCall) => { calls.push(c); return new Promise<SaveReply>((res) => { release = res; }); };
+    const { saver } = setup(save);
+    saver.edit({ title: "one" });
+    await vi.advanceTimersByTimeAsync(800);
+    saver.edit({ title: "two" });
+    await vi.advanceTimersByTimeAsync(800);
+    expect(calls).toHaveLength(1); // The second waits for the first.
+    release({ ok: true, revision: 2 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toMatchObject({ title: "two", baseRevision: 2 });
+    release({ ok: true, revision: 3 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(saver.hasUnsaved).toBe(false);
+  });
+
+  it("retries a failed save with the same id and keeps newer edits for afterwards", async () => {
+    const calls: SaveCall[] = [];
+    let fail = true;
+    const save = async (c: SaveCall): Promise<SaveReply> => { calls.push(c); if (fail) throw new Error("offline"); return { ok: true, revision: c.baseRevision + 1 }; };
+    const { saver, statuses } = setup(save);
+    saver.edit({ doc: doc("first") });
+    await vi.advanceTimersByTimeAsync(800);
+    expect(statuses.at(-1)).toBe("retrying");
+    saver.edit({ doc: doc("second") }); // Typed while offline.
+    fail = false;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(calls[1].saveId).toBe(calls[0].saveId);
+    expect(calls[1].doc).toEqual(doc("first"));
+    expect(calls.at(-1)).toMatchObject({ doc: doc("second"), baseRevision: 3 });
+    expect(statuses.at(-1)).toBe("saved");
+  });
+
+  it("stops and reports a conflict, and ignores further edits", async () => {
+    const save = vi.fn(async (): Promise<SaveReply> => ({ ok: false, conflict: true, latest: { title: "t", doc: [], revision: 5 } }));
+    const { saver, statuses, conflicts } = setup(save);
+    saver.edit({ title: "mine" });
+    await vi.advanceTimersByTimeAsync(800);
+    expect(statuses.at(-1)).toBe("conflict");
+    expect(conflicts).toEqual([5]);
+    saver.edit({ title: "more" });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("flush saves immediately, and dispose stops the timers", async () => {
+    const save = vi.fn(async (c: SaveCall): Promise<SaveReply> => ({ ok: true, revision: c.baseRevision + 1 }));
+    const { saver } = setup(save);
+    saver.edit({ title: "x" });
+    await saver.flush();
+    expect(save).toHaveBeenCalledTimes(1);
+    saver.edit({ title: "y" });
+    saver.dispose();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+});
