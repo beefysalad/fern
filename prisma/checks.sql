@@ -36,3 +36,11 @@ ALTER TABLE "Reminder" ADD CONSTRAINT "Reminder_atMinutes_range_check"
   CHECK ("atMinutes" IS NULL OR "atMinutes" BETWEEN 0 AND 1439);
 ALTER TABLE "Feedback" ADD CONSTRAINT "Feedback_rating_range_check"
   CHECK ("rating" BETWEEN 1 AND 5);
+ALTER TABLE "Page" ADD CONSTRAINT "Page_title_length_check"
+  CHECK (char_length("title") <= 200);
+ALTER TABLE "Page" ADD CONSTRAINT "Page_position_nonnegative_check"
+  CHECK ("position" >= 0);
+ALTER TABLE "Page" ADD CONSTRAINT "Page_revision_positive_check"
+  CHECK ("revision" >= 1);
+ALTER TABLE "Page" ADD CONSTRAINT "Page_trash_fields_together_check"
+  CHECK (("deletedAt" IS NULL) = ("trashRootId" IS NULL));
