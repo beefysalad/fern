@@ -1,6 +1,7 @@
 export type ListName = "Work" | "Personal" | "Health" | "Home";
 export type Category = "Housing" | "Food" | "Transport" | "Fun" | "Health" | "Other";
 export type EventKind = "meeting" | "focus" | "personal";
+export type RepeatKind = "none" | "daily" | "weekdays" | "weekly" | "monthly";
 export type ViewKey = "today" | "inbox" | "tasks" | "calendar" | "habits" | "money" | "settings";
 export type WidgetKey = "focus" | "schedule" | "inbox" | "reminders" | "habits" | "money";
 export type TabKey = "all" | "today" | "upcoming" | "done";
@@ -46,6 +47,13 @@ export interface CalEvent {
   dur: number;
   day: number;
   kind: EventKind;
+  /** Optional meeting link (http or https). */
+  url?: string;
+  repeat: RepeatKind;
+  /** Last day of a repeating series, YYYY-MM-DD, inclusive. */
+  until?: string;
+  /** Day the series was first scheduled, in days from today. Equals `day` for a single event. */
+  anchor: number;
 }
 
 export interface Habit {
@@ -103,6 +111,11 @@ export interface EventDraft {
   dur: number;
   kind: EventKind;
   title: string;
+  url?: string;
+  repeat?: RepeatKind;
+  until?: string;
+  /** Day the series was first scheduled (days from today); edits save against this, not the clicked day */
+  anchor?: number;
   /** id of the event being edited; absent for a new event */
   id?: string;
 }

@@ -1,8 +1,17 @@
 import { db } from "@/lib/db";
 import { DEFAULT_ORDER } from "@/lib/fern/data";
+import { ACCENT_KEYS, AVATAR_KEYS, type AccentKey, type AvatarKey } from "@/lib/fern/onboarding";
 
 export type ThemeSetting = "SYSTEM" | "LIGHT" | "DARK";
-export type Preferences = { timeZone: string; theme: ThemeSetting; widgetOrder: string[]; monthlyBudgetCents: number };
+export type Preferences = {
+  timeZone: string;
+  theme: ThemeSetting;
+  widgetOrder: string[];
+  monthlyBudgetCents: number;
+  accent: AccentKey;
+  avatar: AvatarKey;
+  onboardedAt: Date | null;
+};
 export type PreferencesInput = { theme?: ThemeSetting; widgetOrder?: string[]; monthlyBudgetCents?: number };
 
 const THEMES: ThemeSetting[] = ["SYSTEM", "LIGHT", "DARK"];
@@ -37,7 +46,16 @@ export async function syncTimeZoneIfDefault(userId: string, browserTimeZone: str
 
 export async function getPreferences(userId: string): Promise<Preferences> {
   const row = await db.preference.findUniqueOrThrow({ where: { userId } });
-  return { timeZone: row.timeZone, theme: row.theme, widgetOrder: row.widgetOrder, monthlyBudgetCents: row.monthlyBudgetCents };
+  return {
+    timeZone: row.timeZone,
+    theme: row.theme,
+    widgetOrder: row.widgetOrder,
+    monthlyBudgetCents: row.monthlyBudgetCents,
+    // Stored as plain text; anything unrecognised falls back to the brand defaults.
+    accent: (ACCENT_KEYS as readonly string[]).includes(row.accent) ? (row.accent as AccentKey) : "violet",
+    avatar: (AVATAR_KEYS as readonly string[]).includes(row.avatar) ? (row.avatar as AvatarKey) : "leaf",
+    onboardedAt: row.onboardedAt,
+  };
 }
 
 function isPermutationOfWidgets(order: string[]): boolean {

@@ -1,0 +1,69 @@
+import { z } from "zod";
+
+export const ACCENT_KEYS = ["violet", "indigo", "teal", "rose", "amber", "slate"] as const;
+export const AVATAR_KEYS = ["leaf", "book", "sun", "moon", "flame", "spark"] as const;
+export const COMING_FROM = ["fresh", "other"] as const;
+export const USE_FOR = ["work", "personal", "health", "home"] as const;
+
+export type AccentKey = (typeof ACCENT_KEYS)[number];
+export type AvatarKey = (typeof AVATAR_KEYS)[number];
+export type ComingFrom = (typeof COMING_FROM)[number];
+export type UseFor = (typeof USE_FOR)[number];
+
+export type OnboardingInput = {
+  name: string;
+  accent: AccentKey;
+  avatar: AvatarKey;
+  comingFrom: ComingFrom | null;
+  useFor: UseFor[];
+};
+
+/** Light and dark accent per key. Violet is Fern's brand colour and the default. */
+export const ACCENTS: Record<AccentKey, { label: string; light: string; dark: string }> = {
+  violet: { label: "Violet", light: "#7a2fc2", dark: "#b58af0" },
+  indigo: { label: "Indigo", light: "#3b5bdb", dark: "#8ea2ff" },
+  teal: { label: "Teal", light: "#0f7b6c", dark: "#4dbfa9" },
+  rose: { label: "Rose", light: "#c2255c", dark: "#f783ac" },
+  amber: { label: "Amber", light: "#a8650d", dark: "#e0a94a" },
+  slate: { label: "Slate", light: "#475569", dark: "#94a3b8" },
+};
+
+const schema = z.object({
+  name: z.string().trim().min(1).max(80),
+  accent: z.enum(ACCENT_KEYS),
+  avatar: z.enum(AVATAR_KEYS),
+  comingFrom: z.enum(COMING_FROM).nullable(),
+  useFor: z.array(z.enum(USE_FOR)).transform((v) => [...new Set(v)]),
+});
+
+/** Validates untrusted client input. Throws on anything outside the allowlists. */
+export function parseOnboarding(raw: unknown): OnboardingInput {
+  return schema.parse(raw);
+}
+
+// The Fern mark keeps its brand colours (same pairs as .logo-mark in fern.css), whatever accent is chosen.
+const MARK_LIGHT = "background:#7a2fc2;color:#f6f1e8";
+const MARK_DARK = "background:#b58af0;color:#1a0e2a";
+
+function vars(accent: string, dark: boolean): string {
+  const soft = `color-mix(in srgb,${accent} ${dark ? 22 : 12}%,var(--bg))`;
+  return `--accent:${accent};--accent-soft:${soft};--accent-ink:${dark ? "#14101a" : "#ffffff"};`;
+}
+
+/**
+ * CSS that re-tints the signed-in dashboard (`#app`) with a person's chosen accent.
+ * Scoped to `#app` so the landing page, auth page, favicon and brand stay violet.
+ * Values come only from the fixed palette above, never from client input.
+ */
+export function accentCss(key: AccentKey): string {
+  if (key === "violet") return "";
+  const { light, dark } = ACCENTS[key];
+  return [
+    `#app{${vars(light, false)}}`,
+    `:root[data-theme="dark"] #app{${vars(dark, true)}}`,
+    `@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) #app{${vars(dark, true)}}}`,
+    `#app .logo-mark{${MARK_LIGHT}}`,
+    `:root[data-theme="dark"] #app .logo-mark{${MARK_DARK}}`,
+    `@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) #app .logo-mark{${MARK_DARK}}}`,
+  ].join("\n");
+}

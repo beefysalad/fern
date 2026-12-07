@@ -1,5 +1,7 @@
 import { db } from "@/lib/db";
-import { dayRangeUtc, todayIn, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
+import { dayRangeUtc, fromDbDate, todayIn, toDbDate, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
+import { parseEventUrl } from "@/lib/fern/event-link";
+import { expandOccurrences, REPEATS, type Repeat } from "@/lib/fern/recurrence";
 
 export type EventKindValue = "MEETING" | "FOCUS" | "PERSONAL";
 export type ServerEvent = {
@@ -9,8 +11,22 @@ export type ServerEvent = {
   endsAt: string; // ISO instant
   kind: EventKindValue;
   taskId: string | null;
+  url: string | null;
+  repeat: Repeat;
+  /** Last day of the series as YYYY-MM-DD in the user's zone, inclusive; null means it never ends. */
+  repeatUntil: string | null;
 };
-export type EventInput = { id?: string; title: string; startsAt: Date; endsAt: Date; kind: EventKindValue; taskId?: string | null };
+export type EventInput = {
+  id?: string;
+  title: string;
+  startsAt: Date;
+  endsAt: Date;
+  kind: EventKindValue;
+  taskId?: string | null;
+  url?: string | null;
+  repeat?: Repeat;
+  repeatUntil?: string | null;
+};
 
 const KINDS: EventKindValue[] = ["MEETING", "FOCUS", "PERSONAL"];
 const MAX_TITLE = 200;
@@ -19,7 +35,7 @@ const SLOT_MINUTES = 30;
 const DAY_START = 8 * 60;
 const DAY_END = 19 * 60;
 
-type Row = { id: string; title: string; startsAt: Date; endsAt: Date; kind: EventKindValue; taskId: string | null };
+type Row = { id: string; title: string; startsAt: Date; endsAt: Date; kind: EventKindValue; taskId: string | null; url: string | null; repeat: Repeat; repeatUntil: Date | null };
 
 const toServerEvent = (r: Row): ServerEvent => ({
   id: r.id,
@@ -28,12 +44,30 @@ const toServerEvent = (r: Row): ServerEvent => ({
   endsAt: r.endsAt.toISOString(),
   kind: r.kind,
   taskId: r.taskId,
+  url: r.url,
+  repeat: r.repeat,
+  repeatUntil: r.repeatUntil ? fromDbDate(r.repeatUntil) : null,
 });
 
-/** Events that overlap [from, to): they start before `to` and end after `from`. */
+/**
+ * Events that overlap [from, to): they start before `to` and end after `from`. A repeating series is
+ * returned once (as its stored anchor) when it has started by `to` and has not ended before `from`;
+ * use `expandOccurrences` to get its individual days.
+ */
 export async function listEvents(userId: string, range: { from: Date; to: Date }): Promise<ServerEvent[]> {
   const rows = await db.event.findMany({
-    where: { userId, startsAt: { lt: range.to }, endsAt: { gt: range.from } },
+    where: {
+      userId,
+      OR: [
+        { repeat: "NONE", startsAt: { lt: range.to }, endsAt: { gt: range.from } },
+        {
+          repeat: { not: "NONE" },
+          startsAt: { lt: range.to },
+          // Dates are stored as UTC midnight; one day of slack covers every time zone.
+          OR: [{ repeatUntil: null }, { repeatUntil: { gte: new Date(range.from.getTime() - 86_400_000) } }],
+        },
+      ],
+    },
     orderBy: { startsAt: "asc" },
   });
   return rows.map(toServerEvent);
@@ -50,7 +84,22 @@ export async function saveEvent(userId: string, input: EventInput): Promise<Serv
   if (input.taskId && !(await db.task.findFirst({ where: { id: input.taskId, userId }, select: { id: true } }))) {
     throw new Error("Task not found");
   }
-  const data = { title, startsAt, endsAt, kind: input.kind, taskId: input.taskId ?? null };
+  const url = parseEventUrl(input.url);
+  const repeat = input.repeat ?? "NONE";
+  if (!REPEATS.includes(repeat)) throw new Error("Invalid repeat");
+  let repeatUntil: Date | null = null;
+  if (repeat !== "NONE" && input.repeatUntil) {
+    let until: Date;
+    try {
+      until = toDbDate(input.repeatUntil);
+    } catch {
+      throw new Error("Invalid until date");
+    }
+    const pref = await db.preference.findUnique({ where: { userId }, select: { timeZone: true } });
+    if (input.repeatUntil < utcToZoned(startsAt, pref?.timeZone ?? "UTC").ymd) throw new Error("The until date is before the event starts");
+    repeatUntil = until;
+  }
+  const data = { title, startsAt, endsAt, kind: input.kind, taskId: input.taskId ?? null, url, repeat, repeatUntil };
   if (!input.id) return toServerEvent(await db.event.create({ data: { ...data, userId } }));
   const { count } = await db.event.updateMany({ where: { id: input.id, userId }, data });
   if (count !== 1) throw new Error("Event not found");
@@ -73,7 +122,7 @@ export async function blockTimeForTask(userId: string, taskId: string, now: Date
 
   const today = todayIn(timeZone, now);
   const { start: dayStart, end: dayEnd } = dayRangeUtc(today, timeZone);
-  const busy = await listEvents(userId, { from: dayStart, to: dayEnd });
+  const busy = (await listEvents(userId, { from: dayStart, to: dayEnd })).flatMap((e) => expandOccurrences(e, { from: dayStart, to: dayEnd }, timeZone));
   const taken = busy.map((e) => ({ s: Date.parse(e.startsAt), e: Date.parse(e.endsAt) }));
 
   const nowMinutes = utcToZoned(now, timeZone).minutes;

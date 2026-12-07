@@ -119,11 +119,19 @@ function WSchedule({ dnd }: { dnd: Dnd }) {
         ))}
         {evs.map((v) => (
           <div
-            key={v.id}
-            className={"ev " + evCls(v.kind)}
+            key={v.id + ":" + v.day}
+            className={"ev " + evCls(v.kind) + (v.url ? " has-link" : "")}
             style={{ top: ((v.start - H0 * 60) / 60) * PX, height: Math.max(24, (v.dur / 60) * PX - 3) }}
           >
-            <b style={{ fontWeight: 500 }}>{v.title}</b>
+            <b style={{ fontWeight: 500 }}>
+              {v.repeat !== "none" && <Icon n="repeat" />}
+              {v.title}
+            </b>
+            {v.url && (
+              <a className="ev-join" href={v.url} target="_blank" rel="noopener noreferrer" aria-label={"Open the link for " + v.title} title="Open meeting link">
+                <Icon n="link" />
+              </a>
+            )}
             {v.dur >= 45 && (
               <small>
                 {fmt(v.start)} – {fmt(v.start + v.dur)}

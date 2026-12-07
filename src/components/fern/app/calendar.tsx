@@ -104,20 +104,41 @@ export function CalendarView() {
               >
                 {s.events
                   .filter((v) => v.day === o)
-                  .map((v) => (
-                    <button
-                      key={v.id}
-                      className={"cev " + evCls(v.kind)}
-                      style={{ top: ((v.start - H0 * 60) / 60) * PX, height: Math.max(22, (v.dur / 60) * PX - 2) }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openEvent({ id: v.id, day: v.day, start: v.start, dur: v.dur, kind: v.kind, title: v.title, isNew: false });
-                      }}
-                    >
-                      <b>{v.title}</b>
-                      {v.dur >= 60 && <small>{fmt(v.start)}</small>}
-                    </button>
-                  ))}
+                  .map((v) => {
+                    const top = ((v.start - H0 * 60) / 60) * PX;
+                    return (
+                      <div key={v.id + ":" + v.day}>
+                        <button
+                          className={"cev " + evCls(v.kind) + (v.url ? " has-link" : "")}
+                          style={{ top, height: Math.max(22, (v.dur / 60) * PX - 2) }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openEvent({ id: v.id, day: v.day, start: v.start, dur: v.dur, kind: v.kind, title: v.title, url: v.url, repeat: v.repeat, until: v.until, anchor: v.anchor, isNew: false });
+                          }}
+                        >
+                          <b>
+                            {v.repeat !== "none" && <Icon n="repeat" />}
+                            {v.title}
+                          </b>
+                          {v.dur >= 60 && <small>{fmt(v.start)}</small>}
+                        </button>
+                        {v.url && (
+                          <a
+                            className="cev-join"
+                            href={v.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={"Open the link for " + v.title}
+                            title="Open meeting link"
+                            style={{ top: top + 1 }}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <Icon n="link" />
+                          </a>
+                        )}
+                      </div>
+                    );
+                  })}
                 {s.tasks
                   .filter((t) => t.due === o && t.time != null && !t.done && t.time >= H0 * 60 && t.time < H1 * 60)
                   .map((t) => (
