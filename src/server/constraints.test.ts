@@ -167,4 +167,11 @@ describe("application database constraints", () => {
       expect(await testDb.event.create({ data: { userId, ...base } })).toMatchObject({ readOnly: false, connectionId: null, externalId: null });
     });
   });
+
+  it("rejects bad page rows: long title, negative position, revision 0, half-set trash fields", async () => {
+    const { id: userId } = await makeUser();
+    const bad = [{ title: "x".repeat(201) }, { position: -1 }, { revision: 0 }, { deletedAt: day }, { trashRootId: "x" }];
+    for (const data of bad) await expect(testDb.page.create({ data: { userId, ...data } })).rejects.toThrow(/constraint/i);
+    await expect(testDb.page.create({ data: { userId, title: "ok", deletedAt: day, trashRootId: "self" } })).resolves.toBeTruthy();
+  });
 });

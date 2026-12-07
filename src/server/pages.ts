@@ -1,0 +1,212 @@
+import { z } from "zod";
+import { Prisma } from "@/generated/prisma/client";
+import { db } from "@/lib/db";
+import { PAGE_LIMITS, docToPlainText, pageTitleSchema, parsePageDoc, previewOf, type PageBlock } from "@/lib/fern/page-doc";
+
+type Tx = Prisma.TransactionClient;
+
+export type PageRow = { id: string; parentId: string | null; title: string; position: number; pinnedToday: boolean; updatedAt: Date };
+export type PageFull = PageRow & { doc: PageBlock[]; revision: number };
+export type TrashedPage = { id: string; title: string; deletedAt: Date; pageCount: number };
+export type SaveResult =
+  | { ok: true; revision: number }
+  | { ok: false; conflict: true; latest: { title: string; doc: PageBlock[]; revision: number } };
+
+const rowSelect = { id: true, parentId: true, title: true, position: true, pinnedToday: true, updatedAt: true } as const;
+const idSchema = z.string().min(1).max(64);
+const notFound = () => new Error("Page not found");
+
+/** Every structural write takes this lock, so creates, moves, trashes and restores never interleave. */
+async function lockUser(tx: Tx, userId: string): Promise<void> {
+  const owned = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "user" WHERE "id" = ${userId} FOR UPDATE`;
+  if (!owned.length) throw new Error("User not found");
+}
+
+type Node = { id: string; parentId: string | null };
+const childrenOf = (nodes: Node[]) => {
+  const map = new Map<string | null, string[]>();
+  for (const n of nodes) map.set(n.parentId, [...(map.get(n.parentId) ?? []), n.id]);
+  return map;
+};
+/** How many levels the subtree under `id` spans, counting `id` itself as one. */
+function levels(id: string, kids: Map<string | null, string[]>): number {
+  return 1 + Math.max(0, ...(kids.get(id) ?? []).map((child) => levels(child, kids)));
+}
+function depthOf(id: string | null, byId: Map<string, Node>): number {
+  let depth = 0;
+  for (let at = id; at; at = byId.get(at)?.parentId ?? null) if (++depth > PAGE_LIMITS.treeDepth + 2) break;
+  return depth;
+}
+const live = (tx: Tx, userId: string) => tx.page.findMany({ where: { userId, deletedAt: null }, select: { id: true, parentId: true } });
+
+async function renumber(tx: Tx, userId: string, parentId: string | null, orderedIds: string[]) {
+  for (const [position, id] of orderedIds.entries()) await tx.page.updateMany({ where: { id, userId, parentId, deletedAt: null }, data: { position } });
+}
+async function siblings(tx: Tx, userId: string, parentId: string | null, except?: string) {
+  const rows = await tx.page.findMany({
+    where: { userId, parentId, deletedAt: null, ...(except ? { id: { not: except } } : {}) },
+    select: { id: true }, orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+  });
+  return rows.map((r) => r.id);
+}
+
+export async function listPageTree(userId: string): Promise<PageRow[]> {
+  return db.page.findMany({ where: { userId, deletedAt: null }, select: rowSelect, orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }] });
+}
+
+export async function getPage(userId: string, id: string): Promise<PageFull> {
+  idSchema.parse(id);
+  const page = await db.page.findFirst({ where: { id, userId, deletedAt: null }, select: { ...rowSelect, doc: true, revision: true } });
+  if (!page) throw notFound();
+  return { ...page, doc: page.doc as PageBlock[] };
+}
+
+const createSchema = z.object({ parentId: idSchema.nullish(), title: pageTitleSchema.optional() }).strict();
+export async function createPage(userId: string, input: z.input<typeof createSchema> = {}): Promise<{ id: string }> {
+  const { parentId = null, title = "" } = createSchema.parse(input);
+  return db.$transaction(async (tx) => {
+    await lockUser(tx, userId);
+    const all = await live(tx, userId);
+    if (all.length >= PAGE_LIMITS.pagesPerAccount) throw new Error("You have reached the page limit");
+    if (parentId) {
+      const byId = new Map(all.map((n) => [n.id, n]));
+      if (!byId.has(parentId)) throw notFound();
+      if (depthOf(parentId, byId) + 1 > PAGE_LIMITS.treeDepth) throw new Error("Pages can only go six levels deep");
+    }
+    const last = await tx.page.aggregate({ where: { userId, parentId, deletedAt: null }, _max: { position: true } });
+    return tx.page.create({ data: { userId, parentId, title, position: (last._max.position ?? -1) + 1 }, select: { id: true } });
+  });
+}
+
+const saveSchema = z.object({
+  title: pageTitleSchema.optional(),
+  doc: z.unknown().optional(),
+  baseRevision: z.number().int().min(1),
+  saveId: z.string().min(1).max(64),
+}).strict();
+
+/** Saves a title and/or document if the caller saw the current revision. Never overwrites a newer save. */
+export async function savePage(userId: string, id: string, input: z.input<typeof saveSchema>): Promise<SaveResult> {
+  idSchema.parse(id);
+  const { title, doc, baseRevision, saveId } = saveSchema.parse(input);
+  if (title === undefined && doc === undefined) throw new Error("Nothing to save");
+  const parsed = doc === undefined ? undefined : parsePageDoc(doc);
+  const result = await db.page.updateMany({
+    where: { id, userId, deletedAt: null, revision: baseRevision },
+    data: {
+      ...(title === undefined ? {} : { title }),
+      ...(parsed === undefined ? {} : { doc: parsed as unknown as Prisma.InputJsonValue, plainText: docToPlainText(parsed) }),
+      revision: { increment: 1 }, lastSaveId: saveId,
+    },
+  });
+  if (result.count === 1) return { ok: true, revision: baseRevision + 1 };
+  const current = await db.page.findFirst({ where: { id, userId, deletedAt: null }, select: { title: true, doc: true, revision: true, lastSaveId: true } });
+  if (!current) throw notFound();
+  // The same save arriving twice (the first reply was lost) is a success, not a conflict.
+  if (current.lastSaveId === saveId) return { ok: true, revision: current.revision };
+  return { ok: false, conflict: true, latest: { title: current.title, doc: current.doc as PageBlock[], revision: current.revision } };
+}
+
+const moveSchema = z.object({ parentId: idSchema.nullable(), position: z.number().int().min(0).max(PAGE_LIMITS.pagesPerAccount) }).strict();
+export async function movePage(userId: string, id: string, input: z.input<typeof moveSchema>): Promise<void> {
+  idSchema.parse(id);
+  const { parentId, position } = moveSchema.parse(input);
+  await db.$transaction(async (tx) => {
+    await lockUser(tx, userId);
+    const all = await live(tx, userId);
+    const byId = new Map(all.map((n) => [n.id, n]));
+    const page = byId.get(id);
+    if (!page) throw notFound();
+    if (parentId && !byId.has(parentId)) throw notFound();
+    const kids = childrenOf(all);
+    for (let at = parentId; at; at = byId.get(at)?.parentId ?? null) if (at === id) throw new Error("A page cannot go inside itself");
+    if (depthOf(parentId, byId) + levels(id, kids) > PAGE_LIMITS.treeDepth) throw new Error("Pages can only go six levels deep");
+    const target = await siblings(tx, userId, parentId, id);
+    const index = Math.min(position, target.length);
+    await tx.page.updateMany({ where: { id, userId, deletedAt: null }, data: { parentId } });
+    await renumber(tx, userId, parentId, [...target.slice(0, index), id, ...target.slice(index)]);
+    if (page.parentId !== parentId) await renumber(tx, userId, page.parentId, await siblings(tx, userId, page.parentId));
+  });
+}
+
+/** Sets the order of one parent's children. `ids` must be exactly those children. */
+export async function reorderPages(userId: string, parentId: string | null, ids: string[]): Promise<void> {
+  z.array(idSchema).max(PAGE_LIMITS.pagesPerAccount).parse(ids);
+  await db.$transaction(async (tx) => {
+    await lockUser(tx, userId);
+    const current = await siblings(tx, userId, parentId);
+    if (ids.length !== current.length || new Set(ids).size !== ids.length || current.some((id) => !ids.includes(id))) throw new Error("Invalid page order");
+    await renumber(tx, userId, parentId, ids);
+  });
+}
+
+export async function pinPage(userId: string, id: string, pinned: boolean): Promise<void> {
+  idSchema.parse(id);
+  const result = await db.page.updateMany({ where: { id, userId, deletedAt: null }, data: { pinnedToday: z.boolean().parse(pinned) } });
+  if (result.count !== 1) throw notFound();
+}
+
+/** Moves a page and everything inside it to the trash. */
+export async function trashPage(userId: string, id: string): Promise<void> {
+  idSchema.parse(id);
+  await db.$transaction(async (tx) => {
+    await lockUser(tx, userId);
+    const all = await live(tx, userId);
+    const page = all.find((n) => n.id === id);
+    if (!page) throw notFound();
+    const kids = childrenOf(all);
+    const branch: string[] = [], queue = [id];
+    for (let next = queue.shift(); next; next = queue.shift()) { branch.push(next); queue.push(...(kids.get(next) ?? [])); }
+    await tx.page.updateMany({ where: { userId, id: { in: branch }, deletedAt: null }, data: { deletedAt: new Date(), trashRootId: id } });
+    await renumber(tx, userId, page.parentId, await siblings(tx, userId, page.parentId));
+  });
+}
+
+export async function listTrash(userId: string): Promise<TrashedPage[]> {
+  const rows = await db.$queryRaw<{ id: string; title: string; deletedAt: Date; pageCount: bigint }[]>`
+    SELECT r."id", r."title", r."deletedAt", COUNT(b."id") AS "pageCount"
+    FROM "Page" r JOIN "Page" b ON b."trashRootId" = r."id" AND b."userId" = r."userId"
+    WHERE r."userId" = ${userId} AND r."trashRootId" = r."id"
+    GROUP BY r."id" ORDER BY r."deletedAt" DESC, r."id"
+  `;
+  return rows.map((row) => ({ ...row, pageCount: Number(row.pageCount) }));
+}
+
+/** Brings a trashed branch back under its old parent, or at the top level if that parent is gone or it would go too deep. */
+export async function restorePage(userId: string, id: string): Promise<void> {
+  idSchema.parse(id);
+  await db.$transaction(async (tx) => {
+    await lockUser(tx, userId);
+    const root = await tx.page.findFirst({ where: { id, userId, trashRootId: id }, select: { parentId: true } });
+    if (!root) throw notFound();
+    const branch = await tx.page.findMany({ where: { userId, trashRootId: id }, select: { id: true, parentId: true } });
+    const all = await live(tx, userId);
+    if (all.length + branch.length > PAGE_LIMITS.pagesPerAccount) throw new Error("Restoring this would pass the page limit");
+    const byId = new Map(all.map((n) => [n.id, n]));
+    let parentId = root.parentId && byId.has(root.parentId) ? root.parentId : null;
+    if (depthOf(parentId, byId) + levels(id, childrenOf(branch)) > PAGE_LIMITS.treeDepth) parentId = null;
+    const last = await tx.page.aggregate({ where: { userId, parentId, deletedAt: null }, _max: { position: true } });
+    await tx.page.updateMany({ where: { userId, trashRootId: id }, data: { deletedAt: null, trashRootId: null } });
+    await tx.page.updateMany({ where: { id, userId }, data: { parentId, position: (last._max.position ?? -1) + 1 } });
+  });
+}
+
+/** Removes a trashed branch for good. */
+export async function deletePageForever(userId: string, id: string): Promise<void> {
+  idSchema.parse(id);
+  await db.$transaction(async (tx) => {
+    await lockUser(tx, userId);
+    const result = await tx.page.deleteMany({ where: { id, userId, trashRootId: id } });
+    if (result.count !== 1) throw notFound();
+  });
+}
+
+export type PageHit = { id: string; parentId: string | null; title: string; preview: string };
+export async function searchPages(userId: string, query: string): Promise<PageHit[]> {
+  const q = z.string().trim().min(1).max(100).parse(query);
+  const rows = await db.page.findMany({
+    where: { userId, deletedAt: null, OR: [{ title: { contains: q, mode: "insensitive" } }, { plainText: { contains: q, mode: "insensitive" } }] },
+    select: { id: true, parentId: true, title: true, plainText: true }, orderBy: [{ updatedAt: "desc" }, { id: "asc" }], take: 20,
+  });
+  return rows.map(({ plainText, ...row }) => ({ ...row, preview: previewOf(plainText) }));
+}
