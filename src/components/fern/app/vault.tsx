@@ -78,6 +78,10 @@ export function VaultView() {
     return c;
   }, [open]);
   const { shown, hiddenUnknown } = useMemo(() => filterVault(items, { kind, windowMins, includeUnknown }), [items, kind, windowMins, includeUnknown]);
+  // The toggle stays mounted so it can collapse smoothly; keep its last count so the label does not change while it closes.
+  const unknownOpen = windowMins !== null && hiddenUnknown > 0;
+  const [unknownCount, setUnknownCount] = useState(hiddenUnknown);
+  if (unknownOpen && unknownCount !== hiddenUnknown) setUnknownCount(hiddenUnknown);
 
   const [editing, setEditing] = useState<VaultItemView | null>(null);
   const [undo, setUndo] = useState<VaultItemView | null>(null);
@@ -186,12 +190,15 @@ export function VaultView() {
             <p className="vault-summary" aria-live="polite" ref={summary} tabIndex={-1}>
               {summaryLine(shown.length, kindOpen, windowMins)}
             </p>
-            {windowMins !== null && hiddenUnknown > 0 && (
-              <button type="button" className={"vault-unknown" + (includeUnknown ? " on" : "")} aria-pressed={includeUnknown} onClick={() => setIncludeUnknown(!includeUnknown)}>
-                <span className="vault-unknown-box" aria-hidden="true"><Icon n="check" /></span>
-                Include unknown length ({hiddenUnknown})
-              </button>
-            )}
+            {/* Always mounted so the phone layout can animate it open; hidden state is visibility:hidden (not focusable, not announced). */}
+            <div className="vault-unknown-wrap" data-open={unknownOpen}>
+              <div className="vault-unknown-in">
+                <button type="button" className={"vault-unknown" + (includeUnknown ? " on" : "")} aria-pressed={includeUnknown} tabIndex={unknownOpen ? undefined : -1} onClick={() => setIncludeUnknown(!includeUnknown)}>
+                  <span className="vault-unknown-box" aria-hidden="true"><Icon n="check" /></span>
+                  Include unknown length ({unknownCount})
+                </button>
+              </div>
+            </div>
           </div>
 
           {shown.length > 0 ? (

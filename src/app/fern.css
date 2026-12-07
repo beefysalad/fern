@@ -1409,7 +1409,19 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
 .vault-seg:active,.vault-chip:active,.vault-unknown:active,.vault-act:active,.vault-undo:active,.vault-more:active{transform:scale(.97)}
 /* Summary left, unknown-length toggle right; the row keeps the toggle's height so it never jumps when the toggle appears. */
 .vault-sumrow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;min-height:44px;margin:8px 2px}
-.vault-sumrow .vault-unknown{margin-left:auto}
+.vault-sumrow .vault-unknown-wrap{margin-left:auto}
+.vault-unknown-wrap:not([data-open="true"]){display:none}
+/* Phones: the toggle gets its own line under the summary and animates open (0fr -> 1fr) so the list slides instead of jumping. */
+@media (max-width:639.98px){
+  .vault-sumrow{display:block;min-height:0}
+  .vault-summary{min-height:44px;display:flex;align-items:center}
+  .vault-unknown-wrap{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;margin-left:0;
+    transition:grid-template-rows .26s cubic-bezier(.2,.8,.2,1),opacity .2s,visibility 0s linear .26s}
+  .vault-unknown-wrap:not([data-open="true"]){display:grid}
+  .vault-unknown-wrap[data-open="true"]{grid-template-rows:1fr;opacity:1;visibility:visible;transition-delay:0s}
+  .vault-unknown-in{min-height:0;overflow:hidden;padding:3px}
+}
+@media (max-width:639.98px) and (prefers-reduced-motion:reduce){.vault-unknown-wrap{transition:none}}
 .vault-summary{margin:0;font-size:13.5px;color:var(--text-2)}
 /* Focus is parked on these after a card or the edit sheet goes away; they are not controls. */
 .vault-summary:focus,.vault-head h1:focus{outline:none}
@@ -1519,7 +1531,7 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
 
 /* undo toast */
 /* Sits above the shared #toast (bottom 28px, up to two lines) so "Moved to Finished" never covers Undo. */
-.vault-toast{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:210;display:flex;align-items:center;gap:4px;
+.vault-toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:210;display:flex;align-items:center;gap:4px;
   width:max-content;max-width:calc(100% - 32px);padding:4px 4px 4px 18px;border-radius:14px;background:var(--text);color:var(--bg);box-shadow:var(--shadow-lg);
   animation:vault-toast-in .28s cubic-bezier(.2,.8,.2,1) both}
 @keyframes vault-toast-in{from{opacity:0;transform:translate(-50%,16px)}to{opacity:1;transform:translate(-50%,0)}}
