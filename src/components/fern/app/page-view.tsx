@@ -46,7 +46,7 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
   const router = useRouter();
   const client = useQueryClient();
   const { toast } = useFern();
-  const { rows, userId } = usePageTree();
+  const { rows, userId, loaded } = usePageTree();
   const actions = usePageActions();
   const [title, setTitle] = useState(base.title);
   const [status, setStatus] = useState<SaveStatus>("saved");
@@ -182,7 +182,7 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
       <div className="pg-bar">
         <nav className="pg-crumbs" aria-label="Breadcrumb">
           <Link href="/pages">Pages</Link>
-          {crumbs.map((c) => (<span key={c.id}><Icon n="chevr" /><Link href={`/pages/${c.id}`}>{pageTitle(c.title)}</Link></span>))}
+          {crumbs.map((c) => (<span key={c.id}><Icon n="chevr" /><Link href={`/pages/${c.id}`}><Icon n="doc" /><span className="pg-t">{pageTitle(c.title)}</span></Link></span>))}
         </nav>
         <span className={"pg-status " + status} role="status">{STATUS[status]}</span>
         <button className={"btn btn-sm " + (me?.pinnedToday ? "btn-a" : "btn-s")} type="button" aria-pressed={!!me?.pinnedToday} onClick={() => actions.pin(page.id, !me?.pinnedToday)}>
@@ -231,6 +231,14 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
         onChange={(e) => onTitle(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
       />
+      <nav className="pg-subs" aria-label="Subpages">
+        {rows.filter((r) => r.parentId === page.id).map((c) => (
+          <Link key={c.id} className="pg-sub" href={`/pages/${c.id}`}><Icon n="doc" /><span className="pg-t">{pageTitle(c.title)}</span></Link>
+        ))}
+        <button className="pg-sub add" type="button" disabled={!loaded || actions.creating || crumbs.length + 1 >= PAGE_LIMITS.treeDepth} title={crumbs.length + 1 >= PAGE_LIMITS.treeDepth ? "Pages can only go six levels deep" : undefined} onClick={() => actions.create(page.id)}>
+          <Icon n="plus" />Add subpage
+        </button>
+      </nav>
       <div className="pg-editor">
         <PageEditor key={editorKey} initial={initial} editable={!conflict} onDoc={onDoc} />
       </div>
