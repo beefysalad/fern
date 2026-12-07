@@ -385,7 +385,7 @@ export function Landing() {
 
       <section className="sec tour" id="tour">
         <div className="wrap">
-          <Rv className="eyebrow">The 60-second tour</Rv>
+          <Rv className="eyebrow">The 2-minute tour</Rv>
           <Rv as="h2">
             Five apps and a sticky note,
             <br />
