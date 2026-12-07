@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { DEFAULT_ORDER } from "@/lib/fern/data";
+import { DEFAULT_ORDER, normalizeWidgetOrder } from "@/lib/fern/data";
 import { ACCENT_KEYS, AVATAR_KEYS, type AccentKey, type AvatarKey } from "@/lib/fern/onboarding";
 
 export type ThemeSetting = "SYSTEM" | "LIGHT" | "DARK";
@@ -49,7 +49,7 @@ export async function getPreferences(userId: string): Promise<Preferences> {
   return {
     timeZone: row.timeZone,
     theme: row.theme,
-    widgetOrder: row.widgetOrder,
+    widgetOrder: normalizeWidgetOrder(row.widgetOrder),
     monthlyBudgetCents: row.monthlyBudgetCents,
     // Stored as plain text; anything unrecognised falls back to the brand defaults.
     accent: (ACCENT_KEYS as readonly string[]).includes(row.accent) ? (row.accent as AccentKey) : "violet",

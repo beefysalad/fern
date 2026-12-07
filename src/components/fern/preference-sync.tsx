@@ -2,14 +2,10 @@
 
 import { useEffect, useRef } from "react";
 import { saveTheme } from "@/app/actions/preferences";
-import { DEFAULT_ORDER } from "@/lib/fern/data";
-import type { WidgetKey } from "@/lib/fern/types";
+import { normalizeWidgetOrder } from "@/lib/fern/data";
 import { useFern } from "./store";
 
 type Props = { theme: "SYSTEM" | "LIGHT" | "DARK"; widgetOrder: string[] };
-
-const isWidgetOrder = (o: string[]): o is WidgetKey[] =>
-  o.length === DEFAULT_ORDER.length && new Set(o).size === o.length && o.every((k) => (DEFAULT_ORDER as string[]).includes(k));
 
 /**
  * Applies the signed-in account's saved theme and widget order once, then saves theme changes back.
@@ -20,7 +16,7 @@ export function PreferenceSync({ theme, widgetOrder }: Props) {
   const known = useRef<string>(theme);
 
   useEffect(() => {
-    if (isWidgetOrder(widgetOrder)) setOrder(widgetOrder);
+    setOrder(normalizeWidgetOrder(widgetOrder));
     const root = document.documentElement;
     if (theme !== "SYSTEM") {
       root.dataset.theme = theme.toLowerCase();

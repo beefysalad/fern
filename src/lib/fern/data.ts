@@ -16,7 +16,22 @@ export const CAT: Record<Category, string> = {
   Other: "#9a9893",
 };
 
-export const DEFAULT_ORDER: WidgetKey[] = ["focus", "schedule", "inbox", "reminders", "habits", "money"];
+export const DEFAULT_ORDER: WidgetKey[] = ["focus", "schedule", "pages", "reminders", "habits", "money"];
+
+/**
+ * Turns any saved layout into a valid one: the old "inbox" becomes "pages", unknown names and repeats are dropped,
+ * and any widget that is missing is added at the end. The server read and the client both use this.
+ */
+export function normalizeWidgetOrder(order: readonly string[] | null | undefined): WidgetKey[] {
+  const known = DEFAULT_ORDER as string[];
+  const out: WidgetKey[] = [];
+  for (const raw of order ?? []) {
+    const key = raw === "inbox" ? "pages" : raw;
+    if (known.includes(key) && !out.includes(key as WidgetKey)) out.push(key as WidgetKey);
+  }
+  for (const key of DEFAULT_ORDER) if (!out.includes(key)) out.push(key);
+  return out;
+}
 
 /** Deterministic pseudo-random habit history: 77 seeded days followed by the last 7. */
 function mkH(last7: number[], seed: number, p: number): number[] {
@@ -29,19 +44,9 @@ export function createInitialState(): FernState {
   return {
     list: "all",
     tab: "all",
-    sel: "e1",
     order: [...DEFAULT_ORDER],
     wk: 0,
     tasks: [],
-    emails: [
-      { id: "e1", from: "Marcus Webb", role: "Landlord", time: "8:12 AM", unread: true, subj: "Lease renewal for 14B", body: "Hi,\n\nYour lease ends on January 31. Could you let me know by end of day today whether you plan to renew? I'll send the paperwork over as soon as you confirm.\n\nThanks,\nMarcus", act: { title: "Reply to landlord about lease renewal", due: 0, list: "Home" }, added: true, col: "#2383e2" },
-      { id: "e2", from: "Priya Nair", role: "Product", time: "7:40 AM", unread: true, subj: "Q1 roadmap: comments by Wednesday", body: "Morning,\n\nI've shared the Q1 roadmap draft. Could you add your comments by Wednesday so I can fold them in before the planning meeting?\n\nPriya", act: { title: "Comment on Q1 roadmap", due: 2, list: "Work" }, added: false, col: "#9065b0" },
-      { id: "e3", from: "Northwind Energy", role: "Billing", time: "Yesterday", unread: false, subj: "Your December bill is ready", body: "Your statement for December is now available. Amount due: ₱84.20. Payment is due by December 6 to avoid a late fee.", act: { title: "Pay electricity bill", due: -1, list: "Home" }, added: true, col: "#d9730d" },
-      { id: "e4", from: "Dr. Okafor's office", role: "Dental", time: "Yesterday", unread: true, subj: "Please confirm your appointment", body: "We have you down for a cleaning on Thursday at 9:00 AM. Please reply or call to confirm by tomorrow so we can hold the slot.", act: { title: "Confirm dentist appointment", due: 1, time: 540, list: "Health" }, added: false, col: "#0f7b6c" },
-      { id: "e5", from: "Sam Torres", role: "Friend", time: "Sun", unread: false, subj: "Dinner Saturday?", body: "Hey! A few of us are getting dinner Saturday around 7. Are you in? Let me know so I can book a table.", act: { title: "Reply to Sam about Saturday dinner", due: 1, list: "Personal" }, added: false, col: "#d44c47" },
-      { id: "e6", from: "SkyJet", role: "Travel", time: "Sat", unread: false, subj: "Check-in opens for your flight to Lisbon", body: "Online check-in opens 24 hours before departure. Check in early to choose your seat.", act: { title: "Check in for flight to Lisbon", due: 5, time: 540, list: "Personal" }, added: false, col: "#4a9ef0" },
-      { id: "e7", from: "Figma", role: "Newsletter", time: "Fri", unread: false, subj: "Your weekly digest", body: "Here's what happened in your files this week. 14 comments, 3 new versions, and 2 files shared with you.", act: null, added: false, col: "#6f6e69" },
-    ],
     events: [],
     habits: [
       { n: "Read 20 minutes", d: mkH([1, 1, 0, 1, 1, 1, 0], 3, 0.62) },
@@ -78,7 +83,6 @@ export function createInitialState(): FernState {
 
 export const NAVMETA = {
   today: ["Today", "sun"],
-  inbox: ["Inbox", "inbox"],
   pages: ["Pages", "doc"],
   tasks: ["Tasks", "tasks"],
   calendar: ["Calendar", "cal"],
@@ -87,4 +91,4 @@ export const NAVMETA = {
   settings: ["Settings", "sliders"],
 } as const;
 
-export const BRANDS = ["Gmail", "Google Calendar", "Outlook", "Notion import", "Apple Reminders", "Todoist import", "Slack", "Linear", "Google Drive", "Fastmail"];
+export const BRANDS = ["Google Calendar", "Outlook", "Notion import", "Apple Reminders", "Todoist import", "Slack", "Linear", "Google Drive", "Fastmail"];

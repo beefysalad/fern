@@ -125,7 +125,7 @@ describe("application database constraints", () => {
       await testDb.task.create({ data: { userId, title: "Task", dueDate: day, dueTime } });
     }
     const preference = await testDb.preference.create({ data: { userId } });
-    expect(preference).toMatchObject({ timeZone: "UTC", theme: "SYSTEM", monthlyBudgetCents: 0, widgetOrder: ["focus", "schedule", "inbox", "reminders", "habits", "money"] });
+    expect(preference).toMatchObject({ timeZone: "UTC", theme: "SYSTEM", monthlyBudgetCents: 0, widgetOrder: ["focus", "schedule", "pages", "reminders", "habits", "money"] });
   });
 
   describe("calendar connections", () => {

@@ -55,7 +55,6 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
   const queryClient = useQueryClient();
   const nav: [ViewKey, string, IconName, string | number][] = [
     ["today", "Today", "sun", open.filter((t) => t.due != null && t.due <= 0).length],
-    ["inbox", "Inbox", "inbox", s.emails.filter((m) => m.unread).length],
     ["pages", "Pages", "doc", pageCount || ""],
     ["tasks", "All tasks", "tasks", open.length],
     ["calendar", "Calendar", "cal", todayEv(s).length],

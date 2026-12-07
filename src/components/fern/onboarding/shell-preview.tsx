@@ -8,7 +8,7 @@ import type { UseFor } from "@/lib/fern/onboarding";
 import { STEPS, type StepId } from "./flow-state";
 import { EASE } from "./motion";
 
-const NAV: [string, IconName][] = [["Today", "sun"], ["Inbox", "inbox"], ["All tasks", "tasks"], ["Calendar", "cal"], ["Habits", "flame"], ["Money", "money"]];
+const NAV: [string, IconName][] = [["Today", "sun"], ["Pages", "doc"], ["All tasks", "tasks"], ["Calendar", "cal"], ["Habits", "flame"], ["Money", "money"]];
 const LIST_OF: Record<UseFor, keyof typeof LISTS> = { work: "Work", personal: "Personal", health: "Health", home: "Home" };
 
 /** A quiet copy of the real sidebar that fills in as the person moves through the steps. */

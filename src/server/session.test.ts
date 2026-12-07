@@ -66,7 +66,7 @@ describe("session helpers", () => {
 });
 
 describe("proxy", () => {
-  const app = ["today", "inbox", "tasks", "calendar", "habits", "money"];
+  const app = ["today", "pages", "tasks", "calendar", "habits", "money"];
 
   it.each(app)("redirects /%s to /auth without a session cookie", (p) => {
     const res = proxy(new NextRequest(`http://localhost:3000/${p}`));

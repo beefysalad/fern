@@ -44,12 +44,6 @@ export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
               {fmt(t.time)}
             </span>
           )}
-          {t.email && (
-            <span className="tg acc">
-              <Icon n="mail" />
-              From email
-            </span>
-          )}
         </div>
       </div>
       <div className="tact">

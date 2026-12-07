@@ -301,7 +301,7 @@ export function Landing() {
                 </div>
                 <div className="m-it on">Today</div>
                 <div className="m-it">
-                  Inbox <em>4</em>
+                  Pages <em>3</em>
                 </div>
                 <div className="m-it">
                   Tasks <em>6</em>
