@@ -38,6 +38,10 @@ const IC = {
   book: <><path d="M5 4h10a3 3 0 013 3v13H8a3 3 0 01-3-3z" /><path d="M5 17a3 3 0 013-3h10" /></>,
   dumbbell: <path d="M6 8v8M9 6v12M15 6v12M18 8v8M9 12h6" />,
   pen: <path d="M4 20l4-1 11-11-3-3L5 16z" />,
+  doc: <><path d="M6 3h8l5 5v12a1 1 0 01-1 1H6a1 1 0 01-1-1V4a1 1 0 011-1z" /><path d="M14 3v5h5M8.5 13h7M8.5 17h5" /></>,
+  dots: <><circle cx="6" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle cx="18" cy="12" r="1.2" /></>,
+  trash: <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" />,
+  pin: <path d="M9 3h6l-1 6 3 3H7l3-3zM12 12v9" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof IC;
