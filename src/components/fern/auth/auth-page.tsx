@@ -43,7 +43,7 @@ function FieldError({ msg }: { msg?: string }) {
   );
 }
 
-function CheckInbox({ email, onBack }: { email: string; onBack: () => void }) {
+function CheckInbox({ email, returning, onBack }: { email: string; returning: boolean; onBack: () => void }) {
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const resend = async () => {
     setState("sending");
@@ -54,9 +54,15 @@ function CheckInbox({ email, onBack }: { email: string; onBack: () => void }) {
   };
   return (
     <div role="status">
-      <h1>Check your email</h1>
-      <p className="auth-sub">We sent a confirmation link to <b>{email}</b>. Open it to finish setting up your account.</p>
-      <p className="auth-sub">No email after a few minutes? Check spam. If this address already has an account, sign in or reset your password instead.</p>
+      <h1>{returning ? "One more step" : "Check your email"}</h1>
+      {returning ? (
+        <p className="auth-sub">Your password is right. Before you sign in, confirm <b>{email}</b>. We just sent you a fresh link, so open it and you will be signed in.</p>
+      ) : (
+        <>
+          <p className="auth-sub">We sent a confirmation link to <b>{email}</b>. Open it to finish setting up your account.</p>
+          <p className="auth-sub">No email after a few minutes? Check spam. If this address already has an account, sign in or reset your password instead.</p>
+        </>
+      )}
       <button type="button" className="btn btn-s" disabled={state === "sending" || state === "sent"} onClick={resend}>
         {state === "sending" ? <span className="spin" /> : state === "sent" ? "Sent again" : "Send it again"}
       </button>
@@ -197,6 +203,12 @@ export function AuthPage() {
         ? await authClient.signUp.email({ name: name.trim(), email: email.trim(), password: pw, callbackURL: "/today", fetchOptions })
         : await authClient.signIn.email({ email: email.trim(), password: pw, callbackURL: "/today", fetchOptions });
       if (res.error) {
+        // Not a failure: the password was right, the address just needs confirming. A fresh link is already on its way.
+        if (!up && res.error.code === "EMAIL_NOT_VERIFIED") {
+          setView("check");
+          setBusy(null);
+          return;
+        }
         setErrs(formError(res.error.code, up));
         setBusy(null);
         // A Turnstile token is single-use, so get a fresh one for the retry.
@@ -294,7 +306,7 @@ export function AuthPage() {
         </div>
       <motion.div className="auth-card" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, ease }}>
         {view === "check" ? (
-          <CheckInbox email={email.trim()} onBack={() => { setView("form"); setMode("in"); setPw(""); }} />
+          <CheckInbox email={email.trim()} returning={mode === "in"} onBack={() => { setView("form"); setMode("in"); setPw(""); }} />
         ) : view === "forgot" ? (
           <ForgotPassword initialEmail={email} onBack={() => setView("form")} />
         ) : (
