@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { LISTS as LIST_COLORS } from "@/lib/fern/data";
-import { fmt } from "@/lib/fern/utils";
 import type { EventKind, ListName, RepeatKind, TaskStatus } from "@/lib/fern/types";
 import { Icon } from "./icon";
 import { palItems, useFern } from "./store";
@@ -104,17 +103,18 @@ function Palette() {
   );
 }
 
-const START_OPTIONS = (() => {
-  const o: number[] = [];
-  for (let m = 360; m <= 1290; m += 30) o.push(m);
-  return o;
-})();
+const toClock = (m: number) => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+/** Minutes after midnight for an "HH:MM" value, or null when the field is empty or invalid. */
+const fromClock = (v: string) => {
+  const m = /^(\d{2}):(\d{2})$/.exec(v);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+};
 
 function EventDialog() {
   const { evDraft, closeEvent, saveEvent, deleteEvent } = useFern();
   const open = !!evDraft;
   const [title, setTitle] = useState("");
-  const [start, setStart] = useState("540");
+  const [start, setStart] = useState("09:00");
   const [dur, setDur] = useState("60");
   const [kind, setKind] = useState<EventKind>("meeting");
   const [url, setUrl] = useState("");
@@ -126,7 +126,7 @@ function EventDialog() {
     if (!evDraft) return;
     /* eslint-disable react-hooks/set-state-in-effect -- load the draft into the form when the dialog opens */
     setTitle(evDraft.title);
-    setStart(String(evDraft.start));
+    setStart(toClock(evDraft.start));
     setDur(String(evDraft.dur));
     setKind(evDraft.kind);
     setUrl(evDraft.url ?? "");
@@ -146,7 +146,7 @@ function EventDialog() {
     return () => document.removeEventListener("keydown", h);
   }, [open, closeEvent]);
 
-  const save = () => saveEvent({ title: title.trim() || "New event", start: +start, dur: +dur, kind, url, repeat, until: repeat === "none" ? undefined : until || undefined });
+  const save = () => saveEvent({ title: title.trim() || "New event", start: fromClock(start) ?? evDraft?.start ?? 540, dur: +dur, kind, url, repeat, until: repeat === "none" ? undefined : until || undefined });
 
   return (
     <div
@@ -178,13 +178,7 @@ function EventDialog() {
         <div className="frow">
           <label className="fld" htmlFor="evStart">
             Starts
-            <select id="evStart" value={start} onChange={(e) => setStart(e.target.value)}>
-              {START_OPTIONS.map((m) => (
-                <option key={m} value={m}>
-                  {fmt(m)}
-                </option>
-              ))}
-            </select>
+            <input id="evStart" type="time" value={start} onChange={(e) => setStart(e.target.value)} />
           </label>
           <label className="fld" htmlFor="evDur">
             Length
