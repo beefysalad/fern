@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AboutNav } from "./site-nav";
+import { SiteFooter } from "./site-footer";
 
 const UPDATED = "December 7, 2026";
 const CONTACT = process.env.NEXT_PUBLIC_CONTACT_EMAIL;
@@ -18,14 +19,7 @@ function Shell({ title, children }: { title: string; children: ReactNode }) {
         <p className="legal-date">Last updated {UPDATED}</p>
         {children}
       </article>
-      <footer className="foot">
-        <div>
-          <span>Fern</span>
-          <Link href="/">Back to site</Link>
-          <Link href="/privacy">Privacy Policy</Link>
-          <Link href="/terms">Terms of Service</Link>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }
