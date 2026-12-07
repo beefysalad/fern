@@ -40,7 +40,14 @@ function depthOf(id: string | null, byId: Map<string, Node>): number {
 const live = (tx: Tx, userId: string) => tx.page.findMany({ where: { userId, deletedAt: null }, select: { id: true, parentId: true } });
 
 async function renumber(tx: Tx, userId: string, parentId: string | null, orderedIds: string[]) {
-  for (const [position, id] of orderedIds.entries()) await tx.page.updateMany({ where: { id, userId, parentId, deletedAt: null }, data: { position } });
+  if (!orderedIds.length) return;
+  // One statement for the whole list, and ordering alone does not count as editing a page.
+  await tx.$executeRaw`
+    UPDATE "Page" SET "position" = v.pos
+    FROM unnest(${orderedIds}::text[], ${orderedIds.map((_, i) => i)}::int[]) AS v(id, pos)
+    WHERE "Page"."id" = v.id AND "Page"."userId" = ${userId} AND "Page"."deletedAt" IS NULL
+      AND "Page"."parentId" IS NOT DISTINCT FROM ${parentId}
+  `;
 }
 async function siblings(tx: Tx, userId: string, parentId: string | null, except?: string) {
   const rows = await tx.page.findMany({
@@ -107,7 +114,7 @@ export async function savePage(userId: string, id: string, input: z.input<typeof
   return { ok: false, conflict: true, latest: { title: current.title, doc: current.doc as PageBlock[], revision: current.revision } };
 }
 
-const moveSchema = z.object({ parentId: idSchema.nullable(), position: z.number().int().min(0).max(PAGE_LIMITS.pagesPerAccount) }).strict();
+const moveSchema = z.object({ parentId: idSchema.nullable(), position: z.number().int().min(0).max(1_000_000) }).strict();
 export async function movePage(userId: string, id: string, input: z.input<typeof moveSchema>): Promise<void> {
   idSchema.parse(id);
   const { parentId, position } = moveSchema.parse(input);
@@ -142,8 +149,10 @@ export async function reorderPages(userId: string, parentId: string | null, ids:
 
 export async function pinPage(userId: string, id: string, pinned: boolean): Promise<void> {
   idSchema.parse(id);
-  const result = await db.page.updateMany({ where: { id, userId, deletedAt: null }, data: { pinnedToday: z.boolean().parse(pinned) } });
-  if (result.count !== 1) throw notFound();
+  const value = z.boolean().parse(pinned);
+  // Pinning is not an edit, so "last edited" stays put.
+  const count = await db.$executeRaw`UPDATE "Page" SET "pinnedToday" = ${value} WHERE "id" = ${id} AND "userId" = ${userId} AND "deletedAt" IS NULL`;
+  if (count !== 1) throw notFound();
 }
 
 /** Moves a page and everything inside it to the trash. */
@@ -196,6 +205,11 @@ export async function deletePageForever(userId: string, id: string): Promise<voi
   idSchema.parse(id);
   await db.$transaction(async (tx) => {
     await lockUser(tx, userId);
+    const root = await tx.page.findFirst({ where: { id, userId, trashRootId: id }, select: { id: true } });
+    if (!root) throw notFound();
+    // A page trashed on its own earlier keeps its own Trash entry: lift it out so deleting this branch does not take it too.
+    const branch = await tx.page.findMany({ where: { userId, trashRootId: id }, select: { id: true } });
+    await tx.page.updateMany({ where: { userId, parentId: { in: branch.map((p) => p.id) }, trashRootId: { not: id }, NOT: { trashRootId: null } }, data: { parentId: null } });
     const result = await tx.page.deleteMany({ where: { id, userId, trashRootId: id } });
     if (result.count !== 1) throw notFound();
   });

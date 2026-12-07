@@ -1247,8 +1247,7 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
 .auth-forgot:hover{text-decoration:underline}
 
 /* ---------- Pages ---------- */
-#view:has(.pg){padding:0}
-.pg{display:grid;grid-template-columns:268px minmax(0,1fr);height:100%;min-height:0}
+.pg{display:grid;grid-template-columns:268px minmax(0,1fr);min-height:0;margin:-40px calc(-1 * clamp(16px,5vw,64px)) -80px;height:calc(100% + 120px)}
 .pg-tree{border-right:1px solid var(--line);background:var(--bg-soft);display:flex;flex-direction:column;min-height:0;padding:12px 8px;gap:8px}
 .pg-tree-head{display:flex;align-items:center;justify-content:space-between;padding:0 6px;font-size:13px;color:var(--text-2)}
 .pg-tree-head b{font-weight:600;color:var(--text)}

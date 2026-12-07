@@ -1,11 +1,12 @@
 import type { PageBlock } from "./page-doc";
 
-export type SaveStatus = "saved" | "saving" | "retrying" | "conflict";
+export type SaveStatus = "saved" | "saving" | "retrying" | "conflict" | "invalid" | "missing";
 export type Patch = { title?: string; doc?: PageBlock[] };
 export type SaveCall = Patch & { baseRevision: number; saveId: string };
 export type SaveReply =
   | { ok: true; revision: number }
-  | { ok: false; conflict: true; latest: { title: string; doc: PageBlock[]; revision: number } };
+  | { ok: false; conflict: true; latest: { title: string; doc: PageBlock[]; revision: number } }
+  | { ok: false; rejected: "invalid" | "missing" };
 
 type Options = {
   revision: number;
@@ -74,6 +75,18 @@ export class PageSaver {
         return;
       }
       this.failures = 0;
+      if (!reply.ok && "rejected" in reply) {
+        this.inflight = null;
+        if (reply.rejected === "missing") {
+          this.conflicted = true; // Nothing more can be saved to a page that is gone.
+          this.o.onStatus("missing");
+          return;
+        }
+        // The server refused this content for good. Drop it so a corrected edit can still go through.
+        const more = this.pending.title !== undefined || this.pending.doc !== undefined;
+        if (!more) { this.o.onStatus("invalid"); return; }
+        continue;
+      }
       if (!reply.ok) {
         this.conflicted = true;
         this.inflight = null;

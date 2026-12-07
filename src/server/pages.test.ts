@@ -98,6 +98,26 @@ describe("pages: tree", () => {
     expect(rows.filter((r) => r.parentId === null)).toHaveLength(1);
   });
 
+  it("moves to the end of another parent or the top level with a large position", async () => {
+    const u = await person();
+    const a = await createPage(u, { title: "A" }), b = await createPage(u, { title: "B" }), c = await createPage(u, { parentId: a.id, title: "C" });
+    await movePage(u, b.id, { parentId: a.id, position: 9999 });
+    await movePage(u, c.id, { parentId: null, position: 9999 });
+    expect((await getPage(u, b.id)).parentId).toBe(a.id);
+    expect((await getPage(u, c.id)).parentId).toBeNull();
+  });
+
+  it("pinning and reordering do not change when a page was last edited", async () => {
+    const u = await person();
+    const a = await createPage(u, { title: "A" }), b = await createPage(u, { title: "B" });
+    const before = (await getPage(u, a.id)).updatedAt;
+    await new Promise((r) => setTimeout(r, 20));
+    await pinPage(u, a.id, true);
+    await reorderPages(u, null, [b.id, a.id]);
+    expect((await getPage(u, a.id)).updatedAt).toEqual(before);
+    expect((await getPage(u, a.id)).position).toBe(1);
+  });
+
   it("pins and unpins", async () => {
     const u = await person();
     const p = await createPage(u, { title: "P" });
@@ -196,6 +216,17 @@ describe("pages: trash", () => {
     await deletePageForever(u, parent.id);
     expect(await testDb.page.count({ where: { userId: u } })).toBe(1); // Only "Other" is left.
     await expect(restorePage(u, parent.id)).rejects.toThrow(gone);
+  });
+
+  it("deleting a branch forever keeps a child that was trashed on its own earlier", async () => {
+    const u = await person();
+    const { parent, child } = await branch(u);
+    await trashPage(u, child.id);
+    await trashPage(u, parent.id);
+    await deletePageForever(u, parent.id);
+    expect(await listTrash(u)).toMatchObject([{ id: child.id, pageCount: 2 }]);
+    await restorePage(u, child.id);
+    expect((await getPage(u, child.id)).parentId).toBeNull();
   });
 
   it("refuses to restore past the page limit", async () => {

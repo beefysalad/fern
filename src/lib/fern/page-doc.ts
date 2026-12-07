@@ -100,7 +100,8 @@ function countTable(content: z.infer<typeof tableContent> | undefined, state: Wa
 
 /** Checks a document from the editor and returns it. Throws PageDocError with a short reason if anything is off. */
 export function parsePageDoc(input: unknown): PageBlock[] {
-  const size = JSON.stringify(input)?.length ?? 0;
+  let size = 0;
+  try { size = new TextEncoder().encode(JSON.stringify(input) ?? "").length; } catch { throw new PageDocError("This page is too large or too deeply nested"); }
   if (size > PAGE_LIMITS.bytes) throw new PageDocError("This page is too large");
   return walk(input, 1, { blocks: 0, cells: 0, ids: new Set() });
 }

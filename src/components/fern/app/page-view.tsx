@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { addPage, fetchPage, writePage } from "@/app/actions/pages";
+import { addPage, fetchPage, removePage, writePage } from "@/app/actions/pages";
 import { qk } from "@/components/query-keys";
 import { PageSaver, type SaveStatus } from "@/lib/fern/page-saver";
 import { clearDraft, findDrafts, hashContent, pruneDrafts, writeDraft, type PageDraft } from "@/lib/fern/page-drafts";
@@ -19,12 +19,12 @@ import { usePage, usePageActions, usePageTree } from "../hooks/pages";
 const PageEditor = dynamic(() => import("./page-editor"), { ssr: false, loading: () => <div className="pg-skel" aria-label="Loading editor" /> });
 
 type Base = { title: string; doc: PageBlock[]; revision: number };
-const STATUS: Record<SaveStatus, string> = { saved: "Saved", saving: "Saving…", retrying: "Not saved, retrying", conflict: "Not saved" };
+const STATUS: Record<SaveStatus, string> = { saved: "Saved", saving: "Saving…", retrying: "Not saved, retrying", conflict: "Not saved", invalid: "Not saved", missing: "Not saved" };
 
 export function PageView({ id }: { id: string }) {
   const query = usePage(id);
   if (query.isPending) return <div className="pg-doc"><div className="pg-skel" /></div>;
-  if (query.isError || !query.data) {
+  if (!query.data) {
     return (
       <div className="pg-doc">
         <div className="mn-empty"><Icon n="doc" /><b>That page is not here.</b><span>It may have been moved to Trash or deleted.</span><Link className="btn btn-s btn-sm" href="/pages">Back to Pages</Link></div>
@@ -58,6 +58,8 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
   const docRef = useRef(base.doc);
   const revisionRef = useRef(base.revision);
   const revealed = useRef(false);
+  const ctx = useRef({ userId, client });
+  useEffect(() => { ctx.current = { userId, client }; });
   const saverRef = useRef<PageSaver | null>(null);
   const tabId = useMemo(() => crypto.randomUUID(), []);
   const titleInput = useRef<HTMLTextAreaElement>(null);
@@ -70,15 +72,16 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
   }, [userId, page.id, tabId]);
 
   useEffect(() => {
-    const saver = new PageSaver({
+    // One saver for the life of this editor. Next hides and re-shows a page you left, and its queue must survive that.
+    const saver = saverRef.current ?? new PageSaver({
       revision: revisionRef.current,
       save: (call) => writePage(page.id, call) as never,
       onStatus: setStatus,
       onConflict: (latest) => setConflict(latest),
       onSaved: ({ revision, moreWaiting }) => {
         revisionRef.current = revision;
-        if (!moreWaiting) clearDraft(localStorage, userId, page.id, tabId);
-        void client.invalidateQueries({ queryKey: qk.pageTree(userId) });
+        if (!moreWaiting) clearDraft(localStorage, ctx.current.userId, page.id, tabId);
+        void ctx.current.client.invalidateQueries({ queryKey: qk.pageTree(ctx.current.userId) });
       },
     });
     saverRef.current = saver;
@@ -99,8 +102,7 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
       document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("pagehide", flush);
       window.removeEventListener("beforeunload", warn);
-      void saver.flush().finally(() => saver.dispose());
-      saverRef.current = null;
+      void saver.flush();
     };
   }, [page.id, userId, tabId, client, onReload]);
 
@@ -134,8 +136,11 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
   const saveCopy = async (copyTitle: string, doc: PageBlock[]) => {
     try {
       const { id } = await addPage({ parentId: page.parentId, title: copyTitle.slice(0, 200) });
-      const result = await writePage(id, { title: copyTitle.slice(0, 200), doc, baseRevision: 1, saveId: crypto.randomUUID() });
-      if (!result.ok) throw new Error("copy");
+      const result = await writePage(id, { title: copyTitle.slice(0, 200), doc, baseRevision: 1, saveId: crypto.randomUUID() }).catch(() => ({ ok: false }));
+      if (!result.ok) {
+        void removePage(id).catch(() => undefined); // Do not leave an empty copy behind.
+        throw new Error("copy");
+      }
       await actions.refresh();
       toast("Saved as a copy next to the original");
       return true;
@@ -192,6 +197,12 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
             <button className="btn btn-a btn-sm" type="button" onClick={() => void keepMine()}>Keep mine as a copy</button>
           </div>
         </div>
+      )}
+      {status === "invalid" && (
+        <div className="pg-banner warn" role="alert"><div><b>This page cannot be saved as it is.</b> Something in it is not supported or the page is too large. Remove the last thing you added, or check any links start with http, https or mailto. Your text is kept in this browser meanwhile.</div></div>
+      )}
+      {status === "missing" && (
+        <div className="pg-banner warn" role="alert"><div><b>This page is no longer here.</b> It was moved to Trash or deleted, so new edits cannot be saved. Your text is kept in this browser.</div><div className="pg-banner-act"><Link className="btn btn-s btn-sm" href="/pages/trash">Open Trash</Link></div></div>
       )}
       {offer && !conflict && (
         <div className="pg-banner" role="status">

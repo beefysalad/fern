@@ -77,6 +77,33 @@ describe("PageSaver", () => {
     expect(save).toHaveBeenCalledTimes(1);
   });
 
+  it("drops content the server refuses for good, so a corrected edit still saves", async () => {
+    const calls: SaveCall[] = [];
+    const save = async (c: SaveCall): Promise<SaveReply> => {
+      calls.push(c);
+      return c.doc?.[0].id === "bad" ? { ok: false, rejected: "invalid" } : { ok: true, revision: c.baseRevision + 1 };
+    };
+    const { saver, statuses } = setup(save);
+    saver.edit({ doc: doc("bad") });
+    await vi.advanceTimersByTimeAsync(800);
+    expect(statuses.at(-1)).toBe("invalid");
+    saver.edit({ doc: doc("fixed") });
+    await vi.advanceTimersByTimeAsync(800);
+    expect(calls.map((c) => c.doc?.[0].id)).toEqual(["bad", "fixed"]);
+    expect(statuses.at(-1)).toBe("saved");
+  });
+
+  it("stops when the page is gone", async () => {
+    const save = vi.fn(async (): Promise<SaveReply> => ({ ok: false, rejected: "missing" }));
+    const { saver, statuses } = setup(save);
+    saver.edit({ title: "x" });
+    await vi.advanceTimersByTimeAsync(800);
+    saver.edit({ title: "y" });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(statuses.at(-1)).toBe("missing");
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
   it("flush saves immediately, and dispose stops the timers", async () => {
     const save = vi.fn(async (c: SaveCall): Promise<SaveReply> => ({ ok: true, revision: c.baseRevision + 1 }));
     const { saver } = setup(save);
