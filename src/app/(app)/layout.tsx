@@ -7,8 +7,8 @@ import { EventsSync } from "@/components/fern/events-sync";
 import { TasksSync } from "@/components/fern/tasks-sync";
 import { PreferenceSync } from "@/components/fern/preference-sync";
 import { TimeZoneSync } from "@/components/fern/time-zone-sync";
-import { addDays, dayRangeUtc, todayIn } from "@/lib/fern/dates";
-import { toClientEvents } from "@/server/event-view";
+import { todayIn } from "@/lib/fern/dates";
+import { calendarWindow, toClientEvents } from "@/server/event-view";
 import { listEvents } from "@/server/events";
 import { getPreferences } from "@/server/preferences";
 import { listIdsByName, toClientTasks } from "@/server/task-view";
@@ -43,8 +43,7 @@ async function Guard() {
   const user = await requireUser();
   const prefs = await loadPrefs(user.id);
   const today = todayIn(prefs.timeZone);
-  // Calendar window: about six months back and a year ahead, in the user's own days.
-  const window = { from: dayRangeUtc(addDays(today, -180), prefs.timeZone).start, to: dayRangeUtc(addDays(today, 365), prefs.timeZone).end };
+  const window = calendarWindow(today, prefs.timeZone);
   const [tasks, lists, events] = await Promise.all([listTasks(user.id), listLists(user.id), listEvents(user.id, window)]);
   return (
     <>

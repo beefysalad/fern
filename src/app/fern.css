@@ -889,3 +889,14 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
 .ob-foot .btn:disabled{opacity:.6;cursor:default}
 @media (max-width:900px){.ob-root{grid-template-columns:1fr}.ob-side{display:none}.ob-main{padding:12px}.ob-body{padding:28px 24px}.ob-step h1{font-size:34px}.ob-welcome h1{font-size:42px}.ob-opts{flex-direction:column}.ob-member{padding:16px}.ob-member-name{font-size:24px}}
 @media (prefers-reduced-motion:reduce){.ob-member{transition:none}}
+
+/* Event links and repeats */
+.fld .opt{color:var(--text-3);font-size:12px;margin-left:4px}
+.cev b svg,.ev b svg{width:11px;height:11px;margin-right:4px;vertical-align:-1px;color:var(--text-2)}
+.cev.has-link{padding-right:30px}
+.cev-join,.ev-join{position:absolute;right:6px;width:20px;height:20px;border-radius:5px;display:grid;place-items:center;background:var(--bg);color:var(--accent);border:1px solid var(--line);transition:background .15s,color .15s}
+.cev-join{z-index:2}
+.ev-join{top:3px;right:5px}
+.cev-join:hover,.ev-join:hover{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.cev-join svg,.ev-join svg{width:12px;height:12px}
+.ev.has-link{padding-right:30px}

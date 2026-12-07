@@ -22,6 +22,14 @@ enum Category {
   OTHER
 }
 
+enum Recurrence {
+  NONE
+  DAILY
+  WEEKDAYS
+  WEEKLY
+  MONTHLY
+}
+
 enum TaskStatus {
   NOT_STARTED
   IN_PROGRESS
@@ -149,17 +157,20 @@ model Task {
 }
 
 model Event {
-  id        String    @id @default(uuid())
-  userId    String
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  title     String
-  startsAt  DateTime  @db.Timestamptz(3)
-  endsAt    DateTime  @db.Timestamptz(3)
-  kind      EventKind
-  taskId    String?
-  task      Task?     @relation(fields: [taskId], references: [id], onDelete: SetNull)
-  createdAt DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime  @updatedAt @db.Timestamptz(3)
+  id          String     @id @default(uuid())
+  userId      String
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  startsAt    DateTime   @db.Timestamptz(3)
+  endsAt      DateTime   @db.Timestamptz(3)
+  kind        EventKind
+  url         String?
+  repeat      Recurrence @default(NONE)
+  repeatUntil DateTime?  @db.Date
+  taskId      String?
+  task        Task?      @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime   @updatedAt @db.Timestamptz(3)
 
   @@index([userId, startsAt])
   @@index([taskId])

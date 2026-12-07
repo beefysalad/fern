@@ -17,8 +17,9 @@ import { blockTimeForTaskAction, deleteEventAction, saveEventAction } from "@/ap
 import { createTaskAction, deleteTaskAction, setTaskDoneAction, setTaskStatusAction, updateTaskAction, updateTaskDueAction } from "@/app/actions/tasks";
 import { createInitialState, DEFAULT_ORDER } from "@/lib/fern/data";
 import { addDays, diffDays, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
-import type { CalEvent, EventDraft, FernState, ListName, Task, TaskStatus, TabKey, ViewKey, WidgetKey } from "@/lib/fern/types";
+import type { CalEvent, EventDraft, FernState, ListName, RepeatKind, Task, TaskStatus, TabKey, ViewKey, WidgetKey } from "@/lib/fern/types";
 import { fmt, nextSlot } from "@/lib/fern/utils";
+import { toClientEvents } from "@/server/event-view";
 
 /** false during SSR/hydration, true afterwards. Gates anything that reads the clock. */
 export function useHydrated() {
@@ -140,7 +141,7 @@ interface Ctx {
   evDraft: (EventDraft & { isNew: boolean }) | null;
   openEvent: (d: EventDraft & { isNew: boolean }) => void;
   closeEvent: () => void;
-  saveEvent: (o: { title: string; start: number; dur: number; kind: EventDraft["kind"] }) => void;
+  saveEvent: (o: EventFields) => void;
   deleteEvent: () => void;
   newEvent: () => void;
   // widgets
@@ -165,6 +166,8 @@ export function useFern() {
   if (!c) throw new Error("useFern outside provider");
   return c;
 }
+
+type EventFields = { title: string; start: number; dur: number; kind: EventDraft["kind"]; url?: string; repeat?: RepeatKind; until?: string };
 
 export function FernProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -366,7 +369,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
         .then((saved) => {
           const { today, timeZone } = taskCtx.current;
           const start = utcToZoned(new Date(saved.startsAt), timeZone);
-          const ev: CalEvent = { id: saved.id, title: saved.title, start: start.minutes, dur: 30, day: diffDays(start.ymd, today), kind: "focus" };
+          const ev: CalEvent = { id: saved.id, title: saved.title, start: start.minutes, dur: 30, day: diffDays(start.ymd, today), kind: "focus", repeat: "none", anchor: diffDays(start.ymd, today) };
           setS((p) => ({ ...p, events: [...p.events, ev] }));
           toast("Blocked " + fmt(start.minutes) + " for this task");
         })
@@ -436,31 +439,48 @@ export function FernProvider({ children }: { children: ReactNode }) {
     return { startsAt: zonedTimeToUtc(ymd, start, timeZone).toISOString(), endsAt: zonedTimeToUtc(ymd, start + dur, timeZone).toISOString() };
   };
   const saveEvent = useCallback(
-    (o: { title: string; start: number; dur: number; kind: EventDraft["kind"] }) => {
+    (o: EventFields) => {
       if (!evDraft || !taskCtx.current.today) return;
       const draft = evDraft;
       setEvDraft(null);
       toast(draft.isNew ? "Event added" : "Event updated");
-      const win = eventWindow(draft.day, o.start, o.dur);
-      const body = { title: o.title, kind: KIND_UP[o.kind], ...win };
+      const repeat = o.repeat ?? "none";
+      const url = o.url?.trim() || undefined;
+      // A series is always saved against the day it was first scheduled, never the occurrence that was clicked.
+      const win = eventWindow(draft.anchor ?? draft.day, o.start, o.dur);
+      const body = {
+        title: o.title,
+        kind: KIND_UP[o.kind],
+        ...win,
+        url: url ?? null,
+        repeat: repeat.toUpperCase() as "NONE" | "DAILY" | "WEEKDAYS" | "WEEKLY" | "MONTHLY",
+        repeatUntil: repeat === "none" ? null : o.until || null,
+      };
+      const replaceSeries = (id: string, saved: Parameters<typeof toClientEvents>[0]) => {
+        const { today, timeZone } = taskCtx.current;
+        setS((p) => ({ ...p, events: [...p.events.filter((v) => v.id !== id), ...toClientEvents(saved, today, timeZone)] }));
+      };
       if (draft.isNew) {
         const tmp = "tmp-e" + nextId();
-        setS((p) => ({ ...p, events: [...p.events, { id: tmp, day: draft.day, ...o }] }));
+        setS((p) => ({ ...p, events: [...p.events, { id: tmp, day: draft.day, anchor: draft.day, title: o.title, start: o.start, dur: o.dur, kind: o.kind, repeat: "none", ...(url ? { url } : {}) }] }));
         void saveEventAction(body)
-          .then((saved) => setS((p) => ({ ...p, events: p.events.map((v) => (v.id === tmp ? { ...v, id: saved.id } : v)) })))
+          .then((saved) => replaceSeries(tmp, [saved]))
           .catch(() => {
             setS((p) => ({ ...p, events: p.events.filter((v) => v.id !== tmp) }));
             toast("Could not save the event. Try again.");
           });
         return;
       }
-      const before = s.events.find((v) => v.id === draft.id);
-      setS((p) => ({ ...p, events: p.events.map((v) => (v.id === draft.id ? { ...v, ...o } : v)) }));
+      const before = s.events.filter((v) => v.id === draft.id);
+      setS((p) => ({ ...p, events: p.events.map((v) => (v.id === draft.id ? { ...v, title: o.title, start: o.start, dur: o.dur, kind: o.kind, url } : v)) }));
       if (!draft.id || draft.id.startsWith("tmp-")) return;
-      void saveEventAction({ id: draft.id, ...body }).catch(() => {
-        if (before) setS((p) => ({ ...p, events: p.events.map((v) => (v.id === before.id ? before : v)) }));
-        toast("Could not update the event. Try again.");
-      });
+      const id = draft.id;
+      void saveEventAction({ id, ...body })
+        .then((saved) => replaceSeries(id, [saved]))
+        .catch(() => {
+          setS((p) => ({ ...p, events: [...p.events.filter((v) => v.id !== id), ...before] }));
+          toast("Could not update the event. Try again.");
+        });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- eventWindow only reads a ref
     [evDraft, s.events, toast],
@@ -468,13 +488,14 @@ export function FernProvider({ children }: { children: ReactNode }) {
   const deleteEvent = useCallback(() => {
     if (!evDraft) return;
     const draft = evDraft;
-    const gone = s.events.find((v) => v.id === draft.id);
+    // Deleting any occurrence deletes the whole series.
+    const gone = s.events.filter((v) => v.id === draft.id);
     setS((p) => ({ ...p, events: p.events.filter((v) => v.id !== draft.id) }));
     setEvDraft(null);
-    toast("Event deleted");
-    if (!gone || !draft.id || draft.id.startsWith("tmp-")) return;
+    toast(gone.length > 1 ? "Repeating event deleted" : "Event deleted");
+    if (!gone.length || !draft.id || draft.id.startsWith("tmp-")) return;
     void deleteEventAction(draft.id).catch(() => {
-      setS((p) => ({ ...p, events: [...p.events, gone] }));
+      setS((p) => ({ ...p, events: [...p.events, ...gone] }));
       toast("Could not delete the event. Try again.");
     });
   }, [evDraft, s.events, toast]);

@@ -12,6 +12,9 @@ const saveSchema = z.object({
   endsAt: z.string().datetime(),
   kind: z.enum(["MEETING", "FOCUS", "PERSONAL"]),
   taskId: id.nullable().optional(),
+  url: z.string().max(2000).nullable().optional(),
+  repeat: z.enum(["NONE", "DAILY", "WEEKDAYS", "WEEKLY", "MONTHLY"]).optional(),
+  repeatUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
 });
 
 export async function saveEventAction(input: z.input<typeof saveSchema>): Promise<ServerEvent> {

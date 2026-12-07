@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LISTS as LIST_COLORS } from "@/lib/fern/data";
 import { fmt } from "@/lib/fern/utils";
-import type { EventKind, ListName, TaskStatus } from "@/lib/fern/types";
+import type { EventKind, ListName, RepeatKind, TaskStatus } from "@/lib/fern/types";
 import { Icon } from "./icon";
 import { palItems, useFern } from "./store";
 
@@ -117,6 +117,9 @@ function EventDialog() {
   const [start, setStart] = useState("540");
   const [dur, setDur] = useState("60");
   const [kind, setKind] = useState<EventKind>("meeting");
+  const [url, setUrl] = useState("");
+  const [repeat, setRepeat] = useState<RepeatKind>("none");
+  const [until, setUntil] = useState("");
   const name = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -126,6 +129,9 @@ function EventDialog() {
     setStart(String(evDraft.start));
     setDur(String(evDraft.dur));
     setKind(evDraft.kind);
+    setUrl(evDraft.url ?? "");
+    setRepeat(evDraft.repeat ?? "none");
+    setUntil(evDraft.until ?? "");
     /* eslint-enable react-hooks/set-state-in-effect */
     const t = setTimeout(() => name.current?.focus(), 20);
     return () => clearTimeout(t);
@@ -140,7 +146,7 @@ function EventDialog() {
     return () => document.removeEventListener("keydown", h);
   }, [open, closeEvent]);
 
-  const save = () => saveEvent({ title: title.trim() || "New event", start: +start, dur: +dur, kind });
+  const save = () => saveEvent({ title: title.trim() || "New event", start: +start, dur: +dur, kind, url, repeat, until: repeat === "none" ? undefined : until || undefined });
 
   return (
     <div
@@ -198,9 +204,36 @@ function EventDialog() {
             <option value="personal">Personal</option>
           </select>
         </label>
+        <label className="fld" htmlFor="evUrl">
+          Link <span className="opt">optional</span>
+          <input id="evUrl" inputMode="url" autoComplete="off" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="meet.google.com/abc-defg-hij" />
+        </label>
+        <div className="frow">
+          <label className="fld" htmlFor="evRepeat">
+            Repeat
+            <select id="evRepeat" value={repeat} onChange={(e) => setRepeat(e.target.value as RepeatKind)}>
+              <option value="none">Never</option>
+              <option value="daily">Every day</option>
+              <option value="weekdays">Every weekday</option>
+              <option value="weekly">Every week</option>
+              <option value="monthly">Every month</option>
+            </select>
+          </label>
+          {repeat !== "none" && (
+            <label className="fld" htmlFor="evUntil">
+              Until <span className="opt">optional</span>
+              <input id="evUntil" type="date" value={until} onChange={(e) => setUntil(e.target.value)} />
+            </label>
+          )}
+        </div>
+        {evDraft?.isNew === false && evDraft.repeat !== undefined && evDraft.repeat !== "none" && (
+          <div className="hint" style={{ margin: "-4px 0 12px" }}>
+            This event repeats. Changes and deleting apply to every event in the series.
+          </div>
+        )}
         <div className="dact">
           <button className="btn btn-s btn-sm del" id="evDel" style={{ display: evDraft?.isNew ? "none" : "" }} onClick={deleteEvent}>
-            Delete
+            {evDraft?.repeat && evDraft.repeat !== "none" ? "Delete series" : "Delete"}
           </button>
           <button className="btn btn-s btn-sm" id="evCancel" onClick={closeEvent}>
             Cancel

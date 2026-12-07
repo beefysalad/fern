@@ -127,3 +127,61 @@ describe("blockTimeForTask", () => {
   });
 });
 
+describe("event links and repeats", () => {
+  beforeEach(resetDb);
+  const base = { title: "Standup", startsAt: at("2026-12-07T09:00:00Z"), endsAt: at("2026-12-07T09:30:00Z"), kind: "MEETING" as const };
+
+  it("saves a cleaned link and a repeat rule, and returns them", async () => {
+    const a = await person();
+    const e = await saveEvent(a, { ...base, url: " meet.google.com/abc-defg ", repeat: "WEEKLY", repeatUntil: "2027-01-31" });
+    expect(e).toMatchObject({ url: "https://meet.google.com/abc-defg", repeat: "WEEKLY", repeatUntil: "2027-01-31" });
+  });
+
+  it("defaults to no link and no repeat", async () => {
+    const a = await person();
+    expect(await saveEvent(a, base)).toMatchObject({ url: null, repeat: "NONE", repeatUntil: null });
+  });
+
+  it("rejects an unsafe link and saves nothing", async () => {
+    const a = await person();
+    await expect(saveEvent(a, { ...base, url: "javascript:alert(1)" })).rejects.toThrow(/link/i);
+    expect(await testDb.event.count()).toBe(0);
+  });
+
+  it("rejects an unknown repeat and a malformed or too-early until date", async () => {
+    const a = await person();
+    await expect(saveEvent(a, { ...base, repeat: "YEARLY" as never })).rejects.toThrow(/repeat/i);
+    await expect(saveEvent(a, { ...base, repeat: "DAILY", repeatUntil: "next friday" })).rejects.toThrow(/until/i);
+    await expect(saveEvent(a, { ...base, repeat: "DAILY", repeatUntil: "2026-12-06" })).rejects.toThrow(/until/i);
+    expect(await testDb.event.count()).toBe(0);
+  });
+
+  it("drops the until date when the event does not repeat", async () => {
+    const a = await person();
+    expect(await saveEvent(a, { ...base, repeat: "NONE", repeatUntil: "2027-01-31" })).toMatchObject({ repeat: "NONE", repeatUntil: null });
+  });
+
+  it("checks the until date against the event's day in the user's zone", async () => {
+    const a = await person("Asia/Manila"); // 2026-12-06T23:00Z is 07:00 on the 7th in Manila
+    const e = { ...base, startsAt: at("2026-12-06T23:00:00Z"), endsAt: at("2026-12-06T23:30:00Z"), repeat: "DAILY" as const };
+    await expect(saveEvent(a, { ...e, repeatUntil: "2026-12-06" })).rejects.toThrow(/until/i);
+    await expect(saveEvent(a, { ...e, repeatUntil: "2026-12-07" })).resolves.toBeTruthy();
+  });
+
+  it("lists a series that started before the range, and not one that already ended", async () => {
+    const a = await person();
+    await saveEvent(a, { ...base, title: "Running", startsAt: at("2026-11-02T09:00:00Z"), endsAt: at("2026-11-02T09:30:00Z"), repeat: "WEEKLY" });
+    await saveEvent(a, { ...base, title: "Ended", startsAt: at("2026-11-02T09:00:00Z"), endsAt: at("2026-11-02T09:30:00Z"), repeat: "WEEKLY", repeatUntil: "2026-11-30" });
+    const got = await listEvents(a, { from: at("2026-12-07T00:00:00Z"), to: at("2026-12-08T00:00:00Z") });
+    expect(got.map((e) => e.title)).toEqual(["Running"]);
+  });
+
+  it("block time avoids a recurring occurrence", async () => {
+    const a = await person("Asia/Manila");
+    const task = await createTask(a, { title: "Deep work" });
+    // Series started a week earlier at 10:30 local (02:30Z) and repeats weekly, so it is also busy on the 7th.
+    await saveEvent(a, { ...base, title: "Weekly sync", startsAt: at("2026-11-30T02:30:00Z"), endsAt: at("2026-11-30T03:30:00Z"), repeat: "WEEKLY" });
+    const e = await blockTimeForTask(a, task.id, at("2026-12-07T02:10:00Z"));
+    expect(e.startsAt).toBe("2026-12-07T03:30:00.000Z");
+  });
+});
