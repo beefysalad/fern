@@ -1248,3 +1248,5 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
 .rv-set h3{font-size:16px;margin:0}.rv-set>p{font-size:14.5px;color:var(--text-2);margin:6px 0 4px}
 .rv-set .rv-form{margin-top:8px}.rv-set .rv-link{display:inline-block;margin-top:14px}
 .rv-set .rv-in{background:var(--bg)}
+.auth-forgot{display:block;margin:-4px 0 14px auto;color:var(--accent);font-size:13.5px;font-weight:500}
+.auth-forgot:hover{text-decoration:underline}

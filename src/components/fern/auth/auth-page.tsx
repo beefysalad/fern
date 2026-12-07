@@ -43,6 +43,70 @@ function FieldError({ msg }: { msg?: string }) {
   );
 }
 
+function CheckInbox({ email, onBack }: { email: string; onBack: () => void }) {
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const resend = async () => {
+    setState("sending");
+    try {
+      const res = await authClient.sendVerificationEmail({ email, callbackURL: "/today" });
+      setState(res.error ? "error" : "sent");
+    } catch { setState("error"); }
+  };
+  return (
+    <div role="status">
+      <h1>Check your email</h1>
+      <p className="auth-sub">We sent a confirmation link to <b>{email}</b>. Open it to finish setting up your account.</p>
+      <button type="button" className="btn btn-s" disabled={state === "sending" || state === "sent"} onClick={resend}>
+        {state === "sending" ? <span className="spin" /> : state === "sent" ? "Sent again" : "Send it again"}
+      </button>
+      {state === "error" && <div className="aerr" role="alert">Couldn&apos;t send that. Try again in a minute.</div>}
+      <div className="auth-switch"><button type="button" onClick={onBack}>Back to sign in</button></div>
+    </div>
+  );
+}
+
+function ForgotPassword({ initialEmail, onBack }: { initialEmail: string; onBack: () => void }) {
+  const [email, setEmail] = useState(initialEmail);
+  const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
+  const [error, setError] = useState<string>();
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError("Enter a valid email address.");
+    setError(undefined);
+    setState("sending");
+    try {
+      const res = await authClient.requestPasswordReset({ email: email.trim(), redirectTo: "/auth/reset" });
+      if (res.error) throw new Error(res.error.code);
+      setState("sent");
+    } catch {
+      setState("idle");
+      setError("Couldn't send that. Try again in a minute.");
+    }
+  };
+  if (state === "sent") {
+    return (
+      <div role="status">
+        <h1>Check your email</h1>
+        <p className="auth-sub">If an account exists for <b>{email.trim()}</b>, a link to choose a new password is on its way. It works for one hour.</p>
+        <div className="auth-switch"><button type="button" onClick={onBack}>Back to sign in</button></div>
+      </div>
+    );
+  }
+  return (
+    <form onSubmit={submit} noValidate>
+      <h1>Forgot your password?</h1>
+      <p className="auth-sub">Enter your email and we&apos;ll send you a link to choose a new one.</p>
+      <label className={"afld" + (error ? " err" : "")}>
+        <span>Email</span>
+        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" />
+        <FieldError msg={error} />
+      </label>
+      <button className="btn btn-p auth-go" disabled={state === "sending"}>{state === "sending" ? <span className="spin" /> : "Send reset link"}</button>
+      <div className="auth-switch"><button type="button" onClick={onBack}>Back to sign in</button></div>
+    </form>
+  );
+}
+
 const EXISTS = "An account with this email already exists. Sign in with your password instead.";
 
 function oauthErrorMessage(code: string): string {
@@ -62,6 +126,8 @@ function formError(code: string | undefined, signingUp: boolean): { email?: stri
       return { pw: "Incorrect email or password." };
     case "INVALID_EMAIL":
       return { email: "Enter a valid email address." };
+    case "EMAIL_NOT_VERIFIED":
+      return { form: "Confirm your email first. We just sent you a new link." };
     default:
       return { form: signingUp ? "Could not create your account. Try again." : "Could not sign you in. Try again." };
   }
@@ -70,6 +136,7 @@ function formError(code: string | undefined, signingUp: boolean): { email?: stri
 export function AuthPage() {
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<"in" | "up">("in");
+  const [view, setView] = useState<"form" | "check" | "forgot">("form");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [pw, setPw] = useState("");
@@ -116,13 +183,19 @@ export function AuthPage() {
     const fetchOptions = captchaToken ? { headers: { "x-captcha-response": captchaToken } } : undefined;
     try {
       const res = up
-        ? await authClient.signUp.email({ name: name.trim(), email: email.trim(), password: pw, fetchOptions })
+        ? await authClient.signUp.email({ name: name.trim(), email: email.trim(), password: pw, callbackURL: "/today", fetchOptions })
         : await authClient.signIn.email({ email: email.trim(), password: pw, fetchOptions });
       if (res.error) {
         setErrs(formError(res.error.code, up));
         setBusy(null);
         // A Turnstile token is single-use, so get a fresh one for the retry.
         if (TURNSTILE_SITE_KEY) setCaptchaResetKey((k) => k + 1);
+        return;
+      }
+      // With email confirmation on, sign-up returns no session: the person has to open the emailed link first.
+      if (up && !("token" in (res.data ?? {}) && res.data?.token)) {
+        setView("check");
+        setBusy(null);
         return;
       }
       done();
@@ -209,6 +282,12 @@ export function AuthPage() {
           <ThemeToggle />
         </div>
       <motion.div className="auth-card" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, ease }}>
+        {view === "check" ? (
+          <CheckInbox email={email.trim()} onBack={() => { setView("form"); setMode("in"); setPw(""); }} />
+        ) : view === "forgot" ? (
+          <ForgotPassword initialEmail={email} onBack={() => setView("form")} />
+        ) : (
+        <>
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={mode}
@@ -277,6 +356,7 @@ export function AuthPage() {
             <FieldError msg={errs.pw} />
           </label>
 
+          {!up && <button type="button" className="auth-forgot" onClick={() => { setView("forgot"); setErrs({}); setOauthSeen(true); }}>Forgot password?</button>}
           <FieldError msg={formMsg} />
           {TURNSTILE_SITE_KEY ? <TurnstileWidget siteKey={TURNSTILE_SITE_KEY} onToken={setCaptchaToken} resetKey={captchaResetKey} /> : null}
           <button className="btn btn-p auth-go" disabled={busy !== null || (Boolean(TURNSTILE_SITE_KEY) && !captchaToken)}>
@@ -297,6 +377,8 @@ export function AuthPage() {
             {up ? "Sign in" : "Create an account"}
           </button>
         </motion.div>
+        </>
+        )}
       </motion.div>
       </div>
     </main>
