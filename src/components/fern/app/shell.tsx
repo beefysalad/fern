@@ -54,7 +54,8 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
   const { money } = useMoney();
   const pageCount = usePageTree().rows.length;
   const vault = useVault();
-  const vaultCount = vault.loading ? "" : vault.items.filter((i) => i.doneAt === null).length;
+  // Loading or failed: show no count rather than a misleading 0.
+  const vaultCount = vault.loading || vault.error ? "" : vault.items.filter((i) => i.doneAt === null).length;
   const queryClient = useQueryClient();
   const nav: [ViewKey, string, IconName, string | number][] = [
     ["today", "Today", "sun", open.filter((t) => t.due != null && t.due <= 0).length],
