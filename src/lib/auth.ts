@@ -5,8 +5,8 @@ import { nextCookies } from "better-auth/next-js";
 import { db } from "@/lib/db";
 import { provisionUser } from "@/server/provision";
 import { getTurnstilePlugins } from "@/lib/turnstile";
-import { emailEnabled, sendEmail } from "@/server/email";
-import { resetPasswordEmail, verifyEmail } from "@/server/email-templates";
+import { emailConfigProblem, emailEnabled, sendEmail } from "@/server/email";
+import { existingAccountEmail, resetPasswordEmail, verifyEmail } from "@/server/email-templates";
 
 const secret = process.env.BETTER_AUTH_SECRET;
 const baseURL = process.env.BETTER_AUTH_URL;
@@ -20,6 +20,8 @@ const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
 
 // Verification is only required once email can actually be sent, so local development works without any setup.
 const verifyEmails = emailEnabled();
+const emailProblem = emailConfigProblem();
+if (emailProblem) console.error(`[email] ${emailProblem}`);
 
 // Sends after the response, so a slow mail API neither delays sign-in nor shows whether an address has an account.
 function afterResponse(task: () => Promise<void>) {
@@ -37,6 +39,10 @@ export const auth = betterAuth({
     minPasswordLength: 8,
     requireEmailVerification: verifyEmails,
     resetPasswordTokenExpiresIn: 60 * 60,
+    // A reset is often because someone else got in, so it must end every other session too.
+    revokeSessionsOnPasswordReset: true,
+    // Signing up with an address that already has an account would otherwise show "check your email" and send nothing.
+    onExistingUserSignUp: async ({ user }) => afterResponse(() => sendEmail(existingAccountEmail(user.email, `${new URL(baseURL).origin}/auth`))),
     sendResetPassword: async ({ user, url }) => afterResponse(() => sendEmail(resetPasswordEmail(user.email, url))),
   },
   emailVerification: {

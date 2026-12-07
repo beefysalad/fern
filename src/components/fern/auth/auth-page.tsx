@@ -56,6 +56,7 @@ function CheckInbox({ email, onBack }: { email: string; onBack: () => void }) {
     <div role="status">
       <h1>Check your email</h1>
       <p className="auth-sub">We sent a confirmation link to <b>{email}</b>. Open it to finish setting up your account.</p>
+      <p className="auth-sub">No email after a few minutes? Check spam. If this address already has an account, sign in or reset your password instead.</p>
       <button type="button" className="btn btn-s" disabled={state === "sending" || state === "sent"} onClick={resend}>
         {state === "sending" ? <span className="spin" /> : state === "sent" ? "Sent again" : "Send it again"}
       </button>
@@ -117,7 +118,7 @@ function ForgotPassword({ initialEmail, onBack }: { initialEmail: string; onBack
   );
 }
 
-const EXISTS = "An account with this email already exists. Sign in with your password instead.";
+const EXISTS = "This email already has a Fern account. Sign in with your password first and confirm your email. Then Google will work too.";
 
 function oauthErrorMessage(code: string): string {
   if (code === "account_not_linked" || code === "unable_to_link_account") return EXISTS;
@@ -194,7 +195,7 @@ export function AuthPage() {
     try {
       const res = up
         ? await authClient.signUp.email({ name: name.trim(), email: email.trim(), password: pw, callbackURL: "/today", fetchOptions })
-        : await authClient.signIn.email({ email: email.trim(), password: pw, fetchOptions });
+        : await authClient.signIn.email({ email: email.trim(), password: pw, callbackURL: "/today", fetchOptions });
       if (res.error) {
         setErrs(formError(res.error.code, up));
         setBusy(null);

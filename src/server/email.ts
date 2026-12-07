@@ -10,6 +10,17 @@ export function emailConfig() {
 }
 export const emailEnabled = () => emailConfig() !== null;
 
+/** What is wrong with the email settings, if anything. Exactly one of the two set is almost always a mistake. */
+export function emailConfigProblem(env: NodeJS.ProcessEnv = process.env): string | null {
+  const key = Boolean(env.RESEND_API_KEY?.trim()), from = Boolean(env.EMAIL_FROM?.trim());
+  if (key !== from) return `Only ${key ? "RESEND_API_KEY" : "EMAIL_FROM"} is set. Set both or neither, otherwise email stays off.`;
+  if (!key && env.NODE_ENV === "production") return "RESEND_API_KEY and EMAIL_FROM are not set, so password reset emails cannot be sent.";
+  return null;
+}
+
+/** The From header. EMAIL_FROM may be a bare address or already carry a display name. */
+export const fromHeader = (from: string) => (/<[^<>]+>\s*$/.test(from) ? from : `Fern <${from}>`);
+
 /**
  * Sends one email through Resend. With no settings it prints the message to the server log in development, so links
  * can be followed by hand, and refuses in production rather than silently dropping mail.
@@ -24,7 +35,7 @@ export async function sendEmail(mail: Email): Promise<void> {
   const res = await fetch(API, {
     method: "POST",
     headers: { Authorization: `Bearer ${config.apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: `Fern <${config.from}>`, to: [mail.to], subject: mail.subject, html: mail.html, text: mail.text }),
+    body: JSON.stringify({ from: fromHeader(config.from), to: [mail.to], subject: mail.subject, html: mail.html, text: mail.text }),
     signal: AbortSignal.timeout(10_000),
   });
   const body = (await res.json().catch(() => null)) as { id?: string; name?: string; message?: string } | null;

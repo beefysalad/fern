@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { emailEnabled, sendEmail } from "./email";
-import { resetPasswordEmail, verifyEmail } from "./email-templates";
+import { emailConfigProblem, emailEnabled, fromHeader, sendEmail } from "./email";
+import { existingAccountEmail, resetPasswordEmail, verifyEmail } from "./email-templates";
 
 const mail = { to: "a@example.com", subject: "Hi", html: "<p>Hi</p>", text: "Hi" };
 const configure = () => {
@@ -50,7 +50,26 @@ describe("sendEmail", () => {
   });
 });
 
+describe("settings checks", () => {
+  it("warns when only one setting is present, and when production has neither", () => {
+    expect(emailConfigProblem({ RESEND_API_KEY: "k" } as unknown as NodeJS.ProcessEnv)).toMatch(/Only RESEND_API_KEY/);
+    expect(emailConfigProblem({ EMAIL_FROM: "a@b.co" } as unknown as NodeJS.ProcessEnv)).toMatch(/Only EMAIL_FROM/);
+    expect(emailConfigProblem({ NODE_ENV: "production" } as unknown as NodeJS.ProcessEnv)).toMatch(/cannot be sent/);
+    expect(emailConfigProblem({ NODE_ENV: "development" } as unknown as NodeJS.ProcessEnv)).toBeNull();
+    expect(emailConfigProblem({ RESEND_API_KEY: "k", EMAIL_FROM: "a@b.co", NODE_ENV: "production" } as unknown as NodeJS.ProcessEnv)).toBeNull();
+  });
+  it("builds the sender from a bare address or one that already has a name", () => {
+    expect(fromHeader("hello@fern.test")).toBe("Fern <hello@fern.test>");
+    expect(fromHeader("Fern Team <hello@fern.test>")).toBe("Fern Team <hello@fern.test>");
+  });
+});
+
 describe("templates", () => {
+  it("tells an existing account owner to sign in, with no token in the link", () => {
+    const m = existingAccountEmail("a@example.com", "https://fern.test/auth");
+    expect(m.text).toContain("https://fern.test/auth");
+    expect(m.text).not.toMatch(/token/);
+  });
   it("put the link in both the html and text, escaped", () => {
     const url = "https://fern.test/api/auth/verify-email?token=a&x=1";
     for (const m of [verifyEmail("a@example.com", url), resetPasswordEmail("a@example.com", url)]) {
