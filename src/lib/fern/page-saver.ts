@@ -35,6 +35,7 @@ export class PageSaver {
   private conflicted = false;
   /** Content the server refused. It stays unsaved, and joins the next edit, so nothing is lost or reported as saved. */
   private held: Patch | null = null;
+  private heldReason: "invalid" | "missing" = "invalid";
   private readonly o: Required<Omit<Options, "onSaved" | "revision">> & Pick<Options, "onSaved">;
 
   constructor(options: Options) {
@@ -47,8 +48,15 @@ export class PageSaver {
   edit(patch: Patch): void {
     if (this.stopped || this.conflicted) return;
     // A new edit retries anything the server refused, with the newest text laid over it.
-    this.pending = { ...(this.held ?? {}), ...this.pending, ...patch };
-    this.held = null;
+    if (this.held && patch.doc === undefined) {
+      // A rename alone must not drag the refused body back out: send the title, keep the body held.
+      const { doc, ...rest } = this.held;
+      this.pending = { ...rest, ...this.pending, ...patch };
+      this.held = doc === undefined ? null : { doc };
+    } else {
+      this.pending = { ...(this.held ?? {}), ...this.pending, ...patch };
+      this.held = null;
+    }
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.flush(), this.o.delay);
   }
@@ -82,8 +90,16 @@ export class PageSaver {
       if (!reply.ok && "rejected" in reply) {
         // Refused for good (a bad document) or the page is gone. Keep the text, do not retry it as it is,
         // and try again with the next edit. Status stays honest: it is not saved.
-        this.held = { ...this.inflight.patch, ...this.pending };
+        const newer = this.pending.title !== undefined || this.pending.doc !== undefined;
+        const merged = { ...this.inflight.patch, ...this.pending };
         this.inflight = null;
+        if (newer) {
+          // Edits made while this request was out go straight back out, with the refused fields under them.
+          this.pending = merged;
+          continue;
+        }
+        this.held = merged;
+        this.heldReason = reply.rejected;
         this.pending = {};
         this.o.onStatus(reply.rejected);
         return;
@@ -100,6 +116,6 @@ export class PageSaver {
       const moreWaiting = this.pending.title !== undefined || this.pending.doc !== undefined;
       this.o.onSaved?.({ revision: this.revision, moreWaiting });
     }
-    if (!this.stopped && !this.conflicted && !this.held) this.o.onStatus("saved");
+    if (!this.stopped && !this.conflicted) this.o.onStatus(this.held ? this.heldReason : "saved");
   }
 }

@@ -114,6 +114,38 @@ describe("PageSaver", () => {
     expect(saver.hasUnsaved).toBe(false);
   });
 
+  it("sends a correction typed while the refused save was still in flight", async () => {
+    const calls: SaveCall[] = [];
+    let release: (r: SaveReply) => void = () => {};
+    const save = (c: SaveCall) => { calls.push(c); return calls.length === 1 ? new Promise<SaveReply>((res) => { release = res; }) : Promise.resolve<SaveReply>({ ok: true, revision: c.baseRevision + 1 }); };
+    const { saver, statuses } = setup(save);
+    saver.edit({ doc: doc("bad") });
+    await vi.advanceTimersByTimeAsync(800);
+    saver.edit({ doc: doc("fixed") });
+    release({ ok: false, rejected: "invalid" });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls.map((c) => c.doc?.[0].id)).toEqual(["bad", "fixed"]);
+    expect(statuses.at(-1)).toBe("saved");
+    expect(saver.hasUnsaved).toBe(false);
+  });
+
+  it("saves a rename on its own while the body stays refused and unsaved", async () => {
+    const calls: SaveCall[] = [];
+    const save = async (c: SaveCall): Promise<SaveReply> => {
+      calls.push(c);
+      return c.doc?.[0].id === "bad" ? { ok: false, rejected: "invalid" } : { ok: true, revision: c.baseRevision + 1 };
+    };
+    const { saver, statuses } = setup(save);
+    saver.edit({ doc: doc("bad") });
+    await vi.advanceTimersByTimeAsync(800);
+    saver.edit({ title: "Renamed" });
+    await vi.advanceTimersByTimeAsync(800);
+    expect(calls[1]).toEqual(expect.objectContaining({ title: "Renamed" }));
+    expect(calls[1].doc).toBeUndefined();
+    expect(statuses.at(-1)).toBe("invalid");
+    expect(saver.hasUnsaved).toBe(true);
+  });
+
   it("stops when the page is gone", async () => {
     const save = vi.fn(async (...args: [SaveCall]): Promise<SaveReply> => (args.length ? { ok: false, rejected: "missing" } : { ok: false, rejected: "missing" }));
     const { saver, statuses } = setup(save);
