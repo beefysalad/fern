@@ -1,9 +1,12 @@
+import { after } from "next/server";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "@better-auth/prisma-adapter";
 import { nextCookies } from "better-auth/next-js";
 import { db } from "@/lib/db";
 import { provisionUser } from "@/server/provision";
 import { getTurnstilePlugins } from "@/lib/turnstile";
+import { emailConfigProblem, emailEnabled, sendEmail } from "@/server/email";
+import { existingAccountEmail, resetPasswordEmail, verifyEmail } from "@/server/email-templates";
 
 const secret = process.env.BETTER_AUTH_SECRET;
 const baseURL = process.env.BETTER_AUTH_URL;
@@ -15,6 +18,17 @@ if (!secret || !baseURL) {
 const googleClientId = process.env.GOOGLE_CLIENT_ID;
 const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
 
+// Verification is only required once email can actually be sent, so local development works without any setup.
+const verifyEmails = emailEnabled();
+const emailProblem = emailConfigProblem();
+if (emailProblem) console.error(`[email] ${emailProblem}`);
+
+// Sends after the response, so a slow mail API neither delays sign-in nor shows whether an address has an account.
+function afterResponse(task: () => Promise<void>) {
+  const run = () => task().catch((error) => console.error("Email failed:", error instanceof Error ? error.message : error));
+  try { after(run); } catch { void run(); }
+}
+
 export const auth = betterAuth({
   secret,
   baseURL,
@@ -23,7 +37,19 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 8,
-    requireEmailVerification: false,
+    requireEmailVerification: verifyEmails,
+    resetPasswordTokenExpiresIn: 60 * 60,
+    // A reset is often because someone else got in, so it must end every other session too.
+    revokeSessionsOnPasswordReset: true,
+    // Signing up with an address that already has an account would otherwise show "check your email" and send nothing.
+    onExistingUserSignUp: async ({ user }) => afterResponse(() => sendEmail(existingAccountEmail(user.email, `${new URL(baseURL).origin}/auth`))),
+    sendResetPassword: async ({ user, url }) => afterResponse(() => sendEmail(resetPasswordEmail(user.email, url))),
+  },
+  emailVerification: {
+    sendOnSignUp: verifyEmails,
+    sendOnSignIn: verifyEmails,
+    autoSignInAfterVerification: true,
+    sendVerificationEmail: async ({ user, url }) => afterResponse(() => sendEmail(verifyEmail(user.email, url))),
   },
   socialProviders: googleClientId && googleClientSecret ? {
     google: {
@@ -35,13 +61,10 @@ export const auth = betterAuth({
   account: {
     accountLinking: {
       enabled: true,
-      // Owner decision: Google verifies emails, so it may link to an existing email/password
-      // account. requireLocalEmailVerified is off because there is no email provider yet, which
-      // means someone who pre-registers another person's address with their own password keeps
-      // access once the real owner signs in with Google. Turn requireLocalEmailVerified back on
-      // when email verification is added (see the "Add an email provider" GitHub issue).
+      // Google verifies emails, so it may link to an existing email/password account. Once email can be sent,
+      // the password account must be verified too, so nobody can pre-register another person's address.
       trustedProviders: ["google"],
-      requireLocalEmailVerified: false,
+      requireLocalEmailVerified: verifyEmails,
     },
   },
   databaseHooks: {

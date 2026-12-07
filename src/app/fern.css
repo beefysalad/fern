@@ -1271,3 +1271,6 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
 #landing .mrow span:nth-child(4n+2) i{background:var(--neon-mint)}
 #landing .mrow span:nth-child(4n+3) i{background:var(--neon-pink)}
 #landing .mrow span:nth-child(4n) i{background:var(--neon-cyan)}
+
+.auth-forgot{display:block;margin:-4px 0 14px auto;color:var(--accent);font-size:13.5px;font-weight:500}
+.auth-forgot:hover{text-decoration:underline}
