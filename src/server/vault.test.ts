@@ -19,4 +19,21 @@ describe("vault: database constraints", () => {
     }
     expect(await testDb.vaultItem.count({ where: { userId } })).toBe(2);
   });
+
+  it("rejects titles of 0 and 201 chars by CHECK but accepts 1 and 200 chars", async () => {
+    const { id: userId } = await makeUser();
+    for (const title of ["", "x".repeat(201)]) {
+      await expect(testDb.vaultItem.create({
+        data: { userId, kind: "MOVIE", title },
+      })).rejects.toThrow(/VaultItem_title_length_check/);
+    }
+    for (const title of ["x", "x".repeat(200)]) {
+      const item = await testDb.vaultItem.create({
+        data: { userId, kind: "MOVIE", title },
+      });
+      expect(item.title).toBe(title);
+    }
+    expect(await testDb.vaultItem.count({ where: { userId } })).toBe(2);
+  });
+
 });
