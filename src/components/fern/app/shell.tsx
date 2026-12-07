@@ -15,6 +15,7 @@ import { useFern, useHydrated } from "../store";
 import { useHabits } from "../hooks/habits";
 import { useMoney } from "../hooks/money";
 import { usePageTree } from "../hooks/pages";
+import { useVault } from "../hooks/vault";
 
 const COLLAPSE_KEY = "fern.sidebar.collapsed";
 const collapseListeners = new Set<() => void>();
@@ -52,10 +53,13 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
   const { due, doneCount } = useHabits();
   const { money } = useMoney();
   const pageCount = usePageTree().rows.length;
+  const vault = useVault();
+  const vaultCount = vault.loading ? "" : vault.items.filter((i) => i.doneAt === null).length;
   const queryClient = useQueryClient();
   const nav: [ViewKey, string, IconName, string | number][] = [
     ["today", "Today", "sun", open.filter((t) => t.due != null && t.due <= 0).length],
     ["pages", "Pages", "doc", pageCount || ""],
+    ["vault", "Vault", "bookmark", vaultCount],
     ["tasks", "All tasks", "tasks", open.length],
     ["calendar", "Calendar", "cal", todayEv(s).length],
     ["habits", "Habits", "flame", doneCount + "/" + due.length],

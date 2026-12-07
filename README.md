@@ -41,12 +41,15 @@ or `BETTER_AUTH_URL` is missing.
 | `BETTER_AUTH_URL` | The app's public origin, for example `http://localhost:3000`. Required. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in. Set both or neither. |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Optional Cloudflare Turnstile on email sign-in. Set both or neither. |
+| `TMDB_API_KEY` | Optional. A TMDB **v4 read access token** (not the v3 API key), server only, free for personal use: create it at themoviedb.org under Settings > API. Powers movie and series search in the Vault. Without it, typing a title shows "Search is unavailable right now"; saving links and typed text keeps working. |
 
 ## Deploying to Vercel
 
 - Set the variables above for Production. Use the pooled string for `DATABASE_URL`.
 - `vercel-build` runs `prisma migrate deploy` on **production** deployments only, before `next build`.
-  A failed migration fails the build. Preview deployments never migrate.
+  A failed migration fails the build. Preview deployments never migrate,
+  so a preview of a branch with a new migration needs its own branch database or a manual
+  `prisma migrate deploy` against its database.
 - Google redirect URI to register: `https://<your-domain>/api/auth/callback/google`.
 - The steps that still need a human (Google console, Turnstile, hosted database) are in
   [`docs/better-auth-setup.md`](docs/better-auth-setup.md).
