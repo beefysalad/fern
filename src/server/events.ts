@@ -15,6 +15,10 @@ export type ServerEvent = {
   repeat: Repeat;
   /** Last day of the series as YYYY-MM-DD in the user's zone, inclusive; null means it never ends. */
   repeatUntil: string | null;
+  /** True for imported events Fern cannot represent; they are edited only in the outside calendar. */
+  readOnly: boolean;
+  /** The outside calendar this event is synced with, if any. */
+  source: "GOOGLE" | "OUTLOOK" | null;
 };
 export type EventInput = {
   id?: string;
@@ -35,7 +39,8 @@ const SLOT_MINUTES = 30;
 const DAY_START = 8 * 60;
 const DAY_END = 19 * 60;
 
-type Row = { id: string; title: string; startsAt: Date; endsAt: Date; kind: EventKindValue; taskId: string | null; url: string | null; repeat: Repeat; repeatUntil: Date | null };
+type Row = { id: string; title: string; startsAt: Date; endsAt: Date; kind: EventKindValue; taskId: string | null; url: string | null; repeat: Repeat; repeatUntil: Date | null; readOnly: boolean; connection: { provider: "GOOGLE" | "OUTLOOK" } | null };
+const WITH_SOURCE = { connection: { select: { provider: true } } } as const;
 
 const toServerEvent = (r: Row): ServerEvent => ({
   id: r.id,
@@ -47,6 +52,8 @@ const toServerEvent = (r: Row): ServerEvent => ({
   url: r.url,
   repeat: r.repeat,
   repeatUntil: r.repeatUntil ? fromDbDate(r.repeatUntil) : null,
+  readOnly: r.readOnly,
+  source: r.connection?.provider ?? null,
 });
 
 /**
@@ -69,6 +76,7 @@ export async function listEvents(userId: string, range: { from: Date; to: Date }
       ],
     },
     orderBy: { startsAt: "asc" },
+    include: WITH_SOURCE,
   });
   return rows.map(toServerEvent);
 }
@@ -106,11 +114,11 @@ export async function saveEvent(userId: string, input: EventInput): Promise<Serv
     repeatUntil = until;
   }
   const data = { title, startsAt, endsAt, kind: input.kind, taskId: input.taskId ?? null, url, repeat, repeatUntil };
-  if (!input.id) return toServerEvent(await db.event.create({ data: { ...data, userId } }));
+  if (!input.id) return toServerEvent(await db.event.create({ data: { ...data, userId }, include: WITH_SOURCE }));
   await assertWritable(userId, input.id);
   const { count } = await db.event.updateMany({ where: { id: input.id, userId }, data });
   if (count !== 1) throw new Error("Event not found");
-  return toServerEvent(await db.event.findFirstOrThrow({ where: { id: input.id, userId } }));
+  return toServerEvent(await db.event.findFirstOrThrow({ where: { id: input.id, userId }, include: WITH_SOURCE }));
 }
 
 export async function deleteEvent(userId: string, eventId: string): Promise<void> {

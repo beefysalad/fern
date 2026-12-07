@@ -1,6 +1,9 @@
 "use server";
 
+import { after } from "next/server";
 import { z } from "zod";
+import { linkOf } from "@/server/calendar-sync";
+import { afterEventDeleted, afterEventSaved } from "@/server/calendar-sync-runner";
 import { blockTimeForTask, deleteEvent, saveEvent, type ServerEvent } from "@/server/events";
 import { requireUser } from "@/server/session";
 
@@ -20,15 +23,22 @@ const saveSchema = z.object({
 export async function saveEventAction(input: z.input<typeof saveSchema>): Promise<ServerEvent> {
   const user = await requireUser();
   const v = saveSchema.parse(input);
-  return saveEvent(user.id, { ...v, startsAt: new Date(v.startsAt), endsAt: new Date(v.endsAt) });
+  const saved = await saveEvent(user.id, { ...v, startsAt: new Date(v.startsAt), endsAt: new Date(v.endsAt) });
+  after(() => afterEventSaved(user.id, saved.id)); // send it to Google once the response is out
+  return saved;
 }
 
 export async function deleteEventAction(eventId: string): Promise<void> {
   const user = await requireUser();
-  await deleteEvent(user.id, id.parse(eventId));
+  const eventUuid = id.parse(eventId);
+  const link = await linkOf(user.id, eventUuid);
+  await deleteEvent(user.id, eventUuid);
+  after(() => afterEventDeleted(user.id, link));
 }
 
 export async function blockTimeForTaskAction(taskId: string): Promise<ServerEvent> {
   const user = await requireUser();
-  return blockTimeForTask(user.id, id.parse(taskId));
+  const saved = await blockTimeForTask(user.id, id.parse(taskId));
+  after(() => afterEventSaved(user.id, saved.id));
+  return saved;
 }

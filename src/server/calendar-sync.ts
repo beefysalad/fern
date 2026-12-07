@@ -32,6 +32,12 @@ const toPush = (e: EventRow): PushEvent => ({
   repeatUntil: e.repeatUntil ? fromDbDate(e.repeatUntil) : null,
 });
 
+/** Stores why a sync failed, for code that could not even build an adapter. */
+export async function recordSyncFailure(userId: string, provider: ProviderName, error: unknown): Promise<void> {
+  const c = await findConnection(userId, provider);
+  if (c) await recordFailure(c.id, error);
+}
+
 /** Stores why a sync failed. A revoked sign-in stops syncing; other failures are retried. Never stores unexpected error text. */
 async function recordFailure(connectionId: string, error: unknown): Promise<void> {
   const known = error instanceof SyncAuthError || error instanceof SyncRetryError;
