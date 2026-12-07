@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { filterVault, lengthLabel, posterUrl, summaryLine, type VaultItemView, type VaultKind } from "@/lib/fern/vault";
 import { Icon, type IconName } from "../icon";
 import { useFern } from "../store";
 import { useVault } from "../hooks/vault";
 import { VaultAdd } from "./vault-add";
+import { VaultEdit } from "./vault-edit";
 
 const KIND: Record<VaultKind, { label: string; plural: string; verb: "Watched" | "Read"; icon: IconName; css: string }> = {
   MOVIE: { label: "Movie", plural: "Movies", verb: "Watched", icon: "film", css: "movie" },
@@ -16,6 +17,7 @@ const KIND: Record<VaultKind, { label: string; plural: string; verb: "Watched" |
 const KINDS: VaultKind[] = ["MOVIE", "SERIES", "VIDEO", "ARTICLE"];
 const WINDOWS: [number | null, string][] = [[null, "Any"], [20, "20 min"], [60, "1 hour"], [120, "2 hours"]];
 const FINISHED_PREVIEW = 8;
+const UNDO_MS = 6000;
 
 /** The day count only matters for "added today", "2d ago" and so on, so an hourly tick is plenty. */
 const HOUR = 3_600_000;
@@ -55,7 +57,7 @@ function openHref(item: VaultItemView): string | null {
 }
 
 export function VaultView() {
-  const { items, loading, error, retry, setDone, add } = useVault();
+  const { items, loading, error, retry, setDone, add, deleteItem, restoreItem } = useVault();
   const { toast } = useFern();
   const now = useHourClock();
   const [kind, setKind] = useState<"all" | VaultKind>("all");
@@ -73,6 +75,21 @@ export function VaultView() {
     return c;
   }, [open]);
   const { shown, hiddenUnknown } = useMemo(() => filterVault(items, { kind, windowMins, includeUnknown }), [items, kind, windowMins, includeUnknown]);
+
+  const [editing, setEditing] = useState<VaultItemView | null>(null);
+  const [undo, setUndo] = useState<VaultItemView | null>(null);
+  // The sheet always shows the current copy of the item, so an edit made elsewhere is not overwritten by a stale one.
+  const editingItem = editing ? items.find((i) => i.id === editing.id) ?? null : null;
+
+  const onDelete = useCallback(async (item: VaultItemView) => {
+    setEditing(null);
+    setUndo(item);
+    if (!(await deleteItem(item))) setUndo((cur) => (cur?.id === item.id ? null : cur));
+  }, [deleteItem]);
+  const onUndo = useCallback((item: VaultItemView) => {
+    setUndo(null);
+    void restoreItem(item);
+  }, [restoreItem]);
 
   const toggle = (item: VaultItemView, done: boolean) => {
     setDone(item.id, done);
@@ -139,7 +156,7 @@ export function VaultView() {
 
           {shown.length > 0 ? (
             <ul className="vault-grid" aria-label="Saved">
-              {shown.map((item) => <VaultCard key={item.id} item={item} now={now} onDone={() => toggle(item, true)} />)}
+              {shown.map((item) => <VaultCard key={item.id} item={item} now={now} onDone={() => toggle(item, true)} onEdit={() => setEditing(item)} />)}
             </ul>
           ) : windowMins !== null ? (
             <section className="vault-empty">
@@ -153,22 +170,45 @@ export function VaultView() {
             </section>
           )}
 
-          {finished.length > 0 && <FinishedList items={finished} onUndo={(item) => toggle(item, false)} />}
+          {finished.length > 0 && <FinishedList items={finished} onUndo={(item) => toggle(item, false)} onEdit={setEditing} />}
         </>
       )}
+
+      {editingItem && <VaultEdit key={editingItem.id} item={editingItem} onClose={() => setEditing(null)} onDelete={onDelete} />}
+      {undo && <UndoToast key={undo.id} item={undo} onUndo={onUndo} onExpire={() => setUndo((cur) => (cur?.id === undo.id ? null : cur))} />}
     </div>
   );
 }
 
-function VaultCard({ item, now, onDone }: { item: VaultItemView; now: number; onDone: () => void }) {
+/** Shown after a delete. The item is already gone; Undo saves the browser-held copy again. */
+function UndoToast({ item, onUndo, onExpire }: { item: VaultItemView; onUndo: (item: VaultItemView) => void; onExpire: () => void }) {
+  // The timer starts once per toast; re-renders of the page must not restart it.
+  const expire = useRef(onExpire);
+  useEffect(() => { expire.current = onExpire; });
+  useEffect(() => {
+    const timer = setTimeout(() => expire.current(), UNDO_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <div className="vault-toast" role="status" aria-live="polite">
+      <span className="vault-toast-t">Deleted &ldquo;{item.title}&rdquo;</span>
+      <button type="button" className="vault-toast-undo" onClick={() => onUndo(item)}>Undo</button>
+    </div>
+  );
+}
+
+function VaultCard({ item, now, onDone, onEdit }: { item: VaultItemView; now: number; onDone: () => void; onEdit: () => void }) {
   const k = KIND[item.kind];
   const href = openHref(item);
   return (
     <li className={"vault-card vault-k-" + k.css}>
       <Cover item={item} />
       <div className="vault-body">
-        {/* The edit sheet (Task 10) opens from the title. */}
-        <h3 className="vault-title">{item.title}</h3>
+        <h3 className="vault-title">
+          <button type="button" className="vault-title-btn" onClick={onEdit} aria-label={`Edit ${item.title}`}>
+            <span className="vault-title-t">{item.title}</span>
+          </button>
+        </h3>
         <p className="vault-meta">{sourceLabel(item)} · {ageLabel(item.createdAt, now)}</p>
         <p className="vault-kind-m">{k.label}</p>
       </div>
@@ -214,7 +254,7 @@ function Cover({ item }: { item: VaultItemView }) {
   );
 }
 
-function FinishedList({ items, onUndo }: { items: VaultItemView[]; onUndo: (item: VaultItemView) => void }) {
+function FinishedList({ items, onUndo, onEdit }: { items: VaultItemView[]; onUndo: (item: VaultItemView) => void; onEdit: (item: VaultItemView) => void }) {
   const [all, setAll] = useState(false);
   const visible = all ? items : items.slice(0, FINISHED_PREVIEW);
   return (
@@ -224,7 +264,7 @@ function FinishedList({ items, onUndo }: { items: VaultItemView[]; onUndo: (item
         {visible.map((item) => (
           <li key={item.id} className="vault-done-row">
             <span className="vault-done-tick" aria-hidden="true"><Icon n="check" /></span>
-            <span className="vault-done-title">{item.title}</span>
+            <button type="button" className="vault-done-title" onClick={() => onEdit(item)} aria-label={`Edit ${item.title}`}>{item.title}</button>
             <span className="vault-done-kind">{KIND[item.kind].label}</span>
             <button type="button" className="vault-undo" onClick={() => onUndo(item)} aria-label={`Undo: move ${item.title} back to your Vault`}>Undo</button>
           </li>

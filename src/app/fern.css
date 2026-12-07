@@ -1421,8 +1421,11 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
 .vault-len{position:absolute;bottom:8px;right:8px;z-index:1;height:22px;padding:0 8px;border-radius:999px;display:inline-flex;align-items:center;
   background:rgba(22,20,26,.78);color:#fff;font-size:12px;font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 .vault-body{padding:12px 14px;display:flex;flex-direction:column;gap:4px;min-width:0}
-.vault-title{font-size:15.5px;line-height:1.35;font-weight:600;letter-spacing:-.01em;overflow-wrap:anywhere;
-  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.vault-title{font-size:15.5px;line-height:1.35;font-weight:600;letter-spacing:-.01em;overflow-wrap:anywhere}
+.vault-title-btn{display:block;width:100%;min-height:44px;margin:-10px 0;padding:10px 0;text-align:left;font:inherit;letter-spacing:inherit;color:inherit;border-radius:8px;transition:color .18s}
+.vault-title-btn:hover{color:var(--accent)}
+.vault-title-btn:focus-visible{outline-offset:2px}
+.vault-title-t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .vault-meta{font-size:13px;color:var(--text-2);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vault-kind-m{font-size:12.5px;font-weight:500;color:var(--vk-ink)}
 .vault-foot{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--line)}
@@ -1462,13 +1465,61 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
 .vault-done-row+.vault-done-row{border-top:1px solid var(--line)}
 .vault-done-tick{width:22px;height:22px;border-radius:50%;background:var(--good-soft);color:var(--good);display:grid;place-items:center;flex:none}
 .vault-done-tick svg.i{width:13px;height:13px;stroke-width:2.6}
-.vault-done-title{flex:1;min-width:0;font-size:14.5px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vault-done-title{flex:1;min-width:0;min-height:44px;text-align:left;font:inherit;font-size:14.5px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:color .18s}
+.vault-done-title:hover{color:var(--text)}
 .vault-done-kind{font-size:13px;color:var(--text-3);white-space:nowrap}
 .vault-undo,.vault-more{height:44px;padding:0 14px;border-radius:10px;font-size:13.5px;font-weight:500;color:var(--accent);flex:none;transition:background .18s,transform .18s}
 .vault-undo:hover,.vault-more:hover{background:var(--accent-soft)}
 .vault-more{align-self:flex-start;margin-left:2px}
 
 @media (max-width:420px){.vault-done-kind{display:none}}
+
+/* edit sheet: a bottom sheet on phones, a centered dialog from 640px */
+.vault-scrim{position:fixed;inset:0;z-index:110;display:flex;align-items:flex-end;justify-content:center;background:rgba(15,15,15,.4);animation:fade .2s}
+.vault-sheet{width:100%;max-width:480px;max-height:92vh;max-height:92dvh;overflow-y:auto;overscroll-behavior:contain;background:var(--bg);border:1px solid var(--line);
+  border-radius:20px 20px 0 0;box-shadow:var(--shadow-lg);padding:8px 20px calc(20px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:16px;animation:vault-sheet-up .28s cubic-bezier(.2,.8,.2,1) both}
+@keyframes vault-sheet-up{from{transform:translateY(32px);opacity:0}to{transform:none;opacity:1}}
+.vault-sheet-grab{align-self:center;width:36px;height:4px;border-radius:2px;background:var(--line);flex:none}
+.vault-sheet-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.vault-sheet-head h2{font-size:18px;font-weight:600;letter-spacing:-.01em}
+.vault-sheet-x{width:44px;height:44px;margin-right:-10px;display:grid;place-items:center;border-radius:10px;color:var(--text-2);transition:background .18s,color .18s}
+.vault-sheet-x:hover{background:var(--bg-soft);color:var(--text)}
+.vault-sheet-x svg.i{width:18px;height:18px}
+.vault-field{display:flex;flex-direction:column;gap:6px}
+.vault-field label{font-size:13px;font-weight:500;color:var(--text-2)}
+.vault-text{width:100%;height:48px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--text);font:inherit;font-size:16px;outline:0;transition:border-color .2s,box-shadow .2s}
+.vault-text:focus{border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.vault-text[aria-invalid="true"]{border-color:var(--bad);box-shadow:0 0 0 4px var(--bad-soft)}
+.vault-select{appearance:none;-webkit-appearance:none;padding-right:40px;cursor:pointer;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1 1.5 5 5 5-5'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 16px center}
+.vault-field-hint{font-size:13px;color:var(--text-3);min-height:18px}
+.vault-field-hint.err,.vault-field-err{font-size:13px;color:var(--bad)}
+.vault-sheet-act{display:flex;align-items:center;gap:8px;margin-top:4px}
+.vault-sheet-act button{height:48px;padding:0 20px;border-radius:12px;font-size:15px;font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:background .18s,opacity .18s,transform .18s}
+.vault-sheet-act button:active:not(:disabled){transform:scale(.97)}
+.vault-del{margin-right:auto;color:var(--bad);padding:0 14px}
+.vault-del:hover{background:var(--bad-soft)}
+.vault-del svg.i{width:16px;height:16px}
+.vault-ghost{color:var(--text-2)}
+.vault-ghost:hover{background:var(--bg-soft);color:var(--text)}
+.vault-primary{background:var(--text);color:var(--bg);min-width:96px}
+.vault-primary:disabled{opacity:.4;cursor:default}
+
+/* undo toast */
+.vault-toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:210;display:flex;align-items:center;gap:4px;
+  width:max-content;max-width:calc(100% - 32px);padding:4px 4px 4px 18px;border-radius:14px;background:var(--text);color:var(--bg);box-shadow:var(--shadow-lg);
+  animation:vault-toast-in .28s cubic-bezier(.2,.8,.2,1) both}
+@keyframes vault-toast-in{from{opacity:0;transform:translate(-50%,16px)}to{opacity:1;transform:translate(-50%,0)}}
+.vault-toast-t{min-width:0;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vault-toast-undo{flex:none;height:44px;padding:0 16px;border-radius:10px;font-size:14px;font-weight:600;color:var(--bg);text-decoration:underline;text-underline-offset:3px;transition:background .18s}
+.vault-toast-undo:hover{background:color-mix(in srgb,var(--bg) 16%,transparent)}
+.vault-toast-undo:focus-visible{outline-color:var(--bg)}
+@media (min-width:640px){
+  .vault-scrim{align-items:center}
+  .vault-sheet{border-radius:20px;padding:16px 24px 24px}
+  .vault-sheet-grab{display:none}
+}
 
 /* card grid from 640px */
 @media (min-width:640px){
@@ -1494,4 +1545,7 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
   .vault-card:hover{transform:none}
   .vault-seg:active,.vault-chip:active,.vault-unknown:active,.vault-act:active,.vault-undo:active,.vault-more:active{transform:none}
   .vault-skel-bar{animation:none}
+  .vault-sheet,.vault-toast,.vault-scrim{animation:none}
+  .vault-sheet-act button,.vault-title-btn,.vault-done-title{transition:none}
+  .vault-sheet-act button:active:not(:disabled){transform:none}
 }

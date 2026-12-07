@@ -2,10 +2,10 @@
 
 import { useCallback } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchVault, markVaultDone } from "@/app/actions/vault";
+import { editVaultItem, fetchVault, markVaultDone, removeVaultItem, saveVaultLink, saveVaultText, saveVaultTitle } from "@/app/actions/vault";
 import { qk } from "@/components/query-keys";
 import { authClient } from "@/lib/auth-client";
-import type { VaultItemView } from "@/lib/fern/vault";
+import { undoPlan, type VaultItemView } from "@/lib/fern/vault";
 import { useFern } from "../store";
 
 /** Newest first, ties broken by id descending: the order listVault returns. */
@@ -80,11 +80,60 @@ export function useVault() {
   });
   const setDone = useCallback((id: string, done: boolean) => mutateDone({ id, done }), [mutateDone]);
 
+  /** Removes the item at once. Resolves true when it is gone for good; a failure puts it back and says so. */
+  const deleteItem = useCallback(async (item: VaultItemView): Promise<boolean> => {
+    await client.cancelQueries({ queryKey: qk.vault(userId) });
+    remove(item.id);
+    try {
+      const result = await removeVaultItem(item.id);
+      if (result.ok) return true;
+      // Already gone elsewhere: nothing to restore, and nothing to undo.
+      toast("That item is no longer in your Vault");
+      return false;
+    } catch {
+      add(item);
+      toast("Could not delete the item. Please try again.");
+      return false;
+    }
+  }, [client, userId, remove, add, toast]);
+
+  /** Undo: saves the browser-held copy again through the intake action it came from, then re-applies length and kind. */
+  const restoreItem = useCallback(async (item: VaultItemView) => {
+    const plan = undoPlan(item);
+    try {
+      const saved = plan.action === "title" ? await saveVaultTitle({ kind: plan.kind, tmdbId: plan.tmdbId })
+        : plan.action === "link" ? await saveVaultLink(plan.url)
+        : await saveVaultText(plan.title);
+      if (saved.status === "full") return toast("Your Vault is full. Delete or finish some items to add more.");
+      if (saved.status !== "created" && saved.status !== "duplicate") return toast("Could not restore the item. Please try again.");
+      if (saved.status === "duplicate") {
+        add(saved.item);
+        return toast(saved.restored ? "Back in your Vault" : "Already in your Vault");
+      }
+      let restored = saved.item;
+      const patch: { lengthMins?: number | null; kind?: VaultItemView["kind"] } = {};
+      if (plan.lengthMins !== null && restored.lengthMins !== plan.lengthMins) patch.lengthMins = plan.lengthMins;
+      if (plan.action === "text" && plan.kind !== restored.kind) patch.kind = plan.kind;
+      if (Object.keys(patch).length) {
+        const edited = await editVaultItem(restored.id, patch).catch(() => null);
+        if (edited?.ok) restored = edited.item;
+      }
+      if (item.doneAt !== null) {
+        const done = await markVaultDone(restored.id, true).catch(() => null);
+        if (done?.ok) restored = done.item;
+      }
+      add(restored);
+      toast(item.doneAt !== null ? "Restored to Finished" : "Back in your Vault");
+    } catch {
+      toast("Could not restore the item. Please try again.");
+    }
+  }, [add, toast]);
+
   return {
     items: query.data ?? [],
     loading: query.isPending,
     error: query.isError,
     retry: () => void query.refetch(),
-    add, replace, remove, setDone,
+    add, replace, remove, setDone, deleteItem, restoreItem,
   };
 }

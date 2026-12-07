@@ -17,6 +17,18 @@ export type VaultItemView = {
 
 export const VAULT_LIMITS = { items: 500, title: 200, url: 2000, lengthMin: 1, lengthMax: 1440 } as const;
 
+/** How to put a deleted item back: through the intake action that matches how it was saved. */
+export type UndoPlan =
+  | { action: "title"; kind: "MOVIE" | "SERIES"; tmdbId: number; lengthMins: number | null }
+  | { action: "link"; url: string; lengthMins: number | null }
+  | { action: "text"; title: string; kind: VaultKind; lengthMins: number | null };
+
+export function undoPlan(item: VaultItemView): UndoPlan {
+  if (item.tmdbId !== null) return { action: "title", kind: item.kind === "SERIES" ? "SERIES" : "MOVIE", tmdbId: item.tmdbId, lengthMins: item.lengthMins };
+  if (item.url) return { action: "link", url: item.url, lengthMins: item.lengthMins };
+  return { action: "text", title: item.title, kind: item.kind, lengthMins: item.lengthMins };
+}
+
 type ParsedInput = { type: "empty" } | { type: "link"; url: string } | { type: "text"; title: string };
 
 /** Classifies input only; intake validates limits and fetch safety before using a link. */

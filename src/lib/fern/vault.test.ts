@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   VAULT_LIMITS, filterVault, lengthLabel, parseInput, posterUrl, readMinutes,
-  summaryLine, urlKey, latestOnly, youtubeId, type VaultItemView,
+  summaryLine, undoPlan, urlKey, latestOnly, youtubeId, type VaultItemView,
 } from "./vault";
 
 const item = (id: string, patch: Partial<VaultItemView> = {}): VaultItemView => ({
@@ -140,5 +140,20 @@ describe("latestOnly", () => {
     const only = begin();
     begin.cancel();
     expect(only()).toBe(false);
+  });
+});
+
+describe("undoPlan", () => {
+  it("re-creates a TMDB item through its title", () => {
+    expect(undoPlan(item("m", { kind: "SERIES", tmdbId: 42, lengthMins: 50, url: "https://x.test/a" })))
+      .toEqual({ action: "title", kind: "SERIES", tmdbId: 42, lengthMins: 50 });
+  });
+  it("re-creates a linked item through its url", () => {
+    expect(undoPlan(item("v", { kind: "VIDEO", url: "https://x.test/a", lengthMins: null })))
+      .toEqual({ action: "link", url: "https://x.test/a", lengthMins: null });
+  });
+  it("re-creates a typed item through its title and kind", () => {
+    expect(undoPlan(item("a", { kind: "ARTICLE", title: "Notes", lengthMins: 7 })))
+      .toEqual({ action: "text", title: "Notes", kind: "ARTICLE", lengthMins: 7 });
   });
 });
