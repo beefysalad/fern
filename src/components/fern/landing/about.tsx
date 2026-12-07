@@ -7,18 +7,18 @@ import { SiteFooter } from "./site-footer";
 const DOES: [IconName, string, string][] = [
   ["sun", "A Today view", "What is due, planned and worth doing, on one page, in the order you will actually do it."],
   ["tasks", "Tasks and reminders", "Capture a thought in a sentence. Fern sorts it into overdue, today and upcoming."],
-  ["cal", "A calendar", "Events and focus blocks next to your tasks, so you can see if the day really fits."],
-  ["flame", "Habits", "Small daily streaks that stay out of your way and show how you are really doing."],
-  ["money", "Money", "Bills, subscriptions and spending, so a due date never sneaks up on you."],
-  ["inbox", "An inbox for action", "Emails become tasks and reminders. Gmail sync is on the way."],
+  ["cal", "A calendar", "Two-way sync with Google Calendar, with events next to your tasks, so you can see if the day really fits."],
+  ["flame", "Habits", "Daily, weekday or weekly habits, with amounts and streaks that stay out of your way."],
+  ["money", "Money", "Bills and subscriptions in the order they hit, so a due date never sneaks up on you."],
+  ["inbox", "An inbox for action", "A place for emails that need a reply. Gmail sync is on the way."],
 ];
 
 const FAQ: [string, string][] = [
-  ["What is Fern?", "Fern is a calm life dashboard in your browser. It pulls tasks, reminders, your calendar, habits, money and email follow-ups into a single Today view."],
+  ["What is Fern?", "Fern is a calm life dashboard in your browser. It pulls tasks, reminders, your calendar, habits and money into a single Today view."],
   ["Is Fern free?", "Yes. Fern is free to use. The person who builds it believes software should be free, and that is the whole idea."],
   ["Do I need an account?", "Yes. You sign up with your email and a password, or with Google. It takes a few seconds, and your page is yours alone."],
   ["Is my data private?", "Your account lives in a Postgres database and every account is kept separate from every other. Nobody else sees your page."],
-  ["Does it connect to Gmail or Google Calendar?", "Not yet. Turning emails into tasks and syncing your calendar is the next big step, and the inbox you see today is sample content."],
+  ["Does it connect to Gmail or Google Calendar?", "Google Calendar, yes: connect it in Settings and events sync both ways. Gmail not yet. Turning emails into tasks is the next step, and the inbox you see today is sample content."],
   ["Can I use it on my phone?", "Yes. Fern works in any modern browser, including on a phone. There is no separate app yet."],
   ["Who makes Fern?", "One software engineer, as a side project. You can read more at the bottom of this page."],
 ];
@@ -33,7 +33,7 @@ export function AboutPage() {
           <Rv className="eyebrow" always>About Fern</Rv>
           <Rv as="h1" always>What is Fern?</Rv>
           <Rv as="p" className="sub" always>
-            Fern is one calm page for your whole day. It brings your tasks, calendar, habits, money and inbox into a single Today view, so nothing slips and nothing needs a tab of its own.
+            Fern is one calm page for your whole day. It brings your tasks, calendar, habits and money into a single Today view, so nothing slips and nothing needs a tab of its own.
           </Rv>
         </div>
       </section>
