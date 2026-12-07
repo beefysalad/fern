@@ -146,6 +146,37 @@ describe("PageSaver", () => {
     expect(saver.hasUnsaved).toBe(true);
   });
 
+  it("does not report a draft as safe to clear while a refused body is still held", async () => {
+    const saved: boolean[] = [];
+    const save = async (c: SaveCall): Promise<SaveReply> => (c.doc?.[0].id === "bad" ? { ok: false, rejected: "invalid" } : { ok: true, revision: c.baseRevision + 1 });
+    const saver = new PageSaver({ revision: 1, save, onStatus: () => {}, onConflict: () => {}, onSaved: (s) => saved.push(s.moreWaiting), newId: () => "id" });
+    saver.edit({ doc: doc("bad") });
+    await vi.advanceTimersByTimeAsync(800);
+    saver.edit({ title: "Renamed" });
+    await vi.advanceTimersByTimeAsync(800);
+    expect(saved).toEqual([true]);
+  });
+
+  it("keeps a held body when a later rename is rejected too", async () => {
+    let n = 0;
+    const calls: SaveCall[] = [];
+    const save = async (c: SaveCall): Promise<SaveReply> => { calls.push(c); n++; return n === 1 ? { ok: false, rejected: "invalid" } : n === 2 ? { ok: false, rejected: "missing" } : { ok: true, revision: 2 }; };
+    const { saver } = setup(save);
+    saver.edit({ doc: doc("bad") });
+    await vi.advanceTimersByTimeAsync(800);
+    saver.edit({ title: "T" });
+    await vi.advanceTimersByTimeAsync(800);
+    saver.edit({ title: "T2" });
+    await vi.advanceTimersByTimeAsync(800);
+    expect(calls[2]).toMatchObject({ title: "T2" });
+    expect(calls[2].doc).toBeUndefined();
+    expect(saver.hasUnsaved).toBe(true); // The refused body is still held, not lost.
+    saver.edit({ doc: doc("fixed") });
+    await vi.advanceTimersByTimeAsync(800);
+    expect(calls[3].doc).toEqual(doc("fixed"));
+    expect(saver.hasUnsaved).toBe(false);
+  });
+
   it("stops when the page is gone", async () => {
     const save = vi.fn(async (...args: [SaveCall]): Promise<SaveReply> => (args.length ? { ok: false, rejected: "missing" } : { ok: false, rejected: "missing" }));
     const { saver, statuses } = setup(save);

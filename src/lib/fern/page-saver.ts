@@ -91,15 +91,21 @@ export class PageSaver {
         // Refused for good (a bad document) or the page is gone. Keep the text, do not retry it as it is,
         // and try again with the next edit. Status stays honest: it is not saved.
         const newer = this.pending.title !== undefined || this.pending.doc !== undefined;
-        const merged = { ...this.inflight.patch, ...this.pending };
+        const { doc: sentDoc, ...sentRest } = this.inflight.patch;
         this.inflight = null;
+        this.heldReason = reply.rejected;
         if (newer) {
-          // Edits made while this request was out go straight back out, with the refused fields under them.
-          this.pending = merged;
+          // Edits made while this request was out go straight back out. A refused body stays held unless a newer body replaces it.
+          if (this.pending.doc === undefined && sentDoc !== undefined) {
+            this.held = { ...(this.held ?? {}), doc: sentDoc };
+            this.pending = { ...sentRest, ...this.pending };
+          } else {
+            this.pending = { ...(this.held ?? {}), ...sentRest, ...(sentDoc === undefined ? {} : { doc: sentDoc }), ...this.pending };
+            this.held = null;
+          }
           continue;
         }
-        this.held = merged;
-        this.heldReason = reply.rejected;
+        this.held = { ...(this.held ?? {}), ...sentRest, ...(sentDoc === undefined ? {} : { doc: sentDoc }) };
         this.pending = {};
         this.o.onStatus(reply.rejected);
         return;
@@ -113,7 +119,7 @@ export class PageSaver {
       }
       this.revision = reply.revision;
       this.inflight = null;
-      const moreWaiting = this.pending.title !== undefined || this.pending.doc !== undefined;
+      const moreWaiting = this.held !== null || this.pending.title !== undefined || this.pending.doc !== undefined;
       this.o.onSaved?.({ revision: this.revision, moreWaiting });
     }
     if (!this.stopped && !this.conflicted) this.o.onStatus(this.held ? this.heldReason : "saved");
