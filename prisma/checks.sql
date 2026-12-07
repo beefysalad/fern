@@ -34,3 +34,5 @@ ALTER TABLE "Reminder" ADD CONSTRAINT "Reminder_leadMinutes_range_check"
   CHECK ("leadMinutes" BETWEEN 0 AND 20160);
 ALTER TABLE "Reminder" ADD CONSTRAINT "Reminder_atMinutes_range_check"
   CHECK ("atMinutes" IS NULL OR "atMinutes" BETWEEN 0 AND 1439);
+ALTER TABLE "Feedback" ADD CONSTRAINT "Feedback_rating_range_check"
+  CHECK ("rating" BETWEEN 1 AND 5);
