@@ -41,7 +41,7 @@ export function ReviewPage({ summary, signedIn, initial }: { summary: ReviewSumm
   return (
     <div id="aboutPage">
       <AboutNav />
-      <main className="sec about-top rv">
+      <main className="sec about-top rvw">
         <div className="rv-grid">
           <div>
             <span className="rv-eyebrow">Feedback</span>
