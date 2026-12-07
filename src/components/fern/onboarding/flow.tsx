@@ -2,7 +2,7 @@
 
 import { useReducer, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "framer-motion";
 import { finishOnboarding } from "@/app/actions/onboarding";
 import { ACCENTS } from "@/lib/fern/onboarding";
 import { Icon } from "../icon";
@@ -37,6 +37,7 @@ export function OnboardingFlow({ initialName }: { initialName: string }) {
   const advance = () => (last ? submit() : dispatch({ type: "next" }));
 
   return (
+    <MotionConfig reducedMotion="user">
     <div
       className="ob-root"
       style={{ "--ob-accent-l": accent.light, "--ob-accent-d": accent.dark } as React.CSSProperties}
@@ -87,5 +88,6 @@ export function OnboardingFlow({ initialName }: { initialName: string }) {
         </motion.section>
       </main>
     </div>
+    </MotionConfig>
   );
 }

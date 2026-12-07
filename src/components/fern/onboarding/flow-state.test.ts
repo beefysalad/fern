@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { flowReducer, initialState, STEPS, NAME_ERROR, type FlowState } from "./flow-state";
+import { flowReducer, initialState, STEPS, NAME_ERROR, NAME_TOO_LONG, type FlowState } from "./flow-state";
 
 const at = (step: FlowState["step"], name = "patrick"): FlowState => ({ ...initialState(name), step });
 
@@ -30,6 +30,16 @@ describe("flowReducer", () => {
     const s = flowReducer(at("name", name), { type: "next" });
     expect(s.step).toBe("name");
     expect(s.error).toBe(NAME_ERROR);
+  });
+
+  it("blocks next on the name step when the trimmed name is over 80 characters", () => {
+    const s = flowReducer(at("name", "a".repeat(81)), { type: "next" });
+    expect(s.step).toBe("name");
+    expect(s.error).toBe(NAME_TOO_LONG);
+  });
+
+  it("lets an 80 character name through, ignoring surrounding spaces", () => {
+    expect(flowReducer(at("name", "  " + "a".repeat(80) + "  "), { type: "next" }).step).toBe("card");
   });
 
   it("clears the error when the draft changes", () => {

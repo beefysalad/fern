@@ -7,7 +7,7 @@ import { Icon } from "../icon";
 import { ACCENT_KEYS, ACCENTS, AVATAR_KEYS, USE_FOR, type OnboardingInput } from "@/lib/fern/onboarding";
 import { AVATARS, AvatarGlyph, MemberCard } from "./card";
 import { stepVariants } from "./motion";
-import { NAME_ERROR, type FlowAction, type StepId } from "./flow-state";
+import { type FlowAction, type StepId } from "./flow-state";
 
 type Props = { draft: OnboardingInput; dispatch: Dispatch<FlowAction>; dir: 1 | -1; error: string | null; onEnter: () => void };
 
@@ -60,7 +60,7 @@ function NameStep({ draft, dispatch, dir, error, onEnter }: Props) {
       />
       {error && (
         <div id="ob-name-err" className="ob-err" role="alert">
-          {error || NAME_ERROR}
+          {error}
         </div>
       )}
     </Slide>

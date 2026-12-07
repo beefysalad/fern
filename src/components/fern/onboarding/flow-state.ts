@@ -3,6 +3,8 @@ import type { OnboardingInput } from "@/lib/fern/onboarding";
 export const STEPS = ["welcome", "name", "card", "coming", "world"] as const;
 export type StepId = (typeof STEPS)[number];
 export const NAME_ERROR = "Tell us what to call you.";
+export const NAME_TOO_LONG = "Keep your name under 80 characters.";
+export const NAME_MAX = 80;
 
 export type FlowState = { step: StepId; dir: 1 | -1; draft: OnboardingInput; error: string | null };
 export type FlowAction =
@@ -22,7 +24,11 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
     case "set":
       return { ...state, draft: { ...state.draft, ...action.patch }, error: null };
     case "next": {
-      if (state.step === "name" && !state.draft.name.trim()) return { ...state, error: NAME_ERROR };
+      if (state.step === "name") {
+        const name = state.draft.name.trim();
+        if (!name) return { ...state, error: NAME_ERROR };
+        if (name.length > NAME_MAX) return { ...state, error: NAME_TOO_LONG };
+      }
       const next = STEPS[Math.min(index(state.step) + 1, STEPS.length - 1)];
       return { ...state, step: next, dir: 1, error: null };
     }
