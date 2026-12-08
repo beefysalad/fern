@@ -5,7 +5,7 @@ import type { Task, TabKey } from "@/lib/fern/types";
 import { Icon } from "../icon";
 import { useFern } from "../store";
 import { Board } from "./board";
-import { TaskRow } from "./shared";
+import { PageHeader, TaskRow } from "./shared";
 import { PageIntro } from "../intro/page-intro";
 
 function Group({ name, arr }: { name: string; arr: Task[] }) {
@@ -48,8 +48,7 @@ export function TasksView() {
   return (
     <div className="page tasks-page" key={s.list}>
       <PageIntro page="tasks" />
-      <h1>{s.list === "all" ? "Tasks" : s.list}</h1>
-      <div className="date">{inList.filter((t) => !t.done).length} open{s.list === "all" ? " across all lists" : ""}</div>
+      <PageHeader title={s.list === "all" ? "Tasks" : s.list} sub={`${inList.filter((t) => !t.done).length} open${s.list === "all" ? " across all lists" : ""}`} action={{ label: "New task", onClick: () => openTaskDialog(), id: "newTask", tour: "tasks-new" }} />
       <div className="tk-bar">
         {view === "list" ? (
           <div className="tabs" role="tablist" data-tour="tasks-tabs">
@@ -73,10 +72,6 @@ export function TasksView() {
               Board
             </button>
           </div>
-          <button className="btn btn-a btn-sm" type="button" id="newTask" data-tour="tasks-new" onClick={() => openTaskDialog()}>
-            <Icon n="plus" />
-            New
-          </button>
         </div>
       </div>
       {view === "board" && <Board tasks={inList} />}

@@ -7,6 +7,7 @@ import { DAY_LETTERS, formatAmount, scheduleLabel, streakLabel, tonightNudge, we
 import { Icon } from "../icon";
 import { useHabits } from "../hooks/habits";
 import { HabitDialog } from "./habit-dialog";
+import { PageHeader } from "./shared";
 import { PageIntro } from "../intro/page-intro";
 
 const stagger = (i: number) => ({ "--i": Math.min(i, 12) }) as CSSProperties;
@@ -126,16 +127,7 @@ export function HabitsView() {
   return (
     <div className="page mn">
       <PageIntro page="habits" />
-      <div className="mn-top">
-        <div>
-          <h1>Habits</h1>
-          <div className="date">{today ? toDbDate(today).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" }) : " "}</div>
-        </div>
-        <button className="btn btn-a btn-sm" type="button" onClick={() => open(null)} disabled={!today} data-tour="habits-add">
-          <Icon n="plus" />
-          Add habit
-        </button>
-      </div>
+      <PageHeader title="Habits" sub={today ? toDbDate(today).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" }) : " "} action={{ label: "New habit", onClick: () => open(null), disabled: !today, tour: "habits-add" }} />
 
       <div className="stats mn-stats">
         <Stat label="Done today" big={String(doneCount)} small={`of ${due.length} due`} note={remaining.length ? (remaining.length > 3 ? `${remaining.slice(0, 3).join(", ")} and ${remaining.length - 3} more to go` : `${remaining.join(", ")} to go`) : due.length ? "All done. Nice." : "Nothing due today"} />

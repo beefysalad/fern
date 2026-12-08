@@ -92,6 +92,23 @@ function DialogBody({ today, onClose }: { today: string; onClose: () => void }) 
           aria-label="Name"
         />
       </div>
+      {!isBill && (
+        <div className="mn-pickwrap"><div className="mn-pick" role="group" aria-label="Popular subscriptions">
+          {matches.map((b) => (
+            <button
+              type="button"
+              key={b.name}
+              aria-pressed={chosen === b.name && query === b.name.toLowerCase()}
+              onClick={() => { setName(b.name); setError(""); amountRef.current?.focus(); }}
+            >
+              <BrandMark name={b.name} size={28} />
+              <span>{b.name}</span>
+            </button>
+          ))}
+        </div>
+          <p>{matches.length ? "Not listed? Type its name above and it gets a letter tile." : `Not in the list. It will be added as ${name.trim()} with a letter tile.`}</p>
+        </div>
+      )}
       <div className="nt-props">
         <div className="nt-row">
           <span className="nt-k" id="mnKind"><Icon n="menu" />Type</span>
@@ -143,22 +160,6 @@ function DialogBody({ today, onClose }: { today: string; onClose: () => void }) 
           </div>
         )}
       </div>
-      {!isBill && (
-        <div className="mn-pick" role="group" aria-label="Popular subscriptions">
-          {matches.map((b) => (
-            <button
-              type="button"
-              key={b.name}
-              aria-pressed={chosen === b.name && query === b.name.toLowerCase()}
-              onClick={() => { setName(b.name); setError(""); amountRef.current?.focus(); }}
-            >
-              <BrandMark name={b.name} size={28} />
-              <span>{b.name}</span>
-            </button>
-          ))}
-          <p>{matches.length ? "Not listed? Type its name above and it gets a letter tile." : `Not in the list. It will be added as ${name.trim()} with a letter tile.`}</p>
-        </div>
-      )}
       <div className="dact">
         <span className="mn-err" role="alert">{error}</span>
         <button type="button" className="btn btn-s btn-sm" onClick={onClose}>Cancel</button>

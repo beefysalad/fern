@@ -5,6 +5,7 @@ import { clamp, dateOf, DAYS, evCls, fmt, nowMin } from "@/lib/fern/utils";
 import { Icon } from "../icon";
 import { useFern } from "../store";
 import { PageIntro } from "../intro/page-intro";
+import { PageHeader } from "./shared";
 
 export function CalendarView() {
   const { s, setWk, openEvent, newEvent } = useFern();
@@ -26,22 +27,24 @@ export function CalendarView() {
   return (
     <div className="page" style={{ maxWidth: 1200 }}>
       <PageIntro page="calendar" />
-      <div className="calhead">
-        <h1>{ttl}</h1>
-        <button className="btn btn-s btn-sm" aria-label="Previous week" onClick={() => setWk(-1)}>
-          <Icon n="chevl" />
-        </button>
-        <button className="btn btn-s btn-sm" onClick={() => setWk(0)} data-tour="cal-week">
-          Today
-        </button>
-        <button className="btn btn-s btn-sm" aria-label="Next week" onClick={() => setWk(1)}>
-          <Icon n="chevr" />
-        </button>
-        <button className="btn btn-a btn-sm" onClick={newEvent} data-tour="cal-new">
-          <Icon n="plus" />
-          New event
-        </button>
-      </div>
+      <PageHeader
+        title={ttl}
+        sub={`${a.toLocaleDateString("en-US", { month: "short", day: "numeric" })} to ${b.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`}
+        tools={
+          <>
+            <button className="btn btn-s btn-sm" aria-label="Previous week" onClick={() => setWk(-1)}>
+              <Icon n="chevl" />
+            </button>
+            <button className="btn btn-s btn-sm" onClick={() => setWk(0)} data-tour="cal-week">
+              Today
+            </button>
+            <button className="btn btn-s btn-sm" aria-label="Next week" onClick={() => setWk(1)}>
+              <Icon n="chevr" />
+            </button>
+          </>
+        }
+        action={{ label: "New event", onClick: newEvent, tour: "cal-new" }}
+      />
       <div className="cal" ref={cal}>
         <div className="cal-in">
           <div className="cal-top">
