@@ -83,6 +83,7 @@ model User {
   habitLogs           HabitLog[]
   sleepNights         SleepNight[]
   sleepSignals        SleepSignal[]
+  flowSessions        FlowSession[]
   transactions        Transaction[]
   bills               Bill[]
   subscriptions       Subscription[]
@@ -129,9 +130,9 @@ model Account {
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
-  @@index([userId])
   /// One Fern account per outside identity: Better Auth looks sign-ins up by this pair and refuses duplicates.
   @@unique([providerId, accountId])
+  @@index([userId])
   @@map("account")
 }
 
@@ -148,35 +149,37 @@ model Verification {
 }
 
 model List {
-  id        String   @id @default(uuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name      String
-  color     String
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @db.Timestamptz(3)
-  tasks     Task[]
+  id           String        @id @default(uuid())
+  userId       String
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  color        String
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime      @updatedAt @db.Timestamptz(3)
+  tasks        Task[]
+  flowSessions FlowSession[]
 
   @@unique([userId, name])
 }
 
 model Task {
-  id          String     @id @default(uuid())
-  userId      String
-  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  title       String
-  description String?
-  listId      String?
-  list        List?      @relation(fields: [listId], references: [id], onDelete: SetNull)
-  dueDate     DateTime?  @db.Date
-  dueTime     Int?
-  status      TaskStatus @default(NOT_STARTED)
-  doneAt      DateTime?  @db.Timestamptz(3)
-  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime   @updatedAt @db.Timestamptz(3)
-  events      Event[]
-  bills       Bill[]
-  reminders   Reminder[]
+  id           String        @id @default(uuid())
+  userId       String
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title        String
+  description  String?
+  listId       String?
+  list         List?         @relation(fields: [listId], references: [id], onDelete: SetNull)
+  dueDate      DateTime?     @db.Date
+  dueTime      Int?
+  status       TaskStatus    @default(NOT_STARTED)
+  doneAt       DateTime?     @db.Timestamptz(3)
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime      @updatedAt @db.Timestamptz(3)
+  events       Event[]
+  bills        Bill[]
+  reminders    Reminder[]
+  flowSessions FlowSession[]
 
   @@index([userId, dueDate])
   @@index([userId, doneAt])
@@ -211,7 +214,8 @@ model Event {
   createdAt         DateTime            @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime            @updatedAt @db.Timestamptz(3)
 
-  reminders         Reminder[]
+  reminders    Reminder[]
+  flowSessions FlowSession[]
 
   @@unique([connectionId, externalId])
   @@index([userId, startsAt])
@@ -219,18 +223,18 @@ model Event {
 }
 
 model CalendarConnection {
-  id           String           @id @default(uuid())
+  id           String             @id @default(uuid())
   userId       String
-  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
   provider     CalendarProvider
-  calendarId   String           @default("primary")
+  calendarId   String             @default("primary")
   syncToken    String?
-  lastSyncedAt DateTime?        @db.Timestamptz(3)
+  lastSyncedAt DateTime?          @db.Timestamptz(3)
   lastError    String?
   /// Consecutive failures to get a usable Google token; three in a row ask for a reconnect.
-  failureCount Int              @default(0)
-  status       ConnectionStatus @default(ACTIVE)
-  connectedAt  DateTime         @default(now()) @db.Timestamptz(3)
+  failureCount Int                @default(0)
+  status       ConnectionStatus   @default(ACTIVE)
+  connectedAt  DateTime           @default(now()) @db.Timestamptz(3)
   events       Event[]
   deletions    CalendarDeletion[]
 
@@ -424,6 +428,11 @@ model Preference {
   wakeMinutes        Int             @default(420)
   /// Whether Fern nudges them to wind down before tonight's bedtime.
   sleepReminder      Boolean         @default(true)
+  /// The last Flow preset used, in minutes (checked: focus 1 to 180, break 0 to 60).
+  flowFocusMinutes   Int             @default(25)
+  flowBreakMinutes   Int             @default(5)
+  /// Flow sessions a day the person aims for (checked: 1 to 12).
+  flowDailyGoal      Int             @default(4)
   createdAt          DateTime        @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime        @updatedAt @db.Timestamptz(3)
 }
@@ -462,14 +471,14 @@ model Reminder {
 /// What the person did with one reminder on one occurrence: read it, dismissed it, or snoozed it.
 /// `snoozedUntil` is a wall-clock minute count (minutes since 1970-01-01 on the person's own clock).
 model ReminderAck {
-  id           String   @id @default(uuid())
+  id           String    @id @default(uuid())
   reminderId   String
-  reminder     Reminder @relation(fields: [reminderId], references: [id], onDelete: Cascade)
-  occurrenceOn DateTime @db.Date
+  reminder     Reminder  @relation(fields: [reminderId], references: [id], onDelete: Cascade)
+  occurrenceOn DateTime  @db.Date
   readAt       DateTime? @db.Timestamptz(3)
-  dismissed    Boolean  @default(false)
+  dismissed    Boolean   @default(false)
   snoozedUntil Int?
-  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(3)
 
   @@unique([reminderId, occurrenceOn])
 }
@@ -560,4 +569,46 @@ model VaultUsage {
   count       Int
 
   @@id([userId, bucket, windowStart])
+}
+
+enum FlowSource {
+  TIMER
+  MANUAL
+}
+
+/// One Flow (Pomodoro) session. At most one per person is open (endedAt null): a partial unique index in the migration.
+model FlowSession {
+  id           String     @id @default(uuid())
+  userId       String
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// What the person is working on; optional.
+  label        String?
+  taskId       String?
+  task         Task?      @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  listId       String?
+  list         List?      @relation(fields: [listId], references: [id], onDelete: SetNull)
+  /// The Block time event it was started from, if any.
+  eventId      String?
+  event        Event?     @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  /// Planned length and the break that follows, in minutes.
+  focusMinutes Int
+  breakMinutes Int
+  startedAt    DateTime   @db.Timestamptz(3)
+  /// Set while paused.
+  pausedAt     DateTime?  @db.Timestamptz(3)
+  /// Paused time so far, not counting a pause in progress.
+  pausedMs     Int        @default(0)
+  /// Null while the session is open.
+  endedAt      DateTime?  @db.Timestamptz(3)
+  /// Minutes actually spent in flow, set when the session ends.
+  minutes      Int?
+  /// When the break after this session ends; cleared by Skip break.
+  breakEndsAt  DateTime?  @db.Timestamptz(3)
+  source       FlowSource @default(TIMER)
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
+
+  @@index([userId, startedAt])
+  @@index([taskId])
+  @@index([listId])
+  @@index([eventId])
 }
