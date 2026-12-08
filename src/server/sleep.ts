@@ -95,16 +95,20 @@ export async function saveNight(userId: string, input: NightInput): Promise<Slee
   const { timeZone } = await sleepPrefs(userId);
   if (utcToZoned(awakeAt, timeZone).ymd !== wakeOn) throw new Error("The wake time is not on that day");
   const day = toDbDate(wakeOn);
-  const [before, after] = await Promise.all([
-    db.sleepNight.findFirst({ where: { userId, wakeOn: { lt: day } }, orderBy: { wakeOn: "desc" }, select: { awakeAt: true } }),
-    db.sleepNight.findFirst({ where: { userId, wakeOn: { gt: day } }, orderBy: { wakeOn: "asc" }, select: { asleepAt: true } }),
-  ]);
-  if ((before && before.awakeAt > asleepAt) || (after && after.asleepAt < awakeAt)) throw new Error("That night overlaps the night before or after it");
-  const row = await db.sleepNight.upsert({
-    where: { userId_wakeOn: { userId, wakeOn: day } },
-    create: { userId, wakeOn: day, asleepAt, awakeAt, source },
-    update: { asleepAt, awakeAt, source },
-    select: { id: true, wakeOn: true, asleepAt: true, awakeAt: true },
+  // One save at a time per person, so two nights saved together can't both pass the overlap check.
+  const row = await db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"sleep:" + userId}))`;
+    const [before, after] = await Promise.all([
+      tx.sleepNight.findFirst({ where: { userId, wakeOn: { lt: day } }, orderBy: { wakeOn: "desc" }, select: { awakeAt: true } }),
+      tx.sleepNight.findFirst({ where: { userId, wakeOn: { gt: day } }, orderBy: { wakeOn: "asc" }, select: { asleepAt: true } }),
+    ]);
+    if ((before && before.awakeAt > asleepAt) || (after && after.asleepAt < awakeAt)) throw new Error("That night overlaps the night before or after it");
+    return tx.sleepNight.upsert({
+      where: { userId_wakeOn: { userId, wakeOn: day } },
+      create: { userId, wakeOn: day, asleepAt, awakeAt, source },
+      update: { asleepAt, awakeAt, source },
+      select: { id: true, wakeOn: true, asleepAt: true, awakeAt: true },
+    });
   });
   return toView(row);
 }
@@ -118,16 +122,28 @@ export async function deleteNight(userId: string, id: string): Promise<void> {
  * Returns whether anything was stored. Signals older than 30 days are dropped as it goes.
  */
 export async function recordSignal(userId: string, kind: "BED_TAP" | "ACTIVE", now: Date = new Date()): Promise<boolean> {
-  if (kind === "ACTIVE") {
-    const { timeZone } = await sleepPrefs(userId);
-    const minutes = utcToZoned(now, timeZone).minutes;
-    if (minutes < ACTIVE_FROM && minutes >= ACTIVE_UNTIL) return false;
-    const recent = await db.sleepSignal.findFirst({ where: { userId, kind, at: { gt: new Date(now.getTime() - THROTTLE_MS) } }, select: { id: true } });
-    if (recent) return false;
+  const prune = () => db.sleepSignal.deleteMany({ where: { userId, at: { lt: new Date(now.getTime() - KEEP_MS) } } });
+  if (kind === "BED_TAP") {
+    await db.sleepSignal.create({ data: { userId, kind, at: now } });
+    await prune();
+    return true;
   }
-  await db.sleepSignal.create({ data: { userId, kind, at: now } });
-  await db.sleepSignal.deleteMany({ where: { userId, at: { lt: new Date(now.getTime() - KEEP_MS) } } }); // only when something was stored
-  return true;
+  const { timeZone } = await sleepPrefs(userId);
+  const minutes = utcToZoned(now, timeZone).minutes;
+  if (minutes < ACTIVE_FROM && minutes >= ACTIVE_UNTIL) {
+    await prune(); // pings outside the window store nothing, but still keep the 30-day promise
+    return false;
+  }
+  // The throttle check and the insert happen together, so two tabs can't both slip inside one window.
+  const stored = await db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"signal:" + userId}))`;
+    const recent = await tx.sleepSignal.findFirst({ where: { userId, kind, at: { gt: new Date(now.getTime() - THROTTLE_MS) } }, select: { id: true } });
+    if (recent) return false;
+    await tx.sleepSignal.create({ data: { userId, kind, at: now } });
+    return true;
+  });
+  if (stored) await prune();
+  return stored;
 }
 
 const settingsSchema = z.object({

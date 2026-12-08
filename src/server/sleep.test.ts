@@ -133,4 +133,14 @@ describe("sleep (server)", () => {
     await updateSleepSettings(user.id, { needMinutes: 450, wakeMinutes: 390, reminder: false });
     expect(await testDb.preference.findUnique({ where: { userId: user.id } })).toMatchObject({ sleepNeedMinutes: 450 });
   });
+
+  it("lets only one of two overlapping nights saved at the same moment through", async () => {
+    const u = await person();
+    const results = await Promise.allSettled([
+      saveNight(u, nightInput("2026-12-07T15:00:00Z", "2026-12-08T07:00:00Z", "2026-12-07")),
+      saveNight(u, nightInput("2026-12-08T06:00:00Z", "2026-12-08T14:30:00Z")),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(await testDb.sleepNight.count()).toBe(1);
+  });
 });

@@ -37,7 +37,7 @@ function chime() {
  * fire while Fern is open.
  */
 export function FlowClock() {
-  const { summary: s, phase, remaining, now, refresh } = useFlowTimer();
+  const { summary: s, phase, remaining, now, offsetMs, refresh } = useFlowTimer();
   const base = useRef<string | null>(null);
   const prevActive = useRef<{ id: string; breakMinutes: number } | null>(null);
   const askedFor = useRef<string | null>(null);
@@ -67,7 +67,8 @@ export function FlowClock() {
       void refresh();
     }
     const b = pendingBreak.current;
-    if (b && !s.active && now >= b.endsAt) {
+    // The break is over by our clock or by the server's (a refetch can land before the next tick, once the clock has stopped).
+    if (b && !s.active && Math.max(now, Date.now() + offsetMs, Date.parse(s.now)) >= b.endsAt) {
       pendingBreak.current = null;
       if (shouldAnnounce("break", b.id, localStorage)) {
         chime();
@@ -75,7 +76,7 @@ export function FlowClock() {
       }
       void refresh();
     }
-  }, [s, phase, remaining, now, refresh]);
+  }, [s, phase, remaining, now, offsetMs, refresh]);
 
   // The page's own title is kept while the countdown borrows the tab title, and put back when it stops.
   useEffect(() => {
