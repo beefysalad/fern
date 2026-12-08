@@ -21,6 +21,7 @@ export type FlowSessionView = {
   pausedMs: number;
   endedAt: string | null;
   minutes: number | null;
+  breakEndsAt: string | null;
   source: "TIMER" | "MANUAL";
 };
 export type FlowPlanned = { id: string; title: string; taskId: string | null; startsAt: string; endsAt: string };
@@ -53,20 +54,32 @@ const toView = (r: Row): FlowSessionView => ({
   id: r.id, label: r.label, taskId: r.taskId, listId: r.listId, eventId: r.eventId,
   focusMinutes: r.focusMinutes, breakMinutes: r.breakMinutes,
   startedAt: r.startedAt.toISOString(), pausedAt: r.pausedAt?.toISOString() ?? null, pausedMs: r.pausedMs,
-  endedAt: r.endedAt?.toISOString() ?? null, minutes: r.minutes, source: r.source,
+  endedAt: r.endedAt?.toISOString() ?? null, minutes: r.minutes, breakEndsAt: r.breakEndsAt?.toISOString() ?? null, source: r.source,
 });
 
-const openRow = (tx: Tx, userId: string) => tx.flowSession.findFirst({ where: { userId, endedAt: null } });
+/** A session left paused this long is closed at the moment it was paused. */
+const STALE_PAUSE_MS = 12 * 3_600_000;
+
+/** Locks the person's open session row, so two tabs' changes to it run one after the other. */
+async function openRow(tx: Tx, userId: string): Promise<Row | null> {
+  const ids = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "FlowSession" WHERE "userId" = ${userId} AND "endedAt" IS NULL FOR UPDATE`;
+  return ids.length ? tx.flowSession.findUnique({ where: { id: ids[0].id } }) : null;
+}
 
 /** Completes the open session if its time is up (dated at its real end), and returns whatever is still open. */
 async function settleOpen(tx: Tx, userId: string, now: Date): Promise<Row | null> {
   const open = await openRow(tx, userId);
   if (!open) return null;
-  const end = completeIfDue(open, now);
-  if (!end) return open;
-  await tx.flowSession.update({ where: { id: open.id }, data: end });
+  const stale = !!open.pausedAt && now.getTime() - open.pausedAt.getTime() > STALE_PAUSE_MS;
+  const end = completeIfDue(open, now) ?? (stale ? finishEarly(open, open.pausedAt!) : null);
+  if (end) await tx.flowSession.update({ where: { id: open.id }, data: end });
+  else if (stale) await tx.flowSession.delete({ where: { id: open.id } }); // under a minute: nothing to keep
+  else return open;
   return null;
 }
+
+/** One writer at a time per person for changes that look at other rows (past sessions). */
+const lockPerson = (tx: Tx, userId: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"flow:" + userId}))`;
 
 async function flowPrefs(tx: Tx, userId: string) {
   const row = await tx.preference.findUnique({ where: { userId }, select: { timeZone: true, flowFocusMinutes: true, flowBreakMinutes: true, flowDailyGoal: true } });
@@ -78,9 +91,9 @@ export async function getFlowSummary(userId: string, now: Date = new Date()): Pr
     const active = await settleOpen(tx, userId, now);
     const prefs = await flowPrefs(tx, userId);
     const today = todayIn(prefs.timeZone, now);
-    const from = dayRangeUtc([mondayOf(today), addDays(today, -STREAK_LOOKBACK)].sort()[0], prefs.timeZone).start;
+    const from = dayRangeUtc(addDays(today, -STREAK_LOOKBACK), prefs.timeZone).start;
     const rows = await tx.flowSession.findMany({ where: { userId, endedAt: { not: null }, startedAt: { gte: from } }, orderBy: { startedAt: "asc" } });
-    const last = await tx.flowSession.findFirst({ where: { userId, endedAt: { not: null } }, orderBy: { endedAt: "desc" } });
+    const last = await tx.flowSession.findFirst({ where: { userId, endedAt: { not: null }, source: "TIMER" }, orderBy: { endedAt: "desc" } });
     return { active, prefs, rows, last };
   });
   const tz = prefs.timeZone;
@@ -176,12 +189,15 @@ export async function finishFlow(userId: string, now: Date = new Date()): Promis
   });
 }
 
-export async function discardFlow(userId: string): Promise<void> {
-  await db.flowSession.deleteMany({ where: { userId, endedAt: null } });
+export async function discardFlow(userId: string, now: Date = new Date()): Promise<void> {
+  await db.$transaction(async (tx) => {
+    const open = await settleOpen(tx, userId, now); // a session that already ran out stays as finished
+    if (open) await tx.flowSession.delete({ where: { id: open.id } });
+  });
 }
 
 export async function skipBreak(userId: string): Promise<void> {
-  const last = await db.flowSession.findFirst({ where: { userId, endedAt: { not: null } }, orderBy: { endedAt: "desc" }, select: { id: true } });
+  const last = await db.flowSession.findFirst({ where: { userId, endedAt: { not: null }, source: "TIMER" }, orderBy: { endedAt: "desc" }, select: { id: true } });
   if (last) await db.flowSession.update({ where: { id: last.id }, data: { breakEndsAt: null } });
 }
 
@@ -196,6 +212,7 @@ export async function logFlow(userId: string, input: FlowLogInput, now: Date = n
   const endedAt = new Date(startedAt.getTime() + minutes * MIN);
   if (endedAt.getTime() > now.getTime()) throw new Error("That session hasn't finished yet: it ends in the future");
   return db.$transaction(async (tx) => {
+    await lockPerson(tx, userId);
     await settleOpen(tx, userId, now);
     const overlap = await tx.flowSession.findFirst({
       where: { userId, startedAt: { lt: endedAt }, OR: [{ endedAt: null }, { endedAt: { gt: startedAt } }] },

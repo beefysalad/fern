@@ -37,27 +37,40 @@ function chime() {
  * fire while Fern is open.
  */
 export function FlowClock() {
-  const { summary: s, phase, remaining, refresh } = useFlowTimer();
+  const { summary: s, phase, remaining, now, refresh } = useFlowTimer();
   const base = useRef<string | null>(null);
+  const prevActive = useRef<{ id: string; breakMinutes: number } | null>(null);
+  const pendingBreak = useRef<{ id: string; endsAt: number } | null>(null);
+
+  // A refetch can settle a session before the countdown is seen at zero, so end and break-over are noticed as
+  // changes between summaries (the session that was open is now finished; the break that was coming has passed).
+  useEffect(() => {
+    if (!s) return;
+    const was = prevActive.current;
+    prevActive.current = s.active ? { id: s.active.id, breakMinutes: s.active.breakMinutes } : null;
+    if (was && !s.active && s.last?.id === was.id && s.last.minutes === s.last.focusMinutes && shouldAnnounce("end", was.id, localStorage)) {
+      chime();
+      const endsAt = s.last.breakEndsAt ? Date.parse(s.last.breakEndsAt) : Date.now();
+      if (notifyOn()) showNotification("Flow session done", { body: `Break until ${fmt(utcToZoned(new Date(endsAt), s.prefs.timeZone).minutes)}.`, tag: "fern-flow", data: { url: "/flow" } });
+    }
+    if (s.breakEndsAt && s.last) pendingBreak.current = { id: s.last.id, endsAt: Date.parse(s.breakEndsAt) };
+    else if (!s.active && pendingBreak.current && now < pendingBreak.current.endsAt) pendingBreak.current = null; // skipped
+  }, [s, now]);
 
   useEffect(() => {
     if (!s) return;
-    if (phase === "running" && remaining <= 0 && s.active) {
-      if (shouldAnnounce("end", s.active.id, localStorage)) {
-        chime();
-        const breakEnd = new Date(Date.now() + s.active.breakMinutes * 60_000);
-        if (notifyOn()) showNotification("Flow session done", { body: `Break until ${fmt(utcToZoned(breakEnd, s.prefs.timeZone).minutes)}.`, tag: "fern-flow", data: { url: "/flow" } });
-      }
-      void refresh();
-    } else if (phase === "idle" && s.breakEndsAt && s.last) {
-      // The break's time just ran out (the summary still holds it until the refetch).
-      if (shouldAnnounce("break", s.last.id, localStorage)) {
+    // The countdown reached zero before the server settled it: ask for the settled state.
+    if (phase === "running" && remaining <= 0) void refresh();
+    const b = pendingBreak.current;
+    if (b && !s.active && now >= b.endsAt) {
+      pendingBreak.current = null;
+      if (shouldAnnounce("break", b.id, localStorage)) {
         chime();
         if (notifyOn()) showNotification("Break's over", { body: "Start your next Flow session when you're ready.", tag: "fern-flow", data: { url: "/flow" } });
       }
       void refresh();
     }
-  }, [s, phase, remaining, refresh]);
+  }, [s, phase, remaining, now, refresh]);
 
   // The page's own title is kept while the countdown borrows the tab title, and put back when it stops.
   useEffect(() => {

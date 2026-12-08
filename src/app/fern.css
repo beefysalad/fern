@@ -40,7 +40,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 input{font:inherit;color:inherit}
 a{color:inherit;text-decoration:none}
 /* Tailwind's preflight isn't loaded: give shadcn parts the solid border style their border-width utilities expect. */
-[data-slot],[data-slot] *{border:0 solid}
+[data-slot],[data-slot] *{border-width:0;border-style:solid}
 }
 h1,h2,h3{text-wrap:balance;letter-spacing:-.02em;font-weight:600}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}

@@ -136,4 +136,36 @@ describe("flow (server)", () => {
     await testDb.event.create({ data: { userId: u, title: "Lunch", startsAt: later(120), endsAt: later(150), kind: "PERSONAL" } });
     expect((await getFlowSummary(u, NOW)).planned.map((p) => p.title)).toEqual(["Focus: next"]);
   });
+
+  it("discarding a session whose time already ran out keeps it as a finished session", async () => {
+    const u = await person();
+    await startFlow(u, {}, later(-30));
+    await discardFlow(u, NOW);
+    expect(await testDb.flowSession.count()).toBe(1);
+    expect((await getFlowSummary(u, NOW)).todayMinutes).toBe(25);
+  });
+
+  it("keeps the break after a timer session when a past session is logged during it", async () => {
+    const u = await person();
+    await startFlow(u, {}, later(-40)); // ends at -15, break until -10
+    await logFlow(u, { startedAt: later(-14), minutes: 1 }, later(-12));
+    expect((await getFlowSummary(u, later(-12))).breakEndsAt).toBe(later(-10).toISOString());
+  });
+
+  it("lets only one of two identical logs at the same time through", async () => {
+    const u = await person();
+    const input = { startedAt: later(-90), minutes: 25 };
+    const results = await Promise.allSettled([logFlow(u, input, NOW), logFlow(u, input, NOW)]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(await testDb.flowSession.count()).toBe(1);
+  });
+
+  it("closes a session left paused for over 12 hours at the moment it was paused", async () => {
+    const u = await person();
+    await startFlow(u, {}, NOW);
+    await pauseFlow(u, later(5));
+    const s = await getFlowSummary(u, later(13 * 60));
+    expect(s.active).toBeNull();
+    expect(s.todaySessions[0]).toMatchObject({ minutes: 5, endedAt: later(5).toISOString() });
+  });
 });

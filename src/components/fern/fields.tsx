@@ -37,8 +37,8 @@ export function TimeChoice({ value, onChange, step = 15, ...rest }: {
 }
 
 /** A day (YYYY-MM-DD) picked on a shadcn calendar in a popover. */
-export function DateChoice({ value, onChange, min, max, id, ariaLabel, disabled, className, placeholder = "Pick a date" }: {
-  value: string; onChange: (ymd: string) => void; min?: string; max?: string; id?: string; ariaLabel?: string; disabled?: boolean; className?: string; placeholder?: string;
+export function DateChoice({ value, onChange, min, max, id, ariaLabel, disabled, className, placeholder = "Pick a date", clearable }: {
+  clearable?: boolean; value: string; onChange: (ymd: string) => void; min?: string; max?: string; id?: string; ariaLabel?: string; disabled?: boolean; className?: string; placeholder?: string;
 }) {
   const [open, setOpen] = useState(false);
   const selected = value ? fromYmdLocal(value) : undefined;
@@ -63,7 +63,7 @@ export function DateChoice({ value, onChange, min, max, id, ariaLabel, disabled,
           mode="single"
           selected={selected}
           defaultMonth={selected}
-          onSelect={(d) => { if (d) { onChange(toYmdLocal(d)); setOpen(false); } }}
+          onSelect={(d) => { if (d) onChange(toYmdLocal(d)); else if (clearable) onChange(""); else return; setOpen(false); }}
           disabled={[...(min ? [{ before: fromYmdLocal(min) }] : []), ...(max ? [{ after: fromYmdLocal(max) }] : [])]}
           autoFocus
         />

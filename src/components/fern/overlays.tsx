@@ -229,7 +229,7 @@ function EventDialog() {
               <span>
                 Until <span className="opt">optional</span>
               </span>
-              <DateChoice id="evUntil" value={until} onChange={setUntil} placeholder="No end" />
+              <DateChoice id="evUntil" clearable value={until} onChange={setUntil} placeholder="No end" />
             </label>
           )}
         </div>
