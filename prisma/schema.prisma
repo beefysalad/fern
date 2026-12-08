@@ -235,14 +235,16 @@ model CalendarConnection {
   @@unique([userId, provider])
 }
 
-/// A linked event deleted in Fern that the provider has not confirmed deleting yet. Written in the same transaction
-/// as the delete, retried by every sync until the provider says it is gone, and never re-imported while it waits.
+/// A linked event deleted in Fern. Written in the same transaction as the delete and retried by every sync until the
+/// provider confirms. Kept for a week after that, so a sync that fetched the event before the delete cannot bring it back.
 model CalendarDeletion {
   id           String             @id @default(uuid())
   connectionId String
   connection   CalendarConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
   externalId   String
   createdAt    DateTime           @default(now()) @db.Timestamptz(3)
+  /// When the provider confirmed it; null while it still has to be sent.
+  confirmedAt  DateTime?          @db.Timestamptz(3)
 
   @@unique([connectionId, externalId])
 }

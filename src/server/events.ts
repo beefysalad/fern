@@ -1,5 +1,7 @@
 import "server-only";
+import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
+import { lockLinkedEvent } from "./calendar-lock";
 import { dayRangeUtc, fromDbDate, todayIn, toDbDate, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
 import { parseEventUrl } from "@/lib/fern/event-link";
 import { expandOccurrences, REPEATS, type Repeat } from "@/lib/fern/recurrence";
@@ -42,6 +44,9 @@ const SLOT_MINUTES = 30;
 const DAY_START = 8 * 60;
 const DAY_END = 19 * 60;
 
+/** The database, or a transaction to run inside so the work shares its connection and locks. */
+type Client = typeof db | Prisma.TransactionClient;
+
 type Row = { id: string; title: string; startsAt: Date; endsAt: Date; kind: EventKindValue; taskId: string | null; url: string | null; repeat: Repeat; repeatUntil: Date | null; timeZone: string | null; readOnly: boolean; connection: { provider: "GOOGLE" | "OUTLOOK" } | null };
 const WITH_SOURCE = { connection: { select: { provider: true } } } as const;
 
@@ -65,8 +70,8 @@ const toServerEvent = (r: Row): ServerEvent => ({
  * returned once (as its stored anchor) when it has started by `to` and has not ended before `from`;
  * use `expandOccurrences` to get its individual days.
  */
-export async function listEvents(userId: string, range: { from: Date; to: Date }): Promise<ServerEvent[]> {
-  const rows = await db.event.findMany({
+export async function listEvents(userId: string, range: { from: Date; to: Date }, client: Client = db): Promise<ServerEvent[]> {
+  const rows = await client.event.findMany({
     where: {
       userId,
       OR: [
@@ -86,12 +91,12 @@ export async function listEvents(userId: string, range: { from: Date; to: Date }
 }
 
 /** Imported events Fern cannot represent are edited only in the outside calendar. */
-async function assertWritable(userId: string, eventId: string): Promise<void> {
-  const e = await db.event.findFirst({ where: { id: eventId, userId }, select: { readOnly: true } });
+async function assertWritable(userId: string, eventId: string, client: Client = db): Promise<void> {
+  const e = await client.event.findFirst({ where: { id: eventId, userId }, select: { readOnly: true } });
   if (e?.readOnly) throw new Error("This event is managed in an outside calendar");
 }
 
-export async function saveEvent(userId: string, input: EventInput): Promise<ServerEvent> {
+export async function saveEvent(userId: string, input: EventInput, client: Client = db): Promise<ServerEvent> {
   const title = input.title.trim();
   if (!title || title.length > MAX_TITLE) throw new Error("Invalid title");
   if (!KINDS.includes(input.kind)) throw new Error("Invalid kind");
@@ -99,7 +104,7 @@ export async function saveEvent(userId: string, input: EventInput): Promise<Serv
   if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime())) throw new Error("Invalid date");
   if (endsAt.getTime() <= startsAt.getTime()) throw new Error("An event must end after it starts");
   if (endsAt.getTime() - startsAt.getTime() > MAX_LENGTH_MS) throw new Error("An event can be at most 24 hours long");
-  if (input.taskId && !(await db.task.findFirst({ where: { id: input.taskId, userId }, select: { id: true } }))) {
+  if (input.taskId && !(await client.task.findFirst({ where: { id: input.taskId, userId }, select: { id: true } }))) {
     throw new Error("Task not found");
   }
   const url = parseEventUrl(input.url);
@@ -113,16 +118,16 @@ export async function saveEvent(userId: string, input: EventInput): Promise<Serv
     } catch {
       throw new Error("Invalid until date");
     }
-    const pref = await db.preference.findUnique({ where: { userId }, select: { timeZone: true } });
+    const pref = await client.preference.findUnique({ where: { userId }, select: { timeZone: true } });
     if (input.repeatUntil < utcToZoned(startsAt, pref?.timeZone ?? "UTC").ymd) throw new Error("The until date is before the event starts");
     repeatUntil = until;
   }
   const data = { title, startsAt, endsAt, kind: input.kind, taskId: input.taskId ?? null, url, repeat, repeatUntil };
-  if (!input.id) return toServerEvent(await db.event.create({ data: { ...data, userId }, include: WITH_SOURCE }));
-  await assertWritable(userId, input.id);
-  const { count } = await db.event.updateMany({ where: { id: input.id, userId }, data });
+  if (!input.id) return toServerEvent(await client.event.create({ data: { ...data, userId }, include: WITH_SOURCE }));
+  await assertWritable(userId, input.id, client);
+  const { count } = await client.event.updateMany({ where: { id: input.id, userId }, data });
   if (count !== 1) throw new Error("Event not found");
-  return toServerEvent(await db.event.findFirstOrThrow({ where: { id: input.id, userId }, include: WITH_SOURCE }));
+  return toServerEvent(await client.event.findFirstOrThrow({ where: { id: input.id, userId }, include: WITH_SOURCE }));
 }
 
 /**
@@ -133,6 +138,8 @@ export async function deleteEvent(userId: string, eventId: string): Promise<void
   await assertWritable(userId, eventId);
   await db.$transaction(async (tx) => {
     const e = await tx.event.findFirst({ where: { id: eventId, userId }, select: { connectionId: true, externalId: true } });
+    // Holds off a sync that is about to import this event until the deletion record below is in place.
+    if (e?.connectionId && e.externalId) await lockLinkedEvent(tx, e.connectionId, e.externalId);
     const { count } = await tx.event.deleteMany({ where: { id: eventId, userId } });
     if (count !== 1) throw new Error("Event not found");
     if (e?.connectionId && e.externalId) {
@@ -147,23 +154,23 @@ export async function deleteEvent(userId: string, eventId: string): Promise<void
  */
 export async function blockTimeForTask(userId: string, taskId: string, now: Date = new Date()): Promise<ServerEvent> {
   // One at a time per person: the user-row lock is held until this transaction ends, so a second request (another tab,
-  // a double click) waits, then sees the slot the first one took. The work below runs on its own connection and
-  // commits before the lock is released. NO KEY UPDATE, not UPDATE: the event insert's foreign-key check takes a
-  // KEY SHARE lock on the same row, which UPDATE would block (a deadlock), while two NO KEY UPDATE locks still queue.
+  // a double click) waits, then sees the slot the first one took. Everything runs inside the transaction, on its one
+  // connection: work on a second connection could starve the pool under load and outlive the lock.
+  // NO KEY UPDATE rather than UPDATE, the lighter lock that still makes a second request wait.
   return db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "user" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
-    return findAndBlockSlot(userId, taskId, now);
+    return findAndBlockSlot(tx, userId, taskId, now);
   });
 }
 
-async function findAndBlockSlot(userId: string, taskId: string, now: Date): Promise<ServerEvent> {
-  const task = await db.task.findFirst({ where: { id: taskId, userId }, select: { id: true, title: true } });
+async function findAndBlockSlot(tx: Prisma.TransactionClient, userId: string, taskId: string, now: Date): Promise<ServerEvent> {
+  const task = await tx.task.findFirst({ where: { id: taskId, userId }, select: { id: true, title: true } });
   if (!task) throw new Error("Task not found");
-  const { timeZone } = await db.preference.findUniqueOrThrow({ where: { userId }, select: { timeZone: true } });
+  const { timeZone } = await tx.preference.findUniqueOrThrow({ where: { userId }, select: { timeZone: true } });
 
   const today = todayIn(timeZone, now);
   const { start: dayStart, end: dayEnd } = dayRangeUtc(today, timeZone);
-  const busy = (await listEvents(userId, { from: dayStart, to: dayEnd })).flatMap((e) => expandOccurrences(e, { from: dayStart, to: dayEnd }, timeZone));
+  const busy = (await listEvents(userId, { from: dayStart, to: dayEnd }, tx)).flatMap((e) => expandOccurrences(e, { from: dayStart, to: dayEnd }, timeZone));
   const taken = busy.map((e) => ({ s: Date.parse(e.startsAt), e: Date.parse(e.endsAt) }));
 
   const nowMinutes = utcToZoned(now, timeZone).minutes;
@@ -171,7 +178,7 @@ async function findAndBlockSlot(userId: string, taskId: string, now: Date): Prom
     const startsAt = zonedTimeToUtc(today, t, timeZone);
     const endsAt = zonedTimeToUtc(today, t + SLOT_MINUTES, timeZone);
     if (taken.some((x) => startsAt.getTime() < x.e && endsAt.getTime() > x.s)) continue;
-    return saveEvent(userId, { title: ("Focus: " + task.title).slice(0, MAX_TITLE), startsAt, endsAt, kind: "FOCUS", taskId: task.id });
+    return saveEvent(userId, { title: ("Focus: " + task.title).slice(0, MAX_TITLE), startsAt, endsAt, kind: "FOCUS", taskId: task.id }, tx);
   }
   throw new Error("No free slot left today");
 }

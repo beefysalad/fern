@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
 
@@ -13,11 +13,14 @@ export function tabbables(root: HTMLElement): HTMLElement[] {
  * Makes an open dialog modal for keyboard and screen reader users (pair it with `aria-modal="true"`):
  * Tab and Shift+Tab stay inside it, and closing it puts focus back on whatever opened it.
  * Each dialog still focuses its own first field and handles Escape itself.
+ * A dialog whose field takes focus as it mounts (`autoFocus`) has moved focus before this runs: it passes `opener`,
+ * read while rendering, instead (see `useOpener`).
  */
-export function useModal(ref: RefObject<HTMLElement | null>, open: boolean): void {
+export function useModal(ref: RefObject<HTMLElement | null>, open: boolean, openedFrom?: Element | null): void {
   useEffect(() => {
     if (!open) return;
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const from = openedFrom === undefined ? document.activeElement : openedFrom;
+    const opener = from instanceof HTMLElement ? from : null;
     const onKey = (e: KeyboardEvent) => {
       const root = ref.current;
       if (e.key !== "Tab" || !root) return;
@@ -36,5 +39,11 @@ export function useModal(ref: RefObject<HTMLElement | null>, open: boolean): voi
       // Back to the button or row that opened it, if it is still on the page.
       if (opener?.isConnected) opener.focus({ preventScroll: true });
     };
-  }, [ref, open]);
+  }, [ref, open, openedFrom]);
+}
+
+/** What had focus when this component first rendered: for a dialog mounted open, the button that opened it. */
+export function useOpener(): Element | null {
+  const [opener] = useState(() => (typeof document === "undefined" ? null : document.activeElement));
+  return opener;
 }

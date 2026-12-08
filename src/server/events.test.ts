@@ -97,6 +97,16 @@ describe("blockTimeForTask", () => {
     expect(new Set(blocked.map((e) => e.startsAt)).size).toBe(3);
   });
 
+  it("survives more simultaneous requests than the connection pool holds", async () => {
+    const a = await person("Asia/Manila");
+    const task = await createTask(a, { title: "Many" });
+    // Ten is the pool's default size: work on a second connection would starve it and every request would time out.
+    const results = await Promise.allSettled(Array.from({ length: 10 }, () => blockTimeForTask(a, task.id, at("2026-12-07T00:10:00Z"))));
+    expect(results.filter((r) => r.status === "rejected")).toEqual([]);
+    const starts = results.map((r) => (r as PromiseFulfilledResult<{ startsAt: string }>).value.startsAt);
+    expect(new Set(starts).size).toBe(10);
+  }, 30_000);
+
   it("skips a slot that is already taken", async () => {
     const a = await person("Asia/Manila");
     const task = await createTask(a, { title: "Deep work" });

@@ -4,6 +4,7 @@ CREATE TABLE "CalendarDeletion" (
     "connectionId" TEXT NOT NULL,
     "externalId" TEXT NOT NULL,
     "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "confirmedAt" TIMESTAMPTZ(3),
 
     CONSTRAINT "CalendarDeletion_pkey" PRIMARY KEY ("id")
 );

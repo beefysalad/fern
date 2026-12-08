@@ -13,6 +13,7 @@ import {
   type PushEvent,
 } from "@/lib/fern/calendar-sync/types";
 import { calendarWindow } from "@/lib/fern/event-view";
+import { lockLinkedEvent } from "./calendar-lock";
 
 export type ProviderName = "GOOGLE" | "OUTLOOK";
 export type SyncSummary = { created: number; updated: number; deleted: number; status: "ok" | "skipped" | "error" };
@@ -136,8 +137,14 @@ async function applyUpsert(userId: string, conn: Connection, e: ExternalEvent): 
   }
   if (await db.event.findUnique({ where, select: { id: true } })) return update();
   try {
-    await db.event.create({ data: { ...data, userId, connectionId: conn.id, externalId: e.externalId, kind: e.url ? "MEETING" : "PERSONAL" } });
-    return "created";
+    // Under the same lock as a delete in Fern: an event deleted after this sync fetched it is not brought back.
+    const created = await db.$transaction(async (tx) => {
+      await lockLinkedEvent(tx, conn.id, e.externalId);
+      if (await tx.calendarDeletion.findUnique({ where: { connectionId_externalId: { connectionId: conn.id, externalId: e.externalId } }, select: { id: true } })) return false;
+      await tx.event.create({ data: { ...data, userId, connectionId: conn.id, externalId: e.externalId, kind: e.url ? "MEETING" : "PERSONAL" } });
+      return true;
+    });
+    return created ? "created" : "same";
   } catch (err) {
     if (!isUniqueViolation(err)) throw err;
     return update(); // another pull created it first
@@ -233,7 +240,8 @@ export async function pullChanges(userId: string, provider: ProviderName, adapte
       result = await adapter.list({ syncToken: null, window });
     }
     const seen = new Set<string>();
-    // Deleted in Fern but not yet confirmed by the provider: never bring these back.
+    // Deleted in Fern (confirmed by the provider or not): never bring these back. A delete that lands after this read
+    // is caught when the import takes the event's lock.
     const pendingDelete = new Set((await db.calendarDeletion.findMany({ where: { connectionId: conn.id }, select: { externalId: true } })).map((d) => d.externalId));
     for (const e of result.upserts) {
       seen.add(e.externalId);
@@ -286,15 +294,21 @@ export async function pushSaved(userId: string, provider: ProviderName, eventId:
   }
 }
 
-/** Confirms one provider-side delete: done, or refused for good. Either way it is not tried again. */
-const settleDeletion = (connectionId: string, externalId: string) => db.calendarDeletion.deleteMany({ where: { connectionId, externalId } });
+/**
+ * Confirms one provider-side delete: done, or refused for good. Either way it is not tried again. The record stays
+ * for a while so that a sync which fetched the event before the delete still skips it.
+ */
+const settleDeletion = (connectionId: string, externalId: string) =>
+  db.calendarDeletion.updateMany({ where: { connectionId, externalId, confirmedAt: null }, data: { confirmedAt: new Date() } });
+const KEEP_CONFIRMED_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Retries provider deletes still waiting from earlier (see CalendarDeletion). An already-gone event counts as deleted;
  * a refused one is dropped so it never blocks the others; sign-in or outage problems stop the run and keep the rest.
  */
 async function pushDeletions(conn: Connection, adapter: CalendarAdapter): Promise<void> {
-  const waiting = await db.calendarDeletion.findMany({ where: { connectionId: conn.id }, orderBy: { createdAt: "asc" } });
+  await db.calendarDeletion.deleteMany({ where: { connectionId: conn.id, confirmedAt: { lt: new Date(Date.now() - KEEP_CONFIRMED_MS) } } });
+  const waiting = await db.calendarDeletion.findMany({ where: { connectionId: conn.id, confirmedAt: null }, orderBy: { createdAt: "asc" } });
   for (const d of waiting) {
     try {
       await adapter.remove(d.externalId);

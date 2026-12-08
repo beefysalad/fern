@@ -7,7 +7,7 @@ import type { HabitSummary } from "@/server/habits";
 import { DAY_LETTERS } from "@/lib/fern/habit-ui";
 import { Icon } from "../icon";
 import { useHabits } from "../hooks/habits";
-import { useModal } from "../hooks/modal";
+import { useModal, useOpener } from "../hooks/modal";
 import { useReminderRules } from "../hooks/reminders";
 import { RemindField } from "../remind-field";
 import { normalizeSetting, rulesToSetting, type ReminderSetting } from "@/lib/fern/reminders";
@@ -39,7 +39,7 @@ export function HabitDialog({ open, habit, onClose }: { open: boolean; habit: Ha
 
 function DialogBody({ habit, onClose }: { habit: HabitSummary | null; onClose: () => void }) {
   const box = useRef<HTMLFormElement>(null);
-  useModal(box, true); // mounted only while open
+  useModal(box, true, useOpener()); // mounted only while open; its field takes focus as it mounts
   const { create, update, archive } = useHabits();
   const { saveFor, rulesFor, loaded } = useReminderRules();
   const [remind, setRemind] = useState<ReminderSetting>(() => (habit ? rulesToSetting(rulesFor("HABIT", habit.id)) : { leads: [], atMinutes: null }));

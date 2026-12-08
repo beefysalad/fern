@@ -9,7 +9,7 @@ import type { Category } from "@/lib/fern/types";
 import { Icon } from "../icon";
 import { BrandMark } from "../brand-mark";
 import { useMoney } from "../hooks/money";
-import { useModal } from "../hooks/modal";
+import { useModal, useOpener } from "../hooks/modal";
 import { addDays } from "@/lib/fern/dates";
 import { useReminderRules } from "../hooks/reminders";
 import { RemindField } from "../remind-field";
@@ -38,7 +38,7 @@ export function MoneyDialog({ open, today, onClose }: { open: boolean; today: st
 
 function DialogBody({ today, onClose }: { today: string; onClose: () => void }) {
   const box = useRef<HTMLFormElement>(null);
-  useModal(box, true); // mounted only while open
+  useModal(box, true, useOpener()); // mounted only while open; its field takes focus as it mounts
   const { addBill, addSubscription } = useMoney();
   const { saveFor } = useReminderRules();
   // A nudge is on by default for money, since a late bill costs something: the day before when there is time, otherwise the day itself.

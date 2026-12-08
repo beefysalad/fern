@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { saveOpenPages } from "@/lib/fern/open-pages";
 import { signOutAndClear } from "../../query-keys";
 import { LISTS, NAVMETA, SIDEBAR_NAV } from "@/lib/fern/data";
 import { isIntroPage } from "@/lib/fern/intros";
@@ -110,14 +111,22 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
         className="sbtn"
         title="Sign out"
         onClick={() => {
-          void signOutAndClear(queryClient).then(
-            () => {
-              // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Full reload resets the root FernProvider's private in-memory state.
-              window.location.assign("/");
-            },
-            // Still signed in: stay here and say so, instead of leaving for a page that would bounce back.
-            () => toast("Could not sign you out. Check your connection and try again."),
-          );
+          void (async () => {
+            // Signing out removes this browser's page drafts, so every open page must reach the server first.
+            if (!(await saveOpenPages())) {
+              toast("A page has changes that are not saved yet. Check it, then sign out.");
+              return;
+            }
+            try {
+              await signOutAndClear(queryClient);
+            } catch {
+              // Still signed in: stay here and say so, instead of leaving for a page that would bounce back.
+              toast("Could not sign you out. Check your connection and try again.");
+              return;
+            }
+            // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Full reload resets the root FernProvider's private in-memory state.
+            window.location.assign("/");
+          })();
         }}
       >
         <Icon n="arrow" />

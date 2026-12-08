@@ -8,6 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { addPage, fetchPage, removePage, writePage } from "@/app/actions/pages";
 import { qk } from "@/components/query-keys";
 import { PageSaver, type SaveStatus } from "@/lib/fern/page-saver";
+import { trackOpenPage } from "@/lib/fern/open-pages";
 import { clearDraft, findDrafts, hashContent, pruneDrafts, writeDraft, type PageDraft } from "@/lib/fern/page-drafts";
 import { PAGE_LIMITS, type PageBlock } from "@/lib/fern/page-doc";
 import { ancestorsOf, pageTitle } from "@/lib/fern/page-tree";
@@ -104,6 +105,8 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
       },
     });
     saverRef.current = saver;
+    // Lets sign-out save this page first, since signing out removes the browser copy.
+    const untrack = trackOpenPage({ hasUnsaved: () => saver.hasUnsaved, flush: () => { writePending(); return saver.flush(); } });
     // Next keeps a page you left mounted but hidden. When it comes back, pick up changes made elsewhere in the meantime.
     if (revealed.current) {
       void fetchPage(page.id).then((p) => {
@@ -121,6 +124,7 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
       document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("pagehide", flush);
       window.removeEventListener("beforeunload", warn);
+      untrack();
       writePending();
       void saver.flush();
     };
@@ -172,6 +176,9 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
 
   const reloadTheirs = () => {
     if (!conflict) return;
+    // The local text is being thrown away: a copy still waiting to be written must not bring it back.
+    clearTimeout(draftTimer.current);
+    draftTimer.current = undefined;
     clearDraft(localStorage, userId, page.id, tabId);
     onReload(conflict);
   };

@@ -5,6 +5,7 @@ const signOut = vi.fn();
 vi.mock("@/lib/auth-client", () => ({ authClient: { signOut: (...a: unknown[]) => signOut(...a) } }));
 
 import { qk, signOutAndClear } from "@/components/query-keys";
+import { writeDraft } from "@/lib/fern/page-drafts";
 
 beforeEach(() => {
   signOut.mockReset();
@@ -66,6 +67,9 @@ describe("signOutAndClear", () => {
     vi.stubGlobal("localStorage", fakeStorage(store));
     signOut.mockResolvedValue({});
     await signOutAndClear(new QueryClient());
+    expect([...store.keys()]).toEqual(["db-theme"]);
+    // A page closing as the tab leaves cannot write its text back afterwards.
+    writeDraft(localStorage, "A", "p", "t", { baseRevision: 1, hash: "h", title: "late", doc: [], at: Date.now() });
     expect([...store.keys()]).toEqual(["db-theme"]);
     vi.unstubAllGlobals();
   });
