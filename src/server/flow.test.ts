@@ -1,0 +1,138 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { makeUser, resetDb, testDb } from "@/test/db";
+vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
+import { deleteFlow, discardFlow, finishFlow, getFlowSummary, logFlow, pauseFlow, resumeFlow, skipBreak, startFlow, updateFlowSettings } from "./flow";
+
+const MIN = 60_000;
+const NOW = new Date("2026-12-08T18:00:00.000Z"); // 10:00 AM on Dec 8 in Los Angeles
+const later = (minutes: number) => new Date(NOW.getTime() + minutes * MIN);
+async function person(timeZone = "America/Los_Angeles") {
+  const user = await makeUser();
+  await testDb.preference.create({ data: { userId: user.id, timeZone } });
+  return user.id;
+}
+
+beforeEach(async () => {
+  await resetDb();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+});
+afterEach(() => vi.useRealTimers());
+
+describe("flow (server)", () => {
+  it("pauses and resumes, counting the paused time", async () => {
+    const u = await person();
+    await startFlow(u, { label: "Report" }, NOW);
+    await pauseFlow(u, later(5));
+    await resumeFlow(u, later(8));
+    const { active } = await getFlowSummary(u, later(9));
+    expect(active).toMatchObject({ label: "Report", pausedAt: null, pausedMs: 3 * MIN, focusMinutes: 25, breakMinutes: 5 });
+  });
+
+  it("refuses a second session while one is open", async () => {
+    const u = await person();
+    await startFlow(u, {}, NOW);
+    await expect(startFlow(u, {}, later(1))).rejects.toThrow(/already running/i);
+    expect(await testDb.flowSession.count()).toBe(1);
+  });
+
+  it("completes a session whose time ran out, at its real end", async () => {
+    const u = await person();
+    await startFlow(u, {}, NOW);
+    const s = await getFlowSummary(u, later(40));
+    expect(s.active).toBeNull();
+    expect(s.todaySessions).toHaveLength(1);
+    expect(s.todayMinutes).toBe(25);
+    expect(s.todaySessions[0].endedAt).toBe(later(25).toISOString());
+    expect(s.breakEndsAt).toBeNull(); // the 5-minute break ended at +30
+    expect((await getFlowSummary(u, later(27))).breakEndsAt).toBe(later(30).toISOString());
+  });
+
+  it("never completes a paused session by itself", async () => {
+    const u = await person();
+    await startFlow(u, {}, NOW);
+    await pauseFlow(u, later(5));
+    const s = await getFlowSummary(u, later(300));
+    expect(s.active?.pausedAt).toBe(later(5).toISOString());
+    expect(s.todayMinutes).toBe(0);
+  });
+
+  it("finishing early keeps whole minutes, and drops a session under a minute", async () => {
+    const u = await person();
+    await startFlow(u, {}, NOW);
+    await finishFlow(u, new Date(later(10).getTime() + 30_000));
+    expect((await getFlowSummary(u, later(11))).todaySessions[0]).toMatchObject({ minutes: 10 });
+    await startFlow(u, {}, later(20));
+    await finishFlow(u, new Date(later(20).getTime() + 30_000));
+    expect(await testDb.flowSession.count()).toBe(1);
+  });
+
+  it("discards the open session and skips the break", async () => {
+    const u = await person();
+    await startFlow(u, {}, NOW);
+    await discardFlow(u);
+    expect(await testDb.flowSession.count()).toBe(0);
+    await startFlow(u, {}, NOW);
+    await finishFlow(u, later(10));
+    expect((await getFlowSummary(u, later(11))).breakEndsAt).toBe(later(15).toISOString());
+    await skipBreak(u);
+    expect((await getFlowSummary(u, later(11))).breakEndsAt).toBeNull();
+  });
+
+  it("a task brings its list, and another person's task is refused", async () => {
+    const u = await person();
+    const list = await testDb.list.create({ data: { userId: u, name: "Work", color: "#2383e2" } });
+    const task = await testDb.task.create({ data: { userId: u, title: "Write", listId: list.id } });
+    const started = await startFlow(u, { taskId: task.id }, NOW);
+    expect(started).toMatchObject({ taskId: task.id, listId: list.id });
+    const other = await person();
+    await discardFlow(u);
+    await expect(startFlow(other, { taskId: task.id }, NOW)).rejects.toThrow(/not found/i);
+  });
+
+  it("starts from a Block time event, and only a FOCUS one", async () => {
+    const u = await person();
+    const task = await testDb.task.create({ data: { userId: u, title: "Write" } });
+    const focus = await testDb.event.create({ data: { userId: u, title: "Focus: Write", startsAt: NOW, endsAt: later(30), kind: "FOCUS", taskId: task.id } });
+    const meeting = await testDb.event.create({ data: { userId: u, title: "Standup", startsAt: NOW, endsAt: later(30), kind: "MEETING" } });
+    await expect(startFlow(u, { eventId: meeting.id }, NOW)).rejects.toThrow(/not found/i);
+    expect(await startFlow(u, { eventId: focus.id }, NOW)).toMatchObject({ eventId: focus.id, taskId: task.id, label: "Focus: Write" });
+  });
+
+  it("logs a past session, but not one in the future or overlapping another", async () => {
+    const u = await person();
+    await startFlow(u, {}, later(-10));
+    await expect(logFlow(u, { startedAt: later(5), minutes: 25 }, NOW)).rejects.toThrow(/future/i);
+    await expect(logFlow(u, { startedAt: later(-30), minutes: 25 }, NOW)).rejects.toThrow(/overlap/i);
+    const logged = await logFlow(u, { startedAt: later(-90), minutes: 50, label: "Reading" }, NOW);
+    expect(logged).toMatchObject({ source: "MANUAL", minutes: 50, endedAt: later(-40).toISOString() });
+    await expect(logFlow(u, { startedAt: later(-60), minutes: 10 }, NOW)).rejects.toThrow(/overlap/i);
+  });
+
+  it("deletes only the person's own sessions", async () => {
+    const u = await person();
+    const logged = await logFlow(u, { startedAt: later(-90), minutes: 25 }, NOW);
+    const other = await person();
+    await deleteFlow(other, logged.id);
+    expect(await testDb.flowSession.count()).toBe(1);
+    await deleteFlow(u, logged.id);
+    expect(await testDb.flowSession.count()).toBe(0);
+  });
+
+  it("changes presets only between sessions, within bounds", async () => {
+    const u = await person();
+    await updateFlowSettings(u, { focusMinutes: 50, breakMinutes: 10, dailyGoal: 6 });
+    expect((await getFlowSummary(u, NOW)).prefs).toMatchObject({ focusMinutes: 50, breakMinutes: 10, dailyGoal: 6 });
+    await expect(updateFlowSettings(u, { focusMinutes: 50, breakMinutes: 10, dailyGoal: 13 })).rejects.toThrow();
+    await startFlow(u, {}, NOW);
+    await expect(updateFlowSettings(u, { focusMinutes: 25, breakMinutes: 5, dailyGoal: 4 })).rejects.toThrow(/finish the running session/i);
+  });
+
+  it("lists today's Block time that hasn't ended", async () => {
+    const u = await person();
+    await testDb.event.create({ data: { userId: u, title: "Focus: past", startsAt: later(-90), endsAt: later(-60), kind: "FOCUS" } });
+    await testDb.event.create({ data: { userId: u, title: "Focus: next", startsAt: later(60), endsAt: later(90), kind: "FOCUS" } });
+    await testDb.event.create({ data: { userId: u, title: "Lunch", startsAt: later(120), endsAt: later(150), kind: "PERSONAL" } });
+    expect((await getFlowSummary(u, NOW)).planned.map((p) => p.title)).toEqual(["Focus: next"]);
+  });
+});
