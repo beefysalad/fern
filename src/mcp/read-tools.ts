@@ -81,7 +81,7 @@ export const readTools: ToolDef[] = [
     name: "get_flow",
     description: "Focus-timer state: the running session, today's sessions, planned blocks and goal." + STORED,
     input: {},
-    run: (auth) => getFlowSummary(auth.userId),
+    run: (auth) => getFlowSummary(auth.userId, new Date(), { persist: false }),
   }),
   read({
     name: "get_sleep",

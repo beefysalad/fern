@@ -29,7 +29,7 @@ Read tools:
 - `list_lists`: task lists.
 - `list_events`: calendar events between two dates (at most 62 days).
 - `list_habits`: habits with streaks and today's progress.
-- `get_flow`: focus timer state, today's sessions, planned blocks and goal.
+- `get_flow`: focus timer state, today's sessions, planned blocks and goal. It only reads: it never changes or deletes a session, so a session that has run out is shown as finished without being saved as such.
 - `get_sleep` (Sleep): recent nights and sleep settings.
 - `get_money` (Money): spending, bills and subscriptions for one month. Amounts are in cents.
 - `list_vault` (Vault): saved links, movies and series.
@@ -48,7 +48,7 @@ Write tools (read and write tokens only):
 - `create_page` (Pages): create a page from Markdown, optionally under a parent page.
 - `add_vault_item` (Vault): save a link, movie, series, video or article.
 - `log_habit`: log a habit as done for a day (default today). It only logs done: `done: false` is refused with "Un-logging is done in the Fern app." and changes nothing. Logging done twice leaves one done entry, and a habit with a daily amount target is set to its target.
-- `start_flow`: start a focus session, optionally with a label.
+- `start_flow`: start a focus session, optionally with a label. Refused (nothing changes) while a session paused for over 12 hours with under a minute of focus is waiting; open Fern to clear it.
 - `finish_flow`: finish the running focus session.
 - `log_night` (Sleep): log a night of sleep.
 
@@ -56,8 +56,8 @@ Write tools (read and write tokens only):
 
 - 120 calls a minute per token. Past that, calls fail with "Rate limit: 120 calls a minute" until the minute passes.
 - There are no delete or trash tools. An assistant can add things, mark tasks done and log a habit as done. Fern itself, as it does whenever the app opens, closes a Flow session that has sat paused for over 12 hours (under a minute of focus is dropped), and adding a vault item that already exists moves it back from Finished if it was finished.
-- `create_page` and `log_night` only create. `log_night` is refused if a night is already logged for that day, and an existing page cannot be changed.
-- `finish_flow` refuses a session that has run under a minute, because Fern would discard it. End such a session in the app.
+- `create_page` and `log_night` only create. `log_night` is refused if a night is already logged for that day (checked atomically, so two simultaneous calls cannot overwrite each other), and an existing page cannot be changed.
+- `finish_flow` refuses a session that has run under a minute, because Fern would discard it. The check is made on the session itself while it is locked, so a session started at the same moment is never discarded. End such a session in the app.
 - Only `list_tasks`, `list_events`, `list_vault` and `list_pages` take a `limit` (default 50, at most 200). `list_lists` and `list_habits` return everything.
 - `get_page` cuts a page at 50,000 characters and says `truncated: true` when it did.
 - A request may hold at most 10 batched messages.

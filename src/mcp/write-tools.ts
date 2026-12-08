@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { addDays, todayIn, toDbDate, zonedTimeToUtc } from "@/lib/fern/dates";
-import { finishEarly } from "@/lib/fern/flow";
 import { expenseCategories } from "@/lib/fern/money-input";
 import { markdownToBlocks } from "@/lib/fern/markdown-blocks";
 import { PAGE_LIMITS } from "@/lib/fern/page-doc";
@@ -188,7 +187,7 @@ export const writeTools: ToolDef[] = [
     input: flowInput,
     run: async (auth, args) => {
       const a = parse(flowInput, args);
-      const session = await startFlow(auth.userId, { label: a.label });
+      const session = await startFlow(auth.userId, { label: a.label }, new Date(), { refuseDiscard: true });
       return { id: session.id };
     },
   }),
@@ -198,12 +197,8 @@ export const writeTools: ToolDef[] = [
     input: {},
     run: async (auth, args) => {
       parse({}, args);
-      const open = await db.flowSession.findFirst({ where: { userId: auth.userId, endedAt: null } });
-      // finishFlow hard-deletes a session with under a minute of focus; this tool never takes that path.
-      if (open && !finishEarly(open, new Date())) {
-        throw new Error("That session has run for under a minute, so finishing it would discard it. Let it run, or end it in the Fern app.");
-      }
-      await finishFlow(auth.userId);
+      // keepOnly: judged on the locked row, so a session under a minute is refused rather than deleted, even if it was just started.
+      await finishFlow(auth.userId, new Date(), { keepOnly: true });
       return { finished: true };
     },
   }),
@@ -215,9 +210,6 @@ export const writeTools: ToolDef[] = [
     run: async (auth, args) => {
       const a = parse(nightInput, args);
       const { timeZone } = await getPreferences(auth.userId);
-      if (await db.sleepNight.findFirst({ where: { userId: auth.userId, wakeOn: toDbDate(a.wakeOn) }, select: { id: true } })) {
-        throw new Error("A night is already logged for that day. Edit it in the Fern app.");
-      }
       const bed = minutesOf(a.bed);
       const bedDay = bed >= 12 * 60 ? addDays(a.wakeOn, -1) : a.wakeOn;
       const night = await saveNight(auth.userId, {
@@ -225,7 +217,7 @@ export const writeTools: ToolDef[] = [
         asleepAt: zonedTimeToUtc(bedDay, bed, timeZone),
         awakeAt: zonedTimeToUtc(a.wakeOn, minutesOf(a.wake), timeZone),
         source: "MANUAL",
-      });
+      }, { createOnly: true });
       return { id: night.id, asleepAt: night.asleepAt, awakeAt: night.awakeAt, minutes: night.minutes };
     },
   }),

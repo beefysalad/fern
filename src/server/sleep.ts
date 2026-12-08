@@ -87,7 +87,7 @@ const nightSchema = z.object({
 export type NightInput = z.infer<typeof nightSchema>;
 
 /** Logs a night (one per wake day: saving again replaces it). */
-export async function saveNight(userId: string, input: NightInput): Promise<SleepNightView> {
+export async function saveNight(userId: string, input: NightInput, opts: { createOnly?: boolean } = {}): Promise<SleepNightView> {
   const { wakeOn, asleepAt, awakeAt, source } = nightSchema.parse(input);
   if (awakeAt <= asleepAt) throw new Error("You have to be awake after you fall asleep");
   if (awakeAt.getTime() - asleepAt.getTime() > SLEEP.maxNight * MIN) throw new Error("A night can be at most 16 hours");
@@ -98,6 +98,10 @@ export async function saveNight(userId: string, input: NightInput): Promise<Slee
   // One save at a time per person, so two nights saved together can't both pass the overlap check.
   const row = await db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"sleep:" + userId}))`;
+    // Checked under the lock, so two create-only saves for one day can't both pass.
+    if (opts.createOnly && await tx.sleepNight.findFirst({ where: { userId, wakeOn: day }, select: { id: true } })) {
+      throw new Error("A night is already logged for that day. Edit it in the Fern app.");
+    }
     const [before, after] = await Promise.all([
       tx.sleepNight.findFirst({ where: { userId, wakeOn: { lt: day } }, orderBy: { wakeOn: "desc" }, select: { awakeAt: true } }),
       tx.sleepNight.findFirst({ where: { userId, wakeOn: { gt: day } }, orderBy: { wakeOn: "asc" }, select: { asleepAt: true } }),

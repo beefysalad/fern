@@ -305,3 +305,13 @@ describe("buildMcpServer with no allowed tools", () => {
     expect(await testDb.mcpCall.count()).toBe(0);
   });
 });
+
+describe("/api/mcp: get_flow is read-only", () => {
+  it("a read-only token calling get_flow changes no session row", async () => {
+    const { userId, token } = await tokenFor({ canWrite: false });
+    const row = await testDb.flowSession.create({ data: { userId, focusMinutes: 25, breakMinutes: 5, startedAt: new Date(Date.now() - 13 * 3_600_000 - 30_000), pausedAt: new Date(Date.now() - 13 * 3_600_000) } });
+    const res = await rpc("tools/call", { name: "get_flow", arguments: {} }, bearer(token));
+    expect(res.status).toBe(200);
+    expect(await testDb.flowSession.findMany({ where: { userId } })).toEqual([row]);
+  });
+});

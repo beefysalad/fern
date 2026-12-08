@@ -185,6 +185,46 @@ describe("finish_flow and log_night guards", () => {
   });
 });
 
+describe("concurrency guards", () => {
+  it("two concurrent log_night calls for one empty day: one wins, the first call's times stay", async () => {
+    const u = await person();
+    const [a, b] = await Promise.allSettled([
+      run("log_night", u, { wakeOn: "2026-12-08", bed: "23:00", wake: "07:00" }),
+      run("log_night", u, { wakeOn: "2026-12-08", bed: "22:00", wake: "06:00" }),
+    ]);
+    const results = [a, b];
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const rejected = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    expect(rejected.reason.message).toBe("A night is already logged for that day. Edit it in the Fern app.");
+    const rows = await testDb.sleepNight.findMany({ where: { userId: u } });
+    expect(rows).toHaveLength(1);
+    const winner = (results.find((r) => r.status === "fulfilled") as PromiseFulfilledResult<{ asleepAt: Date }>).value;
+    expect(rows[0].asleepAt.toISOString()).toBe(new Date(winner.asleepAt).toISOString());
+  });
+
+  it("finish_flow racing start_flow never deletes the new session", async () => {
+    for (let i = 0; i < 15; i++) {
+      const u = await person();
+      await Promise.allSettled([run("finish_flow", u, {}), run("start_flow", u, {})]);
+      expect(await testDb.flowSession.count({ where: { userId: u } })).toBe(1);
+    }
+  });
+
+  it("start_flow refuses while a short session sits stale-paused, and keeps it", async () => {
+    const u = await person();
+    await testDb.flowSession.create({ data: { userId: u, focusMinutes: 25, breakMinutes: 5, startedAt: new Date(NOW.getTime() - 13 * 3_600_000 - 30_000), pausedAt: new Date(NOW.getTime() - 13 * 3_600_000) } });
+    await expect(run("start_flow", u, {})).rejects.toThrow("A paused Flow session is waiting. Open Fern to clear it.");
+    expect(await testDb.flowSession.count({ where: { userId: u } })).toBe(1);
+  });
+
+  it("start_flow still settles an expired session and starts", async () => {
+    const u = await person();
+    await testDb.flowSession.create({ data: { userId: u, focusMinutes: 25, breakMinutes: 5, startedAt: new Date(NOW.getTime() - 2 * 3_600_000) } });
+    await run("start_flow", u, {});
+    expect(await testDb.flowSession.count({ where: { userId: u } })).toBe(2);
+  });
+});
+
 describe("validation writes nothing", () => {
   it("rejects bad input", async () => {
     const u = await person();

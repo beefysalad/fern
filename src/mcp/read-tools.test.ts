@@ -38,6 +38,26 @@ beforeEach(async () => {
 });
 afterEach(() => vi.useRealTimers());
 
+describe("get_flow is read-only", () => {
+  const hour = 3_600_000;
+  it("leaves a stale-paused short session untouched and reports it as active", async () => {
+    const u = await person();
+    const row = await testDb.flowSession.create({ data: { userId: u, focusMinutes: 25, breakMinutes: 5, startedAt: new Date(NOW.getTime() - 13 * hour - 30_000), pausedAt: new Date(NOW.getTime() - 13 * hour) } });
+    const out = (await run("get_flow", u)) as { active: { id: string; pausedAt: string | null } | null };
+    expect(out.active).toMatchObject({ id: row.id });
+    expect(await testDb.flowSession.findMany({ where: { userId: u } })).toEqual([row]);
+  });
+  it("does not persist completion of an expired session, but reports it as finished", async () => {
+    const u = await person();
+    const row = await testDb.flowSession.create({ data: { userId: u, focusMinutes: 25, breakMinutes: 5, startedAt: new Date(NOW.getTime() - 2 * hour) } });
+    const out = (await run("get_flow", u)) as { active: unknown; last: { id: string; endedAt: string | null; minutes: number | null } | null };
+    expect(out.active).toBeNull();
+    expect(out.last).toMatchObject({ id: row.id, minutes: 25 });
+    expect(out.last?.endedAt).not.toBeNull();
+    expect(await testDb.flowSession.findMany({ where: { userId: u } })).toEqual([row]);
+  });
+});
+
 describe("read tools: shape", () => {
   it("has exactly the read tools, all read-only, with the right areas", () => {
     expect(readTools.map((t) => t.name).sort()).toEqual(
