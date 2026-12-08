@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { saveOpenPages } from "@/lib/fern/open-pages";
 import { signOutAndClear } from "../../query-keys";
 import { LISTS, NAVMETA, SIDEBAR_NAV } from "@/lib/fern/data";
 import { fmtDuration } from "@/lib/fern/sleep";
 import { isIntroPage } from "@/lib/fern/intros";
 import { sidebarLists } from "@/lib/fern/onboarding";
+import { sidebarSections } from "@/lib/fern/sidebar";
 import type { ViewKey } from "@/lib/fern/types";
 import { openTasks, todayEv } from "@/lib/fern/utils";
 import { Icon, type IconName } from "../icon";
@@ -77,26 +78,37 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
     sleep: sleep.summary?.lastNight ? fmtDuration(sleep.summary.lastNight.minutes) : "",
     money: money.bills.filter((b) => !b.paid).length,
   };
-  const nav: [ViewKey, string, IconName, string | number][] = SIDEBAR_NAV.map(([k, l, i]) => [k, l, i, counts[k]]);
+  // Today on its own, then Plan and Track, minus the pages switched off in Settings.
+  const sections = sidebarSections(preferences.data?.hiddenPages ?? []);
   // The lists picked in onboarding or Settings; all four until preferences load or when none were picked.
   const lists = sidebarLists(preferences.data?.useFor ?? []);
   return (
     <aside className={"side" + (sideOpen ? " open" : "")} id="side" data-tour="sidebar">
       <div className="ws">{userSlot}</div>
       <div className="sgap" />
-      {nav.map(([k, l, i, c]) => (
-        <Link
-          key={k}
-          href={"/" + k}
-          className={"sbtn" + (view === k && !(k === "tasks" && s.list !== "all") ? " on" : "")}
-          onClick={leaveForView}
-          prefetch
-          title={l}
-        >
-          <Icon n={i} />
-          <span className="lbl">{l}</span>
-          <span className="cnt">{c}</span>
-        </Link>
+      {sections.map(({ title, pages }) => (
+        <Fragment key={title ?? "top"}>
+          {title && (
+            <>
+              <div className="sgap" />
+              <div className="sh">{title}</div>
+            </>
+          )}
+          {pages.map(([k, l, i]) => (
+            <Link
+              key={k}
+              href={"/" + k}
+              className={"sbtn" + (view === k && !(k === "tasks" && s.list !== "all") ? " on" : "")}
+              onClick={leaveForView}
+              prefetch
+              title={l}
+            >
+              <Icon n={i as IconName} />
+              <span className="lbl">{l}</span>
+              <span className="cnt">{counts[k]}</span>
+            </Link>
+          ))}
+        </Fragment>
       ))}
       <div className="sgap" />
       <div className="sh">Lists</div>

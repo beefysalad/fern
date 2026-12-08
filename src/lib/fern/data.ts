@@ -93,13 +93,16 @@ export const NAVMETA = {
   settings: ["Settings", "sliders"],
 } as const;
 
-/** The sidebar's pages, in order: [route, label, icon]. The real sidebar and the onboarding preview both draw from this. */
+/**
+ * The sidebar's pages, in order: [route, label, icon]. The real sidebar and the onboarding preview both draw from this.
+ * Grouped in sidebar.ts: Today on its own, then Plan (what you write and schedule), then Track (what you log).
+ */
 export const SIDEBAR_NAV = [
   ["today", "Today", "sun"],
-  ["pages", "Pages", "doc"],
-  ["vault", "Vault", "bookmark"],
   ["tasks", "All tasks", "tasks"],
   ["calendar", "Calendar", "cal"],
+  ["pages", "Pages", "doc"],
+  ["vault", "Vault", "bookmark"],
   ["habits", "Habits", "flame"],
   ["sleep", "Sleep", "moon"],
   ["money", "Money", "money"],

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** The pages that have a first-visit intro, in sidebar order. Also the allowlist for `Preference.introsSeen`. */
-export const INTRO_PAGES = ["today", "pages", "vault", "tasks", "calendar", "habits", "sleep", "money"] as const;
+export const INTRO_PAGES = ["today", "tasks", "calendar", "pages", "vault", "habits", "sleep", "money"] as const;
 export type IntroPage = (typeof INTRO_PAGES)[number];
 
 /** One spotlight stop. `target` matches a `data-tour` attribute on the page; `optional` stops need data a new account lacks. */

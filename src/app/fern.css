@@ -1780,3 +1780,10 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 .sl-adj button:hover{border-color:var(--accent)}
 .sl-m-len{color:var(--text);margin-left:4px}
 @media (max-width:640px){.sl-row{flex-wrap:wrap}.sl-row .btn{margin-left:30px}}
+
+/* Settings: pages in the sidebar */
+.set-side{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:4px 24px}
+.set-side-grp .sh{padding:6px 0 4px}
+.set-side-row{display:flex;align-items:center;gap:10px;padding:7px 0;font-size:14px}
+.set-side-row svg{width:16px;height:16px;color:var(--text-2);flex:none}
+.set-side-row span{flex:1}

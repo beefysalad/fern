@@ -149,7 +149,7 @@ function StudioStep({ dir }: Props) {
     <Slide dir={dir}>
       <span className="ob-pill accent">Your studio</span>
       <h1 className="ob-h-sm">Here&rsquo;s what&rsquo;s in Fern.</h1>
-      <p className="ob-sub">Seven pages, all in the sidebar. Each one shows a short intro the first time you open it.</p>
+      <p className="ob-sub">Eight pages, all in the sidebar. Each one shows a short intro the first time you open it.</p>
       <ul className="ob-studio">
         {SIDEBAR_NAV.map(([k, label, icon]) => (
           <li key={k}>

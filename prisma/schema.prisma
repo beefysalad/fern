@@ -416,6 +416,8 @@ model Preference {
   useFor             String[]        @default([])
   /// Pages whose first-visit intro the person has dismissed or toured (keys from src/lib/fern/intros.ts).
   introsSeen         String[]        @default([])
+  /// Sidebar pages the person switched off in Settings (cleaned on read; Today can't be hidden).
+  hiddenPages        String[]        @default([])
   /// Sleep the person needs a night, in minutes (checked: 240 to 720).
   sleepNeedMinutes   Int             @default(480)
   /// When they aim to wake up, minutes after midnight (checked: 0 to 1439).

@@ -3,7 +3,7 @@ import { makeUser, resetDb, testDb } from "@/test/db";
 
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 
-import { getPreferences, markIntroSeen, resetIntros, savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
+import { getPreferences, markIntroSeen, resetIntros, saveHiddenPages, savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
 
 beforeEach(resetDb);
 
@@ -67,6 +67,7 @@ describe("getPreferences / savePreferences", () => {
       onboardedAt: null,
       useFor: [],
       introsSeen: [],
+      hiddenPages: [],
     });
   });
 
@@ -183,5 +184,26 @@ describe("saveUseFor", () => {
     await saveUseFor(id, ["health"]);
     await expect(saveUseFor(id, ["health", "gym"])).rejects.toThrow();
     expect((await getPreferences(id)).useFor).toEqual(["health"]);
+  });
+});
+
+describe("saveHiddenPages", () => {
+  it("shows every page until some are hidden", async () => {
+    const id = await userWithPreference();
+    expect((await getPreferences(id)).hiddenPages).toEqual([]);
+  });
+
+  it("saves hideable pages once each, in sidebar order", async () => {
+    const id = await userWithPreference();
+    await saveHiddenPages(id, ["money", "pages", "money"]);
+    expect((await getPreferences(id)).hiddenPages).toEqual(["pages", "money"]);
+  });
+
+  it("refuses Today or an unknown page and changes nothing", async () => {
+    const id = await userWithPreference();
+    await saveHiddenPages(id, ["vault"]);
+    await expect(saveHiddenPages(id, ["today"])).rejects.toThrow();
+    await expect(saveHiddenPages(id, ["admin"])).rejects.toThrow();
+    expect((await getPreferences(id)).hiddenPages).toEqual(["vault"]);
   });
 });

@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { saveTheme, saveTimeZone, saveUseForAction, saveWidgetOrder } from "@/app/actions/preferences";
+import { saveHiddenPagesAction, saveTheme, saveTimeZone, saveUseForAction, saveWidgetOrder } from "@/app/actions/preferences";
+import { HIDEABLE_PAGES, sidebarSections, type SidebarKey } from "@/lib/fern/sidebar";
 import { LIST_OF, USE_FOR, type UseFor } from "@/lib/fern/onboarding";
 import { useIntros } from "../hooks/intros";
 import { authClient } from "@/lib/auth-client";
@@ -10,7 +11,7 @@ import { DEFAULT_ORDER } from "@/lib/fern/data";
 import { fetchMyFeedback } from "@/app/actions/feedback";
 import type { MyFeedback } from "@/server/feedback";
 import Link from "next/link";
-import { Icon } from "../icon";
+import { Icon, type IconName } from "../icon";
 import { FeedbackForm } from "../feedback-form";
 import { useFern, setTheme, originOf } from "../store";
 import { CalendarSettings } from "../calendar-sync";
@@ -103,6 +104,13 @@ export function SettingsView() {
     const next = USE_FOR.filter((x) => (x === k ? !prefs.useFor.includes(k) : prefs.useFor.includes(x)));
     patch({ useFor: next });
     saveUseForAction(next).catch(() => rollback("Couldn't save your lists. Please try again."));
+  };
+
+  const toggleHidden = (k: SidebarKey) => {
+    if (!prefs) return;
+    const next = HIDEABLE_PAGES.filter((x) => (x === k ? !prefs.hiddenPages.includes(k) : prefs.hiddenPages.includes(x)));
+    patch({ hiddenPages: next });
+    saveHiddenPagesAction(next).catch(() => rollback("Couldn't save your sidebar. Please try again."));
   };
 
   const intros = useIntros();
@@ -207,6 +215,26 @@ export function SettingsView() {
               </button>
             );
           })}
+        </div>
+      </Section>
+
+      <Section title="Sidebar" hint="Switch off pages you don't use. They still open from Quick add and links. Today always stays.">
+        <div className="set-side" role="group" aria-label="Pages in the sidebar">
+          {sidebarSections([]).filter((s) => s.title).map(({ title, pages }) => (
+            <div key={title} className="set-side-grp">
+              <div className="sh">{title}</div>
+              {pages.map(([k, label, icon]) => {
+                const on = !prefs?.hiddenPages.includes(k);
+                return (
+                  <div key={k} className="set-side-row">
+                    <Icon n={icon as IconName} />
+                    <span>{label}</span>
+                    <button type="button" className={"rm-sw" + (on ? " on" : "")} role="switch" aria-checked={on} aria-label={`Show ${label} in the sidebar`} disabled={!prefs} onClick={() => toggleHidden(k)}><i /></button>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
         </div>
       </Section>
 
