@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { addDays, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
-import { fmtDuration, SLEEP } from "@/lib/fern/sleep";
+import { fmtDuration, nightFormError } from "@/lib/fern/sleep";
 import type { SleepNightView } from "@/server/sleep";
 import { Icon } from "../icon";
 import { useModal, useOpener } from "../hooks/modal";
@@ -16,7 +16,7 @@ const toTime = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${
 const fromTime = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
 
 /** Log a night by hand, or fix one. */
-export function SleepDialog({ draft, timeZone, today, onClose }: { draft: NightDraft | null; timeZone: string; today: string; onClose: () => void }) {
+export function SleepDialog({ draft, timeZone, today, taken, onClose }: { draft: NightDraft | null; timeZone: string; today: string; taken: string[]; onClose: () => void }) {
   useEffect(() => {
     if (!draft) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -25,13 +25,13 @@ export function SleepDialog({ draft, timeZone, today, onClose }: { draft: NightD
   }, [draft, onClose]);
   return createPortal(
     <div className={"scrim" + (draft ? " open" : "")} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      {draft && <Body key={draft.wakeOn + (draft.night?.id ?? "")} draft={draft} timeZone={timeZone} today={today} onClose={onClose} />}
+      {draft && <Body key={draft.wakeOn + (draft.night?.id ?? "")} draft={draft} timeZone={timeZone} today={today} taken={taken} onClose={onClose} />}
     </div>,
     document.body,
   );
 }
 
-function Body({ draft, timeZone, today, onClose }: { draft: NightDraft; timeZone: string; today: string; onClose: () => void }) {
+function Body({ draft, timeZone, today, taken, onClose }: { draft: NightDraft; timeZone: string; today: string; taken: string[]; onClose: () => void }) {
   const box = useRef<HTMLFormElement>(null);
   useModal(box, true, useOpener());
   const { log, remove } = useSleep();
@@ -57,9 +57,8 @@ function Body({ draft, timeZone, today, onClose }: { draft: NightDraft; timeZone
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!t) return setError("Pick a date and both times.");
-    if (minutes <= 0) return setError("Wake time has to be after bedtime.");
-    if (minutes > SLEEP.maxNight) return setError("A night can be at most 16 hours.");
-    if (t.awakeAt.getTime() > Date.now() + 5 * 60_000) return setError("That wake time hasn't happened yet.");
+    const problem = nightFormError({ wakeOn, ...t, now: new Date(), taken: draft.night ? [] : taken });
+    if (problem) return setError(problem);
     setBusy(true);
     const ok = await log({ wakeOn, asleepAt: t.asleepAt.toISOString(), awakeAt: t.awakeAt.toISOString(), source: draft.night ? "EDITED" : draft.source });
     setBusy(false);

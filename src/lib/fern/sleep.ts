@@ -159,3 +159,13 @@ export function todayRow(
 
 /** When to nudge someone to wind down: 30 minutes before tonight's bedtime (minutes after midnight). */
 export const windDownAt = (bedMinutes: number): number => (((bedMinutes - 30) % 1440) + 1440) % 1440;
+
+/** What is wrong with a night typed into the dialog, or null. `taken` lists wake days already logged (other than the one being edited). */
+export function nightFormError(n: { wakeOn: string; asleepAt: Date; awakeAt: Date; now: Date; taken: string[] }): string | null {
+  const minutes = sleptMinutes(n);
+  if (minutes <= 0) return "Wake time has to be after bedtime.";
+  if (minutes > SLEEP.maxNight) return "A night can be at most 16 hours.";
+  if (n.awakeAt.getTime() > n.now.getTime() + 5 * MIN) return "That wake time hasn't happened yet.";
+  if (n.taken.includes(n.wakeOn)) return "You already logged that night. Tap it on the chart to change it.";
+  return null;
+}

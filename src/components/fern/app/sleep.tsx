@@ -146,7 +146,7 @@ export function SleepView() {
         </>
       )}
 
-      <SleepDialog draft={draft} timeZone={tz} today={s?.today ?? ""} onClose={close} />
+      <SleepDialog draft={draft} timeZone={tz} today={s?.today ?? ""} taken={s?.nights.map((n) => n.wakeOn) ?? []} onClose={close} />
     </div>
   );
 }

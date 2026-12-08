@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, zonedTimeToUtc } from "./dates";
-import { bedtimeSpread, chartBar, fmtDuration, guessNight, onTimeStreak, sleepDebt, todayRow, windDownAt, sleptMinutes, tonightTarget, weekendDrift, type Night, type SleepPrefs } from "./sleep";
+import { bedtimeSpread, chartBar, fmtDuration, guessNight, nightFormError, onTimeStreak, sleepDebt, todayRow, windDownAt, sleptMinutes, tonightTarget, weekendDrift, type Night, type SleepPrefs } from "./sleep";
 
 const tz = "America/New_York";
 const prefs: SleepPrefs = { needMinutes: 480, wakeMinutes: 420, timeZone: tz };
@@ -163,5 +163,15 @@ describe("sleep", () => {
       expect(g.asleepAt).toEqual(new Date(now.getTime() - 480 * 60_000));
       expect(g.bedSource).toBe("default");
     });
+  });
+
+  it("checks a night typed into the dialog, including a day already logged", () => {
+    const now = at(wakeOn, 10);
+    const ok = { wakeOn, asleepAt: at("2026-12-07", 23), awakeAt: at(wakeOn, 7), now, taken: [] as string[] };
+    expect(nightFormError(ok)).toBeNull();
+    expect(nightFormError({ ...ok, awakeAt: at("2026-12-07", 22) })).toMatch(/after bedtime/);
+    expect(nightFormError({ ...ok, asleepAt: at("2026-12-07", 14) })).toMatch(/16 hours/);
+    expect(nightFormError({ ...ok, awakeAt: at(wakeOn, 10, 10) })).toMatch(/hasn't happened/);
+    expect(nightFormError({ ...ok, taken: [wakeOn] })).toMatch(/already logged/);
   });
 });
