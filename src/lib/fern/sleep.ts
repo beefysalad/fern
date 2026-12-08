@@ -142,3 +142,6 @@ export function todayRow(
   if (localMinutes >= 20 * 60) return summary.bedTappedTonight ? null : "evening";
   return null;
 }
+
+/** When to nudge someone to wind down: 30 minutes before tonight's bedtime (minutes after midnight). */
+export const windDownAt = (bedMinutes: number): number => (((bedMinutes - 30) % 1440) + 1440) % 1440;

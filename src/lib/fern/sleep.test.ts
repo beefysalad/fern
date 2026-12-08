@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, zonedTimeToUtc } from "./dates";
-import { bedtimeSpread, chartBar, fmtDuration, guessNight, onTimeStreak, sleepDebt, todayRow, sleptMinutes, tonightTarget, weekendDrift, type Night, type SleepPrefs } from "./sleep";
+import { bedtimeSpread, chartBar, fmtDuration, guessNight, onTimeStreak, sleepDebt, todayRow, windDownAt, sleptMinutes, tonightTarget, weekendDrift, type Night, type SleepPrefs } from "./sleep";
 
 const tz = "America/New_York";
 const prefs: SleepPrefs = { needMinutes: 480, wakeMinutes: 420, timeZone: tz };
@@ -132,5 +132,10 @@ describe("sleep", () => {
     expect(todayRow({ lastNight: logged, guess: null, bedTappedTonight: false }, 1230, false)).toBe("evening");
     expect(todayRow({ lastNight: logged, guess: null, bedTappedTonight: true }, 1230, false)).toBeNull();
     expect(todayRow(open, 1000, false)).toBeNull();
+  });
+
+  it("nudges 30 minutes before bedtime, across midnight", () => {
+    expect(windDownAt(1335)).toBe(1305);
+    expect(windDownAt(10)).toBe(1420);
   });
 });

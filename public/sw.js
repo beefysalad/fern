@@ -30,10 +30,17 @@ self.addEventListener("fetch", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  const bed = event.action === "bed"; // "Going to bed" on the wind-down nudge
+  const url = (event.notification.data && event.notification.data.url) || "/today";
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
       const open = windows.find((w) => new URL(w.url).origin === self.location.origin);
-      return open ? open.focus() : self.clients.openWindow("/today");
+      if (bed && open) {
+        open.postMessage({ type: "fern:bed" }); // the open page records the tap
+        return open.focus();
+      }
+      if (bed) return self.clients.openWindow("/sleep?bed=1"); // the Sleep page records it as it loads
+      return open ? open.focus() : self.clients.openWindow(url);
     }),
   );
 });

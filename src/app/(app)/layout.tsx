@@ -8,6 +8,7 @@ import { CalendarAutoSync } from "@/components/fern/calendar-sync";
 import { EventsSync } from "@/components/fern/events-sync";
 import { TasksSync } from "@/components/fern/tasks-sync";
 import { PreferenceSync } from "@/components/fern/preference-sync";
+import { SleepReminder } from "@/components/fern/sleep-reminder";
 import { TimeZoneSync } from "@/components/fern/time-zone-sync";
 import { todayIn } from "@/lib/fern/dates";
 import { calendarWindow, toClientEvents } from "@/lib/fern/event-view";
@@ -51,6 +52,7 @@ async function Guard() {
     <>
       <TimeZoneSync />
       <ActivityPing />
+      <SleepReminder />
       <PreferenceSync theme={prefs.theme} widgetOrder={prefs.widgetOrder} />
       <TasksSync tasks={toClientTasks(tasks, today)} today={today} timeZone={prefs.timeZone} listIds={listIdsByName(lists)} />
       <EventsSync events={toClientEvents(events, today, prefs.timeZone)} />
