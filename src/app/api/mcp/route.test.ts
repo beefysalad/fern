@@ -1,5 +1,5 @@
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeUser, resetDb, testDb } from "@/test/db";
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 import type { McpArea } from "@/lib/fern/api-token";
@@ -7,6 +7,9 @@ import { config as proxyConfig } from "@/proxy";
 import { createApiToken, revokeApiToken } from "@/server/api-tokens";
 import { readTools } from "@/mcp/read-tools";
 import { writeTools } from "@/mcp/write-tools";
+import { buildMcpServer, GENERIC_TOOL_ERROR } from "@/mcp/server";
+import { Prisma } from "@/generated/prisma/client";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { DELETE, GET, POST } from "./route";
 
 const URL_ = "http://localhost:3000/api/mcp";
@@ -14,6 +17,7 @@ const ACCEPT = "application/json, text/event-stream";
 const ALL_AREAS: McpArea[] = ["sleep", "money", "vault", "pages"];
 
 beforeEach(resetDb);
+afterEach(() => vi.restoreAllMocks());
 afterAll(() => testDb.$disconnect());
 
 async function tokenFor(opts: Partial<{ canWrite: boolean; areas: McpArea[]; expiresInDays: 30 | 90 | null }> = {}, now?: Date) {
@@ -202,5 +206,101 @@ describe("/api/mcp: tools/call", () => {
     expect(done.isError).toBe(true);
     expect((await testDb.task.findUniqueOrThrow({ where: { id: bTask.id } })).status).toBe(bTask.status);
     expect(await testDb.task.count({ where: { userId: a.userId } })).toBe(0);
+  });
+});
+
+function postRaw(body: string, headers: Record<string, string>) {
+  return POST(new Request(URL_, { method: "POST", headers: { "content-type": "application/json", accept: ACCEPT, ...headers }, body }));
+}
+const callMsg = (id: number, name: string, args: unknown) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
+
+describe("/api/mcp: internal errors stay internal", () => {
+  const LEAK = "Invalid `db.task.create()` invocation in /var/task/.next/server/chunks/123.js: Can't reach database server at db.internal.example:5432";
+  const addTask = writeTools.find((t) => t.name === "add_task")!;
+
+  it("replaces a Prisma error with the generic message, logs only its name, and records ok:false", async () => {
+    const { token } = await tokenFor({ canWrite: true });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(addTask, "run").mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError(LEAK, { code: "P1001", clientVersion: "7" }));
+    const res = await rpc("tools/call", { name: "add_task", arguments: { title: "SECRET-arg" } }, bearer(token));
+    const text = await res.text();
+    expect(res.status).toBe(200);
+    expect((JSON.parse(text).result as ToolResult)).toMatchObject({ isError: true, content: [{ type: "text", text: GENERIC_TOOL_ERROR }] });
+    for (const bit of ["invocation", "/var/task", ".next", "5432", "db.internal", "P1001", "db.task"]) expect(text).not.toContain(bit);
+    expect(await testDb.mcpCall.findMany()).toMatchObject([{ tool: "add_task", ok: false }]);
+    expect(logged).toHaveBeenCalledWith("[mcp] tool failed", "add_task", "PrismaClientKnownRequestError");
+    expect(JSON.stringify(logged.mock.calls)).not.toMatch(/invocation|SECRET|fern_/);
+  });
+
+  it("treats an object named like a Prisma error, non-Error throws and internal-looking messages as generic", async () => {
+    const { token } = await tokenFor({ canWrite: true });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const named = Object.assign(new Error("Short and harmless"), { name: "PrismaClientUnknownRequestError" });
+    const embedded = new Error(`The page was created but its content could not be saved (${LEAK}). An empty page remains.`);
+    for (const thrown of [named, "a bare string", new Error("line one\nline two"), new Error("x".repeat(301)), embedded, new Error("Failed at /app/node_modules/pg/lib/client.js"), new Error("see `db.task.findMany()` here")]) {
+      vi.spyOn(addTask, "run").mockRejectedValueOnce(thrown);
+      const result = await call(token, "add_task", { title: "T" });
+      expect(result).toMatchObject({ isError: true, content: [{ text: GENERIC_TOOL_ERROR }] });
+    }
+  });
+
+  it("passes our own plain messages through verbatim", async () => {
+    const { token } = await tokenFor({ canWrite: true });
+    const result = await call(token, "complete_task", { id: "no-such-task" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).not.toBe(GENERIC_TOOL_ERROR);
+    vi.spyOn(addTask, "run").mockRejectedValueOnce(new Error("Task not found"));
+    expect(await call(token, "add_task", { title: "T" })).toMatchObject({ isError: true, content: [{ text: "Task not found" }] });
+  });
+});
+
+describe("/api/mcp: request bodies", () => {
+  it("runs a small batch of tools/call, one McpCall row per call", async () => {
+    const { token, userId } = await tokenFor({ canWrite: true });
+    const res = await postRaw(JSON.stringify([callMsg(1, "add_task", { title: "One" }), callMsg(2, "add_task", { title: "Two" }), callMsg(3, "get_today", {})]), bearer(token));
+    expect(res.status).toBe(200);
+    const replies = (await res.json()) as { id: number; result: ToolResult }[];
+    expect(replies.map((r) => r.id).sort()).toEqual([1, 2, 3]);
+    expect(replies.every((r) => !r.result.isError)).toBe(true);
+    expect(await testDb.task.count({ where: { userId } })).toBe(2);
+    expect((await testDb.mcpCall.findMany()).map((c) => c.tool).sort()).toEqual(["add_task", "add_task", "get_today"]);
+  });
+
+  it("rejects a batch of more than 10 messages before running anything", async () => {
+    const { token } = await tokenFor({ canWrite: true });
+    const batch = Array.from({ length: 11 }, (_, i) => callMsg(i + 1, "add_task", { title: `T${i}` }));
+    const res = await postRaw(JSON.stringify(batch), bearer(token));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ jsonrpc: "2.0", error: { code: -32600 } });
+    expect(await testDb.task.count()).toBe(0);
+    expect(await testDb.mcpCall.count()).toBe(0);
+  });
+
+  it("answers malformed JSON with 400 and logs nothing", async () => {
+    const { token } = await tokenFor({ canWrite: true });
+    const res = await postRaw("{ not json", bearer(token));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { code: -32700 } });
+    expect(await testDb.mcpCall.count()).toBe(0);
+  });
+});
+
+describe("buildMcpServer with no allowed tools", () => {
+  it("lists nothing and refuses calls without throwing", async () => {
+    const server = buildMcpServer({ tokenId: "t", userId: "u", canWrite: false, areas: [] }, []);
+    const send = async (msg: unknown) => {
+      const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+      await server.connect(transport);
+      const res = await transport.handleRequest(new Request(URL_, { method: "POST", headers: { "content-type": "application/json", accept: ACCEPT }, body: JSON.stringify(msg) }));
+      await server.close();
+      return res;
+    };
+    const list = await send({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
+    expect(list.status).toBe(200);
+    expect((await list.json()).result).toEqual({ tools: [] });
+    const called = await send(callMsg(2, "add_task", { title: "x" }));
+    expect(called.status).toBe(200);
+    expect((await called.json()).result).toMatchObject({ isError: true });
+    expect(await testDb.mcpCall.count()).toBe(0);
   });
 });

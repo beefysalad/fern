@@ -9,16 +9,32 @@ function bearerToken(request: Request): string | null {
   return match ? match[1] : null;
 }
 
+// Each tools/call in a batch claims a rate-limit slot in its own transaction; cap how many one request can queue.
+export const MAX_BATCH = 10;
+
+const rpcError = (status: number, code: number, message: string) =>
+  Response.json({ jsonrpc: "2.0", error: { code, message }, id: null }, { status });
+
 export async function POST(request: Request): Promise<Response> {
   const auth = await authenticateToken(bearerToken(request));
   if (!auth) return Response.json({ error: "unauthorized" }, { status: 401 });
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return rpcError(400, -32700, "Parse error: invalid JSON");
+  }
+  if (Array.isArray(body) && body.length > MAX_BATCH) {
+    return rpcError(400, -32600, `Invalid Request: a batch may hold at most ${MAX_BATCH} messages`);
+  }
 
   // Stateless: a fresh server and transport per request, answering with one JSON body rather than a stream.
   const server = buildMcpServer(auth);
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   try {
     await server.connect(transport);
-    return await transport.handleRequest(request);
+    return await transport.handleRequest(request, { parsedBody: body });
   } finally {
     await server.close();
   }
