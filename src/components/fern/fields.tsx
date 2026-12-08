@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CalendarIcon, ClockIcon } from "lucide-react";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { fromYmdLocal, parseTime, toYmdLocal } from "@/lib/fern/fields";
+import { fromYmdLocal, toYmdLocal } from "@/lib/fern/fields";
 import { fmt } from "@/lib/fern/utils";
 import { cn } from "@/lib/utils";
 
@@ -30,70 +30,87 @@ export function Choice<T extends string | number>({
   );
 }
 
-/** Scrolls the highlighted option of a column into view when the picker opens. */
-const showOn = (el: HTMLButtonElement | null) => el?.scrollIntoView({ block: "center" });
+const ROW = 36;
+const HOURS = Array.from({ length: 12 }, (_, i) => String(i + 1));
+const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, "0"));
+const HALVES = ["AM", "PM"];
 
-/** A time of day (minutes after midnight): type it, or pick the hour, minute and AM/PM. Minutes step by `step` (5 by default); an off-step value is kept. */
-export function TimeChoice({ value, onChange, step = 5, id, ariaLabel, disabled, className, placeholder = "Pick a time" }: {
+/** One snapping column of a time wheel. The row under the highlight is the value; scroll, click a row, or press the arrow keys. */
+function Wheel({ items, index, onPick, label, className }: { items: string[]; index: number; onPick: (i: number) => void; label: string; className?: string }) {
+  const el = useRef<HTMLDivElement>(null);
+  const timer = useRef(0);
+  useEffect(() => {
+    if (el.current && Math.round(el.current.scrollTop / ROW) !== index) el.current.scrollTo({ top: index * ROW });
+  }, [index]);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  // Wait for the scroll to stop, then read the row that snapped into place.
+  const settle = () => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      if (!el.current) return;
+      const i = Math.min(items.length - 1, Math.max(0, Math.round(el.current.scrollTop / ROW)));
+      if (i !== index) onPick(i);
+    }, 90);
+  };
+  return (
+    <div
+      ref={el}
+      role="listbox"
+      aria-label={label}
+      tabIndex={0}
+      onScroll={settle}
+      onKeyDown={(e) => {
+        if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+        e.preventDefault();
+        onPick(Math.min(items.length - 1, Math.max(0, index + (e.key === "ArrowUp" ? -1 : 1))));
+      }}
+      className={cn("h-[180px] snap-y snap-mandatory overflow-y-auto py-[72px] outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden", className)}
+    >
+      {items.map((t, i) => (
+        <div
+          key={t}
+          role="option"
+          aria-selected={i === index}
+          onClick={() => onPick(i)}
+          className={cn("grid h-9 cursor-pointer snap-center place-items-center text-base tabular-nums text-muted-foreground", i === index && "font-semibold text-foreground")}
+        >
+          {t}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** A time of day (minutes after midnight) set on three scroll wheels: hour, minute (every minute) and AM/PM. */
+export function TimeChoice({ value, onChange, id, ariaLabel, disabled, className, placeholder = "Pick a time" }: {
   value: number | null; onChange: (minutes: number) => void; step?: number; id?: string; ariaLabel?: string; disabled?: boolean; className?: string; size?: "sm" | "default"; placeholder?: string;
 }) {
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState("");
   const base = value ?? 540;
   const hour = ((Math.floor(base / 60) + 11) % 12) + 1;
   const minute = base % 60;
   const pm = base >= 720;
   const set = (h: number, m: number, p: boolean) => onChange(((h % 12) + (p ? 12 : 0)) * 60 + m);
-  const minutes = Array.from({ length: Math.ceil(60 / step) }, (_, i) => i * step);
-  if (!minutes.includes(minute)) { minutes.push(minute); minutes.sort((x, y) => x - y); }
-  const commit = () => {
-    const t = parseTime(text, base);
-    if (t != null) { onChange(t); setOpen(false); }
-  };
-  const col = "flex max-h-56 w-14 flex-col gap-0.5 overflow-y-auto pr-0.5";
-  const cell = (on: boolean) => cn("rounded-md px-2 py-1.5 text-center text-sm tabular-nums hover:bg-muted", on && "bg-primary text-primary-foreground hover:bg-primary");
-  const picked = value != null;
   return (
-    <Popover open={open} onOpenChange={(o) => { setOpen(o); if (o) setText(picked ? fmt(value) : ""); }}>
+    <Popover>
       <PopoverTrigger
         id={id}
         aria-label={ariaLabel}
         disabled={disabled}
         className={cn(
           "fd-trigger inline-flex h-8 items-center gap-2 rounded-lg border border-input bg-transparent px-2.5 text-sm whitespace-nowrap outline-none transition-colors hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50 dark:bg-input/30 dark:hover:bg-input/50",
-          !picked && "text-muted-foreground",
+          value == null && "text-muted-foreground",
           className,
         )}
       >
         <ClockIcon className="size-4 text-muted-foreground" />
-        {picked ? fmt(value) : placeholder}
+        {value != null ? fmt(value) : placeholder}
       </PopoverTrigger>
-      <PopoverContent className="w-auto gap-2 p-2" align="start">
-        <input
-          className="h-8 w-full rounded-md border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } }}
-          placeholder="Type a time, like 1:30 pm"
-          aria-label="Type a time"
-          autoComplete="off"
-        />
-        <div className="flex gap-1" role="group" aria-label="Pick a time">
-          <div className={col} role="listbox" aria-label="Hour">
-            {Array.from({ length: 12 }, (_, i) => i + 1).map((h) => (
-              <button key={h} type="button" role="option" aria-selected={picked && h === hour} ref={picked && h === hour ? showOn : undefined} className={cell(picked && h === hour)} onClick={() => set(h, minute, pm)}>{h}</button>
-            ))}
-          </div>
-          <div className={col} role="listbox" aria-label="Minute">
-            {minutes.map((m) => (
-              <button key={m} type="button" role="option" aria-selected={picked && m === minute} ref={picked && m === minute ? showOn : undefined} className={cell(picked && m === minute)} onClick={() => set(hour, m, pm)}>{String(m).padStart(2, "0")}</button>
-            ))}
-          </div>
-          <div className="flex w-14 flex-col gap-0.5" role="listbox" aria-label="AM or PM">
-            {(["AM", "PM"] as const).map((p) => (
-              <button key={p} type="button" role="option" aria-selected={picked && (p === "PM") === pm} className={cell(picked && (p === "PM") === pm)} onClick={() => set(hour, minute, p === "PM")}>{p}</button>
-            ))}
-          </div>
+      <PopoverContent className="w-auto p-2" align="start">
+        <div className="relative flex gap-1 [mask-image:linear-gradient(transparent,black_32%,black_68%,transparent)]" role="group" aria-label="Pick a time">
+          <div className="pointer-events-none absolute inset-x-0 top-[72px] h-9 rounded-md bg-muted" aria-hidden="true" />
+          <Wheel label="Hour" items={HOURS} index={hour - 1} onPick={(i) => set(i + 1, minute, pm)} className="relative w-16" />
+          <Wheel label="Minute" items={MINUTES} index={minute} onPick={(i) => set(hour, i, pm)} className="relative w-16" />
+          <Wheel label="AM or PM" items={HALVES} index={pm ? 1 : 0} onPick={(i) => set(hour, minute, i === 1)} className="relative w-16" />
         </div>
       </PopoverContent>
     </Popover>
