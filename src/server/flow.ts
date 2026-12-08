@@ -134,6 +134,7 @@ export async function startFlow(userId: string, input: FlowStartInput, now: Date
   const parsed = startSchema.parse(input);
   try {
     return await db.$transaction(async (tx) => {
+      await lockPerson(tx, userId);
       if (await settleOpen(tx, userId, now)) throw new Error("A Flow session is already running");
       const prefs = await flowPrefs(tx, userId);
       let { label = null, taskId = null, listId = null } = parsed;

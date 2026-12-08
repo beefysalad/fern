@@ -40,6 +40,7 @@ export function FlowClock() {
   const { summary: s, phase, remaining, now, refresh } = useFlowTimer();
   const base = useRef<string | null>(null);
   const prevActive = useRef<{ id: string; breakMinutes: number } | null>(null);
+  const askedFor = useRef<string | null>(null);
   const pendingBreak = useRef<{ id: string; endsAt: number } | null>(null);
 
   // A refetch can settle a session before the countdown is seen at zero, so end and break-over are noticed as
@@ -53,14 +54,18 @@ export function FlowClock() {
       const endsAt = s.last.breakEndsAt ? Date.parse(s.last.breakEndsAt) : Date.now();
       if (notifyOn()) showNotification("Flow session done", { body: `Break until ${fmt(utcToZoned(new Date(endsAt), s.prefs.timeZone).minutes)}.`, tag: "fern-flow", data: { url: "/flow" } });
     }
-    if (s.breakEndsAt && s.last) pendingBreak.current = { id: s.last.id, endsAt: Date.parse(s.breakEndsAt) };
-    else if (!s.active && pendingBreak.current && now < pendingBreak.current.endsAt) pendingBreak.current = null; // skipped
-  }, [s, now]);
+    if (s.active) pendingBreak.current = null; // a new session started: the old break no longer matters
+    else if (s.breakEndsAt && s.last) pendingBreak.current = { id: s.last.id, endsAt: Date.parse(s.breakEndsAt) };
+    else if (pendingBreak.current && s.last?.id === pendingBreak.current.id && s.last.breakEndsAt === null) pendingBreak.current = null; // skipped
+  }, [s]);
 
   useEffect(() => {
     if (!s) return;
     // The countdown reached zero before the server settled it: ask for the settled state.
-    if (phase === "running" && remaining <= 0) void refresh();
+    if (phase === "running" && remaining <= 0 && s.active && askedFor.current !== s.active.id) {
+      askedFor.current = s.active.id; // once per session: a refetch already in flight must not be cancelled every second
+      void refresh();
+    }
     const b = pendingBreak.current;
     if (b && !s.active && now >= b.endsAt) {
       pendingBreak.current = null;
