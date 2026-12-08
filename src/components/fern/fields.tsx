@@ -29,8 +29,8 @@ export function Choice<T extends string | number>({
   );
 }
 
-/** A time of day (minutes after midnight) picked from a list every `step` minutes, in 12-hour time. */
-export function TimeChoice({ value, onChange, step = 15, ...rest }: {
+/** A time of day (minutes after midnight) picked from a list every `step` minutes (5 by default), in 12-hour time. */
+export function TimeChoice({ value, onChange, step = 5, ...rest }: {
   value: number | null; onChange: (minutes: number) => void; step?: number; id?: string; ariaLabel?: string; disabled?: boolean; className?: string; size?: "sm" | "default";
 }) {
   return <Choice value={value} onChange={onChange} options={timeOptions(step, value)} placeholder="Pick a time" {...rest} />;

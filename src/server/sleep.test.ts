@@ -119,4 +119,18 @@ describe("sleep (server)", () => {
     vi.setSystemTime(new Date("2026-12-09T15:00:00Z")); // 7:00 AM on Dec 9
     expect((await getSleepSummary(u)).bedTappedTonight).toBe(false);
   });
+
+  it("refuses a night that overlaps the night after it", async () => {
+    const u = await person();
+    await saveNight(u, nightInput("2026-12-08T06:00:00Z", "2026-12-08T14:30:00Z"));
+    // Dec 7's night ends at 11 PM Dec 7 LA (07:00Z Dec 8), after Dec 8's night began at 06:00Z.
+    await expect(saveNight(u, nightInput("2026-12-07T15:00:00Z", "2026-12-08T07:00:00Z", "2026-12-07"))).rejects.toThrow(/overlap/i);
+    expect(await testDb.sleepNight.count()).toBe(1);
+  });
+
+  it("saves settings for a person whose preferences row is missing", async () => {
+    const user = await makeUser();
+    await updateSleepSettings(user.id, { needMinutes: 450, wakeMinutes: 390, reminder: false });
+    expect(await testDb.preference.findUnique({ where: { userId: user.id } })).toMatchObject({ sleepNeedMinutes: 450 });
+  });
 });

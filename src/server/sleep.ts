@@ -71,7 +71,7 @@ export async function getSleepSummary(userId: string, now: Date = new Date()): P
     guess: g && { asleepAt: g.asleepAt.toISOString(), awakeAt: g.awakeAt.toISOString(), bedSource: g.bedSource, wakeSource: g.wakeSource },
     debt,
     target: tonightTarget(p, debt),
-    streak: onTimeStreak(nights, p),
+    streak: onTimeStreak(nights, p, today),
     spread: bedtimeSpread(nights, tz),
     drift: weekendDrift(nights, tz),
     bedTappedTonight: tonightFrom !== null && taps.some((t) => t >= tonightFrom),
@@ -95,6 +95,11 @@ export async function saveNight(userId: string, input: NightInput): Promise<Slee
   const { timeZone } = await sleepPrefs(userId);
   if (utcToZoned(awakeAt, timeZone).ymd !== wakeOn) throw new Error("The wake time is not on that day");
   const day = toDbDate(wakeOn);
+  const [before, after] = await Promise.all([
+    db.sleepNight.findFirst({ where: { userId, wakeOn: { lt: day } }, orderBy: { wakeOn: "desc" }, select: { awakeAt: true } }),
+    db.sleepNight.findFirst({ where: { userId, wakeOn: { gt: day } }, orderBy: { wakeOn: "asc" }, select: { asleepAt: true } }),
+  ]);
+  if ((before && before.awakeAt > asleepAt) || (after && after.asleepAt < awakeAt)) throw new Error("That night overlaps the night before or after it");
   const row = await db.sleepNight.upsert({
     where: { userId_wakeOn: { userId, wakeOn: day } },
     create: { userId, wakeOn: day, asleepAt, awakeAt, source },
@@ -113,7 +118,6 @@ export async function deleteNight(userId: string, id: string): Promise<void> {
  * Returns whether anything was stored. Signals older than 30 days are dropped as it goes.
  */
 export async function recordSignal(userId: string, kind: "BED_TAP" | "ACTIVE", now: Date = new Date()): Promise<boolean> {
-  await db.sleepSignal.deleteMany({ where: { userId, at: { lt: new Date(now.getTime() - KEEP_MS) } } });
   if (kind === "ACTIVE") {
     const { timeZone } = await sleepPrefs(userId);
     const minutes = utcToZoned(now, timeZone).minutes;
@@ -122,6 +126,7 @@ export async function recordSignal(userId: string, kind: "BED_TAP" | "ACTIVE", n
     if (recent) return false;
   }
   await db.sleepSignal.create({ data: { userId, kind, at: now } });
+  await db.sleepSignal.deleteMany({ where: { userId, at: { lt: new Date(now.getTime() - KEEP_MS) } } }); // only when something was stored
   return true;
 }
 
@@ -134,5 +139,6 @@ export type SleepSettingsInput = z.infer<typeof settingsSchema>;
 
 export async function updateSleepSettings(userId: string, input: SleepSettingsInput): Promise<void> {
   const { needMinutes, wakeMinutes, reminder } = settingsSchema.parse(input);
-  await db.preference.update({ where: { userId }, data: { sleepNeedMinutes: needMinutes, wakeMinutes, sleepReminder: reminder } });
+  const data = { sleepNeedMinutes: needMinutes, wakeMinutes, sleepReminder: reminder };
+  await db.preference.upsert({ where: { userId }, update: data, create: { userId, ...data } });
 }

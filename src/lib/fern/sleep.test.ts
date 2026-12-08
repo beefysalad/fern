@@ -93,6 +93,9 @@ describe("sleep", () => {
     const nights = [night("2026-12-06", [23, 45], [7, 0]), night("2026-12-07", [23, 25], [7, 0]), night("2026-12-08", [23, 20], [7, 0])];
     expect(onTimeStreak(nights, prefs)).toBe(2);
     expect(onTimeStreak([night("2026-12-08", [23, 31], [7, 0])], prefs)).toBe(0);
+    // A run that ended days ago is not a current streak.
+    expect(onTimeStreak(nights, prefs, addDays(nights[nights.length - 1].wakeOn, 3))).toBe(0);
+    expect(onTimeStreak(nights, prefs, addDays(nights[nights.length - 1].wakeOn, 1))).toBe(2);
   });
 
   it("measures how much bedtime varies, across midnight", () => {

@@ -168,4 +168,10 @@ describe("flow (server)", () => {
     expect(s.active).toBeNull();
     expect(s.todaySessions[0]).toMatchObject({ minutes: 5, endedAt: later(5).toISOString() });
   });
+
+  it("saves Flow settings for a person whose preferences row is missing", async () => {
+    const user = await makeUser();
+    await updateFlowSettings(user.id, { focusMinutes: 50, breakMinutes: 10, dailyGoal: 6 });
+    expect(await testDb.preference.findUnique({ where: { userId: user.id } })).toMatchObject({ flowFocusMinutes: 50 });
+  });
 });

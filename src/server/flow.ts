@@ -247,6 +247,7 @@ export async function updateFlowSettings(userId: string, input: FlowSettingsInpu
   const { focusMinutes, breakMinutes, dailyGoal } = settingsSchema.parse(input);
   await db.$transaction(async (tx) => {
     if (await settleOpen(tx, userId, new Date())) throw new Error("Finish the running session first");
-    await tx.preference.update({ where: { userId }, data: { flowFocusMinutes: focusMinutes, flowBreakMinutes: breakMinutes, flowDailyGoal: dailyGoal } });
+    const data = { flowFocusMinutes: focusMinutes, flowBreakMinutes: breakMinutes, flowDailyGoal: dailyGoal };
+    await tx.preference.upsert({ where: { userId }, update: data, create: { userId, ...data } });
   });
 }

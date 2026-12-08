@@ -92,10 +92,12 @@ export function tonightTarget(prefs: Pick<SleepPrefs, "needMinutes" | "wakeMinut
 }
 
 /** Nights in a row, ending with the latest, asleep within 30 minutes of the plain target (wake time minus need). */
-export function onTimeStreak(nights: Night[], prefs: SleepPrefs): number {
+export function onTimeStreak(nights: Night[], prefs: SleepPrefs, today?: string): number {
   const target = 24 * 60 - EVENING + prefs.wakeMinutes - prefs.needMinutes; // as minutes after 6 PM: 360 is midnight
   const newest = [...nights].sort((a, b) => (a.wakeOn < b.wakeOn ? 1 : -1));
   let streak = 0;
+  // A run that ended more than a day ago (a missed night is a break) is not a current streak.
+  if (today && newest.length && diffDays(today, newest[0].wakeOn) > 1) return 0;
   for (let i = 0; i < newest.length; i++) {
     if (i > 0 && diffDays(newest[i - 1].wakeOn, newest[i].wakeOn) !== 1) break; // a night with no log ends the run
     if (bedOffset(newest[i], prefs.timeZone) > target + SLEEP.onTimeSlack) break;

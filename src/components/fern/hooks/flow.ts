@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   deleteFlowAction, discardFlowAction, fetchFlow, finishFlowAction, logFlowAction, pauseFlowAction, resumeFlowAction,
@@ -12,19 +12,29 @@ import type { FlowSettingsInput, FlowStartInput, FlowSummary } from "@/server/fl
 import { useFern } from "../store";
 import { useAccountDay } from "./account";
 
-// One shared one-second tick, running only while something subscribes to it (a session or break is live).
+// One shared one-second clock. The interval runs only while a session or break is live; the snapshot is stable
+// between ticks (it only changes when the clock ticks or someone subscribes), so renders never see it move.
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setInterval> | null = null;
+let liveCount = 0;
+let lastTick = 0;
+const readNow = () => Math.floor(Date.now() / 1000);
 function subscribeSecond(onTick: () => void) {
   listeners.add(onTick);
-  timer ??= setInterval(() => listeners.forEach((l) => l()), 1000);
+  lastTick = readNow();
+  return () => { listeners.delete(onTick); };
+}
+function holdClock() {
+  liveCount++;
+  lastTick = readNow();
+  listeners.forEach((l) => l());
+  timer ??= setInterval(() => { lastTick = readNow(); listeners.forEach((l) => l()); }, 1000);
   return () => {
-    listeners.delete(onTick);
-    if (!listeners.size && timer) { clearInterval(timer); timer = null; }
+    liveCount--;
+    if (!liveCount && timer) { clearInterval(timer); timer = null; }
   };
 }
-const noSubscribe = () => () => {};
-const second = () => Math.floor(Date.now() / 1000);
+const snapshot = () => lastTick;
 
 export type FlowPhase = "idle" | "running" | "paused" | "break";
 
@@ -48,7 +58,8 @@ export function useFlow() {
   const key = [...qk.flow(userId), today];
   const query = useQuery({
     queryKey: key,
-    queryFn: async () => ({ summary: await fetchFlow(), fetchedAt: Date.now() }),
+    // The clock offset uses the middle of the request, so the round trip doesn't skew it.
+    queryFn: async () => { const sent = Date.now(); const summary = await fetchFlow(); return { summary, fetchedAt: (sent + Date.now()) / 2 }; },
     enabled: !!userId && !!today,
     refetchInterval: 60_000,
     refetchOnWindowFocus: true,
@@ -121,7 +132,8 @@ export function useFlowTimer() {
   const s = flow.summary;
   const live = !!(s?.active && !s.active.pausedAt) || !!s?.breakEndsAt;
   // The server snapshot is 0 (no clock during prerender): until the client ticks, show the timer as idle.
-  const tick = useSyncExternalStore(live ? subscribeSecond : noSubscribe, second, () => 0);
+  useEffect(() => (live ? holdClock() : undefined), [live]);
+  const tick = useSyncExternalStore(subscribeSecond, snapshot, () => 0);
   const now = tick ? tick * 1000 + flow.offsetMs : 0;
   return { ...flow, ...flowPhase(tick ? s : null, now), now };
 }
