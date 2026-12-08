@@ -43,12 +43,21 @@ describe("feedback", () => {
     await expect(submitFeedback({ rating: 4 }, visitor)).rejects.toThrow(/Too many/);
     await submitFeedback({ rating: 4 }, { userId: null, ipHash: "ip2" });
   });
+  it("holds the limit against a burst of simultaneous submissions", async () => {
+    const results = await Promise.allSettled(Array.from({ length: 12 }, () => submitFeedback({ rating: 1 }, visitor)));
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(5);
+    expect(await testDb.feedback.count()).toBe(5);
+  });
+  it("still limits visitors whose address is unknown, as one group", async () => {
+    for (let i = 0; i < 5; i++) await submitFeedback({ rating: 4 }, { userId: null, ipHash: null });
+    await expect(submitFeedback({ rating: 4 }, { userId: null, ipHash: null })).rejects.toThrow(/Too many/);
+  });
   it("rejects bad input", async () => {
     await expect(submitFeedback({ rating: 6 }, visitor)).rejects.toThrow();
     await expect(submitFeedback({ rating: 4, email: "nope" }, visitor)).rejects.toThrow();
   });
   it("pages comments", async () => {
-    for (let i = 0; i < 22; i++) await submitFeedback({ rating: 5, message: `m${i}`, showPublic: true }, { userId: null, ipHash: null });
+    for (let i = 0; i < 22; i++) await submitFeedback({ rating: 5, message: `m${i}`, showPublic: true }, { userId: null, ipHash: `ip-${i}` });
     const first = await listPublicComments();
     expect(first.items).toHaveLength(20);
     expect(first.more).toBe(true);

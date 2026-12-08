@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { HABIT_COLORS, HABIT_ICONS, defaultHabit, habitInputSchema, type HabitInput } from "@/lib/fern/habit-input";
 import type { HabitSummary } from "@/server/habits";
 import { DAY_LETTERS } from "@/lib/fern/habit-ui";
 import { Icon } from "../icon";
 import { useHabits } from "../hooks/habits";
+import { useModal } from "../hooks/modal";
 import { useReminderRules } from "../hooks/reminders";
 import { RemindField } from "../remind-field";
 import { normalizeSetting, rulesToSetting, type ReminderSetting } from "@/lib/fern/reminders";
@@ -37,6 +38,8 @@ export function HabitDialog({ open, habit, onClose }: { open: boolean; habit: Ha
 }
 
 function DialogBody({ habit, onClose }: { habit: HabitSummary | null; onClose: () => void }) {
+  const box = useRef<HTMLFormElement>(null);
+  useModal(box, true); // mounted only while open
   const { create, update, archive } = useHabits();
   const { saveFor, rulesFor, loaded } = useReminderRules();
   const [remind, setRemind] = useState<ReminderSetting>(() => (habit ? rulesToSetting(rulesFor("HABIT", habit.id)) : { leads: [], atMinutes: null }));
@@ -87,7 +90,7 @@ function DialogBody({ habit, onClose }: { habit: HabitSummary | null; onClose: (
   };
 
   return (
-    <form className="dlg ntask mn-dlg" role="dialog" aria-label={habit ? "Edit habit" : "New habit"} onSubmit={submit} noValidate>
+    <form className="dlg ntask mn-dlg" role="dialog" aria-modal="true" ref={box} aria-label={habit ? "Edit habit" : "New habit"} onSubmit={submit} noValidate>
       <div className="mn-titlebox">
         <span className="hb-ic big" style={{ background: color }} aria-hidden="true"><Icon n={icon as never} /></span>
         <input className="nt-title" autoFocus autoComplete="off" value={name} maxLength={200} onChange={(e) => { setName(e.target.value); setError(""); }} placeholder="Water, read, workout…" aria-label="Name" />

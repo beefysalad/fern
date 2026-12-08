@@ -3,7 +3,8 @@ import { addDays, diffDays, toDbDate, utcToZoned, zonedTimeToUtc } from "./dates
 export const REPEATS = ["NONE", "DAILY", "WEEKDAYS", "WEEKLY", "MONTHLY"] as const;
 export type Repeat = (typeof REPEATS)[number];
 
-export type Series = { startsAt: string; endsAt: string; repeat: Repeat; repeatUntil: string | null };
+/** `timeZone`, when set, is the zone the series was made in (an imported one); otherwise it follows the caller's `tz`. */
+export type Series = { startsAt: string; endsAt: string; repeat: Repeat; repeatUntil: string | null; timeZone?: string | null };
 export type Occurrence = { startsAt: string; endsAt: string };
 
 const MAX_OCCURRENCES = 2000;
@@ -27,11 +28,13 @@ function matches(repeat: Repeat, ymd: string, anchorYmd: string): boolean {
 
 /**
  * The occurrences of an event series that overlap [range.from, range.to), in start order.
- * The stored start is the series anchor. Each later occurrence keeps the anchor's wall-clock time
- * in `tz`, so a 9:00 meeting stays at 9:00 across daylight-saving changes, and has the same length.
- * `repeatUntil` is a calendar day in `tz`, inclusive.
+ * The stored start is the series anchor. Each later occurrence keeps the anchor's wall-clock time in the series'
+ * own zone (`series.timeZone`, else `tz`), so a 9:00 New York meeting stays at 9:00 New York time across that
+ * zone's daylight-saving changes, wherever the viewer is, and has the same length.
+ * `repeatUntil` is a calendar day in that same zone, inclusive.
  */
-export function expandOccurrences(series: Series, range: { from: Date; to: Date }, tz: string): Occurrence[] {
+export function expandOccurrences(series: Series, range: { from: Date; to: Date }, viewerTz: string): Occurrence[] {
+  const tz = series.timeZone || viewerTz;
   const start = new Date(series.startsAt);
   const end = new Date(series.endsAt);
   const durMs = end.getTime() - start.getTime();

@@ -1,3 +1,4 @@
+import "server-only";
 import { db } from "@/lib/db";
 import { connectCalendar, disconnectCalendar, pullChanges, pushDeleted, pushSaved, recordSyncFailure, type ProviderName } from "./calendar-sync";
 import { CALENDAR_SCOPE, googleAdapterFor } from "./google-calendar";

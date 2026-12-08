@@ -74,13 +74,14 @@ export function CalendarSettings() {
 
   const connect = async () => {
     setBusy(true);
+    // A network failure throws instead of returning an error; either way the buttons must come back.
     const { error } = await authClient.linkSocial({
       provider: "google",
       scopes: [GOOGLE_CALENDAR_SCOPE],
       additionalParams: { access_type: "offline", prompt: "consent" },
       callbackURL: "/settings?calendar=connected",
       errorCallbackURL: "/settings?calendar=error",
-    });
+    }).catch((e: unknown) => ({ error: e }));
     if (error) {
       setBusy(false);
       toast("Could not start the Google connection. Please try again.");

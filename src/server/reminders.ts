@@ -1,3 +1,4 @@
+import "server-only";
 import { db } from "@/lib/db";
 import { addDays, fromDbDate, toDbDate, todayIn } from "@/lib/fern/dates";
 import { ackSchema, readAllSchema, setRemindersSchema, type AckInput, type SetRemindersInput } from "@/lib/fern/reminder-input";

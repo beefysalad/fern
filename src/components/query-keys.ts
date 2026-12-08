@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { authClient } from "@/lib/auth-client";
+import { clearAllDrafts } from "@/lib/fern/page-drafts";
 
 /** Every key is [domain, userId, ...] so one person's cached data can never answer for another's. */
 export const qk = {
@@ -16,11 +17,17 @@ export const qk = {
   preferences: (userId: string) => ["preferences", userId] as const,
 };
 
-/** Cancels in-flight queries, signs out, then drops every cached query, even if sign-out fails. */
+/**
+ * Cancels in-flight queries, signs out, then drops every cached query, even if sign-out fails.
+ * Rejects when the server did not confirm the sign-out (the client reports that as `error`, not a throw).
+ * Page drafts in this browser are removed only once signed out, so a failed attempt never loses unsaved text.
+ */
 export async function signOutAndClear(queryClient: QueryClient): Promise<void> {
   await queryClient.cancelQueries();
   try {
-    await authClient.signOut();
+    const result = await authClient.signOut();
+    if (result?.error) throw new Error(result.error.message || "Sign-out failed");
+    if (typeof localStorage !== "undefined") clearAllDrafts(localStorage);
   } finally {
     queryClient.clear();
   }

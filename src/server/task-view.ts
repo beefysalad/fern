@@ -1,3 +1,4 @@
+import "server-only";
 import { diffDays } from "@/lib/fern/dates";
 import type { ListName, Task } from "@/lib/fern/types";
 import type { ServerList, ServerTask } from "./tasks";

@@ -1,3 +1,4 @@
+import "server-only";
 import { db } from "@/lib/db";
 import { dayRangeUtc, fromDbDate, todayIn, toDbDate, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
 import { parseEventUrl } from "@/lib/fern/event-link";
@@ -13,8 +14,10 @@ export type ServerEvent = {
   taskId: string | null;
   url: string | null;
   repeat: Repeat;
-  /** Last day of the series as YYYY-MM-DD in the user's zone, inclusive; null means it never ends. */
+  /** Last day of the series as YYYY-MM-DD in its zone, inclusive; null means it never ends. */
   repeatUntil: string | null;
+  /** The zone an imported series follows; null means the user's own zone. */
+  timeZone: string | null;
   /** True for imported events Fern cannot represent; they are edited only in the outside calendar. */
   readOnly: boolean;
   /** The outside calendar this event is synced with, if any. */
@@ -39,7 +42,7 @@ const SLOT_MINUTES = 30;
 const DAY_START = 8 * 60;
 const DAY_END = 19 * 60;
 
-type Row = { id: string; title: string; startsAt: Date; endsAt: Date; kind: EventKindValue; taskId: string | null; url: string | null; repeat: Repeat; repeatUntil: Date | null; readOnly: boolean; connection: { provider: "GOOGLE" | "OUTLOOK" } | null };
+type Row = { id: string; title: string; startsAt: Date; endsAt: Date; kind: EventKindValue; taskId: string | null; url: string | null; repeat: Repeat; repeatUntil: Date | null; timeZone: string | null; readOnly: boolean; connection: { provider: "GOOGLE" | "OUTLOOK" } | null };
 const WITH_SOURCE = { connection: { select: { provider: true } } } as const;
 
 const toServerEvent = (r: Row): ServerEvent => ({
@@ -52,6 +55,7 @@ const toServerEvent = (r: Row): ServerEvent => ({
   url: r.url,
   repeat: r.repeat,
   repeatUntil: r.repeatUntil ? fromDbDate(r.repeatUntil) : null,
+  timeZone: r.timeZone,
   readOnly: r.readOnly,
   source: r.connection?.provider ?? null,
 });
@@ -121,10 +125,20 @@ export async function saveEvent(userId: string, input: EventInput): Promise<Serv
   return toServerEvent(await db.event.findFirstOrThrow({ where: { id: input.id, userId }, include: WITH_SOURCE }));
 }
 
+/**
+ * Deletes an event. A linked event also leaves a CalendarDeletion in the same transaction, so the provider-side
+ * delete survives a failed or lost push: every sync retries it until the provider confirms.
+ */
 export async function deleteEvent(userId: string, eventId: string): Promise<void> {
   await assertWritable(userId, eventId);
-  const { count } = await db.event.deleteMany({ where: { id: eventId, userId } });
-  if (count !== 1) throw new Error("Event not found");
+  await db.$transaction(async (tx) => {
+    const e = await tx.event.findFirst({ where: { id: eventId, userId }, select: { connectionId: true, externalId: true } });
+    const { count } = await tx.event.deleteMany({ where: { id: eventId, userId } });
+    if (count !== 1) throw new Error("Event not found");
+    if (e?.connectionId && e.externalId) {
+      await tx.calendarDeletion.createMany({ data: [{ connectionId: e.connectionId, externalId: e.externalId }], skipDuplicates: true });
+    }
+  });
 }
 
 /**
@@ -132,6 +146,17 @@ export async function deleteEvent(userId: string, eventId: string): Promise<void
  * and links the event to it.
  */
 export async function blockTimeForTask(userId: string, taskId: string, now: Date = new Date()): Promise<ServerEvent> {
+  // One at a time per person: the user-row lock is held until this transaction ends, so a second request (another tab,
+  // a double click) waits, then sees the slot the first one took. The work below runs on its own connection and
+  // commits before the lock is released. NO KEY UPDATE, not UPDATE: the event insert's foreign-key check takes a
+  // KEY SHARE lock on the same row, which UPDATE would block (a deadlock), while two NO KEY UPDATE locks still queue.
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "user" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
+    return findAndBlockSlot(userId, taskId, now);
+  });
+}
+
+async function findAndBlockSlot(userId: string, taskId: string, now: Date): Promise<ServerEvent> {
   const task = await db.task.findFirst({ where: { id: taskId, userId }, select: { id: true, title: true } });
   if (!task) throw new Error("Task not found");
   const { timeZone } = await db.preference.findUniqueOrThrow({ where: { userId }, select: { timeZone: true } });

@@ -226,6 +226,55 @@ describe("calendar sync engine", () => {
     await expect(pushDeleted(u, "GOOGLE", "z", cal)).resolves.toBeUndefined();
   });
 
+  it("keeps a failed deletion waiting, never re-imports it, and deletes it at the provider on the next sync", async () => {
+    const u = await person();
+    const cal = new FakeCalendar(oldClock);
+    await connectCalendar(u, "GOOGLE");
+    const e = await saveEvent(u, base);
+    await pushSaved(u, "GOOGLE", e.id, cal);
+    const link = await linkOf(u, e.id);
+    await deleteEvent(u, e.id);
+    expect(await testDb.calendarDeletion.count()).toBe(1);
+
+    cal.failNext = new SyncRetryError("Google is busy");
+    await pushDeleted(u, link!.provider, link!.externalId, cal);
+    expect(cal.size).toBe(1); // still at Google
+    expect(await testDb.calendarDeletion.count()).toBe(1);
+
+    // Edited at Google meanwhile, and a reconnect forces a full import: the event still does not come back.
+    cal.put({ externalId: link!.externalId, title: "Edited at Google" }, FAR_FUTURE);
+    await connectCalendar(u, "GOOGLE");
+    cal.failNext = null;
+    const remove = cal.remove.bind(cal);
+    let blockRemoves = true;
+    cal.remove = async (id: string) => { if (blockRemoves) throw new SyncRetryError("Google is busy"); return remove(id); };
+    expect(await pullChanges(u, "GOOGLE", cal)).toMatchObject({ created: 0, status: "error" });
+    expect(await rows(u)).toHaveLength(0);
+    expect(await testDb.calendarDeletion.count()).toBe(1);
+
+    blockRemoves = false;
+    expect(await pullChanges(u, "GOOGLE", cal)).toMatchObject({ created: 0, status: "ok" });
+    expect(cal.size).toBe(0);
+    expect(await rows(u)).toHaveLength(0);
+    expect(await testDb.calendarDeletion.count()).toBe(0);
+  });
+
+  it("a successful deletion leaves nothing waiting, and an unlinked event leaves no record", async () => {
+    const u = await person();
+    const cal = new FakeCalendar(oldClock);
+    await connectCalendar(u, "GOOGLE");
+    const plain = await saveEvent(u, base);
+    await deleteEvent(u, plain.id);
+    expect(await testDb.calendarDeletion.count()).toBe(0);
+    const e = await saveEvent(u, base);
+    await pushSaved(u, "GOOGLE", e.id, cal);
+    const link = await linkOf(u, e.id);
+    await deleteEvent(u, e.id);
+    await pushDeleted(u, link!.provider, link!.externalId, cal);
+    expect(cal.size).toBe(0);
+    expect(await testDb.calendarDeletion.count()).toBe(0);
+  });
+
   it("does nothing for a user who has not connected", async () => {
     const u = await person();
     const cal = new FakeCalendar(oldClock);
@@ -390,5 +439,83 @@ describe("sync hardening", () => {
     await saveEvent(u, { ...base, id: mine.id, title: "Mine, renamed" });
     await pushSaved(u, "GOOGLE", mine.id, cal);
     expect(cal.lastUpdate).toMatchObject({ externalId: fernExternalId(mine.id), opts: { fernOriginated: true } });
+  });
+});
+
+describe("sync races", () => {
+  beforeEach(resetDb);
+  afterAll(() => testDb.$disconnect());
+
+  it("an edit saved while its push is out is still sent by the next sync", async () => {
+    const u = await person();
+    const cal = new FakeCalendar(oldClock);
+    await connectCalendar(u, "GOOGLE");
+    const e = await saveEvent(u, base);
+    await pushSaved(u, "GOOGLE", e.id, cal);
+
+    const update = cal.update.bind(cal);
+    cal.update = async (...args: Parameters<FakeCalendar["update"]>) => {
+      const r = await update(...args);
+      await saveEvent(u, { ...base, id: e.id, title: "Saved mid-push" }); // lands before Google's answer is recorded
+      return r;
+    };
+    await saveEvent(u, { ...base, id: e.id, title: "First edit" });
+    await pushSaved(u, "GOOGLE", e.id, cal);
+    expect(cal.get(fernExternalId(e.id))?.title).toBe("First edit");
+    cal.update = update;
+
+    await pullChanges(u, "GOOGLE", cal);
+    expect(cal.get(fernExternalId(e.id))?.title).toBe("Saved mid-push");
+    expect((await rows(u))[0].title).toBe("Saved mid-push");
+  });
+
+  it("a pull never overwrites an edit saved after it read the event, and sends that edit instead", async () => {
+    const u = await person();
+    const cal = new FakeCalendar(oldClock);
+    await connectCalendar(u, "GOOGLE");
+    const e = await saveEvent(u, base);
+    await pushSaved(u, "GOOGLE", e.id, cal);
+    cal.put({ externalId: fernExternalId(e.id), title: "Google edit" });
+
+    // Save in Fern right after the pull has read the event and decided to replace it.
+    let injected = false;
+    const read = testDb.event.findUnique.bind(testDb.event);
+    const spy = vi.spyOn(testDb.event, "findUnique").mockImplementation((async (args: Parameters<typeof read>[0]) => {
+      const row = await read(args);
+      if (!injected && row && !args.select) {
+        injected = true;
+        await saveEvent(u, { ...base, id: e.id, title: "Local edit" });
+      }
+      return row;
+    }) as never);
+    try {
+      await pullChanges(u, "GOOGLE", cal);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(injected).toBe(true);
+    expect((await rows(u))[0].title).toBe("Local edit");
+    expect(cal.get(fernExternalId(e.id))?.title).toBe("Local edit");
+  });
+});
+
+describe("series time zones", () => {
+  beforeEach(resetDb);
+  afterAll(() => testDb.$disconnect());
+
+  it("stores an imported series' zone, and a full import fills it in on a series imported before zones were kept", async () => {
+    const u = await person();
+    const cal = new FakeCalendar(oldClock);
+    cal.put({ externalId: "s", repeat: "WEEKLY", timeZone: null });
+    await connectCalendar(u, "GOOGLE");
+    await pullChanges(u, "GOOGLE", cal);
+    expect((await rows(u))[0].timeZone).toBeNull();
+
+    // The migration's own statements (plain SQL, so updatedAt stays and the event does not look edited in Fern).
+    cal.put({ externalId: "s", timeZone: "America/New_York" }, (await rows(u))[0].externalUpdatedAt!.toISOString());
+    await testDb.$executeRaw`UPDATE "CalendarConnection" SET "syncToken" = NULL`;
+    await testDb.$executeRaw`UPDATE "Event" SET "externalEtag" = NULL WHERE "connectionId" IS NOT NULL AND "repeat" <> 'NONE' AND "readOnly" = false`;
+    await pullChanges(u, "GOOGLE", cal);
+    expect((await rows(u))[0].timeZone).toBe("America/New_York");
   });
 });

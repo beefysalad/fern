@@ -19,7 +19,7 @@ import { createInitialState, DEFAULT_ORDER } from "@/lib/fern/data";
 import { addDays, diffDays, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
 import type { CalEvent, EventDraft, FernState, ListName, RepeatKind, Task, TaskStatus, TabKey, ViewKey, WidgetKey } from "@/lib/fern/types";
 import { fmt, nextSlot } from "@/lib/fern/utils";
-import { toClientEvents } from "@/server/event-view";
+import { toClientEvents } from "@/lib/fern/event-view";
 
 /** false during SSR/hydration, true afterwards. Gates anything that reads the clock. */
 export function useHydrated() {
@@ -107,12 +107,12 @@ interface Ctx {
   s: FernState;
   hydrated: boolean;
   toast: (m: string) => void;
-  toastMsg: string;
-  toastShow: boolean;
   sideOpen: boolean;
   setSideOpen: (v: boolean) => void;
   // navigation helpers
   goView: (v: ViewKey) => void;
+  /** For a `<Link>` to a view: what goView does besides navigating, since the link itself navigates. */
+  leaveForView: () => void;
   goList: (l: ListName) => void;
   setTab: (t: TabKey) => void;
   // tasks
@@ -160,6 +160,9 @@ export type TaskDraft = { id?: string; title: string; description?: string; date
 export type TaskContext = { today: string; timeZone: string; listIds: Partial<Record<ListName, string>> };
 
 const FernCtx = createContext<Ctx | null>(null);
+/** The toast on screen. Kept apart from FernCtx so showing or hiding a toast re-renders only the toast itself. */
+const ToastCtx = createContext<{ msg: string; show: boolean }>({ msg: "", show: false });
+export const useToastState = () => useContext(ToastCtx);
 export function useFern() {
   const c = useContext(FernCtx);
   if (!c) throw new Error("useFern outside provider");
@@ -202,13 +205,16 @@ export function FernProvider({ children }: { children: ReactNode }) {
   const [sideOpen, setSideOpen] = useState(false);
 
   /* ----- navigation helpers ----- */
+  const leaveForView = useCallback(() => {
+    setS((p) => ({ ...p, list: "all", tab: "all" }));
+    setSideOpen(false);
+  }, []);
   const goView = useCallback(
     (v: ViewKey) => {
-      setS((p) => ({ ...p, list: "all", tab: "all" }));
-      setSideOpen(false);
+      leaveForView();
       router.push("/" + v);
     },
-    [router],
+    [router, leaveForView],
   );
   const goList = useCallback(
     (l: ListName) => {
@@ -234,6 +240,8 @@ export function FernProvider({ children }: { children: ReactNode }) {
   const patchTask = useCallback((id: string, patch: Partial<Task>) => {
     setS((p) => ({ ...p, tasks: p.tasks.map((x) => (x.id === id ? { ...x, ...patch } : x)) }));
   }, []);
+  /** The day a task is saved on, in days from today: a time with no day means today. */
+  const dueOffset = (t: Pick<Task, "due" | "time">) => (t.time != null && t.due == null ? 0 : t.due);
   const dueDateOf = (due: number | null) => (due == null || !taskCtx.current.today ? undefined : addDays(taskCtx.current.today, due));
 
   const addTask = useCallback(
@@ -241,7 +249,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
       const tmp = "tmp-" + ++uid.current;
       const task: Task = { done: false, status: "NOT_STARTED", time: null, due: null, list: "Personal", ...o, id: tmp };
       setS((p) => ({ ...p, tasks: [task, ...p.tasks] }));
-      const due = task.time != null && task.due == null ? 0 : task.due;
+      const due = dueOffset(task);
       void createTaskAction({
         title: task.title,
         description: task.description,
@@ -258,7 +266,9 @@ export function FernProvider({ children }: { children: ReactNode }) {
           else {
             after?.(saved.id);
             if (now.status !== task.status) await setTaskStatusAction(saved.id, now.status);
-            if (now.time !== task.time) await updateTaskDueAction(saved.id, { dueDate: dueDateOf(now.due) ?? null, dueTime: now.time });
+            // A reschedule changes the day and an edit can change the time: either one was never sent.
+            const nowDue = dueOffset(now);
+            if (nowDue !== due || now.time !== task.time) await updateTaskDueAction(saved.id, { dueDate: dueDateOf(nowDue) ?? null, dueTime: nowDue == null ? null : now.time });
           }
         })
         .catch(() => {
@@ -320,7 +330,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
   );
   const toggleTask = useCallback(
     (id: string) => {
-      const t = s.tasks.find((x) => x.id === id);
+      const t = sRef.current.tasks.find((x) => x.id === id);
       if (!t) return;
       const next: TaskStatus = t.done ? "NOT_STARTED" : "DONE";
       patchTask(id, { done: !t.done, status: next });
@@ -331,7 +341,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
         toast("Could not update the task. Try again.");
       });
     },
-    [s.tasks, patchTask, toast],
+    [patchTask, toast],
   );
   /** Moves a task to a board column. The checkbox follows: Done is checked, the others are not. */
   const setTaskStatus = useCallback(
@@ -349,7 +359,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
   );
   const delTask = useCallback(
     (id: string) => {
-      const t = s.tasks.find((x) => x.id === id);
+      const t = sRef.current.tasks.find((x) => x.id === id);
       setS((p) => ({ ...p, tasks: p.tasks.filter((x) => x.id !== id) }));
       toast("Task deleted");
       if (!t || id.startsWith("tmp-")) return;
@@ -358,11 +368,11 @@ export function FernProvider({ children }: { children: ReactNode }) {
         toast("Could not delete the task. Try again.");
       });
     },
-    [s.tasks, toast],
+    [toast],
   );
   const blockTask = useCallback(
     (id: string) => {
-      if (!s.tasks.some((x) => x.id === id)) return;
+      if (!sRef.current.tasks.some((x) => x.id === id)) return;
       if (id.startsWith("tmp-")) {
         toast("Still saving this task. Try again in a moment.");
         return;
@@ -379,7 +389,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
           toast(e instanceof Error && /slot/i.test(e.message) ? "No free 30 minute slot left today" : "Could not block time. Try again.");
         });
     },
-    [s.tasks, toast],
+    [toast],
   );
   const rescheduleTask = useCallback(
     (id: string, due: number) => {
@@ -399,11 +409,21 @@ export function FernProvider({ children }: { children: ReactNode }) {
   /* ----- calendar ----- */
   const setWk = useCallback((d: number) => setS((p) => ({ ...p, wk: d === 0 ? 0 : p.wk + d })), []);
   const [evDraft, setEvDraft] = useState<(EventDraft & { isNew: boolean }) | null>(null);
-  const openEvent = useCallback((d: EventDraft & { isNew: boolean }) => setEvDraft(d), []);
+  const openEvent = useCallback(
+    (d: EventDraft & { isNew: boolean }) => {
+      // Not saved yet, so there is nothing to edit or delete: its save would bring it back or overwrite the change.
+      if (!d.isNew && d.id?.startsWith("tmp-")) {
+        toast("Still saving this event. Try again in a moment.");
+        return;
+      }
+      setEvDraft(d);
+    },
+    [toast],
+  );
   const closeEvent = useCallback(() => setEvDraft(null), []);
   const newEvent = useCallback(() => {
-    setEvDraft({ day: 0, start: nextSlot(s) ?? 540, dur: 60, kind: "meeting", title: "", isNew: true });
-  }, [s]);
+    setEvDraft({ day: 0, start: nextSlot(sRef.current) ?? 540, dur: 60, kind: "meeting", title: "", isNew: true });
+  }, []);
   const loadEvents = useCallback((events: CalEvent[]) => setS((p) => ({ ...p, events })), []);
   const KIND_UP = { meeting: "MEETING", focus: "FOCUS", personal: "PERSONAL" } as const;
   /** The saved start and end instants for an event shown on `day` (days from today) at `start` minutes. */
@@ -448,7 +468,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
           });
         return;
       }
-      const before = s.events.filter((v) => v.id === draft.id);
+      const before = sRef.current.events.filter((v) => v.id === draft.id);
       setS((p) => ({ ...p, events: p.events.map((v) => (v.id === draft.id ? { ...v, title: o.title, start: o.start, dur: o.dur, kind: o.kind, url } : v)) }));
       if (!draft.id || draft.id.startsWith("tmp-")) return;
       const id = draft.id;
@@ -463,13 +483,13 @@ export function FernProvider({ children }: { children: ReactNode }) {
         });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- eventWindow only reads a ref
-    [evDraft, s.events, toast],
+    [evDraft, toast],
   );
   const deleteEvent = useCallback(() => {
     if (!evDraft || evDraft.readOnly) return;
     const draft = evDraft;
     // Deleting any occurrence deletes the whole series.
-    const gone = s.events.filter((v) => v.id === draft.id);
+    const gone = sRef.current.events.filter((v) => v.id === draft.id);
     setS((p) => ({ ...p, events: p.events.filter((v) => v.id !== draft.id) }));
     setEvDraft(null);
     toast(gone.length > 1 ? "Repeating event deleted" : "Event deleted");
@@ -478,7 +498,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
       setS((p) => ({ ...p, events: [...p.events, ...gone] }));
       toast("Could not delete the event. Try again.");
     });
-  }, [evDraft, s.events, toast]);
+  }, [evDraft, toast]);
 
   /* ----- widgets ----- */
   const reorder = useCallback((from: WidgetKey, to: WidgetKey) => {
@@ -523,15 +543,20 @@ export function FernProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Ctx>(
     () => ({
-      s, hydrated, toast, toastMsg, toastShow, sideOpen, setSideOpen, goView, goList, setTab,
+      s, hydrated, toast, sideOpen, setSideOpen, goView, leaveForView, goList, setTab,
       addTask, taskDraft, openTaskDialog, openTaskEdit, closeTaskDialog, saveTaskDialog, toggleTask, setTaskStatus, delTask, blockTask, rescheduleTask,
       setWk, evDraft, openEvent, closeEvent, saveEvent, deleteEvent,
       newEvent, reorder, setOrder, loadTasks, loadEvents, palOpen, openPal, closePal, palRun,
     }),
-    [s, hydrated, toast, toastMsg, toastShow, sideOpen, goView, goList, setTab, addTask, taskDraft, openTaskDialog, openTaskEdit, closeTaskDialog, saveTaskDialog, toggleTask, setTaskStatus,
+    [s, hydrated, toast, sideOpen, goView, leaveForView, goList, setTab, addTask, taskDraft, openTaskDialog, openTaskEdit, closeTaskDialog, saveTaskDialog, toggleTask, setTaskStatus,
       delTask, blockTask, rescheduleTask, setWk, evDraft,
       openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, loadTasks, loadEvents, palOpen, openPal, closePal, palRun],
   );
 
-  return <FernCtx.Provider value={value}>{children}</FernCtx.Provider>;
+  const toastState = useMemo(() => ({ msg: toastMsg, show: toastShow }), [toastMsg, toastShow]);
+  return (
+    <FernCtx.Provider value={value}>
+      <ToastCtx.Provider value={toastState}>{children}</ToastCtx.Provider>
+    </FernCtx.Provider>
+  );
 }

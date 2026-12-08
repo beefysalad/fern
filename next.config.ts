@@ -6,7 +6,18 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   // The reset link carries a secret token in its address, so keep it out of any Referer header.
   async headers() {
-    return [{ source: "/auth/reset", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] }];
+    return [
+      { source: "/auth/reset", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
+      // The service worker: always fetched fresh so an update reaches everyone, and allowed to load only itself.
+      {
+        source: "/sw.js",
+        headers: [
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self'" },
+        ],
+      },
+    ];
   },
   // The Inbox became Pages.
   async redirects() {

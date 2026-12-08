@@ -1,3 +1,4 @@
+import "server-only";
 import { isIP } from "node:net";
 import { z } from "zod";
 import { clipTitle, readMinutes, replaceControls, urlKey, VAULT_LIMITS, youtubeId } from "@/lib/fern/vault";

@@ -1,3 +1,4 @@
+import "server-only";
 import { isLengthMins, isPosterPath } from "@/lib/fern/vault";
 
 export type TitleHit = {

@@ -62,3 +62,15 @@ export function pruneDrafts(store: DraftStore, now = Date.now()): void {
     for (const key of stale) store.removeItem(key);
   } catch { /* Nothing to do. */ }
 }
+
+/** Removes every page draft in this browser, for every account: on sign-out, so a shared device keeps no page text. */
+export function clearAllDrafts(store: DraftStore): void {
+  try {
+    const mine: string[] = [];
+    for (let i = 0; i < store.length; i++) {
+      const key = store.key(i);
+      if (key?.startsWith(PREFIX)) mine.push(key);
+    }
+    for (const key of mine) store.removeItem(key);
+  } catch { /* Nothing to do. */ }
+}

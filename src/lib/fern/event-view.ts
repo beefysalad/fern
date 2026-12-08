@@ -1,7 +1,7 @@
 import { addDays, dayRangeUtc, diffDays, utcToZoned } from "@/lib/fern/dates";
 import { expandOccurrences } from "@/lib/fern/recurrence";
 import type { CalEvent } from "@/lib/fern/types";
-import type { ServerEvent } from "./events";
+import type { ServerEvent } from "@/server/events";
 
 export const WINDOW_DAYS_BACK = 180;
 export const WINDOW_DAYS_AHEAD = 365;

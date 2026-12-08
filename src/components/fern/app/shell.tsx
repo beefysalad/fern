@@ -52,7 +52,7 @@ function useSidebarCollapsed() {
 }
 
 function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
-  const { s, sideOpen, goView, goList, toast } = useFern();
+  const { s, sideOpen, leaveForView, goList, toast } = useFern();
   const open = openTasks(s);
   const { due, doneCount } = useHabits();
   const { money } = useMoney();
@@ -83,7 +83,7 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
           key={k}
           href={"/" + k}
           className={"sbtn" + (view === k && !(k === "tasks" && s.list !== "all") ? " on" : "")}
-          onClick={() => goView(k)}
+          onClick={leaveForView}
           prefetch
           title={l}
         >
@@ -102,7 +102,7 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
         </button>
       ))}
       <div className="spacer" />
-      <Link href="/settings" className={"sbtn" + (view === "settings" ? " on" : "")} onClick={() => goView("settings")} prefetch title="Settings">
+      <Link href="/settings" className={"sbtn" + (view === "settings" ? " on" : "")} onClick={leaveForView} prefetch title="Settings">
         <Icon n="sliders" />
         <span className="lbl">Settings</span>
       </Link>
@@ -110,13 +110,14 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
         className="sbtn"
         title="Sign out"
         onClick={() => {
-          void signOutAndClear(queryClient)
-            .catch(() => toast("Sign-out could not be confirmed. Please try again."))
-            .finally(() => {
-              queryClient.clear();
+          void signOutAndClear(queryClient).then(
+            () => {
               // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Full reload resets the root FernProvider's private in-memory state.
               window.location.assign("/");
-            });
+            },
+            // Still signed in: stay here and say so, instead of leaving for a page that would bounce back.
+            () => toast("Could not sign you out. Check your connection and try again."),
+          );
         }}
       >
         <Icon n="arrow" />

@@ -51,6 +51,25 @@ describe("signOutAndClear", () => {
     expect(qc.getQueryData(qk.tasks("A"))).toBeUndefined();
   });
 
+  it("rejects when the server answers with an error, keeping page drafts", async () => {
+    const store = new Map<string, string>([["fern.page.draft.A.p.t", "{}"]]);
+    vi.stubGlobal("localStorage", fakeStorage(store));
+    const qc = new QueryClient();
+    signOut.mockResolvedValue({ error: { message: "nope" } });
+    await expect(signOutAndClear(qc)).rejects.toThrow("nope");
+    expect(store.size).toBe(1);
+    vi.unstubAllGlobals();
+  });
+
+  it("removes every page draft in this browser once signed out, and nothing else", async () => {
+    const store = new Map<string, string>([["fern.page.draft.A.p.t", "{}"], ["fern.page.draft.B.q.u", "{}"], ["db-theme", "dark"]]);
+    vi.stubGlobal("localStorage", fakeStorage(store));
+    signOut.mockResolvedValue({});
+    await signOutAndClear(new QueryClient());
+    expect([...store.keys()]).toEqual(["db-theme"]);
+    vi.unstubAllGlobals();
+  });
+
   it("an in-flight fetch that resolves after sign-out does not repopulate the cache", async () => {
     const qc = new QueryClient();
     let resolve!: (v: string[]) => void;
@@ -64,3 +83,13 @@ describe("signOutAndClear", () => {
     expect(qc.getQueryData(qk.tasks("A"))).toBeUndefined();
   });
 });
+
+function fakeStorage(m: Map<string, string>) {
+  return {
+    get length() { return m.size; },
+    key: (i: number) => [...m.keys()][i] ?? null,
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => void m.set(k, v),
+    removeItem: (k: string) => void m.delete(k),
+  };
+}

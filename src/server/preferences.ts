@@ -1,3 +1,4 @@
+import "server-only";
 import { db } from "@/lib/db";
 import { DEFAULT_ORDER, normalizeWidgetOrder } from "@/lib/fern/data";
 import { cleanIntrosSeen, type IntroPage } from "@/lib/fern/intros";
@@ -35,17 +36,17 @@ export function isValidTimeZone(timeZone: string): boolean {
 
 export async function updateTimeZone(userId: string, timeZone: string): Promise<void> {
   if (!isValidTimeZone(timeZone)) throw new Error("Invalid time zone");
-  await db.preference.update({ where: { userId }, data: { timeZone } });
+  await db.preference.update({ where: { userId }, data: { timeZone, timeZoneChosen: true } });
 }
 
 /**
- * Stores the browser's time zone, but only while the preference still holds the server default ("UTC").
- * Never overwrites a zone the user has, and ignores an invalid zone so a bad client value is harmless.
- * Returns true only when the stored zone actually changed.
+ * Stores the browser's time zone, but only while the preference still holds the server default ("UTC") and the
+ * person never picked a zone themselves (a deliberate UTC is kept). Ignores an invalid zone so a bad client value
+ * is harmless. Returns true only when the stored zone actually changed.
  */
 export async function syncTimeZoneIfDefault(userId: string, browserTimeZone: string): Promise<boolean> {
   if (!isValidTimeZone(browserTimeZone)) return false;
-  const { count } = await db.preference.updateMany({ where: { userId, timeZone: "UTC" }, data: { timeZone: browserTimeZone } });
+  const { count } = await db.preference.updateMany({ where: { userId, timeZone: "UTC", timeZoneChosen: false }, data: { timeZone: browserTimeZone } });
   return count > 0;
 }
 

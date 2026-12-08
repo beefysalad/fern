@@ -18,13 +18,15 @@ export type ExternalEvent = PushEvent & {
   updatedAt: string; // ISO instant of the provider's last edit
   /** True when Fern cannot represent the event (for example an unusual repeat), so it must not be edited here. */
   readOnly: boolean;
+  /** The zone a repeating event follows at the provider; null for single events, or when the provider gave none. */
+  timeZone: string | null;
 };
 
 export type ListResult = { upserts: ExternalEvent[]; deletedIds: string[]; nextSyncToken: string };
 export type PushResult = { externalId: string; etag: string; updatedAt: string };
 
 export interface CalendarAdapter {
-  /** Changes since `syncToken`, or everything inside `window` when it is null. */
+  /** Changes since `syncToken`, or, when it is null, everything not over before `window.from` (later events included). */
   list(opts: { syncToken: string | null; window: { from: Date; to: Date } }): Promise<ListResult>;
   /** `externalId` is the id Fern wants the new event to have, so a retry or a concurrent push cannot create it twice. */
   create(event: PushEvent, externalId?: string): Promise<PushResult>;

@@ -73,7 +73,8 @@ type Walk = { blocks: number; cells: number; ids: Set<string> };
 
 function walk(nodes: unknown, depth: number, state: Walk): PageBlock[] {
   if (!Array.isArray(nodes)) throw new PageDocError("Blocks must be a list");
-  if (depth > PAGE_LIMITS.nesting) throw new PageDocError("Blocks are nested too deeply");
+  // An empty list of children under the deepest allowed block is not another level.
+  if (nodes.length && depth > PAGE_LIMITS.nesting) throw new PageDocError("Blocks are nested too deeply");
   return nodes.map((node): PageBlock => {
     if (typeof node !== "object" || node === null || Array.isArray(node)) throw new PageDocError("A block must be an object");
     const { children, ...rest } = node as Record<string, unknown>;
@@ -103,10 +104,21 @@ export function parsePageDoc(input: unknown): PageBlock[] {
   let size = 0;
   try { size = new TextEncoder().encode(JSON.stringify(input) ?? "").length; } catch { throw new PageDocError("This page is too large or too deeply nested"); }
   if (size > PAGE_LIMITS.bytes) throw new PageDocError("This page is too large");
-  return walk(input, 1, { blocks: 0, cells: 0, ids: new Set() });
+  return withoutNul(walk(input, 1, { blocks: 0, cells: 0, ids: new Set() }));
 }
 
-export const pageTitleSchema = z.string().max(PAGE_LIMITS.title).transform((value) => value.replace(/\s+/g, " ").trim());
+/**
+ * PostgreSQL text and JSONB cannot hold U+0000. Pasted text sometimes carries one; dropping it keeps the page
+ * savable (the character is invisible anyway) instead of failing every save and retrying forever.
+ */
+function withoutNul<T>(value: T): T {
+  if (typeof value === "string") return (value.includes("\u0000") ? value.replaceAll("\u0000", "") : value) as T;
+  if (Array.isArray(value)) return value.map(withoutNul) as T;
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutNul(v)])) as T;
+  return value;
+}
+
+export const pageTitleSchema = z.string().max(PAGE_LIMITS.title).transform((value) => value.replaceAll("\u0000", "").replace(/\s+/g, " ").trim());
 
 type Inline = { text?: string; content?: Inline[] };
 function inlineText(items: unknown): string {

@@ -5,7 +5,7 @@ import { NextResponse, type NextRequest } from "next/server";
  * Optimistic redirects only: they check that a session cookie exists, not that it is valid.
  * Real authorization happens in requireUser() wherever data is read or written.
  *
- * - App pages without a session cookie go to /auth.
+ * - App pages without a session cookie go to /auth?next=<the page>, so signing in returns there.
  * - The public marketing pages (/ and /about) with a session cookie go straight to /today,
  *   so signed-in people never see them.
  */
@@ -18,9 +18,14 @@ export function proxy(request: NextRequest) {
     return hasSession ? NextResponse.redirect(new URL("/today", request.url)) : NextResponse.next();
   }
 
-  return hasSession ? NextResponse.next() : NextResponse.redirect(new URL("/auth", request.url));
+  if (hasSession) return NextResponse.next();
+  // Remember where they were going, so signing in lands back there (checked again by safeNext on the way out).
+  const to = new URL("/auth", request.url);
+  const wanted = request.nextUrl.pathname + request.nextUrl.search;
+  if (wanted !== "/today") to.searchParams.set("next", wanted);
+  return NextResponse.redirect(to);
 }
 
 export const config = {
-  matcher: ["/", "/about", "/today/:path*", "/pages/:path*", "/vault/:path*", "/tasks/:path*", "/calendar/:path*", "/habits/:path*", "/money/:path*", "/welcome/:path*"],
+  matcher: ["/", "/about", "/today/:path*", "/pages/:path*", "/vault/:path*", "/tasks/:path*", "/calendar/:path*", "/habits/:path*", "/money/:path*", "/settings/:path*", "/welcome/:path*"],
 };

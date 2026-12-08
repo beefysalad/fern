@@ -5,9 +5,10 @@ import { LISTS as LIST_COLORS } from "@/lib/fern/data";
 import type { EventKind, ListName, RepeatKind, TaskStatus } from "@/lib/fern/types";
 import { Icon } from "./icon";
 import { normalizeSetting, rulesToSetting, type ReminderSetting } from "@/lib/fern/reminders";
+import { useModal } from "./hooks/modal";
 import { useReminderRules } from "./hooks/reminders";
 import { RemindField } from "./remind-field";
-import { palItems, useFern } from "./store";
+import { palItems, useFern, useToastState } from "./store";
 
 export function Overlays() {
   return (
@@ -21,10 +22,10 @@ export function Overlays() {
 }
 
 function Toast() {
-  const { toastMsg, toastShow } = useFern();
+  const { msg, show } = useToastState();
   return (
-    <div id="toast" className={toastShow ? "show" : ""} role="status">
-      {toastMsg}
+    <div id="toast" className={show ? "show" : ""} role="status">
+      {msg}
     </div>
   );
 }
@@ -34,6 +35,8 @@ function Palette() {
   const [q, setQ] = useState("");
   const [idx, setIdx] = useState(0);
   const input = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useModal(box, palOpen);
 
   // reset and focus each time the palette opens
   useEffect(() => {
@@ -75,7 +78,7 @@ function Palette() {
         if (e.target === e.currentTarget) closePal();
       }}
     >
-      <div className="pal" role="dialog" aria-label="Quick capture">
+      <div className="pal" role="dialog" aria-modal="true" aria-label="Quick capture" ref={box}>
         <input
           id="palIn"
           ref={input}
@@ -125,6 +128,8 @@ function EventDialog() {
   const [repeat, setRepeat] = useState<RepeatKind>("none");
   const [until, setUntil] = useState("");
   const name = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useModal(box, open);
 
   useEffect(() => {
     if (!evDraft) return;
@@ -160,7 +165,7 @@ function EventDialog() {
         if (e.target === e.currentTarget) closeEvent();
       }}
     >
-      <div className="dlg" role="dialog" aria-label="Event">
+      <div className="dlg" role="dialog" aria-modal="true" aria-labelledby="evHead" ref={box}>
         <h3 id="evHead">{evDraft?.isNew === false ? (locked ? "Event" : "Edit event") : "New event"}</h3>
         {locked && <p className="managed">This event is managed in {evDraft?.source === "outlook" ? "Outlook" : "Google Calendar"}. Edit it there.</p>}
         <fieldset disabled={locked}>
@@ -274,6 +279,8 @@ function TaskDialog() {
   const [remindDirty, setRemindDirty] = useState(false);
   const { saveFor, rulesFor, loaded } = useReminderRules();
   const name = useRef<HTMLInputElement>(null);
+  const taskBox = useRef<HTMLDivElement>(null);
+  useModal(taskBox, open);
 
   useEffect(() => {
     if (!taskDraft) return;
@@ -338,7 +345,7 @@ function TaskDialog() {
         if (e.target === e.currentTarget) closeTaskDialog();
       }}
     >
-      <div className="dlg ntask" role="dialog" aria-label={taskDraft?.id ? "Edit task" : "New task"}>
+      <div className="dlg ntask" role="dialog" aria-modal="true" aria-label={taskDraft?.id ? "Edit task" : "New task"} ref={taskBox}>
         <input
           id="taskName"
           className="nt-title"

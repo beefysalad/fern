@@ -87,6 +87,16 @@ describe("blockTimeForTask", () => {
     expect(e).toMatchObject({ title: "Focus: Write report", kind: "FOCUS", taskId: task.id, startsAt: "2026-12-07T02:30:00.000Z", endsAt: "2026-12-07T03:00:00.000Z" });
   });
 
+  it("gives simultaneous requests different slots", async () => {
+    const a = await person("Asia/Manila");
+    const one = await createTask(a, { title: "One" });
+    const two = await createTask(a, { title: "Two" });
+    const three = await createTask(a, { title: "Three" });
+    const now = at("2026-12-07T02:10:00Z");
+    const blocked = await Promise.all([blockTimeForTask(a, one.id, now), blockTimeForTask(a, two.id, now), blockTimeForTask(a, three.id, now)]);
+    expect(new Set(blocked.map((e) => e.startsAt)).size).toBe(3);
+  });
+
   it("skips a slot that is already taken", async () => {
     const a = await person("Asia/Manila");
     const task = await createTask(a, { title: "Deep work" });

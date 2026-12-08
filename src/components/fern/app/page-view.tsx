@@ -19,6 +19,7 @@ import { usePage, usePageActions, usePageTree } from "../hooks/pages";
 const PageEditor = dynamic(() => import("./page-editor"), { ssr: false, loading: () => <div className="pg-skel" aria-label="Loading editor" /> });
 
 type Base = { title: string; doc: PageBlock[]; revision: number };
+const DRAFT_DELAY_MS = 400;
 const STATUS: Record<SaveStatus, string> = { saved: "Saved", saving: "Saving…", retrying: "Not saved, retrying", conflict: "Not saved", invalid: "Not saved", missing: "Not saved" };
 
 export function PageView({ id }: { id: string }) {
@@ -66,10 +67,20 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
   const crumbs = ancestorsOf(rows, page.id);
   const me = rows.find((r) => r.id === page.id);
 
-  const persist = useCallback(() => {
+  // The browser copy is written once typing pauses (a whole page per keystroke made big pages lag), and at once
+  // when the tab is hidden or closed, which is when it is needed.
+  const draftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const writeNow = useCallback(() => {
+    clearTimeout(draftTimer.current);
+    draftTimer.current = undefined;
     if (!userId) return;
     writeDraft(localStorage, userId, page.id, tabId, { baseRevision: revisionRef.current, hash: hashContent(titleRef.current, docRef.current), title: titleRef.current, doc: docRef.current, at: Date.now() });
   }, [userId, page.id, tabId]);
+  const persist = useCallback(() => {
+    clearTimeout(draftTimer.current);
+    draftTimer.current = setTimeout(writeNow, DRAFT_DELAY_MS);
+  }, [writeNow]);
+  const writePending = useCallback(() => { if (draftTimer.current !== undefined) writeNow(); }, [writeNow]);
 
   useEffect(() => {
     // One saver for the life of this editor. Next hides and re-shows a page you left, and its queue must survive that.
@@ -84,7 +95,11 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
       onConflict: (latest) => setConflict(latest),
       onSaved: ({ revision, moreWaiting }) => {
         revisionRef.current = revision;
-        if (!moreWaiting) clearDraft(localStorage, ctx.current.userId, page.id, tabId);
+        if (!moreWaiting) {
+          clearTimeout(draftTimer.current); // saved, so a copy still waiting to be written is not needed
+          draftTimer.current = undefined;
+          clearDraft(localStorage, ctx.current.userId, page.id, tabId);
+        }
         void ctx.current.client.invalidateQueries({ queryKey: qk.pageTree(ctx.current.userId) });
       },
     });
@@ -96,7 +111,7 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
       }).catch(() => undefined);
     }
     revealed.current = true;
-    const flush = () => void saver.flush();
+    const flush = () => { writePending(); void saver.flush(); };
     const hide = () => document.visibilityState === "hidden" && flush();
     const warn = (e: BeforeUnloadEvent) => { if (saver.hasUnsaved) e.preventDefault(); };
     document.addEventListener("visibilitychange", hide);
@@ -106,9 +121,10 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
       document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("pagehide", flush);
       window.removeEventListener("beforeunload", warn);
+      writePending();
       void saver.flush();
     };
-  }, [page.id, userId, tabId, client, onReload]);
+  }, [page.id, userId, tabId, client, onReload, writePending]);
 
   // Unsaved text left behind by a closed tab or a lost connection.
   useEffect(() => {

@@ -52,6 +52,17 @@ function untilDay(value: string, tz: string): string | null {
   return utcToZoned(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6])), tz).ymd;
 }
 
+/** An IANA zone name the runtime knows, or null. */
+function validZone(tz: string | undefined): string | null {
+  if (!tz || !/^[A-Za-z][A-Za-z_]*(\/[A-Za-z0-9_+-]+)*$/.test(tz)) return null;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: tz });
+    return tz;
+  } catch {
+    return null;
+  }
+}
+
 type Mapped = { repeat: Repeat; repeatUntil: string | null; readOnly: boolean };
 const UNSUPPORTED: Mapped = { repeat: "NONE", repeatUntil: null, readOnly: true };
 
@@ -99,7 +110,11 @@ export function fromGoogleEvent(g: GoogleEvent, timeZone: string): GoogleChange 
   const endsAt = new Date(end);
   if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime()) || endsAt <= startsAt) return { type: "skip" };
 
-  const rule = mapRecurrence(g.recurrence, utcToZoned(startsAt, timeZone).ymd, timeZone);
+  // A series repeats in the zone it was made in (Google's start.timeZone), not the viewer's: its weekdays, its UNTIL
+  // day and its daylight-saving shifts all follow that zone.
+  const seriesZone = g.recurrence?.length ? validZone(g.start?.timeZone) : null;
+  const zone = seriesZone ?? timeZone;
+  const rule = mapRecurrence(g.recurrence, utcToZoned(startsAt, zone).ymd, zone);
   return {
     type: "upsert",
     event: {
@@ -111,6 +126,7 @@ export function fromGoogleEvent(g: GoogleEvent, timeZone: string): GoogleChange 
       endsAt: endsAt.toISOString(),
       url: meetingLink(g),
       ...rule,
+      timeZone: rule.repeat === "NONE" ? null : seriesZone,
     },
   };
 }
