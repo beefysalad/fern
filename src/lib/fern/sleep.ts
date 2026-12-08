@@ -124,3 +124,21 @@ export function chartBar(night: Night, tz: string): { top: number; height: numbe
   const end = clamp((bedOffset(night, tz) + sleptMinutes(night) - CHART_FROM) / CHART_SPAN);
   return { top: start, height: end - start };
 }
+
+/**
+ * Which sleep row Today shows at `localMinutes` (minutes after local midnight): the morning check (4 AM to noon, until
+ * logged or dismissed), last night's result (once logged, until noon), the bedtime row (8 PM to midnight, until "Going to
+ * bed" is tapped), or nothing.
+ */
+export function todayRow(
+  summary: { lastNight: unknown | null; guess: unknown | null; bedTappedTonight: boolean },
+  localMinutes: number,
+  dismissed: boolean,
+): "morning" | "logged" | "evening" | null {
+  if (localMinutes >= MORNING && localMinutes < NOON) {
+    if (summary.lastNight) return "logged";
+    return summary.guess && !dismissed ? "morning" : null;
+  }
+  if (localMinutes >= 20 * 60) return summary.bedTappedTonight ? null : "evening";
+  return null;
+}

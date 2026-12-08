@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, zonedTimeToUtc } from "./dates";
-import { bedtimeSpread, chartBar, fmtDuration, guessNight, onTimeStreak, sleepDebt, sleptMinutes, tonightTarget, weekendDrift, type Night, type SleepPrefs } from "./sleep";
+import { bedtimeSpread, chartBar, fmtDuration, guessNight, onTimeStreak, sleepDebt, todayRow, sleptMinutes, tonightTarget, weekendDrift, type Night, type SleepPrefs } from "./sleep";
 
 const tz = "America/New_York";
 const prefs: SleepPrefs = { needMinutes: 480, wakeMinutes: 420, timeZone: tz };
@@ -118,5 +118,19 @@ describe("sleep", () => {
     const long = chartBar(night("2026-12-08", [20, 0], [12, 0]), tz);
     expect(long.top).toBe(0);
     expect(long.top + long.height).toBe(1);
+  });
+
+  it("picks which sleep row Today shows", () => {
+    const guess = { asleepAt: "", awakeAt: "", bedSource: "tap", wakeSource: "activity" };
+    const logged = { id: "n", wakeOn: "2026-12-08", asleepAt: "", awakeAt: "", minutes: 480 };
+    const open = { lastNight: null, guess, bedTappedTonight: false };
+    expect(todayRow(open, 400, false)).toBe("morning");
+    expect(todayRow(open, 400, true)).toBeNull();
+    expect(todayRow(open, 200, false)).toBeNull();
+    expect(todayRow({ lastNight: logged, guess: null, bedTappedTonight: false }, 600, false)).toBe("logged");
+    expect(todayRow({ lastNight: logged, guess: null, bedTappedTonight: false }, 720, false)).toBeNull();
+    expect(todayRow({ lastNight: logged, guess: null, bedTappedTonight: false }, 1230, false)).toBe("evening");
+    expect(todayRow({ lastNight: logged, guess: null, bedTappedTonight: true }, 1230, false)).toBeNull();
+    expect(todayRow(open, 1000, false)).toBeNull();
   });
 });

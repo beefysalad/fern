@@ -20,6 +20,9 @@ import { useMoney } from "../hooks/money";
 import { usePageTree } from "../hooks/pages";
 import { useReminders } from "../hooks/reminders";
 import { PageIntro } from "../intro/page-intro";
+import { useSleep } from "../hooks/sleep";
+import { fmtDuration } from "@/lib/fern/sleep";
+import { SleepToday } from "./sleep-today";
 
 const EVENING_FROM = 19 * 60;
 
@@ -272,6 +275,7 @@ export function TodayView() {
   const { today, now } = useAccountDay();
   const { habits, due, doneCount } = useHabits();
   const { money, pay } = useMoney();
+  const sleep = useSleep();
   const { rulesFor } = useReminders();
   const [timeline, setTimeline] = useState(false);
 
@@ -291,6 +295,7 @@ export function TodayView() {
   const focusEvent = [...eventsLeft].sort((a, b) => a.start - b.start)[0];
   const nextKey = entries.find((e) => !e.done && e.minutes >= m)?.key;
   const nowAt = entries.findIndex((e) => e.minutes > m);
+  const lastNight = sleep.summary?.lastNight;
 
   return (
     <div className="page td">
@@ -312,7 +317,9 @@ export function TodayView() {
         <span className="td-chip"><b>{tasksDue}</b> task{tasksDue === 1 ? "" : "s"} due</span>
         {billsToday.length > 0 && <span className="td-chip"><b>{billsToday.length === 1 ? usd(billsToday[0].amt, false) : billsToday.length}</b> {billsToday.length === 1 ? "bill today" : "bills today"}</span>}
         <span className="td-chip"><b>{Math.max(0, habitsToGo)}</b> habit{habitsToGo === 1 ? "" : "s"} to go</span>
+        {lastNight && <span className="td-chip"><b>{fmtDuration(lastNight.minutes)}</b> slept</span>}
       </div>
+      <SleepToday />
 
       <div className="td-grid">
         <div className="td-main">
