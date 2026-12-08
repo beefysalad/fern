@@ -10,6 +10,7 @@ import type { FlowSummary } from "@/server/flow";
 import { Icon } from "../icon";
 import { useFlowTimer } from "../hooks/flow";
 import { useModal, useOpener } from "../hooks/modal";
+import { PageHeader } from "./shared";
 import { PageIntro } from "../intro/page-intro";
 import { inPopup } from "@/lib/fern/fields";
 import { Input } from "@/components/ui/input";
@@ -69,12 +70,7 @@ export function FlowView() {
   return (
     <div className="page mn fl">
       <PageIntro page="flow" />
-      <div className="mn-top">
-        <div>
-          <h1>Flow</h1>
-          <div className="date">{s ? (s.todaySessions.length ? `${fmtDuration(s.todayMinutes)} in flow today` : "No sessions yet today") : " "}</div>
-        </div>
-      </div>
+      <PageHeader title="Flow" sub={s ? (s.todaySessions.length ? `${fmtDuration(s.todayMinutes)} in flow today` : "No sessions yet today") : " "} />
 
       {s && (
         <>

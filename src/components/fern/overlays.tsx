@@ -8,7 +8,7 @@ import { normalizeSetting, rulesToSetting, type ReminderSetting } from "@/lib/fe
 import { useModal } from "./hooks/modal";
 import { useReminderRules } from "./hooks/reminders";
 import { RemindField } from "./remind-field";
-import { Choice, DateChoice, TimeChoice } from "./fields";
+import { Choice, DateChoice, MoreOptions, TimeChoice } from "./fields";
 
 const toHhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 const fromHhmm = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
@@ -178,14 +178,13 @@ function EventDialog() {
         if (e.target === e.currentTarget) closeEvent();
       }}
     >
-      <div className="dlg" role="dialog" aria-modal="true" aria-labelledby="evHead" ref={box}>
-        <h3 id="evHead">{evDraft?.isNew === false ? (locked ? "Event" : "Edit event") : "New event"}</h3>
+      <div className="dlg ntask" role="dialog" aria-modal="true" aria-labelledby="evHead" ref={box}>
+        <h3 id="evHead" className="sr-only">{evDraft?.isNew === false ? (locked ? "Event" : "Edit event") : "New event"}</h3>
         {locked && <p className="managed">This event is managed in {evDraft?.source === "outlook" ? "Outlook" : "Google Calendar"}. Edit it there.</p>}
         <fieldset disabled={locked}>
-        <label className="fld" htmlFor="evName">
-          Title
           <input
             id="evName"
+            className="nt-title"
             ref={name}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -196,48 +195,58 @@ function EventDialog() {
               }
             }}
             autoComplete="off"
-            placeholder="What is happening?"
+            placeholder="New event"
+            aria-label="Title"
           />
-        </label>
-        <div className="frow">
-          <label className="fld" htmlFor="evStart">
-            Starts
-            <TimeChoice id="evStart" value={fromHhmm(start)} onChange={(m) => setStart(toHhmm(m))} />
-          </label>
-          <label className="fld" htmlFor="evDur">
-            Length
-            <Choice id="evDur" value={dur} onChange={setDur} options={durOptions(dur)} />
-          </label>
-        </div>
-        <label className="fld" htmlFor="evKind">
-          Type
-          <Choice<EventKind> id="evKind" value={kind} onChange={setKind} options={KIND_OPTIONS} />
-        </label>
-        <label className="fld" htmlFor="evUrl">
-          <span>
-            Link <span className="opt">optional</span>
-          </span>
-          <input id="evUrl" inputMode="url" autoComplete="off" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="meet.google.com/abc-defg-hij" />
-        </label>
-        <div className="frow">
-          <label className="fld" htmlFor="evRepeat">
-            Repeat
-            <Choice<RepeatKind> id="evRepeat" value={repeat} onChange={setRepeat} options={REPEAT_OPTIONS} />
-          </label>
-          {repeat !== "none" && (
-            <label className="fld" htmlFor="evUntil">
-              <span>
-                Until <span className="opt">optional</span>
-              </span>
-              <DateChoice id="evUntil" clearable value={until} onChange={setUntil} placeholder="No end" />
-            </label>
-          )}
-        </div>
-        {evDraft?.isNew === false && evDraft.repeat !== undefined && evDraft.repeat !== "none" && (
-          <div className="hint" style={{ margin: "-4px 0 12px" }}>
-            This event repeats. Changes and deleting apply to every event in the series.
+          <div className="nt-props">
+            <div className="nt-row">
+              <label className="nt-k" htmlFor="evStart"><Icon n="clock" />Starts</label>
+              <div className="nt-v"><TimeChoice id="evStart" value={fromHhmm(start)} onChange={(m) => setStart(toHhmm(m))} /></div>
+            </div>
+            <div className="nt-row">
+              <span className="nt-k" id="evDurLabel"><Icon n="timer" />Length</span>
+              <div className="nt-v lp-row" role="radiogroup" aria-labelledby="evDurLabel">
+                {durOptions(dur).map((o) => (
+                  <label key={o.value} className={"lp" + (dur === o.value ? " on" : "")}>
+                    <input type="radio" name="evDur" value={o.value} checked={dur === o.value} onChange={() => setDur(o.value)} />
+                    {o.label}
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="nt-row">
+              <span className="nt-k" id="evKindLabel"><Icon n="menu" />Type</span>
+              <div className="nt-v lp-row" role="radiogroup" aria-labelledby="evKindLabel">
+                {KIND_OPTIONS.map((o) => (
+                  <label key={o.value} className={"lp" + (kind === o.value ? " on" : "")}>
+                    <input type="radio" name="evKind" value={o.value} checked={kind === o.value} onChange={() => setKind(o.value)} />
+                    {o.label}
+                  </label>
+                ))}
+              </div>
+            </div>
           </div>
-        )}
+          <MoreOptions summary={[url ? "link" : "no link", repeat === "none" ? "does not repeat" : (REPEAT_OPTIONS.find((o) => o.value === repeat)?.label ?? "").toLowerCase()].join(" · ")} defaultOpen={!!url || repeat !== "none"}>
+            <div className="nt-row">
+              <label className="nt-k" htmlFor="evUrl"><Icon n="link" />Link</label>
+              <div className="nt-v"><input id="evUrl" className="nt-in" inputMode="url" autoComplete="off" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="meet.google.com/abc-defg-hij" /></div>
+            </div>
+            <div className="nt-row">
+              <label className="nt-k" htmlFor="evRepeat"><Icon n="repeat" />Repeat</label>
+              <div className="nt-v"><Choice<RepeatKind> id="evRepeat" value={repeat} onChange={setRepeat} options={REPEAT_OPTIONS} /></div>
+            </div>
+            {repeat !== "none" && (
+              <div className="nt-row">
+                <label className="nt-k" htmlFor="evUntil"><Icon n="cal" />Until</label>
+                <div className="nt-v"><DateChoice id="evUntil" clearable value={until} onChange={setUntil} placeholder="No end" /></div>
+              </div>
+            )}
+          </MoreOptions>
+          {evDraft?.isNew === false && evDraft.repeat !== undefined && evDraft.repeat !== "none" && (
+            <div className="hint" style={{ margin: "-4px 0 12px" }}>
+              This event repeats. Changes and deleting apply to every event in the series.
+            </div>
+          )}
         </fieldset>
         <div className="dact">
           <button className="btn btn-s btn-sm del" id="evDel" style={{ display: evDraft?.isNew || locked ? "none" : "" }} onClick={deleteEvent}>

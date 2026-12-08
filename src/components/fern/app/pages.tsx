@@ -10,6 +10,7 @@ import { ancestorsOf, buildTree, pageTitle, visibleRows, type TreeRow } from "@/
 import { Icon } from "../icon";
 import { useTrash, usePageActions, usePageTree } from "../hooks/pages";
 import { PageView } from "./page-view";
+import { PageHeader } from "./shared";
 import { PageIntro } from "../intro/page-intro";
 
 const EXPANDED_KEY = "fern.pages.expanded";
@@ -142,10 +143,7 @@ function PagesHome() {
   return (
     <div className="pg-doc">
       <PageIntro page="pages" />
-      <div className="mn-top">
-        <div><h1>Pages</h1><div className="date">Notes, plans and longer writing. Any page can hold more pages.</div></div>
-        <button className="btn btn-a btn-sm" type="button" disabled={actions.creating} onClick={() => actions.create(null)} data-tour="pages-new"><Icon n="plus" />New page</button>
-      </div>
+      <PageHeader title="Pages" sub="Notes, plans and longer writing. Any page can hold more pages." action={{ label: "New page", onClick: () => actions.create(null), disabled: actions.creating, tour: "pages-new" }} />
       {loaded && rows.length === 0 ? (
         <div className="mn-card"><div className="mn-empty">
           <Icon n="doc" /><b>No pages yet.</b>

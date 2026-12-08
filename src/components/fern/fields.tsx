@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { CalendarIcon } from "lucide-react";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -69,5 +69,20 @@ export function DateChoice({ value, onChange, min, max, id, ariaLabel, disabled,
         />
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** Secondary fields folded away so a dialog opens with only what it needs. The summary says what is already set. */
+export function MoreOptions({ summary, defaultOpen = false, children }: { summary: string; defaultOpen?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div className="more">
+      <button type="button" className="more-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        More options
+        <small>{summary}</small>
+      </button>
+      {open && <div className="nt-props">{children}</div>}
+    </div>
   );
 }

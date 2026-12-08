@@ -7,6 +7,7 @@ import { fmt } from "@/lib/fern/utils";
 import type { SleepSummary } from "@/server/sleep";
 import { Icon } from "../icon";
 import { useSleep } from "../hooks/sleep";
+import { PageHeader } from "./shared";
 import { PageIntro } from "../intro/page-intro";
 import { Choice, TimeChoice } from "../fields";
 import { SleepDialog, type NightDraft } from "./sleep-dialog";
@@ -57,16 +58,7 @@ export function SleepView() {
   return (
     <div className="page mn sl">
       <PageIntro page="sleep" />
-      <div className="mn-top">
-        <div>
-          <h1>Sleep</h1>
-          <div className="date">{s ? `${s.nights.length} of the last 14 nights logged` : " "}</div>
-        </div>
-        <button className="btn btn-a btn-sm" type="button" onClick={() => s && setDraft(draftFor(s, s.today))} disabled={!s} data-tour="sleep-log">
-          <Icon n="plus" />
-          Log a night
-        </button>
-      </div>
+      <PageHeader title="Sleep" sub={s ? `${s.nights.length} of the last 14 nights logged` : " "} action={{ label: "Log a night", onClick: () => s && setDraft(draftFor(s, s.today)), disabled: !s, tour: "sleep-log" }} />
 
       {s && (
         <>
