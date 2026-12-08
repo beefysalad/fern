@@ -18,15 +18,16 @@ describe("saveOpenPages", () => {
     expect(await saveOpenPages()).toEqual([]);
   });
 
-  it("a page opened again replaces its old editor, which can no longer remove the new one", async () => {
-    const old = page("Old", () => true);
-    const fresh = page("Fresh", () => false);
+  it("opening a page again keeps an older editor that is still saving, and each editor removes only itself", async () => {
+    let oldSaving = true;
+    const old = page("Notes", () => oldSaving, async () => { throw new Error("offline"); });
+    const fresh = page("Notes", () => false);
     trackOpenPage("p", old);
-    trackOpenPage("p", fresh);
+    trackOpenPage("p", fresh); // reopened while the old editor's save still retries
+    expect(await saveOpenPages()).toEqual(["Notes"]);
+    oldSaving = false;
+    untrackOpenPage("p", old); // its save landed
     expect(await saveOpenPages()).toEqual([]);
-    untrackOpenPage("p", old); // the old editor's late cleanup
-    trackOpenPage("p", page("Fresh again", () => true));
-    expect(await saveOpenPages()).toEqual(["Fresh again"]);
     untrackOpenPage("p", fresh);
   });
 });
