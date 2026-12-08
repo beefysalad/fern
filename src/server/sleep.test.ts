@@ -108,4 +108,15 @@ describe("sleep (server)", () => {
     await updateSleepSettings(u, { needMinutes: 450, wakeMinutes: 390, reminder: false });
     expect((await getSleepSummary(u)).prefs).toMatchObject({ needMinutes: 450, wakeMinutes: 390, reminder: false });
   });
+
+  it("still counts a late-evening Going to bed tap just after midnight, and not by morning", async () => {
+    const u = await person();
+    vi.setSystemTime(new Date("2026-12-09T07:50:00Z")); // 11:50 PM on Dec 8
+    await recordSignal(u, "BED_TAP");
+    expect((await getSleepSummary(u)).bedTappedTonight).toBe(true);
+    vi.setSystemTime(new Date("2026-12-09T08:10:00Z")); // 12:10 AM on Dec 9
+    expect((await getSleepSummary(u)).bedTappedTonight).toBe(true);
+    vi.setSystemTime(new Date("2026-12-09T15:00:00Z")); // 7:00 AM on Dec 9
+    expect((await getSleepSummary(u)).bedTappedTonight).toBe(false);
+  });
 });

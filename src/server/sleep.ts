@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { addDays, fromDbDate, toDbDate, todayIn, utcToZoned } from "@/lib/fern/dates";
+import { addDays, fromDbDate, toDbDate, todayIn, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
 import { bedtimeSpread, guessNight, onTimeStreak, SLEEP, sleepDebt, sleptMinutes, tonightTarget, weekendDrift, type Night, type SleepPrefs } from "@/lib/fern/sleep";
 
 export type SleepNightView = { id: string; wakeOn: string; asleepAt: string; awakeAt: string; minutes: number };
@@ -20,12 +20,13 @@ export type SleepSummary = {
   streak: number;
   spread: number | null;
   drift: number | null;
-  /** A Going to bed tap since 6 PM today. */
+  /** A Going to bed tap tonight (since 6 PM, counting until 4 AM). */
   bedTappedTonight: boolean;
 };
 
 const MIN = 60_000;
 const ACTIVE_FROM = 18 * 60, ACTIVE_UNTIL = 12 * 60; // activity only matters from 6 PM to noon
+const NIGHT_UNTIL = 4 * 60; // "tonight" lasts until 4 AM
 const THROTTLE_MS = 10 * MIN;
 const KEEP_MS = 30 * 86_400_000;
 
@@ -59,7 +60,9 @@ export async function getSleepSummary(userId: string, now: Date = new Date()): P
   const taps = signals.filter((s) => s.kind === "BED_TAP").map((s) => s.at);
   const active = signals.filter((s) => s.kind === "ACTIVE").map((s) => s.at);
   const g = lastRow ? null : guessNight({ wakeOn: today, now, prefs: p, recent: nights, bedTaps: taps, active });
-  const evening = utcToZoned(now, tz).minutes >= ACTIVE_FROM;
+  // Tonight runs from 6 PM until 4 AM: after midnight it is still the evening that started yesterday.
+  const local = utcToZoned(now, tz).minutes;
+  const tonightFrom = local >= ACTIVE_FROM ? zonedTimeToUtc(today, ACTIVE_FROM, tz) : local < NIGHT_UNTIL ? zonedTimeToUtc(addDays(today, -1), ACTIVE_FROM, tz) : null;
   const debt = sleepDebt(nights, today, p.needMinutes);
   return {
     today, prefs,
@@ -71,7 +74,7 @@ export async function getSleepSummary(userId: string, now: Date = new Date()): P
     streak: onTimeStreak(nights, p),
     spread: bedtimeSpread(nights, tz),
     drift: weekendDrift(nights, tz),
-    bedTappedTonight: evening && taps.some((t) => { const z = utcToZoned(t, tz); return z.ymd === today && z.minutes >= ACTIVE_FROM; }),
+    bedTappedTonight: tonightFrom !== null && taps.some((t) => t >= tonightFrom),
   };
 }
 
