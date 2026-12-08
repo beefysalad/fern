@@ -1,5 +1,7 @@
 import type { HabitSummary } from "@/server/habits";
+import { utcToZoned } from "./dates";
 import { formatAmount, scheduleLabel, streakLabel } from "./habit-ui";
+import { fmtDuration } from "./sleep";
 import type { CalEvent, EventKind, Task } from "./types";
 
 export const EVENT_COLOR: Record<EventKind, string> = { meeting: "#2383e2", focus: "#0f7b6c", personal: "#9065b0" };
@@ -8,7 +10,7 @@ const KIND_LABEL: Record<EventKind, string> = { meeting: "Meeting", focus: "Focu
 
 export type TimelineEntry = {
   key: string;
-  kind: "event" | "task" | "habit";
+  kind: "event" | "task" | "habit" | "flow";
   id: string;
   minutes: number;
   title: string;
@@ -37,8 +39,16 @@ export function countdown(min: number): string {
 
 type HabitLike = Pick<HabitSummary, "id" | "name" | "color" | "timeMinutes" | "dueToday" | "doneToday" | "skippedToday" | "target" | "unit" | "step" | "amountToday" | "streak" | "streakUnit" | "schedule" | "weekdays" | "weeklyTarget">;
 
-/** Today's events, timed tasks and timed habits as one ordered list. Items with no time live in "Anytime today". */
-export function buildTimeline(src: { events: CalEvent[]; tasks: Task[]; habits: HabitLike[]; now: number }): TimelineEntry[] {
+/** Finished Flow sessions as done timeline rows, at the local time each started. */
+export function flowEntries(sessions: { id: string; startedAt: string; minutes: number | null; label: string | null }[], tz: string): TimelineEntry[] {
+  return sessions.map((f) => ({
+    key: `flow-${f.id}`, kind: "flow", id: f.id, minutes: utcToZoned(new Date(f.startedAt), tz).minutes, title: "Flow session",
+    sub: fmtDuration(f.minutes ?? 0) + (f.label ? ` · ${f.label}` : ""), color: EVENT_COLOR.focus, done: true,
+  }));
+}
+
+/** Today's events, timed tasks, timed habits and finished Flow sessions as one ordered list. Items with no time live in "Anytime today". */
+export function buildTimeline(src: { events: CalEvent[]; tasks: Task[]; habits: HabitLike[]; now: number; flows?: TimelineEntry[] }): TimelineEntry[] {
   const events = src.events.filter((v) => v.day === 0).map((v): TimelineEntry => ({
     key: `e${v.id}:${v.start}`, kind: "event", id: v.id, minutes: v.start, title: v.title,
     sub: `${KIND_LABEL[v.kind]} · ${durationLabel(v.dur)}${v.url ? " · Meeting link" : ""}`,
@@ -52,6 +62,6 @@ export function buildTimeline(src: { events: CalEvent[]; tasks: Task[]; habits: 
     sub: h.target != null ? `Habit · ${formatAmount(h.amountToday ?? 0, h.unit)} of ${formatAmount(h.target, h.unit)}` : `Habit · ${h.streak > 0 ? streakLabel(h) : scheduleLabel(h)}`,
     addStep: h.target != null && !h.doneToday ? (h.step ?? 1) : undefined,
   }));
-  const order = { event: 0, task: 1, habit: 2 } as const;
-  return [...events, ...tasks, ...habits].sort((a, b) => a.minutes - b.minutes || order[a.kind] - order[b.kind] || a.title.localeCompare(b.title));
+  const order = { event: 0, task: 1, habit: 2, flow: 3 } as const;
+  return [...events, ...tasks, ...habits, ...(src.flows ?? [])].sort((a, b) => a.minutes - b.minutes || order[a.kind] - order[b.kind] || a.title.localeCompare(b.title));
 }

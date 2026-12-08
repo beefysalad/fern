@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState, type CSSProperties } from "react";
 import { addDays, toDbDate } from "@/lib/fern/dates";
 import { formatAmount, scheduleLabel, streakLabel } from "@/lib/fern/habit-ui";
-import { buildTimeline, countdown, durationLabel, EVENT_COLOR, type TimelineEntry } from "@/lib/fern/today-ui";
+import { buildTimeline, countdown, durationLabel, EVENT_COLOR, flowEntries, type TimelineEntry } from "@/lib/fern/today-ui";
 import { fireAt, leadLabel, wallParts, type ReminderItem, type ReminderRule, type RemindType } from "@/lib/fern/reminders";
 import { fmt, usd } from "@/lib/fern/utils";
 import { whenLabel } from "@/lib/fern/money-ui";
@@ -23,6 +23,8 @@ import { PageIntro } from "../intro/page-intro";
 import { useSleep } from "../hooks/sleep";
 import { fmtDuration } from "@/lib/fern/sleep";
 import { SleepToday } from "./sleep-today";
+import { FlowBar } from "./flow-bar";
+import { useFlow } from "../hooks/flow";
 
 const EVENING_FROM = 19 * 60;
 
@@ -62,12 +64,12 @@ function RemindTag({ rules, ymd, minutes }: { rules: ReminderRule[]; ymd: string
   );
 }
 
-const TYPE_OF: Record<TimelineEntry["kind"], RemindType> = { event: "EVENT", task: "TASK", habit: "HABIT" };
+const TYPE_OF: Partial<Record<TimelineEntry["kind"], RemindType>> = { event: "EVENT", task: "TASK", habit: "HABIT" };
 
 function TimelineRow({ e, today, isNext, rules }: { e: TimelineEntry; today: string; isNext: boolean; rules: ReminderRule[] }) {
   const { toggleTask } = useFern();
   const { toggle, add } = useHabits();
-  const check = e.kind !== "event";
+  const check = e.kind !== "event" && e.kind !== "flow";
   const onCheck = () => (e.kind === "task" ? toggleTask(e.id) : e.addStep && !e.done ? add(e.id, today, e.addStep) : toggle(e.id, today));
   return (
     <div className="td-tl" style={{ "--c": e.color } as CSSProperties}>
@@ -276,6 +278,7 @@ export function TodayView() {
   const { habits, due, doneCount } = useHabits();
   const { money, pay } = useMoney();
   const sleep = useSleep();
+  const flow = useFlow();
   const { rulesFor } = useReminders();
   const [timeline, setTimeline] = useState(false);
 
@@ -286,7 +289,8 @@ export function TodayView() {
   const evening = m >= EVENING_FROM && !timeline;
 
   const events = s.events.filter((v) => v.day === 0);
-  const entries = buildTimeline({ events, tasks: s.tasks, habits, now: m });
+  const flowRows = flowEntries(flow.summary?.todaySessions ?? [], flow.summary?.prefs.timeZone ?? "UTC");
+  const entries = buildTimeline({ events, tasks: s.tasks, habits, now: m, flows: flowRows });
   const anytime = s.tasks.filter((t) => !t.done && t.due === 0 && t.time == null);
   const billsToday = money.commitments.filter((c) => c.kind === "bill" && c.days === 0);
   const eventsLeft = events.filter((v) => v.start + v.dur > m);
@@ -318,6 +322,7 @@ export function TodayView() {
         {billsToday.length > 0 && <span className="td-chip"><b>{billsToday.length === 1 ? usd(billsToday[0].amt, false) : billsToday.length}</b> {billsToday.length === 1 ? "bill today" : "bills today"}</span>}
         <span className="td-chip"><b>{Math.max(0, habitsToGo)}</b> habit{habitsToGo === 1 ? "" : "s"} to go</span>
         {lastNight && <span className="td-chip"><b>{fmtDuration(lastNight.minutes)}</b> slept</span>}
+        {(flow.summary?.todayMinutes ?? 0) > 0 && <span className="td-chip"><b>{fmtDuration(flow.summary!.todayMinutes)}</b> in flow</span>}
       </div>
       <SleepToday />
 
@@ -328,6 +333,7 @@ export function TodayView() {
           ) : (
             <>
               {focusEvent && <NextUp ev={focusEvent} now={m} today={today} rules={rulesFor("EVENT", focusEvent.id)} />}
+              <FlowBar />
               <Card title="Your day" icon="clock" extra="Events, tasks and habits in order">
                 {(anytime.length > 0 || billsToday.length > 0) && (
                   <div className="td-any">
@@ -350,7 +356,7 @@ export function TodayView() {
                 {entries.map((e, i) => (
                   <div key={e.key}>
                     {i === nowAt && <div className="td-now"><span>{fmt(m)}</span><div /></div>}
-                    <TimelineRow e={e} today={today} isNext={e.key === nextKey} rules={rulesFor(TYPE_OF[e.kind], e.id)} />
+                    <TimelineRow e={e} today={today} isNext={e.key === nextKey} rules={TYPE_OF[e.kind] ? rulesFor(TYPE_OF[e.kind]!, e.id) : []} />
                   </div>
                 ))}
                 {entries.length > 0 && nowAt === -1 && <div className="td-now"><span>{fmt(m)}</span><div /></div>}
