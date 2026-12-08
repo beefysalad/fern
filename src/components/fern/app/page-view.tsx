@@ -111,14 +111,14 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
           clearTimeout(draftTimer.current); // saved, so a copy still waiting to be written is not needed
           draftTimer.current = undefined;
           clearDraft(localStorage, ctx.current.userId, page.id, tabId);
-          if (!shown.current && !saverRef.current?.hasUnsaved) untrackOpenPage(openPage); // left, and now saved
+          if (!shown.current && !saverRef.current?.hasUnsaved) untrackOpenPage(page.id, openPage); // left, and now saved
         }
         void ctx.current.client.invalidateQueries({ queryKey: qk.pageTree(ctx.current.userId) });
       },
     });
     saverRef.current = saver;
     shown.current = true;
-    trackOpenPage(openPage);
+    trackOpenPage(page.id, openPage);
     // Next keeps a page you left mounted but hidden. When it comes back, pick up changes made elsewhere in the meantime.
     if (revealed.current) {
       void fetchPage(page.id).then((p) => {
@@ -139,7 +139,9 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
       shown.current = false;
       writePending();
       void saver.flush();
-      if (!saver.hasUnsaved) untrackOpenPage(openPage); // otherwise onSaved lets go once the pending save lands
+      // Still saving: onSaved lets go once that lands. Text only the person can resolve (a conflict, a refused save)
+      // is never sent by a retry, so it must not block sign-out from elsewhere for the rest of the tab's life.
+      if (!saver.hasUnsaved || saver.waitsForPerson) untrackOpenPage(page.id, openPage);
     };
   }, [page.id, userId, tabId, client, onReload, writePending, openPage]);
 
@@ -189,9 +191,12 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
 
   const reloadTheirs = () => {
     if (!conflict) return;
-    // The local text is being thrown away: a copy still waiting to be written must not bring it back.
+    // The local text is being thrown away: a copy still waiting to be written must not bring it back, and this
+    // editor's saver (replaced by the reload) must not keep sign-out waiting on it.
     clearTimeout(draftTimer.current);
     draftTimer.current = undefined;
+    saverRef.current?.dispose();
+    untrackOpenPage(page.id, openPage);
     clearDraft(localStorage, userId, page.id, tabId);
     onReload(conflict);
   };
