@@ -65,7 +65,9 @@ export async function authenticateToken(bearer: string | null, now: Date = new D
   const row = await db.apiToken.findUnique({ where: { tokenHash: hashToken(bearer) } });
   if (!row || row.revokedAt || (row.expiresAt && row.expiresAt <= now)) return null;
   if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() >= TOUCH_MS) {
-    await db.apiToken.update({ where: { id: row.id }, data: { lastUsedAt: now } });
+    // updateMany, not update: a token deleted or revoked since the lookup counts 0 instead of throwing.
+    const { count } = await db.apiToken.updateMany({ where: { id: row.id, revokedAt: null }, data: { lastUsedAt: now } });
+    if (count === 0) return null;
   }
   return { tokenId: row.id, userId: row.userId, canWrite: row.canWrite, areas: toAreas(row.areas) };
 }

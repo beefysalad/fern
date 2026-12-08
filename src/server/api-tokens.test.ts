@@ -55,6 +55,18 @@ describe("api tokens (server)", () => {
     expect((await testDb.apiToken.findUniqueOrThrow({ where: { id } })).lastUsedAt).toEqual(later);
   });
 
+  it("treats a token deleted between lookup and touch as unknown instead of throwing", async () => {
+    const { id, token } = await make();
+    const row = await testDb.apiToken.findUniqueOrThrow({ where: { id } });
+    await testDb.apiToken.delete({ where: { id } });
+    const spy = vi.spyOn(testDb.apiToken, "findUnique").mockResolvedValueOnce(row as never);
+    try {
+      await expect(authenticateToken(token, NOW)).resolves.toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("lists a person's tokens without secrets", async () => {
     const { userId } = await make();
     const list = await listApiTokens(userId);
