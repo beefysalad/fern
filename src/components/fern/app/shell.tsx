@@ -54,6 +54,7 @@ function useSidebarCollapsed() {
 
 function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
   const { s, sideOpen, leaveForView, goList, toast } = useFern();
+  const [signingOut, setSigningOut] = useState(false);
   const open = openTasks(s);
   const { due, doneCount } = useHabits();
   const { money } = useMoney();
@@ -110,17 +111,24 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
       <button
         className="sbtn"
         title="Sign out"
+        disabled={signingOut}
+        aria-busy={signingOut}
         onClick={() => {
           void (async () => {
-            // Signing out removes this browser's page drafts, so every open page must reach the server first.
-            if (!(await saveOpenPages())) {
-              toast("A page has changes that are not saved yet. Check it, then sign out.");
+            if (signingOut) return;
+            setSigningOut(true);
+            // Signing out removes this browser's page drafts, so every page with pending changes must reach the server first.
+            const unsaved = await saveOpenPages();
+            if (unsaved.length) {
+              setSigningOut(false);
+              toast(`"${unsaved[0]}" has changes that are not saved yet. Open it and check, then sign out.`);
               return;
             }
             try {
               await signOutAndClear(queryClient);
             } catch {
               // Still signed in: stay here and say so, instead of leaving for a page that would bounce back.
+              setSigningOut(false);
               toast("Could not sign you out. Check your connection and try again.");
               return;
             }

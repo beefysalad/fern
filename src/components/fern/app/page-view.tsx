@@ -8,7 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { addPage, fetchPage, removePage, writePage } from "@/app/actions/pages";
 import { qk } from "@/components/query-keys";
 import { PageSaver, type SaveStatus } from "@/lib/fern/page-saver";
-import { trackOpenPage } from "@/lib/fern/open-pages";
+import { trackOpenPage, untrackOpenPage, type OpenPage } from "@/lib/fern/open-pages";
 import { clearDraft, findDrafts, hashContent, pruneDrafts, writeDraft, type PageDraft } from "@/lib/fern/page-drafts";
 import { PAGE_LIMITS, type PageBlock } from "@/lib/fern/page-doc";
 import { ancestorsOf, pageTitle } from "@/lib/fern/page-tree";
@@ -82,6 +82,17 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
     draftTimer.current = setTimeout(writeNow, DRAFT_DELAY_MS);
   }, [writeNow]);
   const writePending = useCallback(() => { if (draftTimer.current !== undefined) writeNow(); }, [writeNow]);
+  const writePendingRef = useRef(writePending);
+  useEffect(() => { writePendingRef.current = writePending; });
+
+  // What sign-out saves first. Tracked while the page is on screen, and after it is hidden or closed for as long as
+  // its save is still pending (the saver keeps retrying in the background).
+  const shown = useRef(false);
+  const [openPage] = useState<OpenPage>(() => ({
+    title: () => pageTitle(titleRef.current),
+    hasUnsaved: () => saverRef.current?.hasUnsaved ?? false,
+    flush: () => { writePendingRef.current(); return saverRef.current?.flush() ?? Promise.resolve(); },
+  }));
 
   useEffect(() => {
     // One saver for the life of this editor. Next hides and re-shows a page you left, and its queue must survive that.
@@ -100,13 +111,14 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
           clearTimeout(draftTimer.current); // saved, so a copy still waiting to be written is not needed
           draftTimer.current = undefined;
           clearDraft(localStorage, ctx.current.userId, page.id, tabId);
+          if (!shown.current && !saverRef.current?.hasUnsaved) untrackOpenPage(openPage); // left, and now saved
         }
         void ctx.current.client.invalidateQueries({ queryKey: qk.pageTree(ctx.current.userId) });
       },
     });
     saverRef.current = saver;
-    // Lets sign-out save this page first, since signing out removes the browser copy.
-    const untrack = trackOpenPage({ hasUnsaved: () => saver.hasUnsaved, flush: () => { writePending(); return saver.flush(); } });
+    shown.current = true;
+    trackOpenPage(openPage);
     // Next keeps a page you left mounted but hidden. When it comes back, pick up changes made elsewhere in the meantime.
     if (revealed.current) {
       void fetchPage(page.id).then((p) => {
@@ -124,11 +136,12 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
       document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("pagehide", flush);
       window.removeEventListener("beforeunload", warn);
-      untrack();
+      shown.current = false;
       writePending();
       void saver.flush();
+      if (!saver.hasUnsaved) untrackOpenPage(openPage); // otherwise onSaved lets go once the pending save lands
     };
-  }, [page.id, userId, tabId, client, onReload, writePending]);
+  }, [page.id, userId, tabId, client, onReload, writePending, openPage]);
 
   // Unsaved text left behind by a closed tab or a lost connection.
   useEffect(() => {
