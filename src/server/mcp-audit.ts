@@ -6,7 +6,7 @@ const WINDOW_MS = 60_000;
 const KEEP_MS = 30 * 86_400_000;
 const PRUNE_EVERY_MS = 3_600_000;
 
-// Last time each token's old rows were swept, so a busy token isn't checked on every call.
+// Last time a call by each token ran the sweep, so a busy token doesn't trigger it on every call.
 const lastSwept = new Map<string, number>();
 
 /** Records a call for the token, or returns null (inserting nothing) when it already made 120 in the last minute. */
@@ -31,9 +31,8 @@ export async function claimCall(tokenId: string, tool: string, now: Date = new D
 async function sweepToken(tokenId: string, now: Date) {
   const last = lastSwept.get(tokenId);
   if (last !== undefined && Math.abs(now.getTime() - last) < PRUNE_EVERY_MS) return;
-  const cutoff = new Date(now.getTime() - KEEP_MS);
-  const old = await db.mcpCall.findFirst({ where: { tokenId, at: { lt: cutoff } }, select: { id: true } });
-  if (old) await db.mcpCall.deleteMany({ where: { tokenId, at: { lt: cutoff } } });
+  // Old rows of every token go, so a revoked or idle token's history doesn't outlive the 30 days.
+  await pruneCalls(now);
   lastSwept.set(tokenId, now.getTime());
 }
 

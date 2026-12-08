@@ -17,7 +17,7 @@ const rpcError = (status: number, code: number, message: string) =>
 
 export async function POST(request: Request): Promise<Response> {
   const auth = await authenticateToken(bearerToken(request));
-  if (!auth) return Response.json({ error: "unauthorized" }, { status: 401 });
+  if (!auth) return Response.json({ error: "unauthorized" }, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
 
   let body: unknown;
   try {

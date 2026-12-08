@@ -123,6 +123,7 @@ describe("/api/mcp: authentication", () => {
     for (const headers of cases) {
       const res = await rpc("tools/call", { name: "add_task", arguments: { title: "Should not exist" } }, headers);
       expect(res.status).toBe(401);
+      expect(res.headers.get("WWW-Authenticate")).toBe("Bearer");
       expect(await res.json()).toEqual({ error: "unauthorized" });
     }
     expect(await testDb.task.count()).toBe(0);

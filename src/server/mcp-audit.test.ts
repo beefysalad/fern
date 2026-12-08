@@ -79,6 +79,15 @@ describe("mcp audit", () => {
     expect((await testDb.mcpCall.findMany({ where: { tokenId } })).map((c) => c.tool)).toEqual(["new"]);
   });
 
+  it("sweeps every token's old rows on a claim, including a revoked token's", async () => {
+    const a = await make(), b = await make();
+    await testDb.apiToken.update({ where: { id: b.tokenId }, data: { revokedAt: NOW } });
+    await testDb.mcpCall.create({ data: { tokenId: b.tokenId, tool: "old", at: new Date(NOW.getTime() - 31 * DAY) } });
+    await testDb.mcpCall.create({ data: { tokenId: b.tokenId, tool: "recent", at: new Date(NOW.getTime() - 29 * DAY) } });
+    await claimCall(a.tokenId, "new", NOW);
+    expect((await testDb.mcpCall.findMany({ where: { tokenId: b.tokenId } })).map((c) => c.tool)).toEqual(["recent"]);
+  });
+
   it("stores no arguments or results", () => {
     expect(Object.keys(testDb.mcpCall.fields).sort()).toEqual(["at", "id", "ok", "tokenId", "tool"]);
   });
