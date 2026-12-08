@@ -126,7 +126,7 @@ describe("markdownToBlocks", () => {
   });
 
   it("anything else becomes a plain paragraph", () => {
-    expect(shape(valid("> quote\n---\n| a | b |"))).toEqual([
+    expect(shape(valid("> quote\n\n---\n\n| a | b |"))).toEqual([
       { type: "paragraph", content: [t("> quote")], children: [] },
       { type: "paragraph", content: [t("---")], children: [] },
       { type: "paragraph", content: [t("| a | b |")], children: [] },
@@ -140,14 +140,62 @@ describe("markdownToBlocks", () => {
   });
 
   it("throws Page is too large over the block limit", () => {
-    const ok = Array.from({ length: PAGE_LIMITS.blocks }, () => "x").join("\n");
+    const ok = Array.from({ length: PAGE_LIMITS.blocks }, () => "x").join("\n\n");
     expect(markdownToBlocks(ok)).toHaveLength(PAGE_LIMITS.blocks);
-    const tooMany = Array.from({ length: PAGE_LIMITS.blocks + 1 }, () => "x").join("\n");
+    const tooMany = Array.from({ length: PAGE_LIMITS.blocks + 1 }, () => "x").join("\n\n");
     expect(() => markdownToBlocks(tooMany)).toThrow("Page is too large");
   });
 
   it("throws Page is too large over the byte limit", () => {
     expect(() => markdownToBlocks("x".repeat(PAGE_LIMITS.bytes + 1))).toThrow("Page is too large");
     expect(() => markdownToBlocks("```\n" + "x".repeat(PAGE_LIMITS.bytes) + "\n```")).toThrow("Page is too large");
+  });
+
+  it("joins soft-wrapped lines into one paragraph until a blank line or another block", () => {
+    expect(shape(valid("one\ntwo\n  three\n\nfour\n# H\nfive\n- item\nsix"))).toEqual([
+      { type: "paragraph", content: [t("one two three")], children: [] },
+      { type: "paragraph", content: [t("four")], children: [] },
+      { type: "heading", props: { level: 1 }, content: [t("H")], children: [] },
+      { type: "paragraph", content: [t("five")], children: [] },
+      { type: "bulletListItem", content: [t("item")], children: [] },
+      { type: "paragraph", content: [t("six")], children: [] },
+    ]);
+  });
+
+  it("appends an indented continuation line to the list item", () => {
+    expect(shape(valid("- a\n  more\n  - b\n    deeper\n1. n\n\tcont"))).toEqual([
+      { type: "bulletListItem", content: [t("a more")], children: [{ type: "bulletListItem", content: [t("b deeper")], children: [] }] },
+      { type: "numberedListItem", content: [t("n cont")], children: [] },
+    ]);
+  });
+
+  it("keeps a hash that is part of the heading text", () => {
+    expect(shape(valid("# C#"))[0]).toMatchObject({ content: [t("C#")] });
+    expect(shape(valid("## Title ##"))[0]).toMatchObject({ content: [t("Title")] });
+    expect(shape(valid("## a#"))[0]).toMatchObject({ content: [t("a#")] });
+  });
+
+  it("rejects input over the byte cap before parsing", () => {
+    expect(() => markdownToBlocks("x".repeat(PAGE_LIMITS.bytes + 1))).toThrow("Page is too large");
+  });
+
+  describe("pathological input stays fast", () => {
+    const size = 250_000;
+    const rep = (unit: string) => unit.repeat(Math.floor(size / unit.length));
+    it.each([
+      ["open brackets", rep("[")],
+      ["unclosed links", rep("[a](")],
+      ["lone stars", rep("*a ")],
+      ["star run", rep("*")],
+      ["backtick and space", rep("` ")],
+      ["spaces then text", "# a" + " ".repeat(size) + "b"],
+      ["many such lines", Array.from({ length: 4 }, () => rep("[a](")).join("\n").slice(0, PAGE_LIMITS.bytes)],
+    ])("%s", (_name, md) => {
+      const started = performance.now();
+      let blocks: PageBlock[] = [];
+      try { blocks = markdownToBlocks(md); } catch (error) { expect((error as Error).message).toBe("Page is too large"); }
+      expect(performance.now() - started).toBeLessThan(2000);
+      expect(() => parsePageDoc(blocks)).not.toThrow();
+    });
   });
 });

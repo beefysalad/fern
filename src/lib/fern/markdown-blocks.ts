@@ -38,38 +38,62 @@ function append(out: Item[], items: Item[]) {
   }
 }
 
-function inline(source: string, styles: Styles = {}, allowLinks = true): Item[] {
+/** Next index of `needle` at or after `from`. Remembers the last answer so a scan of unmatched markers stays linear. */
+function finder(source: string, needle: string) {
+  let known: { from: number; pos: number } | null = null;
+  return (from: number): number => {
+    if (known && from >= known.from && (known.pos === -1 || from <= known.pos)) return known.pos;
+    known = { from, pos: source.indexOf(needle, from) };
+    return known.pos;
+  };
+}
+
+/** Styles nest this deep at most; anything inside is kept as literal text. */
+const MAX_INLINE_DEPTH = 6;
+
+function inline(source: string, styles: Styles = {}, allowLinks = true, depth = 0): Item[] {
   const out: Item[] = [];
+  if (depth > MAX_INLINE_DEPTH) { push(out, source, styles); return out; }
+  const nextTick = finder(source, "`");
+  const nextClose = finder(source, "]");
+  const nextOpenParen = finder(source, "(");
+  const nextCloseParen = finder(source, ")");
+  const nextBold = finder(source, "**");
+  const nextStar = finder(source, "*");
   let i = 0;
   while (i < source.length) {
     const ch = source[i];
     if (ch === "`") {
-      const end = source.indexOf("`", i + 1);
+      const end = nextTick(i + 1);
       if (end > i + 1) { push(out, source.slice(i + 1, end), { ...styles, code: true }); i = end + 1; continue; }
     } else if (ch === "[") {
-      const m = /\[([^\]]*)\]\(((?:[^()]|\([^()]*\))*)\)/y;
-      m.lastIndex = i;
-      const found = m.exec(source);
-      if (found) {
-        const href = allowLinks ? safeHref(found[2]) : null;
-        const label = inline(found[1], styles, false) as TextItem[];
-        if (href && label.length) out.push({ type: "link", href, content: label });
-        else for (const item of label) push(out, item.text, item.styles);
-        i += found[0].length;
-        continue;
+      const close = nextClose(i + 1);
+      if (close >= 0 && source[close + 1] === "(") {
+        let end = nextCloseParen(close + 2);
+        const open = nextOpenParen(close + 2);
+        // One level of parentheses inside the address, as in https://x.test/a_(b).
+        if (end >= 0 && open >= 0 && open < end) end = nextCloseParen(end + 1);
+        if (end >= 0) {
+          const href = allowLinks ? safeHref(source.slice(close + 2, end)) : null;
+          const label = inline(source.slice(i + 1, close), styles, false, depth + 1) as TextItem[];
+          if (href && label.length) out.push({ type: "link", href, content: label });
+          else append(out, label);
+          i = end + 1;
+          continue;
+        }
       }
     } else if (ch === "*" && source[i + 1] === "*" && /\S/.test(source[i + 2] ?? "")) {
-      let end = source.indexOf("**", i + 2);
-      while (end >= 0 && source[end + 2] === "*") end++;
+      let end = nextBold(i + 2);
+      for (let k = 0; k < 2 && end >= 0 && source[end + 2] === "*"; k++) end++;
       if (end > i + 2 && /\S/.test(source[end - 1])) {
-        append(out, inline(source.slice(i + 2, end), { ...styles, bold: true }, allowLinks));
+        append(out, inline(source.slice(i + 2, end), { ...styles, bold: true }, allowLinks, depth + 1));
         i = end + 2;
         continue;
       }
     } else if (ch === "*" && /\S/.test(source[i + 1] ?? "")) {
-      const end = source.indexOf("*", i + 1);
+      const end = nextStar(i + 1);
       if (end > i + 1 && /\S/.test(source[end - 1])) {
-        append(out, inline(source.slice(i + 1, end), { ...styles, italic: true }, allowLinks));
+        append(out, inline(source.slice(i + 1, end), { ...styles, italic: true }, allowLinks, depth + 1));
         i = end + 1;
         continue;
       }
@@ -83,12 +107,22 @@ function inline(source: string, styles: Styles = {}, allowLinks = true): Item[] 
 const LIST = /^([ \t]*)(?:[-*+]|\d+[.)])[ \t]+(.*)$/;
 const BULLET = /^[-*+]/;
 const CHECK = /^\[( |x|X)\][ \t]+(.*)$/;
-const HEADING = /^#{1,6}[ \t]+(.*?)[ \t]*#*[ \t]*$/;
+const HEADING = /^#{1,6}[ \t]+(.*)$/;
 const FENCE = /^[ \t]*```[ \t]*([^\s`]*)[^`]*$/;
 /** BlockNote allows PAGE_LIMITS.nesting levels, so a list item is attached at most that deep. */
 const MAX_LIST_DEPTH = PAGE_LIMITS.nesting;
 
+const FENCE_END = /^[ \t]*```[ \t]*$/;
+
+/** A heading's text without the optional closing run of hashes (only when a space precedes it, so `C#` stays). */
+function headingText(text: string): string {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "#") end--;
+  return end < text.length && end > 0 && /[ \t]/.test(text[end - 1]) ? text.slice(0, end).trimEnd() : text;
+}
+
 export function markdownToBlocks(markdown: string): PageBlock[] {
+  if (markdown.length > PAGE_LIMITS.bytes) throw tooLarge();
   const roots: PageBlock[] = [];
   let count = 0;
   const make = (type: string, props: Record<string, unknown> | undefined, content: unknown): PageBlock => {
@@ -98,15 +132,22 @@ export function markdownToBlocks(markdown: string): PageBlock[] {
 
   const lines = markdown.split(/\r\n|\r|\n/);
   let stack: { indent: number; block: PageBlock }[] = [];
+  // The block whose text is still growing: soft-wrapped lines are joined with a space.
+  let pending: { block: PageBlock; raw: string; indent: number; list: boolean } | null = null;
+  const flush = () => {
+    if (pending) pending.block.content = inline(pending.raw);
+    pending = null;
+  };
 
   for (let n = 0; n < lines.length; n++) {
     const line = lines[n];
-    if (!line.trim()) continue;
+    if (!line.trim()) { flush(); continue; }
 
     const fence = FENCE.exec(line);
     if (fence) {
+      flush();
       const body: string[] = [];
-      while (++n < lines.length && !/^[ \t]*```[ \t]*$/.test(lines[n])) body.push(lines[n]);
+      while (++n < lines.length && !FENCE_END.test(lines[n])) body.push(lines[n]);
       const text = body.join("\n");
       roots.push(make("codeBlock", fence[1] ? { language: fence[1].slice(0, 40) } : undefined, text ? [{ type: "text", text, styles: {} }] : []));
       stack = [];
@@ -115,30 +156,42 @@ export function markdownToBlocks(markdown: string): PageBlock[] {
 
     const list = LIST.exec(line);
     if (list) {
+      flush();
       const indent = list[1].replaceAll("\t", "    ").length;
-      const rest = list[2];
       const marker = line.trimStart();
-      let block: PageBlock;
-      const check = BULLET.test(marker) ? CHECK.exec(rest) : null;
-      if (check) block = make("checkListItem", { checked: check[1] !== " " }, inline(check[2]));
-      else if (BULLET.test(marker)) block = make("bulletListItem", undefined, inline(rest));
-      else block = make("numberedListItem", undefined, inline(rest));
+      const check = BULLET.test(marker) ? CHECK.exec(list[2]) : null;
+      const block = check
+        ? make("checkListItem", { checked: check[1] !== " " }, [])
+        : make(BULLET.test(marker) ? "bulletListItem" : "numberedListItem", undefined, []);
       while (stack.length && stack[stack.length - 1].indent >= indent) stack.pop();
       while (stack.length >= MAX_LIST_DEPTH) stack.pop();
       (stack.length ? stack[stack.length - 1].block.children! : roots).push(block);
       stack.push({ indent, block });
+      pending = { block, raw: check ? check[2] : list[2], indent, list: true };
       continue;
     }
 
-    stack = [];
-    const heading = HEADING.exec(line.trim());
+    const trimmed = line.trim();
+    const heading = HEADING.exec(trimmed);
     if (heading) {
-      const level = Math.min(3, line.trim().match(/^#+/)![0].length);
-      roots.push(make("heading", { level }, inline(heading[1])));
-    } else {
-      roots.push(make("paragraph", undefined, inline(line.trim())));
+      flush();
+      stack = [];
+      roots.push(make("heading", { level: Math.min(3, trimmed.match(/^#+/)![0].length) }, inline(headingText(heading[1].trim()))));
+      continue;
     }
+
+    const indent = line.length - line.trimStart().length;
+    if (pending && (!pending.list || indent > pending.indent)) {
+      pending.raw += " " + trimmed;
+      continue;
+    }
+    flush();
+    stack = [];
+    const block = make("paragraph", undefined, []);
+    roots.push(block);
+    pending = { block, raw: trimmed, indent, list: false };
   }
+  flush();
 
   if (new TextEncoder().encode(JSON.stringify(roots)).length > PAGE_LIMITS.bytes) throw tooLarge();
   return roots;
