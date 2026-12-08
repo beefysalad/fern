@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { saveHiddenPagesAction, saveTheme, saveTimeZone, saveUseForAction, saveWidgetOrder } from "@/app/actions/preferences";
 import { HIDEABLE_PAGES, sidebarSections, type SidebarKey } from "@/lib/fern/sidebar";
@@ -19,6 +19,8 @@ import { McpTokens } from "./mcp-tokens";
 import { useAccountDay } from "../hooks/account";
 import { Choice } from "../fields";
 import { qk } from "../../query-keys";
+import { SETTINGS_TABS, settingsTab, settingsTabHref, type SettingsTab } from "@/lib/fern/settings-tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 type Theme = "SYSTEM" | "LIGHT" | "DARK";
 const THEMES: { id: Theme; label: string }[] = [
@@ -26,6 +28,13 @@ const THEMES: { id: Theme; label: string }[] = [
   { id: "LIGHT", label: "Light" },
   { id: "DARK", label: "Dark" },
 ];
+
+const TAB_EVENT = "fern:settings-tab";
+function subscribeTab(onChange: () => void) {
+  window.addEventListener("popstate", onChange);
+  window.addEventListener(TAB_EVENT, onChange);
+  return () => { window.removeEventListener("popstate", onChange); window.removeEventListener(TAB_EVENT, onChange); };
+}
 
 function Section({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
   return (
@@ -126,6 +135,13 @@ export function SettingsView() {
       .finally(() => setResetting(false));
   };
 
+  // The tab lives in the address (?tab=connections) so reloads and links land on it; General is the bare page.
+  const tab = useSyncExternalStore(subscribeTab, () => settingsTab(window.location.search), () => "general" as SettingsTab);
+  const pickTab = (next: SettingsTab) => {
+    window.history.replaceState(null, "", settingsTabHref(next));
+    window.dispatchEvent(new Event(TAB_EVENT));
+  };
+
   const isDefaultOrder = s.order.join() === DEFAULT_ORDER.join();
   const resetLayout = () => {
     setOrder([...DEFAULT_ORDER]);
@@ -158,103 +174,122 @@ export function SettingsView() {
         </span>
       </div>
 
-      <Section title="Appearance" hint="Choose how Fern looks. System follows your device.">
-        <div className="set-themes" role="radiogroup" aria-label="Theme">
-          {THEMES.map(({ id, label }) => (
-            <button
-              key={id}
-              role="radio"
-              aria-checked={prefs?.theme === id}
-              className={"set-theme" + (prefs?.theme === id ? " on" : "")}
-              disabled={!prefs}
-              onClick={(e) => pickTheme(id, e)}
-            >
-              <span className={"set-prev " + id.toLowerCase()} aria-hidden="true">
-                <i />
-                <i />
-                <i />
-              </span>
-              <span className="set-theme-l">
-                {label}
-                {prefs?.theme === id && <Icon n="check" />}
-              </span>
-            </button>
+      <Tabs value={tab} onValueChange={(v) => pickTab(v as SettingsTab)}>
+        <TabsList variant="line" className="set-tabs -ml-[9px]" aria-label="Settings sections">
+          {SETTINGS_TABS.map((t) => (
+            <TabsTrigger key={t.id} value={t.id}>{t.label}</TabsTrigger>
           ))}
-        </div>
-      </Section>
+        </TabsList>
 
-      <Section title="Time zone" hint="Decides when “today” starts for your tasks, habits and bills.">
-        <div className="set-field">
-          <Choice
-            ariaLabel="Time zone"
-            className="w-full max-w-sm"
-            value={prefs?.timeZone ?? null}
-            disabled={!prefs}
-            placeholder="Loading…"
-            onChange={pickZone}
-            options={zones.map((z) => ({ value: z, label: z.replace(/_/g, " ") }))}
-          />
-        </div>
-      </Section>
+        <TabsContent value="general">
+          <Section title="Appearance" hint="Choose how Fern looks. System follows your device.">
+            <div className="set-themes" role="radiogroup" aria-label="Theme">
+              {THEMES.map(({ id, label }) => (
+                <button
+                  key={id}
+                  role="radio"
+                  aria-checked={prefs?.theme === id}
+                  className={"set-theme" + (prefs?.theme === id ? " on" : "")}
+                  disabled={!prefs}
+                  onClick={(e) => pickTheme(id, e)}
+                >
+                  <span className={"set-prev " + id.toLowerCase()} aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                  <span className="set-theme-l">
+                    {label}
+                    {prefs?.theme === id && <Icon n="check" />}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </Section>
 
-      <Section title="Calendars" hint="Two-way sync with your Google Calendar: events show up here, and events you make here show up there.">
-        <CalendarSettings />
-      </Section>
+          <Section title="Time zone" hint="Decides when “today” starts for your tasks, habits and bills.">
+            <div className="set-field">
+              <Choice
+                ariaLabel="Time zone"
+                className="w-full max-w-sm"
+                value={prefs?.timeZone ?? null}
+                disabled={!prefs}
+                placeholder="Loading…"
+                onChange={pickZone}
+                options={zones.map((z) => ({ value: z, label: z.replace(/_/g, " ") }))}
+              />
+            </div>
+          </Section>
 
-      <Section title="Connect an assistant" hint="Let Claude Code or another MCP assistant read, and optionally change, parts of your Fern with a token you control.">
-        <McpTokens />
-      </Section>
+        </TabsContent>
 
-      <Section title="Feedback" hint="Rate Fern and tell me what to improve.">
-        <FeedbackCard />
-      </Section>
-
-      <Section title="Lists" hint="The lists in your sidebar. Pick none to show all four.">
-        <div className="ob-chips" role="group" aria-label="Lists in the sidebar">
-          {USE_FOR.map((k) => {
-            const on = !!prefs?.useFor.includes(k);
-            return (
-              <button key={k} type="button" className={"ob-chip" + (on ? " on" : "")} aria-pressed={on} disabled={!prefs} onClick={() => toggleArea(k)}>
-                {LIST_OF[k]}
-              </button>
-            );
-          })}
-        </div>
-      </Section>
-
-      <Section title="Sidebar" hint="Switch off pages you don't use. They still open from Quick add and links. Today always stays.">
-        <div className="set-side" role="group" aria-label="Pages in the sidebar">
-          {sidebarSections([]).filter((s) => s.title).map(({ title, pages }) => (
-            <div key={title} className="set-side-grp">
-              <div className="sh">{title}</div>
-              {pages.map(([k, label, icon]) => {
-                const on = !prefs?.hiddenPages.includes(k);
+        <TabsContent value="workspace">
+          <Section title="Lists" hint="The lists in your sidebar. Pick none to show all four.">
+            <div className="ob-chips" role="group" aria-label="Lists in the sidebar">
+              {USE_FOR.map((k) => {
+                const on = !!prefs?.useFor.includes(k);
                 return (
-                  <div key={k} className="set-side-row">
-                    <Icon n={icon as IconName} />
-                    <span>{label}</span>
-                    <button type="button" className={"rm-sw" + (on ? " on" : "")} role="switch" aria-checked={on} aria-label={`Show ${label} in the sidebar`} disabled={!prefs} onClick={() => toggleHidden(k)}><i /></button>
-                  </div>
+                  <button key={k} type="button" className={"ob-chip" + (on ? " on" : "")} aria-pressed={on} disabled={!prefs} onClick={() => toggleArea(k)}>
+                    {LIST_OF[k]}
+                  </button>
                 );
               })}
             </div>
-          ))}
-        </div>
-      </Section>
+          </Section>
 
-      <Section title="Page tips" hint="Each page shows a short intro the first time you open it. Use the ? in the top bar to tour a page again.">
-        <button className="btn btn-s btn-sm" disabled={resetting || !intros.seen?.length} onClick={replayTips}>
-          <Icon n="help" />
-          Show page tips again
-        </button>
-      </Section>
+          <Section title="Sidebar" hint="Switch off pages you don't use. They still open from Quick add and links. Today always stays.">
+            <div className="set-side" role="group" aria-label="Pages in the sidebar">
+              {sidebarSections([]).filter((s) => s.title).map(({ title, pages }) => (
+                <div key={title} className="set-side-grp">
+                  <div className="sh">{title}</div>
+                  {pages.map(([k, label, icon]) => {
+                    const on = !prefs?.hiddenPages.includes(k);
+                    return (
+                      <div key={k} className="set-side-row">
+                        <Icon n={icon as IconName} />
+                        <span>{label}</span>
+                        <button type="button" className={"rm-sw" + (on ? " on" : "")} role="switch" aria-checked={on} aria-label={`Show ${label} in the sidebar`} disabled={!prefs} onClick={() => toggleHidden(k)}><i /></button>
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          </Section>
 
-      <Section title="Dashboard" hint="Drag cards on Today to reorder them. Reset puts them back.">
-        <button className="btn btn-s btn-sm" disabled={isDefaultOrder} onClick={resetLayout}>
-          <Icon n="back" />
-          Reset layout
-        </button>
-      </Section>
+          <Section title="Dashboard" hint="Drag cards on Today to reorder them. Reset puts them back.">
+            <button className="btn btn-s btn-sm" disabled={isDefaultOrder} onClick={resetLayout}>
+              <Icon n="back" />
+              Reset layout
+            </button>
+          </Section>
+          <Section title="Page tips" hint="Each page shows a short intro the first time you open it. Use the ? in the top bar to tour a page again.">
+            <button className="btn btn-s btn-sm" disabled={resetting || !intros.seen?.length} onClick={replayTips}>
+              <Icon n="help" />
+              Show page tips again
+            </button>
+          </Section>
+
+        </TabsContent>
+
+        <TabsContent value="connections">
+          <Section title="Calendars" hint="Two-way sync with your Google Calendar: events show up here, and events you make here show up there.">
+            <CalendarSettings />
+          </Section>
+
+          <Section title="Connect an assistant" hint="Let Claude Code or another MCP assistant read, and optionally change, parts of your Fern with a token you control.">
+            <McpTokens />
+          </Section>
+
+        </TabsContent>
+
+        <TabsContent value="feedback">
+          <Section title="Feedback" hint="Rate Fern and tell me what to improve.">
+            <FeedbackCard />
+          </Section>
+
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
