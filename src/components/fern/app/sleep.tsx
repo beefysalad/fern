@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { addDays, toDbDate, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
-import { chartBar, fmtDuration } from "@/lib/fern/sleep";
+import { chartBar, fmtDuration, targetBand } from "@/lib/fern/sleep";
 import { fmt } from "@/lib/fern/utils";
 import type { SleepSummary } from "@/server/sleep";
 import { Icon } from "../icon";
@@ -10,6 +10,8 @@ import { useSleep } from "../hooks/sleep";
 import { PageIntro } from "../intro/page-intro";
 import { SleepDialog, type NightDraft } from "./sleep-dialog";
 
+/** Axis labels and their hours after 9 PM, on the 14-hour chart. */
+const AXIS: [string, number][] = [["9 PM", 0], ["Midnight", 3], ["4 AM", 7], ["11 AM", 14]];
 const NEED_OPTIONS = Array.from({ length: 17 }, (_, i) => 360 + i * 15); // 6 to 10 hours, in 15-minute steps
 const dayLabel = (ymd: string) => {
   const d = toDbDate(ymd);
@@ -50,6 +52,7 @@ export function SleepView() {
 
   const tz = s?.prefs.timeZone ?? "UTC";
   const days = s ? Array.from({ length: 14 }, (_, i) => addDays(s.today, i - 13)) : [];
+  const band = s ? targetBand(s.target.bedMinutes, s.prefs.wakeMinutes) : { top: 0, height: 0 };
   const owedShare = s ? Math.min(1, s.debt / (s.prefs.needMinutes * 2)) : 0;
 
   return (
@@ -97,28 +100,35 @@ export function SleepView() {
           <div className="mn-card" data-tour="sleep-chart">
             <div className="mn-head">
               <h3>Last 14 nights</h3>
-              <p>Tap a night to fix it, or an empty one to log it. Friday and Saturday nights are in amber.</p>
+              <p>Tap a night to fix it, or an empty one to log it. Friday and Saturday nights are in amber; the dashed lines are tonight&apos;s target.</p>
             </div>
             <div className="sl-chart">
-              <div className="sl-axis" aria-hidden="true"><span>9 PM</span><span>Midnight</span><span>4 AM</span><span>11 AM</span></div>
-              {days.map((d) => {
-                const n = s.nights.find((x) => x.wakeOn === d);
-                const bar = n ? chartBar({ wakeOn: n.wakeOn, asleepAt: new Date(n.asleepAt), awakeAt: new Date(n.awakeAt) }, tz) : null;
-                const { weekday, date } = dayLabel(d);
-                const label = n ? `${weekday} ${date}: asleep ${localTime(n.asleepAt, tz)} to ${localTime(n.awakeAt, tz)}, ${fmtDuration(n.minutes)}` : `${weekday} ${date}: not logged`;
-                return (
-                  <button key={d} type="button" className={"sl-col" + (d === s.today ? " today" : "")} aria-label={label} title={label} onClick={() => setDraft(draftFor(s, d))}>
-                    <span className="sl-track">
-                      {bar ? (
-                        <i className={"sl-bar" + (weekendNight(d) ? " wk" : "")} style={{ top: `${bar.top * 100}%`, height: `${bar.height * 100}%` }} />
-                      ) : (
-                        <i className="sl-bar none" />
-                      )}
-                    </span>
-                    <span className="sl-day"><b>{weekday}</b>{date}</span>
-                  </button>
-                );
-              })}
+              <div className="sl-axis" aria-hidden="true">
+                {AXIS.map(([label, at]) => <span key={label} style={{ top: `${(at / 14) * 100}%` }}>{label}</span>)}
+              </div>
+              <div className="sl-plot">
+                <div className="sl-band" aria-hidden="true">
+                  <i style={{ top: `${band.top * 100}%`, height: `${band.height * 100}%` }} />
+                </div>
+                {days.map((d) => {
+                  const n = s.nights.find((x) => x.wakeOn === d);
+                  const bar = n ? chartBar({ wakeOn: n.wakeOn, asleepAt: new Date(n.asleepAt), awakeAt: new Date(n.awakeAt) }, tz) : null;
+                  const { weekday, date } = dayLabel(d);
+                  const label = n ? `${weekday} ${date}: asleep ${localTime(n.asleepAt, tz)} to ${localTime(n.awakeAt, tz)}, ${fmtDuration(n.minutes)}` : `${weekday} ${date}: not logged`;
+                  return (
+                    <button key={d} type="button" className={"sl-col" + (d === s.today ? " today" : "")} aria-label={label} title={label} onClick={() => setDraft(draftFor(s, d))}>
+                      <span className="sl-track">
+                        {bar ? (
+                          <i className={"sl-bar" + (weekendNight(d) ? " wk" : "")} style={{ top: `${bar.top * 100}%`, height: `${bar.height * 100}%` }} />
+                        ) : (
+                          <i className="sl-bar none" />
+                        )}
+                      </span>
+                      <span className="sl-day"><b>{weekday}</b>{date}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 

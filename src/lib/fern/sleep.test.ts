@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, zonedTimeToUtc } from "./dates";
-import { bedtimeSpread, chartBar, fmtDuration, guessNight, nightFormError, onTimeStreak, sleepDebt, todayRow, windDownAt, sleptMinutes, tonightTarget, weekendDrift, type Night, type SleepPrefs } from "./sleep";
+import { bedtimeSpread, chartBar, fmtDuration, guessNight, nightFormError, onTimeStreak, targetBand, sleepDebt, todayRow, windDownAt, sleptMinutes, tonightTarget, weekendDrift, type Night, type SleepPrefs } from "./sleep";
 
 const tz = "America/New_York";
 const prefs: SleepPrefs = { needMinutes: 480, wakeMinutes: 420, timeZone: tz };
@@ -173,5 +173,10 @@ describe("sleep", () => {
     expect(nightFormError({ ...ok, asleepAt: at("2026-12-07", 14) })).toMatch(/16 hours/);
     expect(nightFormError({ ...ok, awakeAt: at(wakeOn, 10, 10) })).toMatch(/hasn't happened/);
     expect(nightFormError({ ...ok, taken: [wakeOn] })).toMatch(/already logged/);
+  });
+
+  it("places tonight's target on the chart, bedtimes after midnight included", () => {
+    expect(targetBand(23 * 60, 7 * 60)).toEqual({ top: 2 / 14, height: 8 / 14 });
+    expect(targetBand(60, 9 * 60)).toEqual({ top: 4 / 14, height: 8 / 14 });
   });
 });

@@ -169,3 +169,11 @@ export function nightFormError(n: { wakeOn: string; asleepAt: Date; awakeAt: Dat
   if (n.taken.includes(n.wakeOn)) return "You already logged that night. Tap it on the chart to change it.";
   return null;
 }
+
+/** The target night (bedtime to wake time, minutes after midnight) on the 9 PM to 11 AM chart, clamped to it. */
+export function targetBand(bedMinutes: number, wakeMinutes: number): { top: number; height: number } {
+  const clamp = (x: number) => Math.min(1, Math.max(0, x));
+  const bed = (bedMinutes - EVENING + 1440) % 1440, wake = wakeMinutes + 1440 - EVENING;
+  const top = clamp((bed - CHART_FROM) / CHART_SPAN), end = clamp((wake - CHART_FROM) / CHART_SPAN);
+  return { top, height: Math.max(0, end - top) };
+}

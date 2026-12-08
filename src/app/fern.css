@@ -1741,8 +1741,12 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 .sl-meter{height:6px;border-radius:3px;background:var(--line);margin:8px 0 6px;overflow:hidden}
 .sl-meter i{display:block;height:100%;background:var(--accent);border-radius:3px;transition:width .4s cubic-bezier(.2,.7,.2,1)}
 .sl-tonight .btn{margin-top:10px}
-.sl-chart{display:grid;grid-template-columns:auto repeat(14,minmax(0,1fr));gap:4px;padding:4px 16px 16px}
-.sl-axis{display:flex;flex-direction:column;justify-content:space-between;height:180px;font-size:11px;color:var(--text-2);padding-right:6px;text-align:right}
+.sl-chart{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px;padding:4px 16px 16px}
+.sl-plot{position:relative;display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:4px}
+.sl-axis{position:relative;height:180px;min-width:52px;font-size:11px;color:var(--text-2)}
+.sl-axis span{position:absolute;right:6px;transform:translateY(-50%);white-space:nowrap}
+.sl-band{position:absolute;left:0;right:0;top:0;height:180px;pointer-events:none;z-index:1}
+.sl-band i{position:absolute;left:0;right:0;border-top:1.5px dashed var(--good);border-bottom:1.5px dashed var(--good);opacity:.7}
 .sl-col{display:flex;flex-direction:column;align-items:center;gap:6px;background:none;border:0;padding:0;cursor:pointer;color:inherit;border-radius:8px}
 .sl-col:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .sl-track{position:relative;width:100%;max-width:26px;height:180px;border-radius:7px;background:var(--bg-soft)}
@@ -1763,7 +1767,7 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 .sl-dlg-title{display:flex;flex-direction:column;gap:2px}
 .sl-dlg-title span{color:var(--text-2);font-size:13px}
 .mn.sl .mn-card+.mn-card{margin-top:16px}
-@media (max-width:640px){.sl-chart{padding:4px 8px 12px;gap:2px}.sl-axis{display:none}.sl-chart{grid-template-columns:repeat(14,minmax(0,1fr))}.sl-day{font-size:9px}}
+@media (max-width:640px){.sl-chart{padding:4px 8px 12px;gap:2px}.sl-axis{display:none}.sl-chart{grid-template-columns:minmax(0,1fr)}.sl-plot{gap:2px}.sl-day{font-size:9px}}
 .sl-row{display:flex;align-items:center;gap:12px;padding:12px 16px;margin:-6px 0 18px;border:1px solid var(--line);border-radius:14px;background:var(--bg-soft);font-size:14px}
 .sl-row>svg{flex:none;width:18px;height:18px;color:var(--accent)}
 .sl-row>span{flex:1;min-width:0}
