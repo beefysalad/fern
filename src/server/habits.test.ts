@@ -105,6 +105,24 @@ describe("habits", () => {
 describe("habit schedules and amounts", () => {
   const water = { ...defaultHabit("Water"), target: 2000, unit: "ml", step: 250 };
 
+  it("done sets the day done once, meets a target, replaces a skip, and never un-does", async () => {
+    const userId = await person();
+    const plain = await createHabit(userId, "Read");
+    await logHabit(userId, plain.id, today, { type: "done" });
+    await logHabit(userId, plain.id, today, { type: "done" });
+    await Promise.all([logHabit(userId, plain.id, today, { type: "done" }), logHabit(userId, plain.id, today, { type: "done" })]);
+    expect(await testDb.habitLog.count({ where: { habitId: plain.id } })).toBe(1);
+    const { id } = await createHabit(userId, water);
+    await logHabit(userId, id, today, { type: "add", amount: 750 });
+    await logHabit(userId, id, today, { type: "done" });
+    expect((await listHabits(userId, today)).find((h) => h.id === id)).toMatchObject({ amountToday: 2000, doneToday: true });
+    await logHabit(userId, id, today, { type: "done" });
+    expect((await listHabits(userId, today)).find((h) => h.id === id)).toMatchObject({ amountToday: 2000, doneToday: true });
+    await logHabit(userId, plain.id, today, { type: "skip" }); // done -> skip overwrites
+    await logHabit(userId, plain.id, today, { type: "done" });
+    expect((await listHabits(userId, today)).find((h) => h.id === plain.id)).toMatchObject({ doneToday: true, skippedToday: false });
+  });
+
   it("stores the schedule, target and look, and fills in a step for amount habits", async () => {
     const userId = await person();
     await createHabit(userId, { ...defaultHabit("Workout"), schedule: "WEEKLY", weeklyTarget: 3, timeMinutes: 420, color: "#0f7b6c", icon: "dumbbell" });

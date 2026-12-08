@@ -50,6 +50,8 @@ describe("happy paths", () => {
     expect(row.dueDate?.toISOString()).toBe("2026-12-10T00:00:00.000Z");
     await run("complete_task", u, { id: t.id });
     expect((await testDb.task.findUniqueOrThrow({ where: { id: t.id } })).status).toBe("DONE");
+    await run("complete_task", u, { id: t.id });
+    expect((await testDb.task.findUniqueOrThrow({ where: { id: t.id } })).status).toBe("DONE");
   });
 
   it("add_event converts times in the user's zone", async () => {
@@ -87,17 +89,36 @@ describe("happy paths", () => {
     expect(await testDb.vaultItem.findFirstOrThrow({ where: { userId: u } })).toMatchObject({ title: "Read me", kind: "ARTICLE" });
   });
 
-  it("log_habit is idempotent and honours done", async () => {
+  it("log_habit only logs done, idempotently, even concurrently", async () => {
     const u = await person();
     const h = await testDb.habit.create({ data: { userId: u, name: "Run", position: 0 } });
     await run("log_habit", u, { habitId: h.id, done: true });
     await run("log_habit", u, { habitId: h.id, done: true });
+    await Promise.all([run("log_habit", u, { habitId: h.id, done: true }), run("log_habit", u, { habitId: h.id, done: true })]);
     const logs = await testDb.habitLog.findMany({ where: { userId: u } });
     expect(logs).toHaveLength(1);
     expect(logs[0].date.toISOString()).toBe("2026-12-08T00:00:00.000Z"); // today in Los Angeles
     expect(logs[0].status).toBe("DONE");
-    await run("log_habit", u, { habitId: h.id, date: "2026-12-08", done: false });
-    expect(await testDb.habitLog.count()).toBe(0);
+  });
+
+  it("log_habit done:false is refused and leaves the log untouched", async () => {
+    const u = await person();
+    const h = await testDb.habit.create({ data: { userId: u, name: "Run", position: 0 } });
+    await run("log_habit", u, { habitId: h.id, done: true });
+    const before = await testDb.habitLog.findMany({ where: { userId: u } });
+    await expect(run("log_habit", u, { habitId: h.id, done: false })).rejects.toThrow("Un-logging is done in the Fern app.");
+    expect(await testDb.habitLog.findMany({ where: { userId: u } })).toEqual(before);
+  });
+
+  it("log_habit done:true on a habit with a target meets the target, and stays put when repeated", async () => {
+    const u = await person();
+    const h = await testDb.habit.create({ data: { userId: u, name: "Water", position: 0, target: 2000, unit: "ml" } });
+    await testDb.habitLog.create({ data: { userId: u, habitId: h.id, date: new Date("2026-12-08T00:00:00.000Z"), status: "DONE", amount: 500 } });
+    await run("log_habit", u, { habitId: h.id, done: true });
+    await run("log_habit", u, { habitId: h.id, done: true });
+    const logs = await testDb.habitLog.findMany({ where: { userId: u } });
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({ status: "DONE", amount: 2000 });
   });
 
   it("add_event on a DST day uses the right offsets", async () => {

@@ -48,7 +48,7 @@ export async function listHabits(userId: string, today: string): Promise<HabitSu
   });
 }
 
-/** Changes what a day says: toggle it done, add an amount, or skip it. Locks the habit row so rapid taps serialize. */
+/** Changes what a day says: toggle it done, set it done (a no-op if already done), add an amount, or skip it. Locks the habit row so rapid taps serialize. */
 export async function logHabit(userId: string, habitId: string, ymd: string, action: HabitAction): Promise<void> {
   const act = habitActionSchema.parse(action);
   const date = toDbDate(ymd);
@@ -71,6 +71,9 @@ export async function logHabit(userId: string, habitId: string, ymd: string, act
     if (act.type === "skip") {
       if (existing?.status === "SKIPPED") await remove();
       else await write({ status: "SKIPPED", amount: null });
+    } else if (act.type === "done") {
+      // Idempotent: a day that already meets its target is left alone; anything else (empty, partial, skipped) becomes done at the target.
+      if (!(existing && isCompleted(rule, existing))) await write({ status: "DONE", amount: habit.target });
     } else if (act.type === "toggle") {
       if (existing && isCompleted(rule, existing)) await remove();
       else await write({ status: "DONE", amount: habit.target });
