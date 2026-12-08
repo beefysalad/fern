@@ -1,11 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 
-export const MCP_AREAS = ["sleep", "money", "vault", "pages"] as const;
-export type McpArea = (typeof MCP_AREAS)[number];
+export { MCP_AREAS, EXPIRY_DAYS, type McpArea } from "./api-token-shape";
 
 export const TOKEN_PREFIX = "fern_";
-/** Choices for how long a token lasts, in days; null never expires. */
-export const EXPIRY_DAYS = [30, 90, null] as const;
 
 export function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");

@@ -15,6 +15,7 @@ import { Icon, type IconName } from "../icon";
 import { FeedbackForm } from "../feedback-form";
 import { useFern, setTheme, originOf } from "../store";
 import { CalendarSettings } from "../calendar-sync";
+import { McpTokens } from "./mcp-tokens";
 import { useAccountDay } from "../hooks/account";
 import { Choice } from "../fields";
 import { qk } from "../../query-keys";
@@ -198,6 +199,10 @@ export function SettingsView() {
 
       <Section title="Calendars" hint="Two-way sync with your Google Calendar: events show up here, and events you make here show up there.">
         <CalendarSettings />
+      </Section>
+
+      <Section title="Connect an assistant" hint="Let Claude Code or another MCP assistant read, and optionally change, parts of your Fern with a token you control.">
+        <McpTokens />
       </Section>
 
       <Section title="Feedback" hint="Rate Fern and tell me what to improve.">

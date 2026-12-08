@@ -17,6 +17,7 @@ export const qk = {
   pageTrash: (userId: string) => ["pages", userId, "trash"] as const,
   vault: (userId: string) => ["vault", userId] as const,
   preferences: (userId: string) => ["preferences", userId] as const,
+  tokens: (userId: string) => ["tokens", userId] as const,
 };
 
 /**
