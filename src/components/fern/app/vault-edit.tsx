@@ -6,6 +6,8 @@ import { editVaultItem } from "@/app/actions/vault";
 import { parseLength, VAULT_LIMITS, type VaultItemView, type VaultKind } from "@/lib/fern/vault";
 import { Icon } from "../icon";
 import { useVault } from "../hooks/vault";
+import { inPopup } from "@/lib/fern/fields";
+import { Choice } from "../fields";
 import { useFern } from "../store";
 
 const KIND_OPTIONS: [VaultKind, string][] = [["MOVIE", "Movie"], ["SERIES", "Series"], ["VIDEO", "Video"], ["ARTICLE", "Article"]];
@@ -56,7 +58,7 @@ export function VaultEdit({ item, onClose, onDelete }: { item: VaultItemView; on
     document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
       if (!root) return;
-      if (e.key === "Escape") { e.preventDefault(); close.current(); return; }
+      if (e.key === "Escape" && !inPopup(e)) { e.preventDefault(); close.current(); return; }
       if (e.key !== "Tab") return;
       const nodes = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE));
       if (!nodes.length) { e.preventDefault(); root.focus(); return; }
@@ -142,9 +144,7 @@ export function VaultEdit({ item, onClose, onDelete }: { item: VaultItemView; on
         {item.tmdbId === null && (
           <div className="vault-field">
             <label htmlFor={uid + "-k"}>Type</label>
-            <select id={uid + "-k"} className="vault-text vault-select" value={kind} onChange={(e) => setKind(e.target.value as VaultKind)}>
-              {KIND_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
+            <Choice<VaultKind> id={uid + "-k"} className="w-full" value={kind} onChange={setKind} options={KIND_OPTIONS.map(([value, label]) => ({ value, label }))} />
           </div>
         )}
 

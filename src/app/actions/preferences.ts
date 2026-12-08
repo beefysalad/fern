@@ -2,7 +2,8 @@
 
 import { z } from "zod";
 import { USE_FOR } from "@/lib/fern/onboarding";
-import { savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
+import { HIDEABLE_PAGES } from "@/lib/fern/sidebar";
+import { saveHiddenPages, savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
 import { requireUser } from "@/server/session";
 
 const zoneSchema = z.string().min(1).max(64);
@@ -39,4 +40,12 @@ const useForSchema = z.array(z.enum(USE_FOR)).max(USE_FOR.length);
 export async function saveUseForAction(useFor: string[]): Promise<void> {
   const user = await requireUser();
   await saveUseFor(user.id, useForSchema.parse(useFor));
+}
+
+const hiddenSchema = z.array(z.enum(HIDEABLE_PAGES as [string, ...string[]])).max(HIDEABLE_PAGES.length);
+
+/** Saves which pages are taken out of the sidebar. */
+export async function saveHiddenPagesAction(pages: string[]): Promise<void> {
+  const user = await requireUser();
+  await saveHiddenPages(user.id, hiddenSchema.parse(pages));
 }

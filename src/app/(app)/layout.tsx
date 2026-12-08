@@ -3,10 +3,13 @@ import { redirect } from "next/navigation";
 import { AccentStyle } from "@/components/fern/accent-style";
 import { AppShell } from "@/components/fern/app/shell";
 import { SidebarUser } from "@/components/fern/app/sidebar-user";
+import { ActivityPing } from "@/components/fern/activity-ping";
 import { CalendarAutoSync } from "@/components/fern/calendar-sync";
 import { EventsSync } from "@/components/fern/events-sync";
 import { TasksSync } from "@/components/fern/tasks-sync";
 import { PreferenceSync } from "@/components/fern/preference-sync";
+import { SleepReminder } from "@/components/fern/sleep-reminder";
+import { FlowClock } from "@/components/fern/flow-clock";
 import { TimeZoneSync } from "@/components/fern/time-zone-sync";
 import { todayIn } from "@/lib/fern/dates";
 import { calendarWindow, toClientEvents } from "@/lib/fern/event-view";
@@ -49,6 +52,9 @@ async function Guard() {
   return (
     <>
       <TimeZoneSync />
+      <ActivityPing />
+      <SleepReminder />
+      <FlowClock />
       <PreferenceSync theme={prefs.theme} widgetOrder={prefs.widgetOrder} />
       <TasksSync tasks={toClientTasks(tasks, today)} today={today} timeZone={prefs.timeZone} listIds={listIdsByName(lists)} />
       <EventsSync events={toClientEvents(events, today, prefs.timeZone)} />

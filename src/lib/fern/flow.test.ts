@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+import { clockLabel, completeIfDue, elapsedMs, finishEarly, remainingMs, weekStats, type FlowTimes } from "./flow";
+
+const MIN = 60_000;
+const at = (hhmm: string) => new Date(`2026-12-08T${hhmm}:00.000Z`);
+const s = (over: Partial<FlowTimes> = {}): FlowTimes => ({ startedAt: at("10:00"), pausedAt: null, pausedMs: 0, focusMinutes: 25, breakMinutes: 5, ...over });
+
+describe("flow rules", () => {
+  it("elapsedMs subtracts paused time and freezes while paused", () => {
+    expect(elapsedMs(s({ pausedMs: 2 * MIN }), at("10:10"))).toBe(8 * MIN);
+    expect(elapsedMs(s({ pausedAt: at("10:05") }), at("13:00"))).toBe(5 * MIN);
+  });
+
+  it("remainingMs never goes negative", () => {
+    expect(remainingMs(s(), at("10:05"))).toBe(20 * MIN);
+    expect(remainingMs(s(), at("11:00"))).toBe(0);
+  });
+
+  it("completeIfDue ends a session at its real end, not at the time it is read", () => {
+    expect(completeIfDue(s({ pausedMs: 2 * MIN }), at("10:40"))).toEqual({ endedAt: at("10:27"), minutes: 25, breakEndsAt: at("10:32") });
+  });
+
+  it("completeIfDue leaves a paused or unfinished session alone", () => {
+    expect(completeIfDue(s({ pausedAt: at("10:05") }), at("15:00"))).toBeNull();
+    expect(completeIfDue(s(), at("10:24"))).toBeNull();
+  });
+
+  it("finishEarly keeps whole minutes, and drops a session under a minute", () => {
+    const now = new Date(at("10:00").getTime() + 9 * MIN + 59_000);
+    expect(finishEarly(s(), now)).toEqual({ endedAt: now, minutes: 9, breakEndsAt: new Date(now.getTime() + 5 * MIN) });
+    expect(finishEarly(s(), new Date(at("10:00").getTime() + 59_000))).toBeNull();
+  });
+
+  it("clockLabel rounds up to the second", () => {
+    expect(clockLabel(1_499_001)).toBe("25:00");
+    expect(clockLabel(245_000)).toBe("4:05");
+    expect(clockLabel(0)).toBe("0:00");
+  });
+
+  it("weekStats files a session under the local day it started", () => {
+    const w = weekStats([{ startedAt: new Date("2026-12-08T07:30:00Z"), minutes: 25, listId: null }], "2026-12-08", "America/Los_Angeles");
+    expect(w.days.map((d) => d.ymd)).toEqual(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"]);
+    expect(w.days[0].minutes).toBe(25);
+    expect(w.days[1].minutes).toBe(0);
+    expect(w).toMatchObject({ total: 25, sessions: 1 });
+  });
+
+  it("weekStats counts the streak back from today, without breaking on an empty today", () => {
+    const tz = "UTC";
+    const on = (ymd: string, minutes = 25, listId: string | null = null) => ({ startedAt: new Date(`${ymd}T12:00:00Z`), minutes, listId });
+    expect(weekStats([on("2026-12-07"), on("2026-12-06"), on("2026-12-04")], "2026-12-08", tz).streak).toBe(2);
+    expect(weekStats([on("2026-12-08"), on("2026-12-07")], "2026-12-08", tz).streak).toBe(2);
+    expect(weekStats([on("2026-12-05")], "2026-12-08", tz).streak).toBe(0);
+  });
+
+  it("weekStats splits this week's minutes by list, largest first", () => {
+    const on = (minutes: number, listId: string | null) => ({ startedAt: new Date("2026-12-08T12:00:00Z"), minutes, listId });
+    const w = weekStats([on(25, "a"), on(50, "b"), on(15, "a"), on(10, null), { startedAt: new Date("2026-11-30T12:00:00Z"), minutes: 99, listId: "c" }], "2026-12-08", "UTC");
+    expect(w.byList).toEqual([{ listId: "b", minutes: 50 }, { listId: "a", minutes: 40 }, { listId: null, minutes: 10 }]);
+    expect(w.total).toBe(100);
+    expect(w.sessions).toBe(4);
+  });
+});

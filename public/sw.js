@@ -8,6 +8,9 @@
  * Reminders still fire only while Fern is open: waking a closed app needs server push, which Fern does not send yet.
  */
 const CACHE = "fern-offline-v1";
+// The signed-in app's pages: only these run the code that records a "Going to bed" tap.
+const APP_PAGES = ["/today", "/pages", "/vault", "/tasks", "/calendar", "/flow", "/habits", "/sleep", "/money", "/settings"];
+const isAppPage = (url) => { const path = new URL(url).pathname; return APP_PAGES.some((p) => path === p || path.startsWith(p + "/")); };
 const OFFLINE_URL = "/offline.html";
 
 self.addEventListener("install", (event) => {
@@ -30,10 +33,18 @@ self.addEventListener("fetch", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  const bed = event.action === "bed"; // "Going to bed" on the wind-down nudge
+  const url = (event.notification.data && event.notification.data.url) || "/today";
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
       const open = windows.find((w) => new URL(w.url).origin === self.location.origin);
-      return open ? open.focus() : self.clients.openWindow("/today");
+      const app = windows.find((w) => new URL(w.url).origin === self.location.origin && isAppPage(w.url));
+      if (bed && app) {
+        app.postMessage({ type: "fern:bed" }); // the open app page records the tap
+        return app.focus();
+      }
+      if (bed) return self.clients.openWindow("/sleep?bed=1"); // the Sleep page records it as it loads
+      return open ? open.focus() : self.clients.openWindow(url);
     }),
   );
 });

@@ -175,3 +175,69 @@ describe("application database constraints", () => {
     await expect(testDb.page.create({ data: { userId, title: "ok", deletedAt: day, trashRootId: "self" } })).resolves.toBeTruthy();
   });
 });
+
+describe("sleep constraints", () => {
+  beforeEach(resetDb);
+  afterAll(() => testDb.$disconnect());
+
+  const asleepAt = new Date("2026-12-07T15:00:00.000Z");
+  const night = (userId: string, awakeAt: Date, wakeOn = day) => testDb.sleepNight.create({ data: { userId, wakeOn, asleepAt, awakeAt } });
+
+  it("rejects a night that ends before it starts, or lasts over 16 hours", async () => {
+    const { id: userId } = await makeUser();
+    await expect(night(userId, asleepAt)).rejects.toThrow(/constraint/i);
+    await expect(night(userId, new Date(asleepAt.getTime() - 60_000))).rejects.toThrow(/constraint/i);
+    await expect(night(userId, new Date(asleepAt.getTime() + (16 * 60 + 1) * 60_000))).rejects.toThrow(/constraint/i);
+    await expect(night(userId, new Date(asleepAt.getTime() + 16 * 3_600_000))).resolves.toBeTruthy();
+  });
+
+  it("keeps one night per wake day", async () => {
+    const { id: userId } = await makeUser();
+    await night(userId, new Date(asleepAt.getTime() + 8 * 3_600_000));
+    await expect(night(userId, new Date(asleepAt.getTime() + 7 * 3_600_000))).rejects.toMatchObject({ code: "P2002" });
+  });
+
+  it("rejects sleep need outside 4 to 12 hours and a wake time outside the day", async () => {
+    for (const data of [{ sleepNeedMinutes: 239 }, { sleepNeedMinutes: 721 }, { wakeMinutes: -1 }, { wakeMinutes: 1440 }]) {
+      const { id: userId } = await makeUser();
+      await expect(testDb.preference.create({ data: { userId, ...data } })).rejects.toThrow(/constraint/i);
+    }
+    const { id: userId } = await makeUser();
+    await expect(testDb.preference.create({ data: { userId, sleepNeedMinutes: 480, wakeMinutes: 420 } })).resolves.toBeTruthy();
+  });
+});
+
+describe("flow constraints", () => {
+  beforeEach(resetDb);
+  afterAll(() => testDb.$disconnect());
+
+  const startedAt = new Date("2026-12-08T15:00:00.000Z");
+  const session = (userId: string, data: Record<string, unknown> = {}) =>
+    testDb.flowSession.create({ data: { userId, focusMinutes: 25, breakMinutes: 5, startedAt, ...data } });
+
+  it("rejects lengths out of range and an end before the start", async () => {
+    const { id: userId } = await makeUser();
+    for (const data of [{ focusMinutes: 0 }, { focusMinutes: 181 }, { breakMinutes: 61 }, { pausedMs: -1 }, { endedAt: new Date(startedAt.getTime() - 1), minutes: 5 }, { endedAt: startedAt, minutes: 0 }]) {
+      await expect(session(userId, data)).rejects.toThrow(/constraint/i);
+    }
+    await expect(session(userId, { endedAt: new Date(startedAt.getTime() + 25 * 60_000), minutes: 25 })).resolves.toBeTruthy();
+  });
+
+  it("allows one open session per person", async () => {
+    const { id: a } = await makeUser();
+    const { id: b } = await makeUser();
+    await session(a);
+    await expect(session(a)).rejects.toMatchObject({ code: "P2002" });
+    await expect(session(b)).resolves.toBeTruthy();
+    await expect(session(a, { endedAt: new Date(startedAt.getTime() + 60_000), minutes: 1 })).resolves.toBeTruthy();
+  });
+
+  it("rejects a daily goal outside 1 to 12, and presets out of range", async () => {
+    for (const data of [{ flowDailyGoal: 0 }, { flowDailyGoal: 13 }, { flowFocusMinutes: 0 }, { flowBreakMinutes: 61 }]) {
+      const { id: userId } = await makeUser();
+      await expect(testDb.preference.create({ data: { userId, ...data } })).rejects.toThrow(/constraint/i);
+    }
+    const { id: userId } = await makeUser();
+    await expect(testDb.preference.create({ data: { userId, flowDailyGoal: 4 } })).resolves.toMatchObject({ flowFocusMinutes: 25, flowBreakMinutes: 5 });
+  });
+});

@@ -8,6 +8,19 @@ import { normalizeSetting, rulesToSetting, type ReminderSetting } from "@/lib/fe
 import { useModal } from "./hooks/modal";
 import { useReminderRules } from "./hooks/reminders";
 import { RemindField } from "./remind-field";
+import { Choice, DateChoice, TimeChoice } from "./fields";
+
+const toHhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const fromHhmm = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+const KIND_OPTIONS: { value: EventKind; label: string }[] = [{ value: "meeting", label: "Meeting" }, { value: "focus", label: "Focus time" }, { value: "personal", label: "Personal" }];
+const REPEAT_OPTIONS: { value: RepeatKind; label: string }[] = [
+  { value: "none", label: "Never" }, { value: "daily", label: "Every day" }, { value: "weekdays", label: "Every weekday" },
+  { value: "weekly", label: "Every week" }, { value: "monthly", label: "Every month" },
+];
+const DURS = [["30", "30 min"], ["60", "1 hour"], ["90", "1.5 hours"], ["120", "2 hours"]] as const;
+/** The four lengths, plus an event's own length when it is none of them. */
+const durOptions = (cur: string) => [...DURS.map(([value, label]) => ({ value: value as string, label })), ...(DURS.some(([v]) => v === cur) ? [] : [{ value: cur, label: `${cur} min` }])];
+import { inPopup } from "@/lib/fern/fields";
 import { palItems, useFern, useToastState } from "./store";
 
 export function Overlays() {
@@ -93,7 +106,7 @@ function Palette() {
         <ul id="palList">
           {items.map((it, i) => (
             <li key={it.label} className={i === cur ? "on" : ""} onClick={() => palRun(it)}>
-              <Icon n={it.k === "add" ? "plus" : it.k === "theme" ? "moon" : "back"} />
+              <Icon n={it.k === "add" ? "plus" : it.k === "theme" ? "moon" : it.k === "flow" ? "timer" : "back"} />
               {it.label}
               <small>{it.hint || ""}</small>
             </li>
@@ -149,7 +162,7 @@ function EventDialog() {
   useEffect(() => {
     if (!open) return;
     const h = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeEvent();
+      if (e.key === "Escape" && !inPopup(e)) closeEvent();
     };
     document.addEventListener("keydown", h);
     return () => document.removeEventListener("keydown", h);
@@ -189,25 +202,16 @@ function EventDialog() {
         <div className="frow">
           <label className="fld" htmlFor="evStart">
             Starts
-            <input id="evStart" type="time" value={start} onChange={(e) => setStart(e.target.value)} />
+            <TimeChoice id="evStart" value={fromHhmm(start)} onChange={(m) => setStart(toHhmm(m))} />
           </label>
           <label className="fld" htmlFor="evDur">
             Length
-            <select id="evDur" value={dur} onChange={(e) => setDur(e.target.value)}>
-              <option value="30">30 min</option>
-              <option value="60">1 hour</option>
-              <option value="90">1.5 hours</option>
-              <option value="120">2 hours</option>
-            </select>
+            <Choice id="evDur" value={dur} onChange={setDur} options={durOptions(dur)} />
           </label>
         </div>
         <label className="fld" htmlFor="evKind">
           Type
-          <select id="evKind" value={kind} onChange={(e) => setKind(e.target.value as EventKind)}>
-            <option value="meeting">Meeting</option>
-            <option value="focus">Focus time</option>
-            <option value="personal">Personal</option>
-          </select>
+          <Choice<EventKind> id="evKind" value={kind} onChange={setKind} options={KIND_OPTIONS} />
         </label>
         <label className="fld" htmlFor="evUrl">
           <span>
@@ -218,20 +222,14 @@ function EventDialog() {
         <div className="frow">
           <label className="fld" htmlFor="evRepeat">
             Repeat
-            <select id="evRepeat" value={repeat} onChange={(e) => setRepeat(e.target.value as RepeatKind)}>
-              <option value="none">Never</option>
-              <option value="daily">Every day</option>
-              <option value="weekdays">Every weekday</option>
-              <option value="weekly">Every week</option>
-              <option value="monthly">Every month</option>
-            </select>
+            <Choice<RepeatKind> id="evRepeat" value={repeat} onChange={setRepeat} options={REPEAT_OPTIONS} />
           </label>
           {repeat !== "none" && (
             <label className="fld" htmlFor="evUntil">
               <span>
                 Until <span className="opt">optional</span>
               </span>
-              <input id="evUntil" type="date" value={until} onChange={(e) => setUntil(e.target.value)} />
+              <DateChoice id="evUntil" clearable value={until} onChange={setUntil} placeholder="No end" />
             </label>
           )}
         </div>
@@ -309,7 +307,7 @@ function TaskDialog() {
   useEffect(() => {
     if (!open) return;
     const h = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeTaskDialog();
+      if (e.key === "Escape" && !inPopup(e)) closeTaskDialog();
     };
     document.addEventListener("keydown", h);
     return () => document.removeEventListener("keydown", h);
@@ -379,7 +377,7 @@ function TaskDialog() {
               Due date
             </label>
             <div className="nt-v">
-              <input id="taskDate" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+              <DateChoice id="taskDate" value={date} onChange={setDate} placeholder="No date" />
               {date && (
                 <button className="nt-x" type="button" aria-label="Clear date" onClick={() => { setDate(""); changeTime(""); }}>
                   <Icon n="x" />
@@ -393,7 +391,7 @@ function TaskDialog() {
               Time
             </label>
             <div className="nt-v">
-              <input id="taskTime" type="time" value={time} disabled={!date} onChange={(e) => changeTime(e.target.value)} />
+              <TimeChoice id="taskTime" value={time ? fromHhmm(time) : null} disabled={!date} onChange={(m) => changeTime(toHhmm(m))} />
               {time && (
                 <button className="nt-x" type="button" aria-label="Clear time" onClick={() => changeTime("")}>
                   <Icon n="x" />

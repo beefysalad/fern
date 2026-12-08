@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { saveTheme, saveTimeZone, saveUseForAction, saveWidgetOrder } from "@/app/actions/preferences";
+import { saveHiddenPagesAction, saveTheme, saveTimeZone, saveUseForAction, saveWidgetOrder } from "@/app/actions/preferences";
+import { HIDEABLE_PAGES, sidebarSections, type SidebarKey } from "@/lib/fern/sidebar";
 import { LIST_OF, USE_FOR, type UseFor } from "@/lib/fern/onboarding";
 import { useIntros } from "../hooks/intros";
 import { authClient } from "@/lib/auth-client";
@@ -10,11 +11,12 @@ import { DEFAULT_ORDER } from "@/lib/fern/data";
 import { fetchMyFeedback } from "@/app/actions/feedback";
 import type { MyFeedback } from "@/server/feedback";
 import Link from "next/link";
-import { Icon } from "../icon";
+import { Icon, type IconName } from "../icon";
 import { FeedbackForm } from "../feedback-form";
 import { useFern, setTheme, originOf } from "../store";
 import { CalendarSettings } from "../calendar-sync";
 import { useAccountDay } from "../hooks/account";
+import { Choice } from "../fields";
 import { qk } from "../../query-keys";
 
 type Theme = "SYSTEM" | "LIGHT" | "DARK";
@@ -105,6 +107,13 @@ export function SettingsView() {
     saveUseForAction(next).catch(() => rollback("Couldn't save your lists. Please try again."));
   };
 
+  const toggleHidden = (k: SidebarKey) => {
+    if (!prefs) return;
+    const next = HIDEABLE_PAGES.filter((x) => (x === k ? !prefs.hiddenPages.includes(k) : prefs.hiddenPages.includes(x)));
+    patch({ hiddenPages: next });
+    saveHiddenPagesAction(next).catch(() => rollback("Couldn't save your sidebar. Please try again."));
+  };
+
   const intros = useIntros();
   const [resetting, setResetting] = useState(false);
   const replayTips = () => {
@@ -174,19 +183,17 @@ export function SettingsView() {
       </Section>
 
       <Section title="Time zone" hint="Decides when “today” starts for your tasks, habits and bills.">
-        <label className="set-field">
-          <span className="set-sel">
-            <select aria-label="Time zone" value={prefs?.timeZone ?? ""} disabled={!prefs} onChange={(e) => pickZone(e.target.value)}>
-              {!prefs && <option value="">Loading…</option>}
-              {zones.map((z) => (
-                <option key={z} value={z}>
-                  {z.replace(/_/g, " ")}
-                </option>
-              ))}
-            </select>
-            <Icon n="chevr" />
-          </span>
-        </label>
+        <div className="set-field">
+          <Choice
+            ariaLabel="Time zone"
+            className="w-full max-w-sm"
+            value={prefs?.timeZone ?? null}
+            disabled={!prefs}
+            placeholder="Loading…"
+            onChange={pickZone}
+            options={zones.map((z) => ({ value: z, label: z.replace(/_/g, " ") }))}
+          />
+        </div>
       </Section>
 
       <Section title="Calendars" hint="Two-way sync with your Google Calendar: events show up here, and events you make here show up there.">
@@ -207,6 +214,26 @@ export function SettingsView() {
               </button>
             );
           })}
+        </div>
+      </Section>
+
+      <Section title="Sidebar" hint="Switch off pages you don't use. They still open from Quick add and links. Today always stays.">
+        <div className="set-side" role="group" aria-label="Pages in the sidebar">
+          {sidebarSections([]).filter((s) => s.title).map(({ title, pages }) => (
+            <div key={title} className="set-side-grp">
+              <div className="sh">{title}</div>
+              {pages.map(([k, label, icon]) => {
+                const on = !prefs?.hiddenPages.includes(k);
+                return (
+                  <div key={k} className="set-side-row">
+                    <Icon n={icon as IconName} />
+                    <span>{label}</span>
+                    <button type="button" className={"rm-sw" + (on ? " on" : "")} role="switch" aria-checked={on} aria-label={`Show ${label} in the sidebar`} disabled={!prefs} onClick={() => toggleHidden(k)}><i /></button>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
         </div>
       </Section>
 

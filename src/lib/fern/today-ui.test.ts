@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CalEvent, Task } from "./types";
-import { buildTimeline, countdown, durationLabel } from "./today-ui";
+import { buildTimeline, countdown, durationLabel, flowEntries } from "./today-ui";
 
 const ev = (o: Partial<CalEvent>): CalEvent => ({ id: "e", title: "Event", start: 600, dur: 60, day: 0, kind: "meeting", repeat: "none", anchor: 0, ...o });
 const task = (o: Partial<Task>): Task => ({ id: "t", title: "Task", due: 0, time: null, done: false, status: "NOT_STARTED", list: "Work", ...o });
@@ -46,5 +46,19 @@ describe("labels", () => {
     expect(durationLabel(60)).toBe("1 hour");
     expect(durationLabel(90)).toBe("1.5 hours");
     expect(durationLabel(120)).toBe("2 hours");
+  });
+});
+
+describe("flowEntries", () => {
+  it("turns finished Flow sessions into done rows at their local start time", () => {
+    const [row] = flowEntries([{ id: "f1", startedAt: "2026-12-08T22:05:00Z", minutes: 25, label: "Report" }], "America/Los_Angeles");
+    expect(row).toMatchObject({ key: "flow-f1", kind: "flow", id: "f1", minutes: 845, title: "Flow session", sub: "25m · Report", done: true });
+    expect(flowEntries([{ id: "f2", startedAt: "2026-12-08T22:05:00Z", minutes: 25, label: null }], "America/Los_Angeles")[0].sub).toBe("25m");
+  });
+
+  it("sorts them into the timeline with everything else", () => {
+    const flows = flowEntries([{ id: "f1", startedAt: "2026-12-08T17:00:00Z", minutes: 25, label: null }], "UTC");
+    const rows = buildTimeline({ events: [], tasks: [], habits: [], now: 0, flows });
+    expect(rows.map((r) => r.kind)).toEqual(["flow"]);
   });
 });

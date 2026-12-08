@@ -10,6 +10,8 @@ import { useHabits } from "../hooks/habits";
 import { useModal, useOpener } from "../hooks/modal";
 import { useReminderRules } from "../hooks/reminders";
 import { RemindField } from "../remind-field";
+import { inPopup } from "@/lib/fern/fields";
+import { TimeChoice } from "../fields";
 import { normalizeSetting, rulesToSetting, type ReminderSetting } from "@/lib/fern/reminders";
 
 type Schedule = HabitInput["schedule"];
@@ -23,7 +25,7 @@ const toTime = (m: number | null) => (m == null ? "" : `${String(Math.floor(m / 
 export function HabitDialog({ open, habit, onClose }: { open: boolean; habit: HabitSummary | null; onClose: () => void }) {
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !inPopup(e) && onClose();
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onClose]);
@@ -157,7 +159,7 @@ function DialogBody({ habit, onClose }: { habit: HabitSummary | null; onClose: (
         <div className="nt-row">
           <label className="nt-k" htmlFor="hbTime"><Icon n="clock" />Time</label>
           <div className="nt-v">
-            <input id="hbTime" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+            <TimeChoice id="hbTime" value={time ? Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) : null} onChange={(m) => setTime(`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`)} />
             {time && <button className="nt-x" type="button" aria-label="Clear time" onClick={() => setTime("")}><Icon n="x" /></button>}
             {!time && <span className="hb-hint">Anytime</span>}
           </div>

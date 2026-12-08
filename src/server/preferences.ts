@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import { DEFAULT_ORDER, normalizeWidgetOrder } from "@/lib/fern/data";
 import { cleanIntrosSeen, type IntroPage } from "@/lib/fern/intros";
+import { cleanHiddenPages, HIDEABLE_PAGES, type SidebarKey } from "@/lib/fern/sidebar";
 import { ACCENT_KEYS, AVATAR_KEYS, cleanUseFor, USE_FOR, type AccentKey, type AvatarKey, type UseFor } from "@/lib/fern/onboarding";
 
 export type ThemeSetting = "SYSTEM" | "LIGHT" | "DARK";
@@ -17,6 +18,8 @@ export type Preferences = {
   useFor: UseFor[];
   /** Pages whose first-visit intro is done with. */
   introsSeen: IntroPage[];
+  /** Sidebar pages switched off in Settings. */
+  hiddenPages: SidebarKey[];
 };
 export type PreferencesInput = { theme?: ThemeSetting; widgetOrder?: string[]; monthlyBudgetCents?: number };
 
@@ -63,6 +66,7 @@ export async function getPreferences(userId: string): Promise<Preferences> {
     onboardedAt: row.onboardedAt,
     useFor: cleanUseFor(row.useFor),
     introsSeen: cleanIntrosSeen(row.introsSeen),
+    hiddenPages: cleanHiddenPages(row.hiddenPages),
   };
 }
 
@@ -106,4 +110,10 @@ export async function resetIntros(userId: string): Promise<void> {
 export async function saveUseFor(userId: string, useFor: string[]): Promise<void> {
   if (!useFor.every((k) => (USE_FOR as readonly string[]).includes(k))) throw new Error("Invalid area");
   await db.preference.update({ where: { userId }, data: { useFor: cleanUseFor(useFor) } });
+}
+
+/** Saves which pages are taken out of the sidebar. Today can't be. */
+export async function saveHiddenPages(userId: string, pages: string[]): Promise<void> {
+  if (!pages.every((k) => (HIDEABLE_PAGES as readonly string[]).includes(k))) throw new Error("Invalid page");
+  await db.preference.update({ where: { userId }, data: { hiddenPages: cleanHiddenPages(pages) } });
 }

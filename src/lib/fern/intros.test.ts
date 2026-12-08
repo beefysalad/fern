@@ -23,6 +23,12 @@ describe("intro registry", () => {
   });
 });
 
+describe("flow intro", () => {
+  it("tours the timer, the list tiles and today's log", () => {
+    expect(INTROS.flow.stops.map((s) => s.target)).toEqual(["flow-timer", "flow-lists", "flow-today"]);
+  });
+});
+
 describe("parseIntroPage", () => {
   it("accepts known pages", () => {
     expect(parseIntroPage("vault")).toBe("vault");
