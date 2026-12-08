@@ -100,6 +100,14 @@ describe("happy paths", () => {
     expect(await testDb.habitLog.count()).toBe(0);
   });
 
+  it("add_event on a DST day uses the right offsets", async () => {
+    const u = await person();
+    await run("add_event", u, { title: "Spring", date: "2027-03-14", start: "09:00", end: "10:00" }); // PDT from Mar 14 2027
+    await run("add_event", u, { title: "Fall", date: "2026-11-01", start: "09:00", end: "10:00" }); // PST after Nov 1 2026 2am
+    const rows = await testDb.event.findMany({ where: { userId: u }, orderBy: { startsAt: "asc" } });
+    expect(rows.map((r) => r.startsAt.toISOString())).toEqual(["2026-11-01T17:00:00.000Z", "2027-03-14T16:00:00.000Z"]);
+  });
+
   it("start_flow and finish_flow", async () => {
     const u = await person();
     await run("start_flow", u, { label: "Deep work" });
@@ -126,6 +134,36 @@ describe("happy paths", () => {
   });
 });
 
+describe("finish_flow and log_night guards", () => {
+  it("refuses to finish a session under a minute and keeps the row", async () => {
+    const u = await person();
+    await run("start_flow", u, {});
+    vi.setSystemTime(new Date(NOW.getTime() + 30_000));
+    await expect(run("finish_flow", u, {})).rejects.toThrow(/under a minute/);
+    expect(await testDb.flowSession.findFirstOrThrow({ where: { userId: u } })).toMatchObject({ endedAt: null });
+  });
+
+  it("finishing over a minute keeps whole minutes; with none running it does nothing", async () => {
+    const u = await person();
+    await run("finish_flow", u, {});
+    expect(await testDb.flowSession.count()).toBe(0);
+    await run("start_flow", u, {});
+    vi.setSystemTime(new Date(NOW.getTime() + 150_000));
+    await run("finish_flow", u, {});
+    expect(await testDb.flowSession.findFirstOrThrow({ where: { userId: u } })).toMatchObject({ minutes: 2 });
+  });
+
+  it("log_night is create-only per wake day", async () => {
+    const u = await person();
+    await run("log_night", u, { wakeOn: "2026-12-08", bed: "23:00", wake: "07:00" });
+    const first = await testDb.sleepNight.findFirstOrThrow({ where: { userId: u } });
+    await expect(run("log_night", u, { wakeOn: "2026-12-08", bed: "22:00", wake: "06:00" })).rejects.toThrow("A night is already logged for that day. Edit it in the Fern app.");
+    expect(await testDb.sleepNight.findMany({ where: { userId: u } })).toEqual([first]);
+    await run("log_night", u, { wakeOn: "2026-12-07", bed: "23:00", wake: "07:00" });
+    expect(await testDb.sleepNight.count()).toBe(2);
+  });
+});
+
 describe("validation writes nothing", () => {
   it("rejects bad input", async () => {
     const u = await person();
@@ -149,6 +187,11 @@ describe("validation writes nothing", () => {
       ["add_event", { title: "", date: "2026-12-10", start: "10:00", end: "11:00" }],
       ["create_page", { title: "x", markdown: "x".repeat(PAGE_LIMITS.bytes + 1) }],
       ["add_vault_item", { kind: "ARTICLE", title: "" }],
+      ["add_expense", { name: "x", amount: 1e12, date: "2026-12-08" }],
+      ["add_expense", { name: "x", amount: NaN, date: "2026-12-08" }],
+      ["add_task", { title: "x", dueDate: "2026-12-10", dueTime: "25:99" }],
+      ["add_task", { title: "x", surprise: 1 }],
+      ["create_page", { title: "  ", markdown: "hi" }],
       ["log_night", { wakeOn: "2026-12-8", bed: "23:00", wake: "07:00" }],
       ["log_night", { wakeOn: "2026-12-08", bed: "23:60", wake: "07:00" }],
     ];

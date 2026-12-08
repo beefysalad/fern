@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { addDays, todayIn, toDbDate, zonedTimeToUtc } from "@/lib/fern/dates";
+import { finishEarly } from "@/lib/fern/flow";
 import { isCompleted } from "@/lib/fern/habit-rules";
 import { expenseCategories } from "@/lib/fern/money-input";
 import { markdownToBlocks } from "@/lib/fern/markdown-blocks";
@@ -53,7 +54,7 @@ const eventInput = {
 const billInput = { name: title(200), amount: amount.describe("In currency units, e.g. 15.49"), dueDate: ymd, category: category.optional() };
 const subInput = { name: title(200), amount: amount.describe("In currency units, e.g. 9.99"), renewsOn: ymd, interval: z.enum(["MONTHLY", "YEARLY"]) };
 const expenseInput = { name: title(200), amount: amount.describe("In currency units, e.g. 15.49"), date: ymd, category: category.optional() };
-const pageInput = { title: z.string().max(PAGE_LIMITS.title), markdown: z.string().max(PAGE_LIMITS.bytes), parentId: id.optional() };
+const pageInput = { title: title(PAGE_LIMITS.title), markdown: z.string().max(PAGE_LIMITS.bytes), parentId: id.optional() };
 const vaultInput = { kind: z.enum(["MOVIE", "SERIES", "VIDEO", "ARTICLE"]), title: title(VAULT_LIMITS.title), url: z.string().max(VAULT_LIMITS.url).optional() };
 const habitInput = { habitId: id, date: ymd.optional().describe("YYYY-MM-DD, default today; not in the future"), done: z.boolean() };
 const flowInput = { label: z.string().max(120).optional() };
@@ -194,22 +195,30 @@ export const writeTools: ToolDef[] = [
   }),
   write({
     name: "finish_flow",
-    description: "Finish the running focus session early, keeping the time spent. A session under a minute is dropped by Fern. Does nothing if none is running.",
+    description: "Finish the running focus session early, keeping the whole minutes spent. Refused (nothing changes) if it has run for under a minute, because Fern would discard it; end such a session in the Fern app. Does nothing if none is running.",
     input: {},
     run: async (auth, args) => {
       parse({}, args);
+      const open = await db.flowSession.findFirst({ where: { userId: auth.userId, endedAt: null } });
+      // finishFlow hard-deletes a session with under a minute of focus; this tool never takes that path.
+      if (open && !finishEarly(open, new Date())) {
+        throw new Error("That session has run for under a minute, so finishing it would discard it. Let it run, or end it in the Fern app.");
+      }
       await finishFlow(auth.userId);
       return { finished: true };
     },
   }),
   write({
     name: "log_night",
-    description: "Log a night of sleep in the user's time zone. A bed time of 12:00 or later is the evening before wakeOn. Logging the same wake day again replaces that night.",
+    description: "Log a night of sleep in the user's time zone. A bed time of 12:00 or later is the evening before wakeOn. Create-only: refused if a night is already logged for that wake day (edit it in the Fern app).",
     area: "sleep",
     input: nightInput,
     run: async (auth, args) => {
       const a = parse(nightInput, args);
       const { timeZone } = await getPreferences(auth.userId);
+      if (await db.sleepNight.findFirst({ where: { userId: auth.userId, wakeOn: toDbDate(a.wakeOn) }, select: { id: true } })) {
+        throw new Error("A night is already logged for that day. Edit it in the Fern app.");
+      }
       const bed = minutesOf(a.bed);
       const bedDay = bed >= 12 * 60 ? addDays(a.wakeOn, -1) : a.wakeOn;
       const night = await saveNight(auth.userId, {
