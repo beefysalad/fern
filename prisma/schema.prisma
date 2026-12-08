@@ -81,6 +81,8 @@ model User {
   calendarConnections CalendarConnection[]
   habits              Habit[]
   habitLogs           HabitLog[]
+  sleepNights         SleepNight[]
+  sleepSignals        SleepSignal[]
   transactions        Transaction[]
   bills               Bill[]
   subscriptions       Subscription[]
@@ -261,6 +263,45 @@ enum HabitLogStatus {
   SKIPPED
 }
 
+/// How a night was logged: the morning guess confirmed in one tap, the guess adjusted first, or typed in by hand.
+enum SleepSource {
+  GUESS_CONFIRMED
+  EDITED
+  MANUAL
+}
+
+/// A moment that feeds the morning guess: a "Going to bed" tap, or Fern being in use.
+enum SleepSignalKind {
+  BED_TAP
+  ACTIVE
+}
+
+/// One night of sleep, filed under the day the person woke up (in their zone).
+model SleepNight {
+  id        String      @id @default(uuid())
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  wakeOn    DateTime    @db.Date
+  asleepAt  DateTime    @db.Timestamptz(3)
+  awakeAt   DateTime    @db.Timestamptz(3)
+  source    SleepSource @default(GUESS_CONFIRMED)
+  createdAt DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime    @updatedAt @db.Timestamptz(3)
+
+  @@unique([userId, wakeOn])
+}
+
+/// Kept only between 6 PM and noon, and for 30 days: just enough to guess last night.
+model SleepSignal {
+  id     String          @id @default(uuid())
+  userId String
+  user   User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind   SleepSignalKind
+  at     DateTime        @db.Timestamptz(3)
+
+  @@index([userId, kind, at])
+}
+
 model Habit {
   id           String        @id @default(uuid())
   userId       String
@@ -375,6 +416,12 @@ model Preference {
   useFor             String[]        @default([])
   /// Pages whose first-visit intro the person has dismissed or toured (keys from src/lib/fern/intros.ts).
   introsSeen         String[]        @default([])
+  /// Sleep the person needs a night, in minutes (checked: 240 to 720).
+  sleepNeedMinutes   Int             @default(480)
+  /// When they aim to wake up, minutes after midnight (checked: 0 to 1439).
+  wakeMinutes        Int             @default(420)
+  /// Whether Fern nudges them to wind down before tonight's bedtime.
+  sleepReminder      Boolean         @default(true)
   createdAt          DateTime        @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime        @updatedAt @db.Timestamptz(3)
 }

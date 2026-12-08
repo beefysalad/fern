@@ -175,3 +175,34 @@ describe("application database constraints", () => {
     await expect(testDb.page.create({ data: { userId, title: "ok", deletedAt: day, trashRootId: "self" } })).resolves.toBeTruthy();
   });
 });
+
+describe("sleep constraints", () => {
+  beforeEach(resetDb);
+  afterAll(() => testDb.$disconnect());
+
+  const asleepAt = new Date("2026-12-07T15:00:00.000Z");
+  const night = (userId: string, awakeAt: Date, wakeOn = day) => testDb.sleepNight.create({ data: { userId, wakeOn, asleepAt, awakeAt } });
+
+  it("rejects a night that ends before it starts, or lasts over 16 hours", async () => {
+    const { id: userId } = await makeUser();
+    await expect(night(userId, asleepAt)).rejects.toThrow(/constraint/i);
+    await expect(night(userId, new Date(asleepAt.getTime() - 60_000))).rejects.toThrow(/constraint/i);
+    await expect(night(userId, new Date(asleepAt.getTime() + (16 * 60 + 1) * 60_000))).rejects.toThrow(/constraint/i);
+    await expect(night(userId, new Date(asleepAt.getTime() + 16 * 3_600_000))).resolves.toBeTruthy();
+  });
+
+  it("keeps one night per wake day", async () => {
+    const { id: userId } = await makeUser();
+    await night(userId, new Date(asleepAt.getTime() + 8 * 3_600_000));
+    await expect(night(userId, new Date(asleepAt.getTime() + 7 * 3_600_000))).rejects.toMatchObject({ code: "P2002" });
+  });
+
+  it("rejects sleep need outside 4 to 12 hours and a wake time outside the day", async () => {
+    for (const data of [{ sleepNeedMinutes: 239 }, { sleepNeedMinutes: 721 }, { wakeMinutes: -1 }, { wakeMinutes: 1440 }]) {
+      const { id: userId } = await makeUser();
+      await expect(testDb.preference.create({ data: { userId, ...data } })).rejects.toThrow(/constraint/i);
+    }
+    const { id: userId } = await makeUser();
+    await expect(testDb.preference.create({ data: { userId, sleepNeedMinutes: 480, wakeMinutes: 420 } })).resolves.toBeTruthy();
+  });
+});
