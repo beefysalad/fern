@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vitest";
+import { cleanIntrosSeen, INTRO_PAGES, INTROS, isIntroPage, parseIntroPage, presentStops, shouldShowIntro } from "@/lib/fern/intros";
+import { cleanUseFor, sidebarLists } from "@/lib/fern/onboarding";
+import { SIDEBAR_NAV } from "@/lib/fern/data";
+
+describe("intro registry", () => {
+  it("covers every sidebar page, in sidebar order", () => {
+    expect(SIDEBAR_NAV.map(([k]) => k)).toEqual([...INTRO_PAGES]);
+  });
+
+  it("gives every page a title, a body and one to three stops with unique targets", () => {
+    const targets = new Set<string>();
+    for (const page of INTRO_PAGES) {
+      const intro = INTROS[page];
+      expect(intro.title && intro.body && intro.summary).toBeTruthy();
+      expect(intro.stops.length).toBeGreaterThan(0);
+      expect(intro.stops.length).toBeLessThanOrEqual(3);
+      for (const s of intro.stops) {
+        expect(targets.has(s.target)).toBe(false);
+        targets.add(s.target);
+      }
+    }
+  });
+});
+
+describe("parseIntroPage", () => {
+  it("accepts known pages", () => {
+    expect(parseIntroPage("vault")).toBe("vault");
+    expect(isIntroPage("money")).toBe(true);
+  });
+
+  it.each(["settings", "", "VAULT", 3, null])("rejects %j", (raw) => {
+    expect(() => parseIntroPage(raw)).toThrow();
+    expect(isIntroPage(raw)).toBe(false);
+  });
+});
+
+describe("cleanIntrosSeen", () => {
+  it("keeps known pages once each, in sidebar order", () => {
+    expect(cleanIntrosSeen(["money", "inbox", "today", "money"])).toEqual(["today", "money"]);
+  });
+});
+
+describe("presentStops", () => {
+  it("drops stops whose target is not on screen, keeping order", () => {
+    const stops = INTROS.vault.stops;
+    expect(presentStops(stops, (t) => t !== "vault-types").map((s) => s.target)).toEqual(["vault-add", "vault-time"]);
+    expect(presentStops(stops, () => false)).toEqual([]);
+  });
+});
+
+describe("shouldShowIntro", () => {
+  it("waits until the saved list has loaded", () => {
+    expect(shouldShowIntro("today", null)).toBe(false);
+    expect(shouldShowIntro("today", undefined)).toBe(false);
+  });
+
+  it("shows only unseen pages", () => {
+    expect(shouldShowIntro("today", [])).toBe(true);
+    expect(shouldShowIntro("today", ["today"])).toBe(false);
+    expect(shouldShowIntro("vault", ["today"])).toBe(true);
+  });
+});
+
+describe("sidebarLists", () => {
+  it("shows only the areas picked, in a fixed order", () => {
+    expect(sidebarLists(["home", "work"])).toEqual(["Work", "Home"]);
+  });
+
+  it("shows all four lists when nothing was picked", () => {
+    expect(sidebarLists([])).toEqual(["Work", "Personal", "Health", "Home"]);
+  });
+
+  it("ignores unknown stored values", () => {
+    expect(sidebarLists(["gym"])).toEqual(["Work", "Personal", "Health", "Home"]);
+    expect(cleanUseFor(["gym", "health", "health"])).toEqual(["health"]);
+  });
+});

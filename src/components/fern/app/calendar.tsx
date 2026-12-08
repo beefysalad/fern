@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { clamp, dateOf, DAYS, evCls, fmt, nowMin } from "@/lib/fern/utils";
 import { Icon } from "../icon";
 import { useFern } from "../store";
+import { PageIntro } from "../intro/page-intro";
 
 export function CalendarView() {
   const { s, setWk, openEvent, newEvent } = useFern();
@@ -24,18 +25,19 @@ export function CalendarView() {
 
   return (
     <div className="page" style={{ maxWidth: 1200 }}>
+      <PageIntro page="calendar" />
       <div className="calhead">
         <h1>{ttl}</h1>
         <button className="btn btn-s btn-sm" aria-label="Previous week" onClick={() => setWk(-1)}>
           <Icon n="chevl" />
         </button>
-        <button className="btn btn-s btn-sm" onClick={() => setWk(0)}>
+        <button className="btn btn-s btn-sm" onClick={() => setWk(0)} data-tour="cal-week">
           Today
         </button>
         <button className="btn btn-s btn-sm" aria-label="Next week" onClick={() => setWk(1)}>
           <Icon n="chevr" />
         </button>
-        <button className="btn btn-a btn-sm" onClick={newEvent}>
+        <button className="btn btn-a btn-sm" onClick={newEvent} data-tour="cal-new">
           <Icon n="plus" />
           New event
         </button>

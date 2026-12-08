@@ -1,20 +1,18 @@
 import { z } from "zod";
+import type { ListName } from "./types";
 
 export const ACCENT_KEYS = ["violet", "indigo", "teal", "rose", "amber", "slate"] as const;
 export const AVATAR_KEYS = ["leaf", "book", "sun", "moon", "flame", "spark"] as const;
-export const COMING_FROM = ["fresh", "other"] as const;
 export const USE_FOR = ["work", "personal", "health", "home"] as const;
 
 export type AccentKey = (typeof ACCENT_KEYS)[number];
 export type AvatarKey = (typeof AVATAR_KEYS)[number];
-export type ComingFrom = (typeof COMING_FROM)[number];
 export type UseFor = (typeof USE_FOR)[number];
 
 export type OnboardingInput = {
   name: string;
   accent: AccentKey;
   avatar: AvatarKey;
-  comingFrom: ComingFrom | null;
   useFor: UseFor[];
 };
 
@@ -32,9 +30,22 @@ const schema = z.object({
   name: z.string().trim().min(1).max(80),
   accent: z.enum(ACCENT_KEYS),
   avatar: z.enum(AVATAR_KEYS),
-  comingFrom: z.enum(COMING_FROM).nullable(),
   useFor: z.array(z.enum(USE_FOR)).transform((v) => [...new Set(v)]),
 });
+
+/** The sidebar list for each area of life picked in onboarding. */
+export const LIST_OF: Record<UseFor, ListName> = { work: "Work", personal: "Personal", health: "Health", home: "Home" };
+
+/** The lists the sidebar shows: the areas picked, in a fixed order, or all four when none were picked. */
+export function sidebarLists(useFor: readonly string[]): ListName[] {
+  const picked = USE_FOR.filter((k) => useFor.includes(k)).map((k) => LIST_OF[k]);
+  return picked.length ? picked : USE_FOR.map((k) => LIST_OF[k]);
+}
+
+/** Cleans a stored useFor array: known keys only, once each, in a fixed order. */
+export function cleanUseFor(stored: readonly string[]): UseFor[] {
+  return USE_FOR.filter((k) => stored.includes(k));
+}
 
 /** Validates untrusted client input. Throws on anything outside the allowlists. */
 export function parseOnboarding(raw: unknown): OnboardingInput {

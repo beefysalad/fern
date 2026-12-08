@@ -6,6 +6,7 @@ import { Icon } from "../icon";
 import { useFern } from "../store";
 import { Board } from "./board";
 import { TaskRow } from "./shared";
+import { PageIntro } from "../intro/page-intro";
 
 function Group({ name, arr }: { name: string; arr: Task[] }) {
   if (!arr.length) return null;
@@ -46,11 +47,12 @@ export function TasksView() {
   const any = groups.some(([, a]) => a.length);
   return (
     <div className="page tasks-page" key={s.list}>
+      <PageIntro page="tasks" />
       <h1>{s.list === "all" ? "Tasks" : s.list}</h1>
       <div className="date">{inList.filter((t) => !t.done).length} open{s.list === "all" ? " across all lists" : ""}</div>
       <div className="tk-bar">
         {view === "list" ? (
-          <div className="tabs" role="tablist">
+          <div className="tabs" role="tablist" data-tour="tasks-tabs">
             {tabs.map(([k, l]) => (
               <button key={k} className={s.tab === k ? "on" : ""} role="tab" aria-selected={s.tab === k} onClick={() => setTab(k)}>
                 {l}
@@ -61,7 +63,7 @@ export function TasksView() {
           <div />
         )}
         <div className="tk-right">
-          <div className="seg" role="group" aria-label="View">
+          <div className="seg" role="group" aria-label="View" data-tour="tasks-view">
             <button className={view === "list" ? "on" : ""} aria-pressed={view === "list"} onClick={() => setView("list")}>
               <Icon n="menu" />
               List
@@ -71,7 +73,7 @@ export function TasksView() {
               Board
             </button>
           </div>
-          <button className="btn btn-a btn-sm" type="button" id="newTask" onClick={() => openTaskDialog()}>
+          <button className="btn btn-a btn-sm" type="button" id="newTask" data-tour="tasks-new" onClick={() => openTaskDialog()}>
             <Icon n="plus" />
             New
           </button>

@@ -7,6 +7,7 @@ import { DAY_LETTERS, formatAmount, scheduleLabel, streakLabel, tonightNudge, we
 import { Icon } from "../icon";
 import { useHabits } from "../hooks/habits";
 import { HabitDialog } from "./habit-dialog";
+import { PageIntro } from "../intro/page-intro";
 
 const stagger = (i: number) => ({ "--i": Math.min(i, 12) }) as CSSProperties;
 const dayLabel = (ymd: string) => toDbDate(ymd).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
@@ -34,7 +35,7 @@ function HabitRow({ h, today, i, onEdit }: { h: HabitSummary; today: string; i: 
   const wideAmount = hasAmount && !h.skippedToday && !weekly && (h.dueToday || h.doneToday);
 
   return (
-    <div className="hb-card" style={{ ...stagger(i), "--c": h.color } as CSSProperties}>
+    <div className="hb-card" style={{ ...stagger(i), "--c": h.color } as CSSProperties} data-tour={i === 0 ? "habit-card" : undefined}>
       <div className="hb-row">
         <span className="hb-ic" aria-hidden="true"><Icon n={h.icon as never} /></span>
         <div className="hb-nm">
@@ -124,12 +125,13 @@ export function HabitsView() {
 
   return (
     <div className="page mn">
+      <PageIntro page="habits" />
       <div className="mn-top">
         <div>
           <h1>Habits</h1>
           <div className="date">{today ? toDbDate(today).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" }) : " "}</div>
         </div>
-        <button className="btn btn-a btn-sm" type="button" onClick={() => open(null)} disabled={!today}>
+        <button className="btn btn-a btn-sm" type="button" onClick={() => open(null)} disabled={!today} data-tour="habits-add">
           <Icon n="plus" />
           Add habit
         </button>
@@ -170,7 +172,7 @@ export function HabitsView() {
               </div>
             )}
             {pattern && (
-              <div className="mn-card">
+              <div className="mn-card" data-tour="habits-week">
                 <div className="mn-head">
                   <h3>Your week</h3>
                   <p>Share of habits done, last 8 weeks.</p>

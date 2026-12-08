@@ -48,6 +48,7 @@ const IC = {
   play: <><circle cx="12" cy="12" r="9" /><path d="M10 8.5l5.5 3.5-5.5 3.5z" /></>,
   article: <path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8l-5-5zM14 3v5h5M9 13h6M9 17h6" />,
   out: <path d="M7 17L17 7M9 7h8v8" />,
+  help: <><circle cx="12" cy="12" r="9" /><path d="M9.6 9.4a2.5 2.5 0 014.8.9c0 1.7-2.4 2.1-2.4 3.5M12 17h.01" /></>,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof IC;

@@ -1,7 +1,8 @@
 "use server";
 
 import { z } from "zod";
-import { savePreferences, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
+import { USE_FOR } from "@/lib/fern/onboarding";
+import { savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
 import { requireUser } from "@/server/session";
 
 const zoneSchema = z.string().min(1).max(64);
@@ -30,4 +31,12 @@ export async function saveWidgetOrder(order: string[]): Promise<void> {
 export async function saveTimeZone(timeZone: string): Promise<void> {
   const user = await requireUser();
   await updateTimeZone(user.id, zoneSchema.parse(timeZone));
+}
+
+const useForSchema = z.array(z.enum(USE_FOR)).max(USE_FOR.length);
+
+/** Saves which areas of life (and so which sidebar lists) the person uses. */
+export async function saveUseForAction(useFor: string[]): Promise<void> {
+  const user = await requireUser();
+  await saveUseFor(user.id, useForSchema.parse(useFor));
 }

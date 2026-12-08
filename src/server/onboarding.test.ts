@@ -8,7 +8,7 @@ import type { OnboardingInput } from "@/lib/fern/onboarding";
 
 beforeEach(resetDb);
 
-const input: OnboardingInput = { name: "Patrick", accent: "teal", avatar: "flame", comingFrom: "other", useFor: ["work", "health"] };
+const input: OnboardingInput = { name: "Patrick", accent: "teal", avatar: "flame", useFor: ["work", "health"] };
 
 async function userWithPreference() {
   const { id } = await makeUser({ name: "Old Name" });
@@ -23,7 +23,7 @@ describe("completeOnboarding", () => {
     await completeOnboarding(id, input);
     const pref = await prefOf(id);
     expect((await testDb.user.findUniqueOrThrow({ where: { id } })).name).toBe("Patrick");
-    expect(pref).toMatchObject({ accent: "teal", avatar: "flame", comingFrom: "other", useFor: ["work", "health"] });
+    expect(pref).toMatchObject({ accent: "teal", avatar: "flame", comingFrom: null, useFor: ["work", "health"] });
     expect(pref.onboardedAt).toBeInstanceOf(Date);
   });
 

@@ -74,13 +74,8 @@ export function OnboardingFlow({ initialName }: { initialName: string }) {
                   Something went wrong. Please try again.
                 </span>
               )}
-              {step === "coming" && (
-                <button type="button" className="btn btn-s" onClick={() => dispatch({ type: "skip" })}>
-                  Skip
-                </button>
-              )}
               <motion.button type="button" className="btn btn-p" whileTap={{ scale: 0.97 }} onClick={advance} disabled={pending || leaving}>
-                {step === "welcome" ? "Get started" : last ? "Open Fern" : "Continue"}
+                {step === "welcome" ? "Get started" : last ? "Open Today" : "Continue"}
                 <Icon n="arrow" />
               </motion.button>
             </div>
