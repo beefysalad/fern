@@ -18,8 +18,20 @@ export const sleptMinutes = (n: Night): number => Math.round((n.awakeAt.getTime(
 
 /** 6 PM on the evening before `wakeOn`, the zero point for comparing bedtimes across midnight. */
 const eveningOf = (wakeOn: string, tz: string) => zonedTimeToUtc(addDays(wakeOn, -1), EVENING, tz);
-/** Minutes after 6 PM on the evening before the night's wake day: 11 PM is 300, 1 AM is 420. */
-const bedOffset = (n: Night, tz: string) => Math.round((n.asleepAt.getTime() - eveningOf(n.wakeOn, tz).getTime()) / MIN);
+/**
+ * Where an instant sits by the clock, in minutes after 6 PM on the evening before `wakeOn`: 11 PM is 300, 1 AM is 420.
+ * Clock readings, not elapsed time, so a 3:30 AM bedtime reads the same on the night clocks change.
+ */
+const wallOffset = (at: Date, wakeOn: string, tz: string) => {
+  const z = utcToZoned(at, tz);
+  return diffDays(z.ymd, addDays(wakeOn, -1)) * 1440 + z.minutes - EVENING;
+};
+const bedOffset = (n: Night, tz: string) => wallOffset(n.asleepAt, n.wakeOn, tz);
+/** The instant the clock reads `offset` minutes after 6 PM on the evening before `wakeOn`. */
+const fromWallOffset = (offset: number, wakeOn: string, tz: string) => {
+  const total = EVENING + offset;
+  return zonedTimeToUtc(addDays(wakeOn, -1 + Math.floor(total / 1440)), ((total % 1440) + 1440) % 1440, tz);
+};
 
 /** The lower middle value. */
 function median(values: number[]): number | null {
@@ -58,8 +70,10 @@ export function guessNight(input: { wakeOn: string; now: Date; prefs: SleepPrefs
   let asleepAt: Date, bedSource: "tap" | "activity" | "usual" | "default";
   if (tap !== undefined) [asleepAt, bedSource] = [new Date(tap + SLEEP.fallAsleep * MIN), "tap"];
   else if (lastUse !== undefined) [asleepAt, bedSource] = [new Date(lastUse), "activity"];
-  else if (usualBed !== null) [asleepAt, bedSource] = [new Date(from + usualBed * MIN), "usual"];
+  else if (usualBed !== null) [asleepAt, bedSource] = [fromWallOffset(usualBed, wakeOn, tz), "usual"];
   else [asleepAt, bedSource] = [zonedTimeToUtc(addDays(wakeOn, -1), SLEEP.defaultBed, tz), "default"];
+  // A usual or default bedtime can land after an early wake-up (a late sleeper opening Fern at 4 AM): count back the need instead.
+  if (asleepAt.getTime() > awakeAt.getTime() - 60 * MIN) [asleepAt, bedSource] = [new Date(awakeAt.getTime() - prefs.needMinutes * MIN), "default"];
 
   if (awakeAt.getTime() - asleepAt.getTime() > SLEEP.maxNight * MIN) asleepAt = new Date(awakeAt.getTime() - SLEEP.maxNight * MIN);
   return { asleepAt, awakeAt, bedSource, wakeSource };
@@ -121,7 +135,7 @@ const CHART_FROM = 21 * 60 - EVENING, CHART_SPAN = 14 * 60; // 9 PM to 11 AM, in
 export function chartBar(night: Night, tz: string): { top: number; height: number } {
   const clamp = (x: number) => Math.min(1, Math.max(0, x));
   const start = clamp((bedOffset(night, tz) - CHART_FROM) / CHART_SPAN);
-  const end = clamp((bedOffset(night, tz) + sleptMinutes(night) - CHART_FROM) / CHART_SPAN);
+  const end = clamp((wallOffset(night.awakeAt, night.wakeOn, tz) - CHART_FROM) / CHART_SPAN);
   return { top: start, height: end - start };
 }
 

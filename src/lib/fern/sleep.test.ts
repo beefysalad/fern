@@ -138,4 +138,30 @@ describe("sleep", () => {
     expect(windDownAt(1335)).toBe(1305);
     expect(windDownAt(10)).toBe(1420);
   });
+
+  describe("clock-change nights", () => {
+    it("draws a night where the clock says, on both clock changes", () => {
+      expect(chartBar(night("2026-03-08", [23, 0], [7, 0]), tz)).toEqual({ top: 2 / 14, height: 8 / 14 });
+      expect(chartBar(night("2026-11-01", [23, 0], [7, 0]), tz)).toEqual({ top: 2 / 14, height: 8 / 14 });
+    });
+    it("sees the same 3:30 AM bedtime as the same, across a clock change", () => {
+      expect(bedtimeSpread([night("2026-03-07", [3, 30], [9, 0]), night("2026-03-08", [3, 30], [9, 0])], tz)).toBe(0);
+      expect(bedtimeSpread([night("2026-10-31", [3, 30], [9, 0]), night("2026-11-01", [3, 30], [9, 0])], tz)).toBe(0);
+    });
+    it("guesses the usual bedtime by the clock on the night clocks spring forward", () => {
+      const recent = [night("2026-03-07", [3, 30], [9, 0])];
+      expect(guessNight({ ...base, wakeOn: "2026-03-08", now: at("2026-03-08", 11), recent }).asleepAt).toEqual(at("2026-03-08", 3, 30));
+    });
+  });
+
+  describe("a guess that would end before it starts", () => {
+    it("falls back to waking minus the need when the usual bedtime is after now", () => {
+      const recent = [night("2026-12-07", [5, 0], [13, 0])];
+      const now = at(wakeOn, 4, 30);
+      const g = guessNight({ ...base, now, recent });
+      expect(g.awakeAt).toEqual(now);
+      expect(g.asleepAt).toEqual(new Date(now.getTime() - 480 * 60_000));
+      expect(g.bedSource).toBe("default");
+    });
+  });
 });
