@@ -617,7 +617,7 @@ export function Landing() {
       </section>
 
       <section className="sec" id="vault">
-        <div className="wrap vault-grid">
+        <div className="wrap lv-grid">
           <div>
             <Rv className="eyebrow">Vault</Rv>
             <Rv as="h2">
@@ -634,7 +634,7 @@ export function Landing() {
               <li>Mark it watched, and undo if you slip</li>
             </Rv>
           </div>
-          <Rv className="vault-card">
+          <Rv className="lv-card">
             <VaultDemo />
           </Rv>
         </div>
