@@ -328,12 +328,12 @@ export function TodayView() {
 
       <div className="td-grid">
         <div className="td-main">
+          <FlowBar />
           {evening ? (
             <WrapUp today={today} onTimeline={() => setTimeline(true)} />
           ) : (
             <>
               {focusEvent && <NextUp ev={focusEvent} now={m} today={today} rules={rulesFor("EVENT", focusEvent.id)} />}
-              <FlowBar />
               <Card title="Your day" icon="clock" extra="Events, tasks and habits in order">
                 {(anytime.length > 0 || billsToday.length > 0) && (
                   <div className="td-any">
