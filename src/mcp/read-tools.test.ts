@@ -4,7 +4,7 @@ import { toDbDate } from "@/lib/fern/dates";
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 import type { TokenAuth } from "@/server/api-tokens";
 import { createPage, savePage } from "@/server/pages";
-import { readTools } from "./read-tools";
+import { clamp, readTools } from "./read-tools";
 import { markdownToBlocks } from "@/lib/fern/markdown-blocks";
 
 const NOW = new Date("2026-12-08T23:30:00.000Z"); // Dec 9, 12:30 PM in Auckland; Dec 8 in Los Angeles
@@ -83,6 +83,44 @@ describe("get_today", () => {
   });
 });
 
+describe("list_events recurrence", () => {
+  const ev = (userId: string, title: string, startsAt: string, endsAt: string, repeat: "NONE" | "DAILY" | "WEEKLY" | "MONTHLY") =>
+    testDb.event.create({ data: { userId, title, startsAt: new Date(startsAt), endsAt: new Date(endsAt), kind: "MEETING", repeat } });
+
+  it("expands a weekly series anchored in October to the occurrence inside the query", async () => {
+    const u = await person();
+    await ev(u, "standup", "2026-10-06T17:00:00Z", "2026-10-06T17:30:00Z", "WEEKLY"); // Tue 10:00 PDT
+    const out = (await run("list_events", u, { from: "2026-12-08", to: "2026-12-14" })) as { title: string; startsAt: string; endsAt: string; repeat: string }[];
+    expect(out).toMatchObject([{ title: "standup", startsAt: "2026-12-08T18:00:00.000Z", endsAt: "2026-12-08T18:30:00.000Z", repeat: "WEEKLY" }]);
+    expect(await run("list_events", u, { from: "2026-12-09", to: "2026-12-14" })).toEqual([]);
+  });
+
+  it("returns one sorted row per occurrence and honours the limit", async () => {
+    const u = await person();
+    await ev(u, "daily", "2026-10-01T17:00:00Z", "2026-10-01T17:30:00Z", "DAILY");
+    await ev(u, "once", "2026-12-09T20:00:00Z", "2026-12-09T21:00:00Z", "NONE");
+    const out = (await run("list_events", u, { from: "2026-12-08", to: "2026-12-10" })) as { title: string; startsAt: string }[];
+    expect(out.map((e) => e.title)).toEqual(["daily", "daily", "once", "daily"]);
+    expect(out.map((e) => e.startsAt)).toEqual([...out.map((e) => e.startsAt)].sort());
+    expect(await run("list_events", u, { from: "2026-12-08", to: "2026-12-10", limit: 2 })).toHaveLength(2);
+  });
+
+  it("leaves out a monthly event whose day is outside the range and keeps a one-off", async () => {
+    const u = await person();
+    await ev(u, "rent", "2026-10-20T17:00:00Z", "2026-10-20T18:00:00Z", "MONTHLY");
+    await ev(u, "dentist", "2026-12-10T17:00:00Z", "2026-12-10T18:00:00Z", "NONE");
+    const out = (await run("list_events", u, { from: "2026-12-08", to: "2026-12-14" })) as { title: string }[];
+    expect(out.map((e) => e.title)).toEqual(["dentist"]);
+    expect(await run("list_events", u, { from: "2026-12-18", to: "2026-12-22" })).toMatchObject([{ title: "rent" }]);
+  });
+});
+
+describe("clamp", () => {
+  it("is safe for odd limits", () => {
+    expect([0, -1, NaN, Infinity, 201, 7.9, undefined].map((n) => clamp(n))).toEqual([1, 1, 50, 50, 200, 7, 50]);
+  });
+});
+
 describe("limits and ranges", () => {
   it("defaults to 50, clamps to 200 and honours smaller limits", async () => {
     const u = await person();
@@ -148,6 +186,26 @@ describe("isolation and injection", () => {
       expect(text, name).not.toMatch(/\bb-(task|list|event|habit|vault|spend|page|needle)/);
     }
     expect(JSON.stringify(await run("search_pages", a, { query: "needle" }))).toContain("a-page");
+  });
+
+  it("keeps user B's sleep and flow data out of A's results", async () => {
+    const a = await person();
+    const b = await person();
+    const night = (userId: string) => testDb.sleepNight.create({ data: { userId, wakeOn: toDbDate("2026-12-08"), asleepAt: new Date("2026-12-08T06:30:00Z"), awakeAt: new Date("2026-12-08T14:30:00Z") } });
+    const nightA = await night(a);
+    const nightB = await night(b);
+    const flow = (userId: string, label: string) =>
+      testDb.flowSession.create({ data: { userId, label, focusMinutes: 25, breakMinutes: 5, startedAt: new Date("2026-12-08T20:00:00Z"), endedAt: new Date("2026-12-08T20:25:00Z"), minutes: 25 } });
+    await flow(a, "a-flow");
+    await flow(b, "b-flow");
+    await testDb.event.create({ data: { userId: b, title: "b-focus", startsAt: new Date("2026-12-09T20:00:00Z"), endsAt: new Date("2026-12-09T21:00:00Z"), kind: "FOCUS" } });
+    const sleep = JSON.stringify(await run("get_sleep", a));
+    expect(sleep).toContain(nightA.id);
+    expect(sleep).not.toContain(nightB.id);
+    const flowText = JSON.stringify(await run("get_flow", a));
+    expect(flowText).toContain("a-flow");
+    expect(flowText).not.toContain("b-flow");
+    expect(flowText).not.toContain("b-focus");
   });
 
   it("returns a hostile task title verbatim as a string value", async () => {
