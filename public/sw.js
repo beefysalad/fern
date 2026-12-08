@@ -9,7 +9,7 @@
  */
 const CACHE = "fern-offline-v1";
 // The signed-in app's pages: only these run the code that records a "Going to bed" tap.
-const APP_PAGES = ["/today", "/pages", "/vault", "/tasks", "/calendar", "/habits", "/sleep", "/money", "/settings"];
+const APP_PAGES = ["/today", "/pages", "/vault", "/tasks", "/calendar", "/flow", "/habits", "/sleep", "/money", "/settings"];
 const isAppPage = (url) => { const path = new URL(url).pathname; return APP_PAGES.some((p) => path === p || path.startsWith(p + "/")); };
 const OFFLINE_URL = "/offline.html";
 

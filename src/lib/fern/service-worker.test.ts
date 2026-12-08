@@ -38,6 +38,13 @@ describe("service worker: Going to bed", () => {
     expect(open).toHaveBeenCalledWith("/sleep?bed=1");
   });
 
+  it("counts the Flow page as an app page", async () => {
+    const flow = win("/flow");
+    const open = await tap([flow], "bed");
+    expect(flow.postMessage).toHaveBeenCalledWith({ type: "fern:bed" });
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it("picks the app page when there are both", async () => {
     const about = win("/about"), habits = win("/habits");
     await tap([about, habits], "bed");
