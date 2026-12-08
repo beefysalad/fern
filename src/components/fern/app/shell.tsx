@@ -16,6 +16,7 @@ import { openTasks, todayEv } from "@/lib/fern/utils";
 import { Icon, type IconName } from "../icon";
 import { ThemeToggle } from "../theme";
 import { ReminderBell } from "../reminder-bell";
+import { FlowCount, FlowPill } from "./flow-status";
 import { useFern, useHydrated } from "../store";
 import { useHabits } from "../hooks/habits";
 import { useMoney } from "../hooks/money";
@@ -74,6 +75,7 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
     vault: vaultCount,
     tasks: open.length,
     calendar: todayEv(s).length,
+    flow: "",
     habits: doneCount + "/" + due.length,
     sleep: sleep.summary?.lastNight ? fmtDuration(sleep.summary.lastNight.minutes) : "",
     money: money.bills.filter((b) => !b.paid).length,
@@ -105,7 +107,7 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
             >
               <Icon n={i as IconName} />
               <span className="lbl">{l}</span>
-              <span className="cnt">{counts[k]}</span>
+              {k === "flow" ? <FlowCount /> : <span className="cnt">{counts[k]}</span>}
             </Link>
           ))}
         </Fragment>
@@ -220,6 +222,7 @@ export function AppShell({ children, userSlot }: { children: ReactNode; userSlot
               <Icon n="search" />
               Quick add<kbd>Ctrl K</kbd>
             </button>
+            <FlowPill />
             <ReminderBell />
             <ThemeToggle />
           </div>

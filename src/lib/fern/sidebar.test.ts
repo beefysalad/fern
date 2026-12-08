@@ -9,7 +9,7 @@ describe("sidebar", () => {
     expect(keys(sidebarSections([]))).toEqual([
       [null, ["today"]],
       ["Plan", ["tasks", "calendar", "pages", "vault"]],
-      ["Track", ["habits", "sleep", "money"]],
+      ["Track", ["flow", "habits", "sleep", "money"]],
     ]);
   });
 
@@ -21,9 +21,9 @@ describe("sidebar", () => {
     expect(keys(sidebarSections(["money", "vault"]))).toEqual([
       [null, ["today"]],
       ["Plan", ["tasks", "calendar", "pages"]],
-      ["Track", ["habits", "sleep"]],
+      ["Track", ["flow", "habits", "sleep"]],
     ]);
-    expect(keys(sidebarSections(["habits", "sleep", "money"]))).toEqual([
+    expect(keys(sidebarSections(["flow", "habits", "sleep", "money"]))).toEqual([
       [null, ["today"]],
       ["Plan", ["tasks", "calendar", "pages", "vault"]],
     ]);
@@ -31,6 +31,7 @@ describe("sidebar", () => {
 
   it("never hides Today", () => {
     expect(HIDEABLE_PAGES).not.toContain("today");
+    expect(HIDEABLE_PAGES).toContain("flow");
     expect(keys(sidebarSections(["today"]))[0]).toEqual([null, ["today"]]);
   });
 

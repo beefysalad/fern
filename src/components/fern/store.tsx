@@ -73,7 +73,7 @@ export const originOf = (e: { clientX: number; clientY: number; currentTarget: H
 };
 
 export interface PalItem {
-  k: "add" | "nav" | "theme";
+  k: "add" | "nav" | "theme" | "flow";
   label: string;
   hint?: string;
   v?: ViewKey;
@@ -93,6 +93,7 @@ export function palItems(q: string): PalItem[] {
       ["Open Vault", "vault"],
       ["Go to Tasks", "tasks"],
       ["Go to Calendar", "calendar"],
+      ["Go to Flow", "flow"],
       ["Go to Habits", "habits"],
       ["Go to Sleep", "sleep"],
       ["Go to Money", "money"],
@@ -100,6 +101,7 @@ export function palItems(q: string): PalItem[] {
   ).forEach(([l, v]) => {
     if (!q.trim() || l.toLowerCase().includes(q.toLowerCase())) items.push({ k: "nav", label: l, v });
   });
+  if (!q.trim() || "start a flow session focus timer pomodoro".includes(q.toLowerCase())) items.push({ k: "flow", label: "Start a Flow session" });
   if (!q.trim() || "toggle theme dark light".includes(q.toLowerCase())) items.push({ k: "theme", label: "Toggle light and dark theme" });
   return items;
 }
@@ -523,11 +525,14 @@ export function FernProvider({ children }: { children: ReactNode }) {
         setTaskDraft({ title: it.title ?? "" });
       } else if (it.k === "nav" && it.v) {
         goView(it.v);
+      } else if (it.k === "flow") {
+        leaveForView();
+        router.push("/flow?start=1");
       } else if (it.k === "theme") {
         setTheme(curTheme() === "dark" ? "light" : "dark");
       }
     },
-    [goView],
+    [goView, leaveForView, router],
   );
 
   // Ctrl/Cmd+K toggles the palette from anywhere

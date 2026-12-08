@@ -85,6 +85,7 @@ describe("flow (server)", () => {
     const task = await testDb.task.create({ data: { userId: u, title: "Write", listId: list.id } });
     const started = await startFlow(u, { taskId: task.id }, NOW);
     expect(started).toMatchObject({ taskId: task.id, listId: list.id });
+    expect((await getFlowSummary(u, NOW)).lists).toEqual([{ id: list.id, name: "Work", color: "#2383e2" }]);
     const other = await person();
     await discardFlow(u);
     await expect(startFlow(other, { taskId: task.id }, NOW)).rejects.toThrow(/not found/i);

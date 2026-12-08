@@ -40,6 +40,8 @@ export type FlowSummary = {
   week: FlowWeek;
   /** Today's Block time (FOCUS events) that hasn't ended. */
   planned: FlowPlanned[];
+  /** The person's lists, for the start tiles and the week's split. */
+  lists: { id: string; name: string; color: string }[];
 };
 
 type Tx = Prisma.TransactionClient;
@@ -85,7 +87,10 @@ export async function getFlowSummary(userId: string, now: Date = new Date()): Pr
   const today = todayIn(tz, now);
   const day = dayRangeUtc(today, tz);
   const todayRows = rows.filter((r) => r.startedAt >= day.start && r.startedAt < day.end);
-  const events = await listEvents(userId, { from: day.start, to: day.end });
+  const [events, lists] = await Promise.all([
+    listEvents(userId, { from: day.start, to: day.end }),
+    db.list.findMany({ where: { userId }, orderBy: { createdAt: "asc" }, select: { id: true, name: true, color: true } }),
+  ]);
   const planned = events
     .filter((e) => e.kind === "FOCUS")
     .flatMap((e) => expandOccurrences(e, { from: day.start, to: day.end }, tz).map((o) => ({ id: e.id, title: e.title, taskId: e.taskId, startsAt: o.startsAt, endsAt: o.endsAt })))
@@ -102,6 +107,7 @@ export async function getFlowSummary(userId: string, now: Date = new Date()): Pr
     todayMinutes: todayRows.reduce((a, r) => a + (r.minutes ?? 0), 0),
     week: weekStats(rows.map((r) => ({ startedAt: r.startedAt, minutes: r.minutes ?? 0, listId: r.listId })), today, tz),
     planned,
+    lists,
   };
 }
 

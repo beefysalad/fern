@@ -1,0 +1,360 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
+import { toDbDate, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
+import { clockLabel, FLOW_PRESETS } from "@/lib/fern/flow";
+import { fmtDuration } from "@/lib/fern/sleep";
+import { fmt, openTasks } from "@/lib/fern/utils";
+import type { FlowSummary } from "@/server/flow";
+import { Icon } from "../icon";
+import { useFlowTimer } from "../hooks/flow";
+import { useModal, useOpener } from "../hooks/modal";
+import { PageIntro } from "../intro/page-intro";
+import { useFern } from "../store";
+
+const localTime = (iso: string, tz: string) => fmt(utcToZoned(new Date(iso), tz).minutes);
+const weekday = (ymd: string) => toDbDate(ymd).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short" });
+const GOALS = Array.from({ length: 12 }, (_, i) => i + 1);
+
+/** The ring: progress of the session (or break) as a stroke around the countdown. */
+function Ring({ share, onBreak, children }: { share: number; onBreak: boolean; children: React.ReactNode }) {
+  const r = 92, c = 2 * Math.PI * r;
+  return (
+    <div className={"fl-ring" + (onBreak ? " brk" : "")}>
+      <svg viewBox="0 0 200 200" aria-hidden="true">
+        <circle cx="100" cy="100" r={r} className="fl-ring-bg" />
+        <circle cx="100" cy="100" r={r} className="fl-ring-fg" strokeDasharray={c} strokeDashoffset={c * (1 - Math.min(1, Math.max(0, share)))} />
+      </svg>
+      <div className="fl-ring-in">{children}</div>
+    </div>
+  );
+}
+
+export function FlowView() {
+  const flow = useFlowTimer();
+  const { summary: s, phase, remaining, total, start } = flow;
+  const { s: fern, openEvent } = useFern();
+  const [label, setLabel] = useState("");
+  const [taskId, setTaskId] = useState("");
+  const [full, setFull] = useState(false);
+  const [logging, setLogging] = useState(false);
+  const closeLog = useCallback(() => setLogging(false), []);
+
+  // /flow?start=1 (from Quick find): start once, then drop the query.
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current || !s || new URLSearchParams(window.location.search).get("start") !== "1") return;
+    started.current = true;
+    if (!s.active) start({});
+    window.history.replaceState(null, "", "/flow");
+  }, [s, start]);
+
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFull(false);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [full]);
+
+  const tasks = openTasks(fern);
+  const tz = s?.prefs.timeZone ?? "UTC";
+  const begin = () => start({ label: label.trim() || null, taskId: taskId || null });
+
+  const timer = s && <TimerCard s={s} flow={flow} label={label} setLabel={setLabel} taskId={taskId} setTaskId={setTaskId} tasks={tasks} onBegin={begin} onFull={() => setFull(true)} />;
+
+  return (
+    <div className="page mn fl">
+      <PageIntro page="flow" />
+      <div className="mn-top">
+        <div>
+          <h1>Flow</h1>
+          <div className="date">{s ? (s.todaySessions.length ? `${fmtDuration(s.todayMinutes)} in flow today` : "No sessions yet today") : " "}</div>
+        </div>
+      </div>
+
+      {s && (
+        <>
+          <div className="fl-grid">
+            {timer}
+            <div className="fl-side">
+              <div className="mn-card" data-tour="flow-today">
+                <div className="mn-head fl-head">
+                  <h3>Today</h3>
+                  <span className="fl-goal" aria-label={`${s.todaySessions.length} of ${s.prefs.dailyGoal} sessions`}>
+                    <span className="fl-dots" aria-hidden="true">
+                      {Array.from({ length: s.prefs.dailyGoal }, (_, i) => <i key={i} className={i < s.todaySessions.length ? "on" : ""} />)}
+                    </span>
+                    {s.todaySessions.length} of {s.prefs.dailyGoal}
+                  </span>
+                </div>
+                <ul className="fl-log">
+                  {s.todaySessions.map((x) => (
+                    <li key={x.id}>
+                      <span className="fl-log-t">{localTime(x.startedAt, tz)}</span>
+                      <span className="fl-log-l">{x.label || "Flow session"}</span>
+                      <span className="fl-log-m">{fmtDuration(x.minutes ?? 0)}</span>
+                      <button type="button" className="icon-btn fl-del" aria-label={`Delete the ${localTime(x.startedAt, tz)} session`} onClick={() => flow.remove(x.id)}><Icon n="x" /></button>
+                    </li>
+                  ))}
+                  {s.todaySessions.length === 0 && <li className="fl-empty">Finished sessions show up here.</li>}
+                </ul>
+                <button type="button" className="link fl-add" onClick={() => setLogging(true)}>+ Log a past session</button>
+              </div>
+
+              <div className="mn-card">
+                <div className="mn-head"><h3>Planned</h3><p>Block time from your calendar.</p></div>
+                <ul className="fl-log">
+                  {s.planned.map((p) => (
+                    <li key={p.id + p.startsAt}>
+                      <span className="fl-log-t">{localTime(p.startsAt, tz)}</span>
+                      <span className="fl-log-l">{p.title}</span>
+                      <button type="button" className="btn btn-s btn-sm" disabled={phase === "running" || phase === "paused"} onClick={() => start({ eventId: p.id })}>Start</button>
+                    </li>
+                  ))}
+                  {s.planned.length === 0 && <li className="fl-empty">Nothing planned for the rest of today.</li>}
+                </ul>
+                <button
+                  type="button"
+                  className="link fl-add"
+                  onClick={() => {
+                    const m = utcToZoned(new Date(), tz).minutes;
+                    openEvent({ day: 0, start: Math.min(1410, Math.ceil((m + 1) / 30) * 30), dur: 30, kind: "focus", title: "", isNew: true });
+                  }}
+                >
+                  + Plan a session
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="mn-card fl-lists" data-tour="flow-lists">
+            <div className="mn-head"><h3>Or start right away on a list</h3></div>
+            <div className="fl-tiles">
+              {s.lists.map((l) => (
+                <button key={l.id} type="button" className="fl-tile" disabled={phase === "running" || phase === "paused"} onClick={() => start({ listId: l.id, label: label.trim() || null })}>
+                  <i style={{ background: l.color }} aria-hidden="true" />
+                  <b>{l.name}</b>
+                  <span>{fmtDuration(s.week.byList.find((b) => b.listId === l.id)?.minutes ?? 0)} this week</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <WeekCard s={s} />
+
+          <div className="mn-card sl-settings">
+            <div className="mn-head"><h3>Your goal</h3></div>
+            <div className="sl-set-row">
+              <label>
+                <span>Sessions a day</span>
+                <select value={s.prefs.dailyGoal} onChange={(e) => flow.settings({ focusMinutes: s.prefs.focusMinutes, breakMinutes: s.prefs.breakMinutes, dailyGoal: Number(e.target.value) })} disabled={!!s.active}>
+                  {GOALS.map((g) => <option key={g} value={g}>{g}</option>)}
+                </select>
+              </label>
+            </div>
+            <p className="sl-note">The chime and notification come while Fern is open in a tab or as the app.</p>
+          </div>
+        </>
+      )}
+
+      {full && s && createPortal(
+        <div className="fl-full" role="dialog" aria-modal="true" aria-label="Flow, full screen">
+          <button type="button" className="btn btn-s btn-sm fl-full-x" onClick={() => setFull(false)}>Back</button>
+          <Ring share={phase === "idle" ? 0 : 1 - remaining / total} onBreak={phase === "break"}>
+            <div className="fl-big">{clockLabel(remaining)}</div>
+            <div className="fl-what">{phase === "break" ? "Break" : s.active?.label || "Flow session"}</div>
+          </Ring>
+          <Controls s={s} flow={flow} onBegin={begin} />
+        </div>,
+        document.body,
+      )}
+
+      <LogDialog open={logging} timeZone={tz} onClose={closeLog} />
+    </div>
+  );
+}
+
+type Timer = ReturnType<typeof useFlowTimer>;
+
+function Controls({ s, flow, onBegin }: { s: FlowSummary; flow: Timer; onBegin: () => void }) {
+  const { phase } = flow;
+  if (phase === "break") {
+    return (
+      <div className="fl-ctrls">
+        <button type="button" className="btn btn-s" onClick={flow.skip}>Skip break</button>
+      </div>
+    );
+  }
+  if (phase === "idle") {
+    const next = s.last && s.last.endedAt && flow.now - Date.parse(s.last.endedAt) < 3 * 3_600_000 ? s.last : null;
+    return (
+      <div className="fl-ctrls">
+        <button type="button" className="btn btn-a fl-go" onClick={onBegin}><Icon n="play" />Start</button>
+        {next && (
+          <button type="button" className="btn btn-s" onClick={() => flow.start({ label: next.label, taskId: next.taskId, listId: next.listId })}>
+            Start next{next.label ? `: ${next.label}` : ""}
+          </button>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="fl-ctrls">
+      {phase === "paused"
+        ? <button type="button" className="btn btn-a fl-go" onClick={flow.resume}><Icon n="play" />Resume</button>
+        : <button type="button" className="btn btn-a fl-go" onClick={flow.pause}><Icon n="pause" />Pause</button>}
+      <button type="button" className="btn btn-s" onClick={flow.finish}>Finish early</button>
+      <button type="button" className="btn btn-s fl-discard" onClick={flow.discard}>Discard</button>
+    </div>
+  );
+}
+
+function TimerCard(props: {
+  s: FlowSummary; flow: Timer; label: string; setLabel: (v: string) => void; taskId: string; setTaskId: (v: string) => void;
+  tasks: { id: string; title: string }[]; onBegin: () => void; onFull: () => void;
+}) {
+  const { s, flow, label, setLabel, taskId, setTaskId, tasks, onBegin, onFull } = props;
+  const { phase, remaining, total } = flow;
+  const open = phase === "running" || phase === "paused";
+  const what = phase === "break" ? "Break" : s.active ? s.active.label || "Flow session" : "Ready when you are";
+  return (
+    <div className={"mn-card fl-timer" + (phase === "break" ? " brk" : "")} data-tour="flow-timer">
+      <div className="fl-timer-top">
+        <div className="fl-presets" role="group" aria-label="Session length">
+          {FLOW_PRESETS.map((p) => {
+            const on = s.prefs.focusMinutes === p.focus && s.prefs.breakMinutes === p.break;
+            return (
+              <button key={p.focus} type="button" className={"fl-preset" + (on ? " on" : "")} aria-pressed={on} disabled={!!s.active}
+                onClick={() => flow.settings({ focusMinutes: p.focus, breakMinutes: p.break, dailyGoal: s.prefs.dailyGoal })}>
+                {p.focus} / {p.break}
+              </button>
+            );
+          })}
+        </div>
+        <button type="button" className="icon-btn" aria-label="Full screen" title="Full screen" onClick={onFull}><Icon n="expand" /></button>
+      </div>
+      <Ring share={phase === "idle" ? 0 : 1 - remaining / total} onBreak={phase === "break"}>
+        <div className="fl-big" aria-live="off">{clockLabel(remaining)}</div>
+        <div className="fl-what">{what}{phase === "paused" ? " · paused" : ""}</div>
+      </Ring>
+      {!open && phase !== "break" && (
+        <div className="fl-working">
+          <input aria-label="Working on" placeholder="What are you working on?" maxLength={120} value={label} onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => e.key === "Enter" && onBegin()} />
+          <select aria-label="Link a task" value={taskId} onChange={(e) => setTaskId(e.target.value)}>
+            <option value="">No task</option>
+            {tasks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
+          </select>
+        </div>
+      )}
+      <Controls s={s} flow={flow} onBegin={onBegin} />
+      <p className="fl-hint">{s.prefs.focusMinutes} min focus, then a {s.prefs.breakMinutes} min break.</p>
+    </div>
+  );
+}
+
+function WeekCard({ s }: { s: FlowSummary }) {
+  const max = Math.max(60, ...s.week.days.map((d) => d.minutes));
+  const nameOf = (id: string | null) => s.lists.find((l) => l.id === id);
+  return (
+    <div className="mn-card fl-week">
+      <div className="mn-head"><h3>This week</h3></div>
+      <div className="stats mn-stats fl-stats">
+        <div className="stat mn-stat"><span className="lb">In flow</span><div className="big">{s.week.total ? fmtDuration(s.week.total) : "0m"}</div></div>
+        <div className="stat mn-stat"><span className="lb">Sessions</span><div className="big">{s.week.sessions}</div></div>
+        <div className="stat mn-stat"><span className="lb">Streak</span><div className="big">{s.week.streak}<small> {s.week.streak === 1 ? "day" : "days"}</small></div></div>
+      </div>
+      <div className="fl-bars">
+        {s.week.days.map((d) => (
+          <div key={d.ymd} className={"fl-bar" + (d.ymd === s.today ? " today" : "")} title={`${weekday(d.ymd)}: ${fmtDuration(d.minutes)}`}>
+            <span className="fl-bar-track"><i style={{ height: `${(d.minutes / max) * 100}%` }} /></span>
+            <span className="fl-bar-d">{weekday(d.ymd)}</span>
+          </div>
+        ))}
+      </div>
+      {s.week.byList.length > 0 && (
+        <ul className="fl-split">
+          {s.week.byList.map((b) => (
+            <li key={b.listId ?? "none"}>
+              <i style={{ background: nameOf(b.listId)?.color ?? "var(--line)" }} aria-hidden="true" />
+              <span>{nameOf(b.listId)?.name ?? "No list"}</span>
+              <b>{fmtDuration(b.minutes)}</b>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+const toTime = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+
+/** Log a session done without the timer, earlier today. */
+function LogDialog({ open, timeZone, onClose }: { open: boolean; timeZone: string; onClose: () => void }) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <div className={"scrim" + (open ? " open" : "")} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      {open && <LogBody timeZone={timeZone} onClose={onClose} />}
+    </div>,
+    document.body,
+  );
+}
+
+function LogBody({ timeZone, onClose }: { timeZone: string; onClose: () => void }) {
+  const box = useRef<HTMLFormElement>(null);
+  useModal(box, true, useOpener());
+  const { log } = useFlowTimer();
+  const now = utcToZoned(new Date(), timeZone);
+  const [time, setTime] = useState(toTime(Math.max(0, now.minutes - 25)));
+  const [minutes, setMinutes] = useState(25);
+  const [label, setLabel] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const [h, m] = time.split(":").map(Number);
+    if (!time || !(minutes >= 1 && minutes <= 180)) return setError("Pick a start time and 1 to 180 minutes.");
+    const startedAt = zonedTimeToUtc(now.ymd, h * 60 + m, timeZone);
+    if (startedAt.getTime() + minutes * 60_000 > Date.now()) return setError("That session hasn't finished yet.");
+    setBusy(true);
+    const ok = await log({ startedAt: startedAt.toISOString(), minutes, label: label.trim() || null });
+    setBusy(false);
+    if (ok) onClose();
+    else setError("That time overlaps another session, or couldn't be saved.");
+  };
+
+  return (
+    <form className="dlg ntask mn-dlg" role="dialog" aria-modal="true" ref={box} aria-label="Log a past session" onSubmit={submit} noValidate>
+      <div className="mn-titlebox">
+        <span className="hb-ic big sl-ic" aria-hidden="true"><Icon n="timer" /></span>
+        <div className="sl-dlg-title"><b>Log a past session</b><span>Earlier today</span></div>
+      </div>
+      <div className="nt-props">
+        <div className="nt-row">
+          <label className="nt-k" htmlFor="flStart"><Icon n="clock" />Started</label>
+          <div className="nt-v"><input id="flStart" type="time" autoFocus value={time} onChange={(e) => { setTime(e.target.value); setError(""); }} /></div>
+        </div>
+        <div className="nt-row">
+          <label className="nt-k" htmlFor="flLen"><Icon n="timer" />Minutes</label>
+          <div className="nt-v"><input id="flLen" type="number" min={1} max={180} value={minutes} onChange={(e) => { setMinutes(Number(e.target.value)); setError(""); }} /></div>
+        </div>
+        <div className="nt-row">
+          <label className="nt-k" htmlFor="flLabel"><Icon n="tasks" />Working on</label>
+          <div className="nt-v"><input id="flLabel" maxLength={120} value={label} placeholder="Optional" onChange={(e) => setLabel(e.target.value)} /></div>
+        </div>
+      </div>
+      <div className="dact">
+        <span className="mn-err" role="alert">{error}</span>
+        <button type="button" className="btn btn-s btn-sm" onClick={onClose}>Cancel</button>
+        <button type="submit" className="btn btn-a btn-sm" disabled={busy}>Save</button>
+      </div>
+    </form>
+  );
+}

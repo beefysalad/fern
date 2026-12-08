@@ -93,7 +93,7 @@ function Palette() {
         <ul id="palList">
           {items.map((it, i) => (
             <li key={it.label} className={i === cur ? "on" : ""} onClick={() => palRun(it)}>
-              <Icon n={it.k === "add" ? "plus" : it.k === "theme" ? "moon" : "back"} />
+              <Icon n={it.k === "add" ? "plus" : it.k === "theme" ? "moon" : it.k === "flow" ? "timer" : "back"} />
               {it.label}
               <small>{it.hint || ""}</small>
             </li>

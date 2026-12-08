@@ -8,7 +8,7 @@ export type SidebarSection = { title: string | null; pages: SidebarPage[] };
 const GROUPS: { title: string | null; keys: SidebarKey[] }[] = [
   { title: null, keys: ["today"] },
   { title: "Plan", keys: ["tasks", "calendar", "pages", "vault"] },
-  { title: "Track", keys: ["habits", "sleep", "money"] },
+  { title: "Track", keys: ["flow", "habits", "sleep", "money"] },
 ];
 
 /** Pages a person can take out of the sidebar. Today always stays; Settings sits apart and always stays too. */
