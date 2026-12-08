@@ -82,4 +82,30 @@ describe("mcp audit", () => {
   it("stores no arguments or results", () => {
     expect(Object.keys(testDb.mcpCall.fields).sort()).toEqual(["at", "id", "ok", "tokenId", "tool"]);
   });
+
+  it("still returns the claim when the sweep fails, and retries the sweep on a later call", async () => {
+    const { tokenId } = await make();
+    await testDb.mcpCall.create({ data: { tokenId, tool: "old", at: new Date(NOW.getTime() - 31 * DAY) } });
+    const spy = vi.spyOn(testDb.mcpCall, "deleteMany").mockRejectedValueOnce(new Error("blip"));
+    const claim = await claimCall(tokenId, "new", NOW);
+    expect(claim).not.toBeNull();
+    expect(await testDb.mcpCall.count({ where: { tokenId, tool: "old" } })).toBe(1);
+    await claimCall(tokenId, "again", new Date(NOW.getTime() + 1000));
+    expect(await testDb.mcpCall.count({ where: { tokenId, tool: "old" } })).toBe(0);
+    spy.mockRestore();
+  });
+
+  it("does not count a call made exactly 60 seconds ago", async () => {
+    const { tokenId } = await make();
+    await testDb.mcpCall.createMany({ data: Array.from({ length: RATE_PER_MINUTE }, () => ({ tokenId, tool: "t", at: NOW })) });
+    expect(await claimCall(tokenId, "t", new Date(NOW.getTime() + 60_000))).not.toBeNull();
+  });
+
+  it("clamps the recentCalls limit to 1..100", async () => {
+    const { userId, tokenId } = await make();
+    await testDb.mcpCall.createMany({ data: Array.from({ length: 105 }, (_, i) => ({ tokenId, tool: "t", at: new Date(NOW.getTime() + i) })) });
+    expect(await recentCalls(userId, tokenId, 500)).toHaveLength(100);
+    expect(await recentCalls(userId, tokenId, 0)).toHaveLength(1);
+    expect(await recentCalls(userId, tokenId, -5)).toHaveLength(1);
+  });
 });

@@ -17,19 +17,24 @@ export async function claimCall(tokenId: string, tool: string, now: Date = new D
     const recent = await tx.mcpCall.count({ where: { tokenId, at: { gt: new Date(now.getTime() - WINDOW_MS) } } });
     if (recent >= RATE_PER_MINUTE) return null;
     return tx.mcpCall.create({ data: { tokenId, tool, at: now }, select: { id: true } });
-  });
+  }, { maxWait: 10_000, timeout: 10_000 });
   if (!claimed) return null;
-  await sweepToken(tokenId, now);
+  // The row is already committed, so a failed sweep must never fail the claim.
+  try {
+    await sweepToken(tokenId, now);
+  } catch {
+    // retried on the next call, since lastSwept is only set after success
+  }
   return { callId: claimed.id };
 }
 
 async function sweepToken(tokenId: string, now: Date) {
   const last = lastSwept.get(tokenId);
   if (last !== undefined && Math.abs(now.getTime() - last) < PRUNE_EVERY_MS) return;
-  lastSwept.set(tokenId, now.getTime());
   const cutoff = new Date(now.getTime() - KEEP_MS);
   const old = await db.mcpCall.findFirst({ where: { tokenId, at: { lt: cutoff } }, select: { id: true } });
   if (old) await db.mcpCall.deleteMany({ where: { tokenId, at: { lt: cutoff } } });
+  lastSwept.set(tokenId, now.getTime());
 }
 
 export async function finishCall(callId: string, ok: boolean): Promise<void> {
@@ -39,8 +44,8 @@ export async function finishCall(callId: string, ok: boolean): Promise<void> {
 export async function recentCalls(userId: string, tokenId: string, limit = 20): Promise<{ tool: string; ok: boolean; at: Date }[]> {
   return db.mcpCall.findMany({
     where: { tokenId, token: { userId } },
-    orderBy: { at: "desc" },
-    take: limit,
+    orderBy: [{ at: "desc" }, { id: "desc" }],
+    take: Math.min(100, Math.max(1, Math.floor(limit) || 1)),
     select: { tool: true, ok: true, at: true },
   });
 }
