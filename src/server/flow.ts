@@ -4,7 +4,6 @@ import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { addDays, dayRangeUtc, todayIn } from "@/lib/fern/dates";
 import { completeIfDue, finishEarly, weekStats, type FlowWeek } from "@/lib/fern/flow";
-import { mondayOf } from "@/lib/fern/habit-rules";
 import { expandOccurrences } from "@/lib/fern/recurrence";
 import { listEvents } from "./events";
 
