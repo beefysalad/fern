@@ -1,5 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { fromYmdLocal, inPopup, timeOptions, toYmdLocal } from "./fields";
+import { fromYmdLocal, inPopup, parseTime, timeOptions, toYmdLocal } from "./fields";
+
+describe("parseTime", () => {
+  it("reads 12-hour times with am or pm", () => {
+    expect(parseTime("1:30 pm")).toBe(13 * 60 + 30);
+    expect(parseTime("130p")).toBe(13 * 60 + 30);
+    expect(parseTime("12:05 AM")).toBe(5);
+    expect(parseTime("12 pm")).toBe(720);
+  });
+  it("reads 24-hour times", () => {
+    expect(parseTime("13:45")).toBe(13 * 60 + 45);
+    expect(parseTime("0:00")).toBe(0);
+  });
+  it("keeps the fallback's half of the day when no am or pm is given", () => {
+    expect(parseTime("9", 20 * 60)).toBe(21 * 60);
+    expect(parseTime("9", 8 * 60)).toBe(9 * 60);
+  });
+  it("rejects anything that is not a time", () => {
+    for (const t of ["", "abc", "25:00", "9:75", "13 pm", "0 am"]) expect(parseTime(t)).toBeNull();
+  });
+});
 
 describe("timeOptions", () => {
   it("lists the day in steps, labelled in 12-hour time", () => {

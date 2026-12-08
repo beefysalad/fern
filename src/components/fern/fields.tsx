@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarIcon } from "lucide-react";
+import { CalendarIcon, ClockIcon } from "lucide-react";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { fromYmdLocal, timeOptions, toYmdLocal } from "@/lib/fern/fields";
+import { fromYmdLocal, parseTime, toYmdLocal } from "@/lib/fern/fields";
+import { fmt } from "@/lib/fern/utils";
 import { cn } from "@/lib/utils";
 
 type Option<T> = { value: T; label: string };
@@ -29,11 +30,74 @@ export function Choice<T extends string | number>({
   );
 }
 
-/** A time of day (minutes after midnight) picked from a list every `step` minutes (5 by default), in 12-hour time. */
-export function TimeChoice({ value, onChange, step = 5, ...rest }: {
-  value: number | null; onChange: (minutes: number) => void; step?: number; id?: string; ariaLabel?: string; disabled?: boolean; className?: string; size?: "sm" | "default";
+/** Scrolls the highlighted option of a column into view when the picker opens. */
+const showOn = (el: HTMLButtonElement | null) => el?.scrollIntoView({ block: "center" });
+
+/** A time of day (minutes after midnight): type it, or pick the hour, minute and AM/PM. Minutes step by `step` (5 by default); an off-step value is kept. */
+export function TimeChoice({ value, onChange, step = 5, id, ariaLabel, disabled, className, placeholder = "Pick a time" }: {
+  value: number | null; onChange: (minutes: number) => void; step?: number; id?: string; ariaLabel?: string; disabled?: boolean; className?: string; size?: "sm" | "default"; placeholder?: string;
 }) {
-  return <Choice value={value} onChange={onChange} options={timeOptions(step, value)} placeholder="Pick a time" {...rest} />;
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const base = value ?? 540;
+  const hour = ((Math.floor(base / 60) + 11) % 12) + 1;
+  const minute = base % 60;
+  const pm = base >= 720;
+  const set = (h: number, m: number, p: boolean) => onChange(((h % 12) + (p ? 12 : 0)) * 60 + m);
+  const minutes = Array.from({ length: Math.ceil(60 / step) }, (_, i) => i * step);
+  if (!minutes.includes(minute)) { minutes.push(minute); minutes.sort((x, y) => x - y); }
+  const commit = () => {
+    const t = parseTime(text, base);
+    if (t != null) { onChange(t); setOpen(false); }
+  };
+  const col = "flex max-h-56 w-14 flex-col gap-0.5 overflow-y-auto pr-0.5";
+  const cell = (on: boolean) => cn("rounded-md px-2 py-1.5 text-center text-sm tabular-nums hover:bg-muted", on && "bg-primary text-primary-foreground hover:bg-primary");
+  const picked = value != null;
+  return (
+    <Popover open={open} onOpenChange={(o) => { setOpen(o); if (o) setText(picked ? fmt(value) : ""); }}>
+      <PopoverTrigger
+        id={id}
+        aria-label={ariaLabel}
+        disabled={disabled}
+        className={cn(
+          "fd-trigger inline-flex h-8 items-center gap-2 rounded-lg border border-input bg-transparent px-2.5 text-sm whitespace-nowrap outline-none transition-colors hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50 dark:bg-input/30 dark:hover:bg-input/50",
+          !picked && "text-muted-foreground",
+          className,
+        )}
+      >
+        <ClockIcon className="size-4 text-muted-foreground" />
+        {picked ? fmt(value) : placeholder}
+      </PopoverTrigger>
+      <PopoverContent className="w-auto gap-2 p-2" align="start">
+        <input
+          className="h-8 w-full rounded-md border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } }}
+          placeholder="Type a time, like 1:30 pm"
+          aria-label="Type a time"
+          autoComplete="off"
+        />
+        <div className="flex gap-1" role="group" aria-label="Pick a time">
+          <div className={col} role="listbox" aria-label="Hour">
+            {Array.from({ length: 12 }, (_, i) => i + 1).map((h) => (
+              <button key={h} type="button" role="option" aria-selected={picked && h === hour} ref={picked && h === hour ? showOn : undefined} className={cell(picked && h === hour)} onClick={() => set(h, minute, pm)}>{h}</button>
+            ))}
+          </div>
+          <div className={col} role="listbox" aria-label="Minute">
+            {minutes.map((m) => (
+              <button key={m} type="button" role="option" aria-selected={picked && m === minute} ref={picked && m === minute ? showOn : undefined} className={cell(picked && m === minute)} onClick={() => set(hour, m, pm)}>{String(m).padStart(2, "0")}</button>
+            ))}
+          </div>
+          <div className="flex w-14 flex-col gap-0.5" role="listbox" aria-label="AM or PM">
+            {(["AM", "PM"] as const).map((p) => (
+              <button key={p} type="button" role="option" aria-selected={picked && (p === "PM") === pm} className={cell(picked && (p === "PM") === pm)} onClick={() => set(hour, minute, p === "PM")}>{p}</button>
+            ))}
+          </div>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
 }
 
 /** A day (YYYY-MM-DD) picked on a shadcn calendar in a popover. */
