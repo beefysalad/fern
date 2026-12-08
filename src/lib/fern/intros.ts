@@ -1,0 +1,113 @@
+import { z } from "zod";
+
+/** The pages that have a first-visit intro, in sidebar order. Also the allowlist for `Preference.introsSeen`. */
+export const INTRO_PAGES = ["today", "pages", "vault", "tasks", "calendar", "habits", "money"] as const;
+export type IntroPage = (typeof INTRO_PAGES)[number];
+
+/** One spotlight stop. `target` matches a `data-tour` attribute on the page; `optional` stops need data a new account lacks. */
+export type TourStop = { target: string; title: string; body: string; optional?: boolean };
+export type Intro = {
+  /** One line for the onboarding "Your studio" step. */
+  summary: string;
+  title: string;
+  body: string;
+  stops: TourStop[];
+};
+
+/** Every word of the intro cards and spotlight tours, in one place. */
+export const INTROS: Record<IntroPage, Intro> = {
+  today: {
+    summary: "Your day at a glance: events, tasks due, habits and bills.",
+    title: "This is Today",
+    body: "Your day in one column: what's on, what's due, your habits and any bills. Start here each morning.",
+    stops: [
+      { target: "quick-add", title: "Add from anywhere", body: "Press Ctrl K and type a task. It works on every page." },
+      { target: "today-chips", title: "Your day in numbers", body: "Events left, tasks due and habits to go." },
+      { target: "sidebar", title: "Every page lives here", body: "The numbers show what's waiting on each." },
+    ],
+  },
+  pages: {
+    summary: "Notes and docs, nested as deep as you like.",
+    title: "This is Pages",
+    body: "Notes and docs for anything. Put pages inside pages, and pin one to Today to keep it close.",
+    stops: [
+      { target: "pages-new", title: "Start a page", body: "It saves as you type. Type / for headings, to-dos and tables." },
+      { target: "pages-search", title: "Find any page", body: "Search by title or by what's written inside." },
+      { target: "pages-trash", title: "Deleted pages wait here", body: "Restore them, or delete them for good." },
+    ],
+  },
+  vault: {
+    summary: "Links, movies and series to get to later, sorted by how long they take.",
+    title: "This is your Vault",
+    body: "Save links, movies and series you want to get to later. When you have a free moment, tell it how much time you have and it shows what fits.",
+    stops: [
+      { target: "vault-add", title: "Save anything here", body: "Paste a link or type a movie or series name. Fern fills in the title, poster and length." },
+      { target: "vault-types", title: "Filter by type", body: "Movies, series, videos or articles.", optional: true },
+      { target: "vault-time", title: "Pick by the time you have", body: "Only things that fit show. Items with no known length stay out of the way.", optional: true },
+    ],
+  },
+  tasks: {
+    summary: "Every open task across your lists, as a list or a board.",
+    title: "This is All tasks",
+    body: "Every open task across your lists, in one place. Sort them by when they're due, or move them across a board.",
+    stops: [
+      { target: "tasks-tabs", title: "All, Today, Upcoming, Completed", body: "Switch what you're looking at." },
+      { target: "tasks-view", title: "List or Board", body: "The same tasks, two ways to see them." },
+      { target: "tasks-new", title: "New task", body: "Add a due date, a list and a reminder." },
+    ],
+  },
+  calendar: {
+    summary: "Your week of events. Connect Google Calendar in Settings.",
+    title: "This is Calendar",
+    body: "Your week of events. Connect Google Calendar in Settings and your events show up here too.",
+    stops: [
+      { target: "cal-week", title: "Move between weeks", body: "The arrows step a week at a time. Today jumps back to this week." },
+      { target: "cal-new", title: "New event", body: "Give it a time and Fern can remind you." },
+    ],
+  },
+  habits: {
+    summary: "Small things you repeat, ticked off each day.",
+    title: "This is Habits",
+    body: "Small things you want to do again and again. Tick them off each day and watch your week fill in.",
+    stops: [
+      { target: "habits-add", title: "Add a habit", body: "Pick the days it's for, and a daily amount if it has one." },
+      { target: "habit-card", title: "Mark done or skip today", body: "Skipping a day doesn't break your streak.", optional: true },
+      { target: "habits-week", title: "Your week", body: "The share of habits done, over the last 8 weeks.", optional: true },
+    ],
+  },
+  money: {
+    summary: "Bills and subscriptions, in the order they hit.",
+    title: "This is Money",
+    body: "Bills and subscriptions, in the order they leave your account, so nothing surprises you.",
+    stops: [
+      { target: "money-add", title: "Add a bill or subscription", body: "Set when it's due and how often it repeats." },
+      { target: "money-upcoming", title: "Coming up", body: "Everything due, soonest first. Mark a bill paid once it's done." },
+      { target: "money-subs", title: "Subscription review", body: "Everything that renews, by yearly cost." },
+    ],
+  },
+};
+
+export const isIntroPage = (v: unknown): v is IntroPage => typeof v === "string" && (INTRO_PAGES as readonly string[]).includes(v);
+
+const pageSchema = z.enum(INTRO_PAGES);
+
+/** Validates untrusted client input. Throws on anything outside the allowlist. */
+export function parseIntroPage(raw: unknown): IntroPage {
+  return pageSchema.parse(raw);
+}
+
+/** Keeps only known page keys, once each, in sidebar order. Stored values are plain text, so this cleans them on read. */
+export function cleanIntrosSeen(stored: readonly string[]): IntroPage[] {
+  const set = new Set(stored);
+  return INTRO_PAGES.filter((p) => set.has(p));
+}
+
+/** The stops whose target is on screen right now. `present` is asked once per stop, in order. */
+export function presentStops(stops: readonly TourStop[], present: (target: string) => boolean): TourStop[] {
+  return stops.filter((s) => present(s.target));
+}
+
+/** The intro card shows only once the saved list has loaded (so returning people never see a flash) and the page is unseen. */
+export function shouldShowIntro(page: IntroPage, seen: readonly IntroPage[] | null | undefined): boolean {
+  return seen != null && !seen.includes(page);
+}

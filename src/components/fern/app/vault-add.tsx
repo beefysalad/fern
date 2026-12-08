@@ -180,6 +180,7 @@ export function VaultAdd({ onSaved, inputRef: input }: { onSaved: (result: Creat
     <section
       ref={root}
       className="vault-add"
+      data-tour="vault-add"
       aria-label="Save something for later"
       onKeyDown={onKeyDown}
     >

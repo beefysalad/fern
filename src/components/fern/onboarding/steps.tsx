@@ -5,6 +5,8 @@ import { motion, useReducedMotion } from "framer-motion";
 import { FernLogo } from "../logo";
 import { Icon } from "../icon";
 import { ACCENT_KEYS, ACCENTS, AVATAR_KEYS, USE_FOR, type OnboardingInput } from "@/lib/fern/onboarding";
+import { SIDEBAR_NAV } from "@/lib/fern/data";
+import { INTROS } from "@/lib/fern/intros";
 import { AVATARS, AvatarGlyph, MemberCard } from "./card";
 import { stepVariants } from "./motion";
 import { type FlowAction, type StepId } from "./flow-state";
@@ -123,39 +125,6 @@ function CardStep({ draft, dispatch, dir }: Props) {
   );
 }
 
-function ComingStep({ draft, dispatch, dir }: Props) {
-  const opts = [
-    { k: "fresh" as const, icon: "spark" as const, title: "I haven’t used one before", text: "Nothing to bring over. Start fresh." },
-    { k: "other" as const, icon: "arrow" as const, title: "I’m coming from another app", text: "We’ll make the switch feel familiar." },
-  ];
-  return (
-    <Slide dir={dir}>
-      <span className="ob-pill good">Where you&rsquo;re coming from</span>
-      <h1>Have you used a planner before?</h1>
-      <p className="ob-sub">So we can make the move to Fern as easy as possible.</p>
-      <div className="ob-opts">
-        {opts.map((o) => (
-          <motion.button
-            key={o.k}
-            type="button"
-            className={"ob-opt" + (draft.comingFrom === o.k ? " on" : "")}
-            aria-pressed={draft.comingFrom === o.k}
-            whileHover={{ y: -3 }}
-            whileTap={{ scale: 0.98 }}
-            onClick={() => dispatch({ type: "set", patch: { comingFrom: o.k } })}
-          >
-            <span className="ob-opt-ic">
-              <Icon n={o.icon} />
-            </span>
-            <b>{o.title}</b>
-            <span>{o.text}</span>
-          </motion.button>
-        ))}
-      </div>
-    </Slide>
-  );
-}
-
 function WorldStep({ draft, dispatch, dir }: Props) {
   const toggle = (k: (typeof USE_FOR)[number]) =>
     dispatch({ type: "set", patch: { useFor: draft.useFor.includes(k) ? draft.useFor.filter((x) => x !== k) : [...draft.useFor, k] } });
@@ -163,7 +132,7 @@ function WorldStep({ draft, dispatch, dir }: Props) {
     <Slide dir={dir} narrow>
       <span className="ob-pill good">Your world</span>
       <h1>What will you use Fern for?</h1>
-      <p className="ob-sub">Pick the areas of your life. Your lists appear on the left as you choose.</p>
+      <p className="ob-sub">Pick the areas of your life. They become your lists on the left. Change them any time in Settings.</p>
       <div className="ob-chips">
         {USE_FOR.map((k) => (
           <motion.button key={k} type="button" className={"ob-chip" + (draft.useFor.includes(k) ? " on" : "")} aria-pressed={draft.useFor.includes(k)} whileTap={{ scale: 0.95 }} onClick={() => toggle(k)}>
@@ -175,10 +144,33 @@ function WorldStep({ draft, dispatch, dir }: Props) {
   );
 }
 
+function StudioStep({ dir }: Props) {
+  return (
+    <Slide dir={dir}>
+      <span className="ob-pill accent">Your studio</span>
+      <h1 className="ob-h-sm">Here&rsquo;s what&rsquo;s in Fern.</h1>
+      <p className="ob-sub">Seven pages, all in the sidebar. Each one shows a short intro the first time you open it.</p>
+      <ul className="ob-studio">
+        {SIDEBAR_NAV.map(([k, label, icon]) => (
+          <li key={k}>
+            <span className="ob-studio-ic">
+              <Icon n={icon} />
+            </span>
+            <div>
+              <b>{label}</b>
+              <span>{INTROS[k].summary}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Slide>
+  );
+}
+
 export const STEP_VIEW: Record<StepId, (p: Props) => React.ReactNode> = {
   welcome: (p) => <Welcome {...p} />,
   name: (p) => <NameStep {...p} />,
   card: (p) => <CardStep {...p} />,
-  coming: (p) => <ComingStep {...p} />,
   world: (p) => <WorldStep {...p} />,
+  studio: (p) => <StudioStep {...p} />,
 };

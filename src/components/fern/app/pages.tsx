@@ -10,6 +10,7 @@ import { ancestorsOf, buildTree, pageTitle, visibleRows, type TreeRow } from "@/
 import { Icon } from "../icon";
 import { useTrash, usePageActions, usePageTree } from "../hooks/pages";
 import { PageView } from "./page-view";
+import { PageIntro } from "../intro/page-intro";
 
 const EXPANDED_KEY = "fern.pages.expanded";
 const readExpanded = (): Set<string> => {
@@ -90,7 +91,7 @@ function PageTree({ activeId, trashActive, onNavigate }: { activeId?: string; tr
         <b>Pages</b>
         <button className="icon-btn" type="button" aria-label="New page" title="New page" disabled={actions.creating} onClick={() => actions.create(null)}><Icon n="plus" /></button>
       </div>
-      <div className="pg-search"><Icon n="search" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search pages" aria-label="Search pages" maxLength={100} /></div>
+      <div className="pg-search" data-tour="pages-search"><Icon n="search" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search pages" aria-label="Search pages" maxLength={100} /></div>
       <div className="pg-rows">
         {q.trim() ? (
           results.data?.length ? results.data.map((h) => (
@@ -129,7 +130,7 @@ function PageTree({ activeId, trashActive, onNavigate }: { activeId?: string; tr
           </div>
         ))}
       </div>
-      <Link className={"pg-trash-link" + (trashActive ? " on" : "")} href="/pages/trash" onClick={onNavigate}><Icon n="trash" />Trash</Link>
+      <Link className={"pg-trash-link" + (trashActive ? " on" : "")} href="/pages/trash" onClick={onNavigate} data-tour="pages-trash"><Icon n="trash" />Trash</Link>
     </>
   );
 }
@@ -140,9 +141,10 @@ function PagesHome() {
   const recent = [...rows].sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt)).slice(0, 6);
   return (
     <div className="pg-doc">
+      <PageIntro page="pages" />
       <div className="mn-top">
         <div><h1>Pages</h1><div className="date">Notes, plans and longer writing. Any page can hold more pages.</div></div>
-        <button className="btn btn-a btn-sm" type="button" disabled={actions.creating} onClick={() => actions.create(null)}><Icon n="plus" />New page</button>
+        <button className="btn btn-a btn-sm" type="button" disabled={actions.creating} onClick={() => actions.create(null)} data-tour="pages-new"><Icon n="plus" />New page</button>
       </div>
       {loaded && rows.length === 0 ? (
         <div className="mn-card"><div className="mn-empty">

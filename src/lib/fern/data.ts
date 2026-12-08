@@ -92,4 +92,15 @@ export const NAVMETA = {
   settings: ["Settings", "sliders"],
 } as const;
 
+/** The sidebar's pages, in order: [route, label, icon]. The real sidebar and the onboarding preview both draw from this. */
+export const SIDEBAR_NAV = [
+  ["today", "Today", "sun"],
+  ["pages", "Pages", "doc"],
+  ["vault", "Vault", "bookmark"],
+  ["tasks", "All tasks", "tasks"],
+  ["calendar", "Calendar", "cal"],
+  ["habits", "Habits", "flame"],
+  ["money", "Money", "money"],
+] as const;
+
 export const BRANDS = ["Google Calendar", "Outlook", "Notion import", "Apple Reminders", "Todoist import", "Slack", "Linear", "Google Drive", "Fastmail"];

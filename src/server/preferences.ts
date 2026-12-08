@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { DEFAULT_ORDER, normalizeWidgetOrder } from "@/lib/fern/data";
-import { ACCENT_KEYS, AVATAR_KEYS, type AccentKey, type AvatarKey } from "@/lib/fern/onboarding";
+import { cleanIntrosSeen, type IntroPage } from "@/lib/fern/intros";
+import { ACCENT_KEYS, AVATAR_KEYS, cleanUseFor, USE_FOR, type AccentKey, type AvatarKey, type UseFor } from "@/lib/fern/onboarding";
 
 export type ThemeSetting = "SYSTEM" | "LIGHT" | "DARK";
 export type Preferences = {
@@ -11,6 +12,10 @@ export type Preferences = {
   accent: AccentKey;
   avatar: AvatarKey;
   onboardedAt: Date | null;
+  /** Areas picked in onboarding or Settings; they decide which lists the sidebar shows. */
+  useFor: UseFor[];
+  /** Pages whose first-visit intro is done with. */
+  introsSeen: IntroPage[];
 };
 export type PreferencesInput = { theme?: ThemeSetting; widgetOrder?: string[]; monthlyBudgetCents?: number };
 
@@ -55,6 +60,8 @@ export async function getPreferences(userId: string): Promise<Preferences> {
     accent: (ACCENT_KEYS as readonly string[]).includes(row.accent) ? (row.accent as AccentKey) : "violet",
     avatar: (AVATAR_KEYS as readonly string[]).includes(row.avatar) ? (row.avatar as AvatarKey) : "leaf",
     onboardedAt: row.onboardedAt,
+    useFor: cleanUseFor(row.useFor),
+    introsSeen: cleanIntrosSeen(row.introsSeen),
   };
 }
 
@@ -78,4 +85,24 @@ export async function savePreferences(userId: string, input: PreferencesInput): 
     data.monthlyBudgetCents = input.monthlyBudgetCents;
   }
   await db.preference.update({ where: { userId }, data });
+}
+
+/** Marks one page's intro as seen. Adding a page that is already there changes nothing. */
+export async function markIntroSeen(userId: string, page: IntroPage): Promise<void> {
+  await db.$transaction(async (tx) => {
+    const { introsSeen } = await tx.preference.findUniqueOrThrow({ where: { userId }, select: { introsSeen: true } });
+    if (introsSeen.includes(page)) return;
+    await tx.preference.update({ where: { userId }, data: { introsSeen: cleanIntrosSeen([...introsSeen, page]) } });
+  });
+}
+
+/** Clears every seen intro, so each page shows its intro again on the next visit. */
+export async function resetIntros(userId: string): Promise<void> {
+  await db.preference.update({ where: { userId }, data: { introsSeen: [] } });
+}
+
+/** Saves the areas of life that decide the sidebar lists. Rejects anything outside the allowlist. */
+export async function saveUseFor(userId: string, useFor: string[]): Promise<void> {
+  if (!useFor.every((k) => (USE_FOR as readonly string[]).includes(k))) throw new Error("Invalid area");
+  await db.preference.update({ where: { userId }, data: { useFor: cleanUseFor(useFor) } });
 }

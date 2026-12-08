@@ -15,7 +15,6 @@ export async function completeOnboarding(userId: string, input: OnboardingInput)
       data: {
         accent: input.accent,
         avatar: input.avatar,
-        comingFrom: input.comingFrom,
         useFor: input.useFor,
         onboardedAt: pref.onboardedAt ?? new Date(),
       },

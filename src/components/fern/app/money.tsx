@@ -7,6 +7,7 @@ import { Icon } from "../icon";
 import { BrandMark } from "../brand-mark";
 import { MoneyDialog } from "./money-dialog";
 import { useMoney } from "../hooks/money";
+import { PageIntro } from "../intro/page-intro";
 
 /** Eases a number toward its target so totals glide instead of snapping. */
 function useCountUp(target: number) {
@@ -87,12 +88,13 @@ export function MoneyView() {
   let row = 0;
   return (
     <div className="page mn">
+      <PageIntro page="money" />
       <div className="mn-top">
         <div>
           <h1>Money</h1>
           <div className="date">What you owe and what renews, in the order it hits.</div>
         </div>
-        <button className="btn btn-a btn-sm" type="button" onClick={() => setAdding(true)} disabled={!today}>
+        <button className="btn btn-a btn-sm" type="button" onClick={() => setAdding(true)} disabled={!today} data-tour="money-add">
           <Icon n="plus" />
           Add
         </button>
@@ -105,7 +107,7 @@ export function MoneyView() {
       </div>
       <div className="two">
         <div className="col">
-          <div className="mn-card">
+          <div className="mn-card" data-tour="money-upcoming">
             <div className="mn-head">
               <h3>Coming up</h3>
               <p>Bills and renewals together, soonest first.</p>
@@ -147,7 +149,7 @@ export function MoneyView() {
               ))}
             </div>
           </div>
-          <div className="mn-card">
+          <div className="mn-card" data-tour="money-subs">
             <div className="mn-head">
               <h3>Subscription review</h3>
               <p>Yearly cost, biggest first. Cancel what you no longer use.</p>

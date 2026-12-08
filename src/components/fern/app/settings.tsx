@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { saveTheme, saveTimeZone, saveWidgetOrder } from "@/app/actions/preferences";
+import { saveTheme, saveTimeZone, saveUseForAction, saveWidgetOrder } from "@/app/actions/preferences";
+import { LIST_OF, USE_FOR, type UseFor } from "@/lib/fern/onboarding";
+import { useIntros } from "../hooks/intros";
 import { authClient } from "@/lib/auth-client";
 import { DEFAULT_ORDER } from "@/lib/fern/data";
 import { fetchMyFeedback } from "@/app/actions/feedback";
@@ -96,6 +98,24 @@ export function SettingsView() {
       .catch(() => rollback("Couldn't save your time zone. Please try again."));
   };
 
+  const toggleArea = (k: UseFor) => {
+    if (!prefs) return;
+    const next = USE_FOR.filter((x) => (x === k ? !prefs.useFor.includes(k) : prefs.useFor.includes(x)));
+    patch({ useFor: next });
+    saveUseForAction(next).catch(() => rollback("Couldn't save your lists. Please try again."));
+  };
+
+  const intros = useIntros();
+  const [resetting, setResetting] = useState(false);
+  const replayTips = () => {
+    setResetting(true);
+    intros
+      .reset()
+      .then(() => toast("Page tips will show again"))
+      .catch(() => toast("Couldn't reset the page tips. Please try again."))
+      .finally(() => setResetting(false));
+  };
+
   const isDefaultOrder = s.order.join() === DEFAULT_ORDER.join();
   const resetLayout = () => {
     setOrder([...DEFAULT_ORDER]);
@@ -175,6 +195,26 @@ export function SettingsView() {
 
       <Section title="Feedback" hint="Rate Fern and tell me what to improve.">
         <FeedbackCard />
+      </Section>
+
+      <Section title="Lists" hint="The lists in your sidebar. Pick none to show all four.">
+        <div className="ob-chips" role="group" aria-label="Lists in the sidebar">
+          {USE_FOR.map((k) => {
+            const on = !!prefs?.useFor.includes(k);
+            return (
+              <button key={k} type="button" className={"ob-chip" + (on ? " on" : "")} aria-pressed={on} disabled={!prefs} onClick={() => toggleArea(k)}>
+                {LIST_OF[k]}
+              </button>
+            );
+          })}
+        </div>
+      </Section>
+
+      <Section title="Page tips" hint="Each page shows a short intro the first time you open it. Use the ? in the top bar to tour a page again.">
+        <button className="btn btn-s btn-sm" disabled={resetting || !intros.seen?.length} onClick={replayTips}>
+          <Icon n="help" />
+          Show page tips again
+        </button>
       </Section>
 
       <Section title="Dashboard" hint="Drag cards on Today to reorder them. Reset puts them back.">

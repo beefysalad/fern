@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { ACCENT_KEYS, accentCss, parseOnboarding } from "@/lib/fern/onboarding";
 
-const valid = { name: "Patrick", accent: "teal", avatar: "leaf", comingFrom: "fresh", useFor: ["work", "home"] };
+const valid = { name: "Patrick", accent: "teal", avatar: "leaf", useFor: ["work", "home"] };
 
 describe("parseOnboarding", () => {
   it("trims the name", () => {
     expect(parseOnboarding({ ...valid, name: "  Patrick " }).name).toBe("Patrick");
   });
 
-  it("accepts a null comingFrom", () => {
-    expect(parseOnboarding({ ...valid, comingFrom: null }).comingFrom).toBeNull();
+  it("drops a comingFrom sent by an older client", () => {
+    expect(parseOnboarding({ ...valid, comingFrom: "other" })).not.toHaveProperty("comingFrom");
   });
 
   it("collapses duplicate useFor values", () => {
@@ -22,7 +22,6 @@ describe("parseOnboarding", () => {
     ["an 81 character name", { name: "a".repeat(81) }],
     ["an unknown accent", { accent: "neon" }],
     ["an unknown avatar", { avatar: "skull" }],
-    ["an unknown comingFrom", { comingFrom: "elsewhere" }],
     ["an unknown useFor", { useFor: ["gym"] }],
   ])("rejects %s", (_label, patch) => {
     expect(() => parseOnboarding({ ...valid, ...patch })).toThrow();

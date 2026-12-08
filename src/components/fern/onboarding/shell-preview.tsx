@@ -1,15 +1,13 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Icon, type IconName } from "../icon";
+import { Icon } from "../icon";
 import { FernLogo } from "../logo";
-import { LISTS } from "@/lib/fern/data";
-import type { UseFor } from "@/lib/fern/onboarding";
+import { LISTS, SIDEBAR_NAV } from "@/lib/fern/data";
+import { LIST_OF, USE_FOR, type UseFor } from "@/lib/fern/onboarding";
 import { STEPS, type StepId } from "./flow-state";
 import { EASE } from "./motion";
 
-const NAV: [string, IconName][] = [["Today", "sun"], ["Pages", "doc"], ["All tasks", "tasks"], ["Calendar", "cal"], ["Habits", "flame"], ["Money", "money"]];
-const LIST_OF: Record<UseFor, keyof typeof LISTS> = { work: "Work", personal: "Personal", health: "Health", home: "Home" };
 
 /** A quiet copy of the real sidebar that fills in as the person moves through the steps. */
 export function ShellPreview({ step, name, useFor }: { step: StepId; name: string; useFor: UseFor[] }) {
@@ -31,7 +29,7 @@ export function ShellPreview({ step, name, useFor }: { step: StepId; name: strin
         <span className="lbl">{shown ? name.trim() || "Fern" : "Fern"}</span>
       </div>
       <div className="sgap" />
-      {NAV.map(([label, icon], i) => (
+      {SIDEBAR_NAV.map(([, label, icon], i) => (
         <motion.div key={label} className={"sbtn" + (i === 0 && shown ? " on" : "")} initial={false} {...reveal(shown, i)}>
           <Icon n={icon} />
           <span className="lbl">{label}</span>
@@ -44,7 +42,7 @@ export function ShellPreview({ step, name, useFor }: { step: StepId; name: strin
             <div className="sh">Lists</div>
           </motion.div>
         )}
-        {(Object.keys(LIST_OF) as UseFor[])
+        {USE_FOR
           .filter((k) => useFor.includes(k))
           .map((k) => (
             <motion.div key={k} className="ob-collapse" {...grow}>

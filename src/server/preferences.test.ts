@@ -3,7 +3,7 @@ import { makeUser, resetDb, testDb } from "@/test/db";
 
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 
-import { getPreferences, savePreferences, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
+import { getPreferences, markIntroSeen, resetIntros, savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
 
 beforeEach(resetDb);
 
@@ -57,6 +57,8 @@ describe("getPreferences / savePreferences", () => {
       accent: "violet",
       avatar: "leaf",
       onboardedAt: null,
+      useFor: [],
+      introsSeen: [],
     });
   });
 
@@ -125,5 +127,53 @@ describe("updateTimeZone", () => {
     await testDb.$executeRawUnsafe(sql);
     const [row] = await testDb.$queryRaw<{ widgetOrder: string[] }[]>`SELECT "widgetOrder" FROM "Preference" WHERE "userId" = ${id}`;
     expect(row.widgetOrder).toEqual(["pages", "focus"]);
+  });
+});
+
+describe("page intros", () => {
+  const seenOf = async (userId: string) => (await testDb.preference.findUniqueOrThrow({ where: { userId } })).introsSeen;
+
+  it("starts with no intro seen", async () => {
+    const id = await userWithPreference();
+    expect((await getPreferences(id)).introsSeen).toEqual([]);
+  });
+
+  it("marks a page seen once, however often it is marked", async () => {
+    const id = await userWithPreference();
+    await markIntroSeen(id, "vault");
+    await markIntroSeen(id, "vault");
+    await markIntroSeen(id, "today");
+    expect(await seenOf(id)).toEqual(["today", "vault"]);
+  });
+
+  it("reads back only known pages", async () => {
+    const id = await userWithPreference();
+    await testDb.preference.update({ where: { userId: id }, data: { introsSeen: ["money", "inbox", "money"] } });
+    expect((await getPreferences(id)).introsSeen).toEqual(["money"]);
+  });
+
+  it("resets every seen intro, for that user only", async () => {
+    const id = await userWithPreference();
+    const other = await userWithPreference();
+    await markIntroSeen(id, "pages");
+    await markIntroSeen(other, "pages");
+    await resetIntros(id);
+    expect(await seenOf(id)).toEqual([]);
+    expect(await seenOf(other)).toEqual(["pages"]);
+  });
+});
+
+describe("saveUseFor", () => {
+  it("saves known areas once each, in a fixed order", async () => {
+    const id = await userWithPreference();
+    await saveUseFor(id, ["home", "work", "home"]);
+    expect((await getPreferences(id)).useFor).toEqual(["work", "home"]);
+  });
+
+  it("rejects an unknown area and changes nothing", async () => {
+    const id = await userWithPreference();
+    await saveUseFor(id, ["health"]);
+    await expect(saveUseFor(id, ["health", "gym"])).rejects.toThrow();
+    expect((await getPreferences(id)).useFor).toEqual(["health"]);
   });
 });

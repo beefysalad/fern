@@ -7,7 +7,7 @@ describe("flowReducer", () => {
   it("starts on the welcome step with brand defaults", () => {
     const s = initialState("patrick");
     expect(s.step).toBe("welcome");
-    expect(s.draft).toEqual({ name: "patrick", accent: "violet", avatar: "leaf", comingFrom: null, useFor: [] });
+    expect(s.draft).toEqual({ name: "patrick", accent: "violet", avatar: "leaf", useFor: [] });
     expect(s.error).toBeNull();
   });
 
@@ -23,7 +23,7 @@ describe("flowReducer", () => {
   });
 
   it("stays on the last step when next is pressed there", () => {
-    expect(flowReducer(at("world"), { type: "next" }).step).toBe("world");
+    expect(flowReducer(at("studio"), { type: "next" }).step).toBe("studio");
   });
 
   it.each(["", "   "])("blocks next on the name step for the name %j", (name) => {
@@ -56,14 +56,8 @@ describe("flowReducer", () => {
     expect(flowReducer(at("welcome"), { type: "back" }).step).toBe("welcome");
   });
 
-  it("skips the coming-from step without recording an answer", () => {
-    const withAnswer = flowReducer(at("coming"), { type: "set", patch: { comingFrom: "other" } });
-    const s = flowReducer(withAnswer, { type: "skip" });
-    expect(s.step).toBe("world");
-    expect(s.draft.comingFrom).toBeNull();
-  });
-
-  it("ignores skip on any other step", () => {
-    expect(flowReducer(at("name"), { type: "skip" }).step).toBe("name");
+  it("ends on the studio step, with no planner question in between", () => {
+    expect(STEPS).toEqual(["welcome", "name", "card", "world", "studio"]);
+    expect(flowReducer(at("world"), { type: "next" }).step).toBe("studio");
   });
 });

@@ -19,6 +19,7 @@ import { useHabits } from "../hooks/habits";
 import { useMoney } from "../hooks/money";
 import { usePageTree } from "../hooks/pages";
 import { useReminders } from "../hooks/reminders";
+import { PageIntro } from "../intro/page-intro";
 
 const EVENING_FROM = 19 * 60;
 
@@ -293,6 +294,7 @@ export function TodayView() {
 
   return (
     <div className="page td">
+      <PageIntro page="today" />
       <div className="td-head">
         <div>
           <h1>{hello}</h1>
@@ -305,7 +307,7 @@ export function TodayView() {
           </div>
         )}
       </div>
-      <div className="td-chips">
+      <div className="td-chips" data-tour="today-chips">
         <span className="td-chip"><b>{eventsLeft.length}</b> event{eventsLeft.length === 1 ? "" : "s"} left</span>
         <span className="td-chip"><b>{tasksDue}</b> task{tasksDue === 1 ? "" : "s"} due</span>
         {billsToday.length > 0 && <span className="td-chip"><b>{billsToday.length === 1 ? usd(billsToday[0].amt, false) : billsToday.length}</b> {billsToday.length === 1 ? "bill today" : "bills today"}</span>}

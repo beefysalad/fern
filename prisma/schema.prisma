@@ -351,6 +351,8 @@ model Preference {
   avatar             String          @default("leaf")
   comingFrom         String?
   useFor             String[]        @default([])
+  /// Pages whose first-visit intro the person has dismissed or toured (keys from src/lib/fern/intros.ts).
+  introsSeen         String[]        @default([])
   createdAt          DateTime        @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime        @updatedAt @db.Timestamptz(3)
 }

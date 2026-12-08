@@ -5,7 +5,9 @@ import { usePathname } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { signOutAndClear } from "../../query-keys";
-import { LISTS, NAVMETA } from "@/lib/fern/data";
+import { LISTS, NAVMETA, SIDEBAR_NAV } from "@/lib/fern/data";
+import { isIntroPage } from "@/lib/fern/intros";
+import { sidebarLists } from "@/lib/fern/onboarding";
 import type { ViewKey } from "@/lib/fern/types";
 import { openTasks, todayEv } from "@/lib/fern/utils";
 import { Icon, type IconName } from "../icon";
@@ -16,6 +18,8 @@ import { useHabits } from "../hooks/habits";
 import { useMoney } from "../hooks/money";
 import { usePageTree } from "../hooks/pages";
 import { useVault } from "../hooks/vault";
+import { useAccountDay } from "../hooks/account";
+import { Spotlight, TourButton } from "../intro/spotlight";
 
 const COLLAPSE_KEY = "fern.sidebar.collapsed";
 const collapseListeners = new Set<() => void>();
@@ -57,17 +61,21 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
   // Loading or failed: show no count rather than a misleading 0.
   const vaultCount = vault.loading || vault.error ? "" : vault.items.filter((i) => i.doneAt === null).length;
   const queryClient = useQueryClient();
-  const nav: [ViewKey, string, IconName, string | number][] = [
-    ["today", "Today", "sun", open.filter((t) => t.due != null && t.due <= 0).length],
-    ["pages", "Pages", "doc", pageCount || ""],
-    ["vault", "Vault", "bookmark", vaultCount],
-    ["tasks", "All tasks", "tasks", open.length],
-    ["calendar", "Calendar", "cal", todayEv(s).length],
-    ["habits", "Habits", "flame", doneCount + "/" + due.length],
-    ["money", "Money", "money", money.bills.filter((b) => !b.paid).length],
-  ];
+  const { preferences } = useAccountDay();
+  const counts: Record<(typeof SIDEBAR_NAV)[number][0], string | number> = {
+    today: open.filter((t) => t.due != null && t.due <= 0).length,
+    pages: pageCount || "",
+    vault: vaultCount,
+    tasks: open.length,
+    calendar: todayEv(s).length,
+    habits: doneCount + "/" + due.length,
+    money: money.bills.filter((b) => !b.paid).length,
+  };
+  const nav: [ViewKey, string, IconName, string | number][] = SIDEBAR_NAV.map(([k, l, i]) => [k, l, i, counts[k]]);
+  // The lists picked in onboarding or Settings; all four until preferences load or when none were picked.
+  const lists = sidebarLists(preferences.data?.useFor ?? []);
   return (
-    <aside className={"side" + (sideOpen ? " open" : "")} id="side">
+    <aside className={"side" + (sideOpen ? " open" : "")} id="side" data-tour="sidebar">
       <div className="ws">{userSlot}</div>
       <div className="sgap" />
       {nav.map(([k, l, i, c]) => (
@@ -86,7 +94,7 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
       ))}
       <div className="sgap" />
       <div className="sh">Lists</div>
-      {(Object.entries(LISTS) as [keyof typeof LISTS, string][]).map(([n, c]) => (
+      {lists.map((n) => [n, LISTS[n]] as const).map(([n, c]) => (
         <button key={n} className={"sbtn" + (view === "tasks" && s.list === n ? " on" : "")} onClick={() => goList(n)} title={n}>
           <span className="dot" style={{ background: c, margin: "0 4px" }} />
           <span className="lbl">{n}</span>
@@ -171,9 +179,10 @@ export function AppShell({ children, userSlot }: { children: ReactNode; userSlot
           <div className="crumb" id="crumb">
             <Icon n={nm[1]} />
             <b>{view === "tasks" && s.list !== "all" ? s.list : nm[0]}</b>
+            {isIntroPage(view) && pathname === "/" + view && <TourButton page={view} />}
           </div>
           <div className="r">
-            <button className="tb-search" id="openPal" onClick={openPal}>
+            <button className="tb-search" id="openPal" onClick={openPal} data-tour="quick-add">
               <Icon n="search" />
               Quick add<kbd>Ctrl K</kbd>
             </button>
@@ -184,6 +193,7 @@ export function AppShell({ children, userSlot }: { children: ReactNode; userSlot
         <div id="view" ref={vw}>
           {hydrated ? children : null}
         </div>
+        {hydrated && <Spotlight />}
       </div>
     </div>
   );

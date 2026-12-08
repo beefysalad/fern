@@ -7,6 +7,7 @@ import { useFern } from "../store";
 import { useVault } from "../hooks/vault";
 import { VaultAdd } from "./vault-add";
 import { isCoarsePointer, VaultEdit } from "./vault-edit";
+import { PageIntro } from "../intro/page-intro";
 
 const KIND: Record<VaultKind, { label: string; plural: string; verb: "Watched" | "Read"; icon: IconName; css: string }> = {
   MOVIE: { label: "Movie", plural: "Movies", verb: "Watched", icon: "film", css: "movie" },
@@ -136,6 +137,7 @@ export function VaultView() {
 
   return (
     <div className="page vault">
+      <PageIntro page="vault" />
       <header className="vault-head">
         <h1 ref={heading} tabIndex={-1}>Vault</h1>
         <p className="date">Movies, series, videos and articles to get to when there&apos;s time.</p>
@@ -165,7 +167,7 @@ export function VaultView() {
       ) : (
         <>
           <section aria-label="Filters" className="vault-filters">
-            <div role="group" aria-label="Type" className="vault-segs">
+            <div role="group" aria-label="Type" className="vault-segs" data-tour="vault-types">
               <button type="button" className={"vault-seg" + (kind === "all" ? " on" : "")} aria-pressed={kind === "all"} onClick={() => setKind("all")}>
                 All<span className="vault-seg-n">{counts.all}</span>
               </button>
@@ -175,7 +177,7 @@ export function VaultView() {
                 </button>
               ))}
             </div>
-            <div role="group" aria-label="Time available" className="vault-times">
+            <div role="group" aria-label="Time available" className="vault-times" data-tour="vault-time">
               <span className="vault-times-l">I have time for</span>
               {WINDOWS.map(([mins, label]) => (
                 <button key={label} type="button" className={"vault-chip" + (windowMins === mins ? " on" : "")} aria-pressed={windowMins === mins} onClick={() => setWindowMins(mins)}>
