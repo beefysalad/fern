@@ -16,6 +16,7 @@ import { FeedbackForm } from "../feedback-form";
 import { useFern, setTheme, originOf } from "../store";
 import { CalendarSettings } from "../calendar-sync";
 import { useAccountDay } from "../hooks/account";
+import { Choice } from "../fields";
 import { qk } from "../../query-keys";
 
 type Theme = "SYSTEM" | "LIGHT" | "DARK";
@@ -182,19 +183,17 @@ export function SettingsView() {
       </Section>
 
       <Section title="Time zone" hint="Decides when “today” starts for your tasks, habits and bills.">
-        <label className="set-field">
-          <span className="set-sel">
-            <select aria-label="Time zone" value={prefs?.timeZone ?? ""} disabled={!prefs} onChange={(e) => pickZone(e.target.value)}>
-              {!prefs && <option value="">Loading…</option>}
-              {zones.map((z) => (
-                <option key={z} value={z}>
-                  {z.replace(/_/g, " ")}
-                </option>
-              ))}
-            </select>
-            <Icon n="chevr" />
-          </span>
-        </label>
+        <div className="set-field">
+          <Choice
+            ariaLabel="Time zone"
+            className="w-full max-w-sm"
+            value={prefs?.timeZone ?? null}
+            disabled={!prefs}
+            placeholder="Loading…"
+            onChange={pickZone}
+            options={zones.map((z) => ({ value: z, label: z.replace(/_/g, " ") }))}
+          />
+        </div>
       </Section>
 
       <Section title="Calendars" hint="Two-way sync with your Google Calendar: events show up here, and events you make here show up there.">

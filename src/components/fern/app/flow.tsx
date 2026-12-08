@@ -11,6 +11,9 @@ import { Icon } from "../icon";
 import { useFlowTimer } from "../hooks/flow";
 import { useModal, useOpener } from "../hooks/modal";
 import { PageIntro } from "../intro/page-intro";
+import { inPopup } from "@/lib/fern/fields";
+import { Input } from "@/components/ui/input";
+import { Choice, TimeChoice } from "../fields";
 import { useFern } from "../store";
 
 const localTime = (iso: string, tz: string) => fmt(utcToZoned(new Date(iso), tz).minutes);
@@ -52,7 +55,7 @@ export function FlowView() {
 
   useEffect(() => {
     if (!full) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFull(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !inPopup(e) && setFull(false);
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [full]);
@@ -148,9 +151,13 @@ export function FlowView() {
             <div className="sl-set-row">
               <label>
                 <span>Sessions a day</span>
-                <select value={s.prefs.dailyGoal} onChange={(e) => flow.settings({ focusMinutes: s.prefs.focusMinutes, breakMinutes: s.prefs.breakMinutes, dailyGoal: Number(e.target.value) })} disabled={!!s.active}>
-                  {GOALS.map((g) => <option key={g} value={g}>{g}</option>)}
-                </select>
+                <Choice
+                  ariaLabel="Sessions a day"
+                  value={s.prefs.dailyGoal}
+                  disabled={!!s.active}
+                  onChange={(g) => flow.settings({ focusMinutes: s.prefs.focusMinutes, breakMinutes: s.prefs.breakMinutes, dailyGoal: g })}
+                  options={GOALS.map((g) => ({ value: g, label: String(g) }))}
+                />
               </label>
             </div>
             <p className="sl-note">The chime and notification come while Fern is open in a tab or as the app.</p>
@@ -240,11 +247,8 @@ function TimerCard(props: {
       </Ring>
       {!open && phase !== "break" && (
         <div className="fl-working">
-          <input aria-label="Working on" placeholder="What are you working on?" maxLength={120} value={label} onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => e.key === "Enter" && onBegin()} />
-          <select aria-label="Link a task" value={taskId} onChange={(e) => setTaskId(e.target.value)}>
-            <option value="">No task</option>
-            {tasks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
-          </select>
+          <Input className="h-9" aria-label="Working on" placeholder="What are you working on?" maxLength={120} value={label} onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => e.key === "Enter" && onBegin()} />
+          <Choice ariaLabel="Link a task" className="h-9 w-full" value={taskId} onChange={setTaskId} options={[{ value: "", label: "No task" }, ...tasks.map((t) => ({ value: t.id, label: t.title }))]} />
         </div>
       )}
       <Controls s={s} flow={flow} onBegin={onBegin} />
@@ -287,13 +291,13 @@ function WeekCard({ s }: { s: FlowSummary }) {
   );
 }
 
-const toTime = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const LENGTHS = [5, 10, 15, 20, 25, 30, 45, 50, 60, 75, 90, 120, 150, 180];
 
 /** Log a session done without the timer, earlier today. */
 function LogDialog({ open, timeZone, onClose }: { open: boolean; timeZone: string; onClose: () => void }) {
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !inPopup(e) && onClose();
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onClose]);
@@ -311,7 +315,8 @@ function LogBody({ timeZone, onClose }: { timeZone: string; onClose: () => void 
   useModal(box, true, useOpener());
   const { log } = useFlowTimer();
   const now = utcToZoned(new Date(), timeZone);
-  const [time, setTime] = useState(toTime(Math.max(0, now.minutes - 25)));
+  // The latest 5-minute mark that leaves room for a 25-minute session before now.
+  const [start, setStart] = useState(Math.max(0, Math.floor((now.minutes - 25) / 5) * 5));
   const [minutes, setMinutes] = useState(25);
   const [label, setLabel] = useState("");
   const [error, setError] = useState("");
@@ -319,9 +324,7 @@ function LogBody({ timeZone, onClose }: { timeZone: string; onClose: () => void 
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const [h, m] = time.split(":").map(Number);
-    if (!time || !(minutes >= 1 && minutes <= 180)) return setError("Pick a start time and 1 to 180 minutes.");
-    const startedAt = zonedTimeToUtc(now.ymd, h * 60 + m, timeZone);
+    const startedAt = zonedTimeToUtc(now.ymd, start, timeZone);
     if (startedAt.getTime() + minutes * 60_000 > Date.now()) return setError("That session hasn't finished yet.");
     setBusy(true);
     const ok = await log({ startedAt: startedAt.toISOString(), minutes, label: label.trim() || null });
@@ -339,15 +342,15 @@ function LogBody({ timeZone, onClose }: { timeZone: string; onClose: () => void 
       <div className="nt-props">
         <div className="nt-row">
           <label className="nt-k" htmlFor="flStart"><Icon n="clock" />Started</label>
-          <div className="nt-v"><input id="flStart" type="time" autoFocus value={time} onChange={(e) => { setTime(e.target.value); setError(""); }} /></div>
+          <div className="nt-v"><TimeChoice id="flStart" step={5} value={start} onChange={(m) => { setStart(m); setError(""); }} /></div>
         </div>
         <div className="nt-row">
           <label className="nt-k" htmlFor="flLen"><Icon n="timer" />Minutes</label>
-          <div className="nt-v"><input id="flLen" type="number" min={1} max={180} value={minutes} onChange={(e) => { setMinutes(Number(e.target.value)); setError(""); }} /></div>
+          <div className="nt-v"><Choice id="flLen" value={minutes} onChange={(m) => { setMinutes(m); setError(""); }} options={LENGTHS.map((m) => ({ value: m, label: fmtDuration(m) }))} /></div>
         </div>
         <div className="nt-row">
           <label className="nt-k" htmlFor="flLabel"><Icon n="tasks" />Working on</label>
-          <div className="nt-v"><input id="flLabel" maxLength={120} value={label} placeholder="Optional" onChange={(e) => setLabel(e.target.value)} /></div>
+          <div className="nt-v"><Input id="flLabel" className="max-w-64" maxLength={120} value={label} placeholder="Optional" onChange={(e) => setLabel(e.target.value)} /></div>
         </div>
       </div>
       <div className="dact">

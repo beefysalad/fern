@@ -1,9 +1,9 @@
 "use client";
 
 import { DEFAULT_AT, leadOptions, normalizeSetting, previewTimes, type RemindType, type ReminderSetting } from "@/lib/fern/reminders";
+import { TimeChoice } from "./fields";
 import { Icon } from "./icon";
 
-const toClock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
 /**
  * The "Remind me" rows used by every dialog. An item with its own time (an event, a task with a time) is reminded
@@ -50,7 +50,7 @@ export function RemindField({ value, onChange, ymd, minutes, type, disabled = fa
             Remind at
           </label>
           <div className="nt-v">
-            <input id={idPrefix + "At"} type="time" value={toClock(setting.atMinutes ?? DEFAULT_AT)} onChange={(e) => { const [h, m] = e.target.value.split(":").map(Number); if (!Number.isNaN(h)) onChange({ ...setting, atMinutes: h * 60 + m }); }} />
+            <TimeChoice id={idPrefix + "At"} value={setting.atMinutes ?? DEFAULT_AT} onChange={(m) => onChange({ ...setting, atMinutes: m })} />
           </div>
         </div>
       )}

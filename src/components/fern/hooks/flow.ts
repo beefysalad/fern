@@ -120,7 +120,8 @@ export function useFlowTimer() {
   const flow = useFlow();
   const s = flow.summary;
   const live = !!(s?.active && !s.active.pausedAt) || !!s?.breakEndsAt;
-  const tick = useSyncExternalStore(live ? subscribeSecond : noSubscribe, second, second);
-  const now = tick * 1000 + flow.offsetMs;
-  return { ...flow, ...flowPhase(s, now), now };
+  // The server snapshot is 0 (no clock during prerender): until the client ticks, show the timer as idle.
+  const tick = useSyncExternalStore(live ? subscribeSecond : noSubscribe, second, () => 0);
+  const now = tick ? tick * 1000 + flow.offsetMs : 0;
+  return { ...flow, ...flowPhase(tick ? s : null, now), now };
 }

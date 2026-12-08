@@ -13,6 +13,8 @@ import { useModal, useOpener } from "../hooks/modal";
 import { addDays } from "@/lib/fern/dates";
 import { useReminderRules } from "../hooks/reminders";
 import { RemindField } from "../remind-field";
+import { inPopup } from "@/lib/fern/fields";
+import { DateChoice } from "../fields";
 import { normalizeSetting, type ReminderSetting } from "@/lib/fern/reminders";
 
 type Kind = "bill" | "renewal";
@@ -22,7 +24,7 @@ const label = (c: string) => c[0] + c.slice(1).toLowerCase();
 export function MoneyDialog({ open, today, onClose }: { open: boolean; today: string | null; onClose: () => void }) {
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !inPopup(e) && onClose();
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onClose]);
@@ -111,7 +113,7 @@ function DialogBody({ today, onClose }: { today: string; onClose: () => void }) 
         </div>
         <div className="nt-row">
           <label className="nt-k" htmlFor="mnDate"><Icon n="cal" />{isBill ? "Due on" : "Renews on"}</label>
-          <div className="nt-v"><input id="mnDate" type="date" value={date} onChange={(e) => { setDate(e.target.value); if (!remindTouched) setRemind((r) => ({ ...r, leads: e.target.value > addDays(today, 1) ? [1440] : [0] })); }} /></div>
+          <div className="nt-v"><DateChoice id="mnDate" value={date} onChange={(v) => { setDate(v); if (!remindTouched) setRemind((r) => ({ ...r, leads: v > addDays(today, 1) ? [1440] : [0] })); }} /></div>
         </div>
         <RemindField idPrefix="mnRemind" value={remind} onChange={(v) => { setRemind(v); setRemindTouched(true); }} ymd={date || null} minutes={null} />
         {isBill ? (

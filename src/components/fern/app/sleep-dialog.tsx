@@ -7,6 +7,8 @@ import { fmtDuration, nightFormError } from "@/lib/fern/sleep";
 import type { SleepNightView } from "@/server/sleep";
 import { Icon } from "../icon";
 import { useModal, useOpener } from "../hooks/modal";
+import { inPopup } from "@/lib/fern/fields";
+import { DateChoice, TimeChoice } from "../fields";
 import { useSleep } from "../hooks/sleep";
 
 /** What the dialog edits: a logged night, or a wake day to log (prefilled with a guess or the usual times). */
@@ -19,7 +21,7 @@ const fromTime = (t: string) => { const [h, m] = t.split(":").map(Number); retur
 export function SleepDialog({ draft, timeZone, today, taken, onClose }: { draft: NightDraft | null; timeZone: string; today: string; taken: string[]; onClose: () => void }) {
   useEffect(() => {
     if (!draft) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !inPopup(e) && onClose();
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [draft, onClose]);
@@ -77,15 +79,15 @@ function Body({ draft, timeZone, today, taken, onClose }: { draft: NightDraft; t
       <div className="nt-props">
         <div className="nt-row">
           <label className="nt-k" htmlFor="slWakeOn"><Icon n="cal" />Woke up on</label>
-          <div className="nt-v"><input id="slWakeOn" type="date" max={today} value={wakeOn} disabled={!!draft.night} onChange={(e) => { setWakeOn(e.target.value); setError(""); }} /></div>
+          <div className="nt-v"><DateChoice id="slWakeOn" max={today} value={wakeOn} disabled={!!draft.night} onChange={(v) => { setWakeOn(v); setError(""); }} /></div>
         </div>
         <div className="nt-row">
           <label className="nt-k" htmlFor="slBed"><Icon n="moon" />Fell asleep</label>
-          <div className="nt-v"><input id="slBed" type="time" autoFocus value={bed} onChange={(e) => { setBed(e.target.value); setError(""); }} /></div>
+          <div className="nt-v"><TimeChoice id="slBed" value={bed ? fromTime(bed) : null} onChange={(m) => { setBed(toTime(m)); setError(""); }} /></div>
         </div>
         <div className="nt-row">
           <label className="nt-k" htmlFor="slWake"><Icon n="sun" />Woke up</label>
-          <div className="nt-v"><input id="slWake" type="time" value={wake} onChange={(e) => { setWake(e.target.value); setError(""); }} /></div>
+          <div className="nt-v"><TimeChoice id="slWake" value={wake ? fromTime(wake) : null} onChange={(m) => { setWake(toTime(m)); setError(""); }} /></div>
         </div>
       </div>
       <div className="dact">

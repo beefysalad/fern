@@ -8,6 +8,7 @@ import type { SleepSummary } from "@/server/sleep";
 import { Icon } from "../icon";
 import { useSleep } from "../hooks/sleep";
 import { PageIntro } from "../intro/page-intro";
+import { Choice, TimeChoice } from "../fields";
 import { SleepDialog, type NightDraft } from "./sleep-dialog";
 
 /** Axis labels and their hours after 9 PM, on the 14-hour chart. */
@@ -19,8 +20,6 @@ const dayLabel = (ymd: string) => {
 };
 /** Nights that began on a Friday or Saturday evening. */
 const weekendNight = (wakeOn: string) => [5, 6].includes(toDbDate(addDays(wakeOn, -1)).getUTCDay());
-const toTime = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-const fromTime = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
 const localTime = (iso: string, tz: string) => fmt(utcToZoned(new Date(iso), tz).minutes);
 
 /** A draft for the dialog: the logged night, today's guess, or the plain target times. */
@@ -137,14 +136,16 @@ export function SleepView() {
             <div className="sl-set-row">
               <label>
                 <span>I need</span>
-                <select value={s.prefs.needMinutes} onChange={(e) => settings({ needMinutes: Number(e.target.value), wakeMinutes: s.prefs.wakeMinutes, reminder: s.prefs.reminder })}>
-                  {!NEED_OPTIONS.includes(s.prefs.needMinutes) && <option value={s.prefs.needMinutes}>{fmtDuration(s.prefs.needMinutes)}</option>}
-                  {NEED_OPTIONS.map((m) => <option key={m} value={m}>{fmtDuration(m)}</option>)}
-                </select>
+                <Choice
+                  ariaLabel="Sleep I need"
+                  value={s.prefs.needMinutes}
+                  onChange={(m) => settings({ needMinutes: m, wakeMinutes: s.prefs.wakeMinutes, reminder: s.prefs.reminder })}
+                  options={[...(NEED_OPTIONS.includes(s.prefs.needMinutes) ? [] : [s.prefs.needMinutes]), ...NEED_OPTIONS].map((m) => ({ value: m, label: fmtDuration(m) }))}
+                />
               </label>
               <label>
                 <span>I wake at</span>
-                <input type="time" defaultValue={toTime(s.prefs.wakeMinutes)} key={s.prefs.wakeMinutes} onBlur={(e) => e.target.value && fromTime(e.target.value) !== s.prefs.wakeMinutes && settings({ needMinutes: s.prefs.needMinutes, wakeMinutes: fromTime(e.target.value), reminder: s.prefs.reminder })} />
+                <TimeChoice ariaLabel="I wake at" value={s.prefs.wakeMinutes} onChange={(m) => m !== s.prefs.wakeMinutes && settings({ needMinutes: s.prefs.needMinutes, wakeMinutes: m, reminder: s.prefs.reminder })} />
               </label>
               <label className="sl-sw">
                 <span>Wind-down nudge</span>
