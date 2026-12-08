@@ -5,7 +5,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createTokenAction, listTokensAction, revokeTokenAction, tokenActivityAction } from "@/app/actions/api-tokens";
 import { MCP_AREAS, type McpArea } from "@/lib/fern/api-token-shape";
 import { mcpCommand } from "@/lib/fern/mcp-command";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Choice } from "../fields";
+import { createTokenMutationOptions } from "./mcp-token-mutation";
 import { useAccountDay } from "../hooks/account";
 import { useFern } from "../store";
 import { qk } from "../../query-keys";
@@ -54,11 +56,15 @@ export function McpTokens() {
   const [made, setMade] = useState<{ name: string; token: string } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
 
+  const [confirming, setConfirming] = useState<{ id: string; name: string } | null>(null);
+
   const create = useMutation({
-    mutationFn: () =>
+    ...createTokenMutationOptions(() =>
       createTokenAction({ name, canWrite: !readOnly, areas, expiresInDays: expiry === "never" ? null : expiry === "30" ? 30 : 90 }),
+    ),
     onSuccess: (r) => {
       setMade({ name: name.trim(), token: r.token });
+      queueMicrotask(() => create.reset()); // the plain token now lives only in component state
       setName("");
       void qc.invalidateQueries({ queryKey: key });
     },
@@ -70,10 +76,15 @@ export function McpTokens() {
     onError: () => toast("Could not revoke the token. Please try again."),
   });
 
-  const copy = (text: string) => navigator.clipboard.writeText(text).then(() => toast("Copied"), () => toast("Could not copy. Select the text and copy it."));
+  const copy = (text: string) => {
+    const fail = () => toast("Could not copy. Select the text and copy it.");
+    if (!navigator.clipboard) return fail();
+    return navigator.clipboard.writeText(text).then(() => toast("Copied"), fail);
+  };
   const toggleArea = (a: McpArea) => setAreas((cur) => MCP_AREAS.filter((x) => (x === a ? !cur.includes(a) : cur.includes(x))));
 
   const tokens = (list.data ?? []).filter((t) => !t.revokedAt);
+  const hidden = (list.data?.length ?? 0) - tokens.length;
   const line = made ? mcpCommand(window.location.origin, made.token) : "";
 
   return (
@@ -91,7 +102,7 @@ export function McpTokens() {
             <button className="btn btn-s btn-sm" onClick={() => void copy(line)}>Copy command</button>
           </div>
           <div style={{ marginTop: 12 }}>
-            <button className="btn btn-a btn-sm" onClick={() => setMade(null)}>Done</button>
+            <button className="btn btn-a btn-sm" onClick={() => { setMade(null); create.reset(); }}>Done</button>
           </div>
         </div>
       )}
@@ -120,7 +131,7 @@ export function McpTokens() {
                 <button
                   className="btn btn-s btn-sm"
                   disabled={revoke.isPending}
-                  onClick={() => { if (window.confirm(`Revoke "${t.name}"? Anything using it stops working.`)) revoke.mutate(t.id); }}
+                  onClick={() => setConfirming({ id: t.id, name: t.name })}
                 >
                   Revoke
                 </button>
@@ -131,12 +142,29 @@ export function McpTokens() {
         </ul>
       )}
 
+      {hidden > 0 && <p style={{ color: "var(--text-3)", fontSize: 13, margin: 0 }}>{hidden} revoked {hidden === 1 ? "token" : "tokens"} hidden</p>}
+
+      <AlertDialog open={!!confirming} onOpenChange={(o) => { if (!o) setConfirming(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Revoke {confirming?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>Anything using it stops working right away.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={() => { if (confirming) revoke.mutate(confirming.id); setConfirming(null); }}>Revoke</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <form
         onSubmit={(e) => { e.preventDefault(); if (name.trim() && !create.isPending) create.mutate(); }}
         style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 420 }}
       >
         <b style={{ fontSize: 14 }}>New token</b>
+        <label htmlFor="mcp-token-name" style={{ fontSize: 13, color: "var(--text-2)" }}>Name</label>
         <input
+          id="mcp-token-name"
           className="set-sel"
           style={{ padding: "0 14px", font: "inherit", color: "inherit" }}
           aria-label="Token name"
@@ -158,7 +186,8 @@ export function McpTokens() {
           ))}
           {areas.length === 0 && <p style={{ color: "var(--text-2)", fontSize: 13, margin: 0 }}>With no areas, this token only reaches tools that are not tied to one (tasks, events and so on).</p>}
         </div>
-        <Choice value={expiry} onChange={setExpiry} options={EXPIRY} ariaLabel="Expires" />
+        <label htmlFor="mcp-token-expiry" style={{ fontSize: 13, color: "var(--text-2)" }}>Expires</label>
+        <Choice id="mcp-token-expiry" value={expiry} onChange={setExpiry} options={EXPIRY} ariaLabel="Expires" />
         <div>
           <button className="btn btn-a btn-sm" type="submit" disabled={!name.trim() || create.isPending}>Create token</button>
         </div>
