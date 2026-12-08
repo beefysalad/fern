@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** The pages that have a first-visit intro, in sidebar order. Also the allowlist for `Preference.introsSeen`. */
-export const INTRO_PAGES = ["today", "pages", "vault", "tasks", "calendar", "habits", "money"] as const;
+export const INTRO_PAGES = ["today", "pages", "vault", "tasks", "calendar", "habits", "sleep", "money"] as const;
 export type IntroPage = (typeof INTRO_PAGES)[number];
 
 /** One spotlight stop. `target` matches a `data-tour` attribute on the page; `optional` stops need data a new account lacks. */
@@ -73,6 +73,16 @@ export const INTROS: Record<IntroPage, Intro> = {
       { target: "habits-add", title: "Add a habit", body: "Pick the days it's for, and a daily amount if it has one." },
       { target: "habit-card", title: "Mark done or skip today", body: "Skipping a day doesn't break your streak.", optional: true },
       { target: "habits-week", title: "Your week", body: "The share of habits done, over the last 8 weeks.", optional: true },
+    ],
+  },
+  sleep: {
+    summary: "How much sleep you owe, and how steady your bedtime is.",
+    title: "This is Sleep",
+    body: "Each morning Fern guesses last night from when you last used it and when you came back. Confirm it in one tap, or fix it.",
+    stops: [
+      { target: "sleep-log", title: "Log a night", body: "Or tap Going to bed at night, and Fern fills in the rest by morning." },
+      { target: "sleep-debt", title: "What you owe", body: "Sleep you missed over the last 14 nights. Tonight's bedtime pays some back." },
+      { target: "sleep-chart", title: "Your nights", body: "Tap any night to fix it, or an empty one to log it." },
     ],
   },
   money: {

@@ -94,6 +94,7 @@ export function palItems(q: string): PalItem[] {
       ["Go to Tasks", "tasks"],
       ["Go to Calendar", "calendar"],
       ["Go to Habits", "habits"],
+      ["Go to Sleep", "sleep"],
       ["Go to Money", "money"],
     ] as [string, ViewKey][]
   ).forEach(([l, v]) => {

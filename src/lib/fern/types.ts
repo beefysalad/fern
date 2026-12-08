@@ -2,7 +2,7 @@ export type ListName = "Work" | "Personal" | "Health" | "Home";
 export type Category = "Housing" | "Food" | "Transport" | "Fun" | "Health" | "Other";
 export type EventKind = "meeting" | "focus" | "personal";
 export type RepeatKind = "none" | "daily" | "weekdays" | "weekly" | "monthly";
-export type ViewKey = "today" | "pages" | "vault" | "tasks" | "calendar" | "habits" | "money" | "settings";
+export type ViewKey = "today" | "pages" | "vault" | "tasks" | "calendar" | "habits" | "sleep" | "money" | "settings";
 export type WidgetKey = "focus" | "schedule" | "pages" | "reminders" | "habits" | "money";
 export type TabKey = "all" | "today" | "upcoming" | "done";
 

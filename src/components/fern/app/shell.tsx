@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Re
 import { saveOpenPages } from "@/lib/fern/open-pages";
 import { signOutAndClear } from "../../query-keys";
 import { LISTS, NAVMETA, SIDEBAR_NAV } from "@/lib/fern/data";
+import { fmtDuration } from "@/lib/fern/sleep";
 import { isIntroPage } from "@/lib/fern/intros";
 import { sidebarLists } from "@/lib/fern/onboarding";
 import type { ViewKey } from "@/lib/fern/types";
@@ -17,6 +18,7 @@ import { ReminderBell } from "../reminder-bell";
 import { useFern, useHydrated } from "../store";
 import { useHabits } from "../hooks/habits";
 import { useMoney } from "../hooks/money";
+import { useSleep } from "../hooks/sleep";
 import { usePageTree } from "../hooks/pages";
 import { useVault } from "../hooks/vault";
 import { useAccountDay } from "../hooks/account";
@@ -58,6 +60,7 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
   const open = openTasks(s);
   const { due, doneCount } = useHabits();
   const { money } = useMoney();
+  const sleep = useSleep();
   const pageCount = usePageTree().rows.length;
   const vault = useVault();
   // Loading or failed: show no count rather than a misleading 0.
@@ -71,6 +74,7 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
     tasks: open.length,
     calendar: todayEv(s).length,
     habits: doneCount + "/" + due.length,
+    sleep: sleep.summary?.lastNight ? fmtDuration(sleep.summary.lastNight.minutes) : "",
     money: money.bills.filter((b) => !b.paid).length,
   };
   const nav: [ViewKey, string, IconName, string | number][] = SIDEBAR_NAV.map(([k, l, i]) => [k, l, i, counts[k]]);

@@ -88,6 +88,7 @@ export const NAVMETA = {
   tasks: ["Tasks", "tasks"],
   calendar: ["Calendar", "cal"],
   habits: ["Habits", "flame"],
+  sleep: ["Sleep", "moon"],
   money: ["Money", "money"],
   settings: ["Settings", "sliders"],
 } as const;
@@ -100,6 +101,7 @@ export const SIDEBAR_NAV = [
   ["tasks", "All tasks", "tasks"],
   ["calendar", "Calendar", "cal"],
   ["habits", "Habits", "flame"],
+  ["sleep", "Sleep", "moon"],
   ["money", "Money", "money"],
 ] as const;
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, zonedTimeToUtc } from "./dates";
-import { bedtimeSpread, guessNight, onTimeStreak, sleepDebt, sleptMinutes, tonightTarget, weekendDrift, type Night, type SleepPrefs } from "./sleep";
+import { bedtimeSpread, chartBar, fmtDuration, guessNight, onTimeStreak, sleepDebt, sleptMinutes, tonightTarget, weekendDrift, type Night, type SleepPrefs } from "./sleep";
 
 const tz = "America/New_York";
 const prefs: SleepPrefs = { needMinutes: 480, wakeMinutes: 420, timeZone: tz };
@@ -105,5 +105,18 @@ describe("sleep", () => {
     const week = [night("2026-12-03", [23, 0], [7, 0]), night("2026-12-04", [23, 0], [7, 0]), night("2026-12-05", [1, 0], [9, 0]), night("2026-12-06", [1, 0], [9, 0])];
     expect(weekendDrift(week, tz)).toBe(120);
     expect(weekendDrift(week.slice(0, 3), tz)).toBeNull();
+  });
+
+  it("writes durations as hours and minutes", () => {
+    expect(fmtDuration(503)).toBe("8h 23m");
+    expect(fmtDuration(480)).toBe("8h 00m");
+    expect(fmtDuration(45)).toBe("45m");
+  });
+
+  it("places a night on a 9 PM to 11 AM chart, clamped to its edges", () => {
+    expect(chartBar(night("2026-12-08", [23, 0], [7, 0]), tz)).toEqual({ top: 2 / 14, height: 8 / 14 });
+    const long = chartBar(night("2026-12-08", [20, 0], [12, 0]), tz);
+    expect(long.top).toBe(0);
+    expect(long.top + long.height).toBe(1);
   });
 });

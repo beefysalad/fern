@@ -108,3 +108,19 @@ export function weekendDrift(nights: Night[], tz: string): number | null {
   const avg = (list: Night[]) => list.reduce((a, n) => a + bedOffset(n, tz), 0) / list.length;
   return Math.round(avg(weekend) - avg(rest));
 }
+
+/** "8h 23m", or "45m" under an hour. */
+export function fmtDuration(minutes: number): string {
+  const m = Math.max(0, Math.round(minutes));
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+}
+
+const CHART_FROM = 21 * 60 - EVENING, CHART_SPAN = 14 * 60; // 9 PM to 11 AM, in minutes after 6 PM
+
+/** Where a night sits on the sleep chart, as fractions of a 9 PM to 11 AM axis (clamped to it). */
+export function chartBar(night: Night, tz: string): { top: number; height: number } {
+  const clamp = (x: number) => Math.min(1, Math.max(0, x));
+  const start = clamp((bedOffset(night, tz) - CHART_FROM) / CHART_SPAN);
+  const end = clamp((bedOffset(night, tz) + sleptMinutes(night) - CHART_FROM) / CHART_SPAN);
+  return { top: start, height: end - start };
+}
