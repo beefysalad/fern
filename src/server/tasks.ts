@@ -1,3 +1,4 @@
+import "server-only";
 import { db } from "@/lib/db";
 import { fromDbDate, toDbDate } from "@/lib/fern/dates";
 

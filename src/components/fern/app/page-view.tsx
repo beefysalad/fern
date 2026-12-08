@@ -8,6 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { addPage, fetchPage, removePage, writePage } from "@/app/actions/pages";
 import { qk } from "@/components/query-keys";
 import { PageSaver, type SaveStatus } from "@/lib/fern/page-saver";
+import { trackOpenPage, untrackOpenPage, type OpenPage } from "@/lib/fern/open-pages";
 import { clearDraft, findDrafts, hashContent, pruneDrafts, writeDraft, type PageDraft } from "@/lib/fern/page-drafts";
 import { PAGE_LIMITS, type PageBlock } from "@/lib/fern/page-doc";
 import { ancestorsOf, pageTitle } from "@/lib/fern/page-tree";
@@ -19,6 +20,7 @@ import { usePage, usePageActions, usePageTree } from "../hooks/pages";
 const PageEditor = dynamic(() => import("./page-editor"), { ssr: false, loading: () => <div className="pg-skel" aria-label="Loading editor" /> });
 
 type Base = { title: string; doc: PageBlock[]; revision: number };
+const DRAFT_DELAY_MS = 400;
 const STATUS: Record<SaveStatus, string> = { saved: "Saved", saving: "Saving…", retrying: "Not saved, retrying", conflict: "Not saved", invalid: "Not saved", missing: "Not saved" };
 
 export function PageView({ id }: { id: string }) {
@@ -66,10 +68,31 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
   const crumbs = ancestorsOf(rows, page.id);
   const me = rows.find((r) => r.id === page.id);
 
-  const persist = useCallback(() => {
+  // The browser copy is written once typing pauses (a whole page per keystroke made big pages lag), and at once
+  // when the tab is hidden or closed, which is when it is needed.
+  const draftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const writeNow = useCallback(() => {
+    clearTimeout(draftTimer.current);
+    draftTimer.current = undefined;
     if (!userId) return;
     writeDraft(localStorage, userId, page.id, tabId, { baseRevision: revisionRef.current, hash: hashContent(titleRef.current, docRef.current), title: titleRef.current, doc: docRef.current, at: Date.now() });
   }, [userId, page.id, tabId]);
+  const persist = useCallback(() => {
+    clearTimeout(draftTimer.current);
+    draftTimer.current = setTimeout(writeNow, DRAFT_DELAY_MS);
+  }, [writeNow]);
+  const writePending = useCallback(() => { if (draftTimer.current !== undefined) writeNow(); }, [writeNow]);
+  const writePendingRef = useRef(writePending);
+  useEffect(() => { writePendingRef.current = writePending; });
+
+  // What sign-out saves first. Tracked while the page is on screen, and after it is hidden or closed for as long as
+  // its save is still pending (the saver keeps retrying in the background).
+  const shown = useRef(false);
+  const [openPage] = useState<OpenPage>(() => ({
+    title: () => pageTitle(titleRef.current),
+    hasUnsaved: () => saverRef.current?.hasUnsaved ?? false,
+    flush: () => { writePendingRef.current(); return saverRef.current?.flush() ?? Promise.resolve(); },
+  }));
 
   useEffect(() => {
     // One saver for the life of this editor. Next hides and re-shows a page you left, and its queue must survive that.
@@ -84,11 +107,18 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
       onConflict: (latest) => setConflict(latest),
       onSaved: ({ revision, moreWaiting }) => {
         revisionRef.current = revision;
-        if (!moreWaiting) clearDraft(localStorage, ctx.current.userId, page.id, tabId);
+        if (!moreWaiting) {
+          clearTimeout(draftTimer.current); // saved, so a copy still waiting to be written is not needed
+          draftTimer.current = undefined;
+          clearDraft(localStorage, ctx.current.userId, page.id, tabId);
+          if (!shown.current && !saverRef.current?.hasUnsaved) untrackOpenPage(page.id, openPage); // left, and now saved
+        }
         void ctx.current.client.invalidateQueries({ queryKey: qk.pageTree(ctx.current.userId) });
       },
     });
     saverRef.current = saver;
+    shown.current = true;
+    trackOpenPage(page.id, openPage);
     // Next keeps a page you left mounted but hidden. When it comes back, pick up changes made elsewhere in the meantime.
     if (revealed.current) {
       void fetchPage(page.id).then((p) => {
@@ -96,7 +126,7 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
       }).catch(() => undefined);
     }
     revealed.current = true;
-    const flush = () => void saver.flush();
+    const flush = () => { writePending(); void saver.flush(); };
     const hide = () => document.visibilityState === "hidden" && flush();
     const warn = (e: BeforeUnloadEvent) => { if (saver.hasUnsaved) e.preventDefault(); };
     document.addEventListener("visibilitychange", hide);
@@ -106,9 +136,14 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
       document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("pagehide", flush);
       window.removeEventListener("beforeunload", warn);
+      shown.current = false;
+      writePending();
       void saver.flush();
+      // Still saving: onSaved lets go once that lands. Text only the person can resolve (a conflict, a refused save)
+      // is never sent by a retry, so it must not block sign-out from elsewhere for the rest of the tab's life.
+      if (!saver.hasUnsaved || saver.waitsForPerson) untrackOpenPage(page.id, openPage);
     };
-  }, [page.id, userId, tabId, client, onReload]);
+  }, [page.id, userId, tabId, client, onReload, writePending, openPage]);
 
   // Unsaved text left behind by a closed tab or a lost connection.
   useEffect(() => {
@@ -156,6 +191,12 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
 
   const reloadTheirs = () => {
     if (!conflict) return;
+    // The local text is being thrown away: a copy still waiting to be written must not bring it back, and this
+    // editor's saver (replaced by the reload) must not keep sign-out waiting on it.
+    clearTimeout(draftTimer.current);
+    draftTimer.current = undefined;
+    saverRef.current?.dispose();
+    untrackOpenPage(page.id, openPage);
     clearDraft(localStorage, userId, page.id, tabId);
     onReload(conflict);
   };

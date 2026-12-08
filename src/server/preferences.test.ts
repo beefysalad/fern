@@ -38,6 +38,14 @@ describe("syncTimeZoneIfDefault", () => {
     await expect(syncTimeZoneIfDefault(id, "Asia/Manila")).resolves.toBe(false);
   });
 
+  it("keeps UTC once the person picked it themselves", async () => {
+    const id = await userWithPreference();
+    await updateTimeZone(id, "Asia/Manila");
+    await updateTimeZone(id, "UTC");
+    expect(await syncTimeZoneIfDefault(id, "Asia/Singapore")).toBe(false);
+    expect(await zoneOf(id)).toBe("UTC");
+  });
+
   it("only touches the given user", async () => {
     const a = await userWithPreference();
     const b = await userWithPreference();

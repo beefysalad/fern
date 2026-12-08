@@ -128,6 +128,8 @@ model Account {
   updatedAt             DateTime  @updatedAt
 
   @@index([userId])
+  /// One Fern account per outside identity: Better Auth looks sign-ins up by this pair and refuses duplicates.
+  @@unique([providerId, accountId])
   @@map("account")
 }
 
@@ -191,6 +193,9 @@ model Event {
   url               String?
   repeat            Recurrence          @default(NONE)
   repeatUntil       DateTime?           @db.Date
+  /// The IANA zone a repeating series keeps its wall-clock time in, from the outside calendar it came from.
+  /// Null for Fern's own events: they follow their owner's zone.
+  timeZone          String?
   taskId            String?
   task              Task?               @relation(fields: [taskId], references: [id], onDelete: SetNull)
   /// Set when the event is synced with an outside calendar.
@@ -225,8 +230,23 @@ model CalendarConnection {
   status       ConnectionStatus @default(ACTIVE)
   connectedAt  DateTime         @default(now()) @db.Timestamptz(3)
   events       Event[]
+  deletions    CalendarDeletion[]
 
   @@unique([userId, provider])
+}
+
+/// A linked event deleted in Fern. Written in the same transaction as the delete and retried by every sync until the
+/// provider confirms. Kept for a week after that, so a sync that fetched the event before the delete cannot bring it back.
+model CalendarDeletion {
+  id           String             @id @default(uuid())
+  connectionId String
+  connection   CalendarConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  externalId   String
+  createdAt    DateTime           @default(now()) @db.Timestamptz(3)
+  /// When the provider confirmed it; null while it still has to be sent.
+  confirmedAt  DateTime?          @db.Timestamptz(3)
+
+  @@unique([connectionId, externalId])
 }
 
 enum HabitSchedule {
@@ -343,6 +363,8 @@ model Preference {
   userId             String          @unique
   user               User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   timeZone           String          @default("UTC")
+  /// True once the person picked a zone in Settings, even UTC; the browser's zone then never replaces it.
+  timeZoneChosen     Boolean         @default(false)
   theme              ThemePreference @default(SYSTEM)
   widgetOrder        String[]        @default(["focus", "schedule", "pages", "reminders", "habits", "money"])
   monthlyBudgetCents Int             @default(0)

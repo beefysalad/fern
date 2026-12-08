@@ -58,9 +58,13 @@ describe("parsePageDoc", () => {
   });
 
   it("limits nesting, block count, size and table shape", () => {
-    let deep: unknown[] = [];
-    for (let i = PAGE_LIMITS.nesting + 1; i > 0; i--) deep = [para(`d${i}`, "x", deep)];
-    bad(deep);
+    const nested = (levels: number) => {
+      let deep: unknown[] = [];
+      for (let i = levels; i > 0; i--) deep = [para(`d${i}`, "x", deep)];
+      return deep;
+    };
+    expect(() => parsePageDoc(nested(PAGE_LIMITS.nesting))).not.toThrow(); // exactly the limit is allowed
+    bad(nested(PAGE_LIMITS.nesting + 1));
     bad(Array.from({ length: PAGE_LIMITS.blocks + 1 }, (_, i) => para(`b${i}`, "")));
     bad([para("big", "x".repeat(PAGE_LIMITS.bytes))]);
     const uneven = { id: "t", type: "table", props: {}, content: { type: "tableContent", columnWidths: [null, null], rows: [{ cells: [[], []] }, { cells: [[]] }] }, children: [] };

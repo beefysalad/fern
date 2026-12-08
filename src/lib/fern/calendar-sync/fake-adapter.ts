@@ -49,6 +49,7 @@ export class FakeCalendar implements CalendarAdapter {
       repeat: "NONE",
       repeatUntil: null,
       readOnly: false,
+      timeZone: null,
       ...old,
       ...partial,
       etag: s.etag,

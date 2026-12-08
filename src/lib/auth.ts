@@ -59,12 +59,17 @@ export const auth = betterAuth({
     },
   } : {},
   account: {
+    // Google access and refresh tokens are stored encrypted with BETTER_AUTH_SECRET, so a leaked database or backup
+    // does not hand out calendar access. Rows saved before this are still read as they are and re-encrypted when
+    // Google next refreshes them.
+    encryptOAuthTokens: true,
     accountLinking: {
       enabled: true,
-      // Google verifies emails, so it may link to an existing email/password account. Once email can be sent,
-      // the password account must be verified too, so nobody can pre-register another person's address.
+      // Google verifies emails, so it may link to an existing email/password account, but only one whose address
+      // was verified too. Always, even with email off: otherwise anyone could pre-register another person's address
+      // with their own password and keep access once the real owner signs in with Google.
       trustedProviders: ["google"],
-      requireLocalEmailVerified: verifyEmails,
+      requireLocalEmailVerified: true,
     },
   },
   databaseHooks: {

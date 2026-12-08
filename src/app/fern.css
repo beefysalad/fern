@@ -1317,6 +1317,10 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
 .pg-editor{--bn-font-family:var(--font);--bn-colors-editor-text:var(--text);--bn-colors-editor-background:transparent;--bn-colors-menu-text:var(--text);--bn-colors-menu-background:var(--bg);--bn-colors-tooltip-text:var(--text);--bn-colors-tooltip-background:var(--bg);--bn-colors-hovered-text:var(--text);--bn-colors-hovered-background:var(--bg-hover);--bn-colors-selected-text:var(--accent-ink);--bn-colors-selected-background:var(--accent);--bn-colors-disabled-text:var(--text-3);--bn-colors-disabled-background:var(--bg-soft);--bn-colors-shadow:var(--line);--bn-colors-border:var(--line);--bn-colors-side-menu:var(--text-3);--bn-border-radius:8px;min-height:50vh}
 .pg-editor .bn-editor{font-size:16px;padding-inline:0}
 .pg-editor .bn-container{background:transparent}
+/* Resolved here: BlockNote's container carries a .dark class whose shadcn rule redefines --accent as gray. */
+.pg-editor{--pg-link:var(--accent)}
+.pg-editor .bn-editor a{color:var(--pg-link);text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--pg-link) 45%,transparent);text-underline-offset:2px;cursor:pointer;overflow-wrap:anywhere;transition:text-decoration-color .15s}
+.pg-editor .bn-editor a:hover{text-decoration-color:var(--pg-link)}
 .pg-editor .bn-container[data-color-scheme]{--bn-colors-editor-background:transparent}
 @media (max-width:900px){
   .pg{grid-template-columns:1fr}

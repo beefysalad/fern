@@ -1,3 +1,4 @@
+import "server-only";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { GOOGLE_CALENDAR_SCOPE } from "@/lib/fern/calendar-sync/constants";
@@ -46,10 +47,14 @@ async function failure(res: Response, write = false): Promise<Error> {
 }
 
 /** Series count when they started before the window ends; single events when they overlap it. */
-function inWindow(e: ExternalEvent, w: { from: Date; to: Date }): boolean {
-  const start = Date.parse(e.startsAt);
-  if (e.repeat !== "NONE") return start < w.to.getTime();
-  return start < w.to.getTime() && Date.parse(e.endsAt) > w.from.getTime();
+/**
+ * What a first import keeps: everything not already over. Events past the window's far end are kept too: they move
+ * into it as the days pass, and the incremental syncs after this one only report changes, so an event left out now
+ * would never arrive unless someone edited it. Only the past is dropped, which the window only moves away from.
+ */
+function notOver(e: ExternalEvent, w: { from: Date }): boolean {
+  if (e.repeat !== "NONE") return true;
+  return Date.parse(e.endsAt) > w.from.getTime();
 }
 
 /** A Google Calendar client for one person's primary calendar. `timeZone` is theirs, used for repeat end dates. */
@@ -79,7 +84,7 @@ export function googleAdapter(accessToken: string, timeZone: string, fetchImpl: 
       let pageToken: string | undefined;
       for (;;) {
         const q = new URLSearchParams({ singleEvents: "false", showDeleted: "true", maxResults: "250" });
-        // A first import is not time-limited (Google may then leave out the sync position); the window is applied below.
+        // A first import is not time-limited (Google may then leave out the sync position); past events are dropped below.
         if (syncToken) q.set("syncToken", syncToken);
         if (pageToken) q.set("pageToken", pageToken);
         const res = await call("GET", `${BASE}?${q}`);
@@ -88,7 +93,7 @@ export function googleAdapter(accessToken: string, timeZone: string, fetchImpl: 
         const page = (await res.json()) as { items?: GoogleEvent[]; nextPageToken?: string; nextSyncToken?: string };
         for (const g of page.items ?? []) {
           const c = fromGoogleEvent(g, timeZone);
-          if (c.type === "upsert" && (syncToken || inWindow(c.event, window))) upserts.push(c.event);
+          if (c.type === "upsert" && (syncToken || notOver(c.event, window))) upserts.push(c.event);
           else if (c.type === "delete") deletedIds.push(c.id);
         }
         if (page.nextPageToken) {

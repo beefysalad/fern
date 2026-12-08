@@ -28,6 +28,26 @@ function useNotifyPreference() {
   return { on: on && permission === "granted", permission, set };
 }
 
+/**
+ * Pops a system notification, through Fern's service worker when it is running (Android allows no other way, and
+ * a tap then brings Fern forward), otherwise with `new Notification()`. A notification that cannot be shown is
+ * skipped: the toast and the bell still show the reminder, and nothing may crash the page.
+ */
+export function showNotification(title: string, options: NotificationOptions): void {
+  const fromPage = () => {
+    try {
+      new Notification(title, options);
+    } catch {
+      /* Not allowed here (Android Chrome without a service worker): the toast and the bell still show it. */
+    }
+  };
+  const workers = typeof navigator === "undefined" ? undefined : navigator.serviceWorker;
+  if (!workers) return fromPage();
+  void workers.getRegistration()
+    .then((reg) => (reg ? reg.showNotification(title, { icon: "/icons/icon-192.png", ...options }) : fromPage()))
+    .catch(fromPage);
+}
+
 const ICON: Record<ReminderItem["target"]["type"], IconName> = { TASK: "tasks", EVENT: "cal", BILL: "money", SUBSCRIPTION: "repeat", HABIT: "flame" };
 
 /** Tells you the moment a reminder fires while Fern is open: a toast, and a browser notification if you turned those on. */
@@ -44,7 +64,7 @@ function useReminderAlerts(items: ReminderItem[], wall: number | null, notify: b
       // Anything that fired before this page opened is already waiting under the bell; only announce fresh ones.
       if (wall - item.fireAt > 2) continue;
       toast("Reminder: " + item.headline);
-      if (notify && supported() && Notification.permission === "granted") new Notification(item.headline, { body: item.target.detail ?? "Fern", tag: id });
+      if (notify && supported() && Notification.permission === "granted") showNotification(item.headline, { body: item.target.detail ?? "Fern", tag: id });
     }
   }, [items, wall, notify, toast]);
 }

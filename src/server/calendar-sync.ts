@@ -1,3 +1,4 @@
+import "server-only";
 import { db } from "@/lib/db";
 import { fromDbDate, toDbDate, todayIn } from "@/lib/fern/dates";
 import {
@@ -11,7 +12,8 @@ import {
   type ExternalEvent,
   type PushEvent,
 } from "@/lib/fern/calendar-sync/types";
-import { calendarWindow } from "./event-view";
+import { calendarWindow } from "@/lib/fern/event-view";
+import { lockLinkedEvent } from "./calendar-lock";
 
 export type ProviderName = "GOOGLE" | "OUTLOOK";
 export type SyncSummary = { created: number; updated: number; deleted: number; status: "ok" | "skipped" | "error" };
@@ -111,6 +113,7 @@ async function applyUpsert(userId: string, conn: Connection, e: ExternalEvent): 
     url: e.url,
     repeat: e.repeat,
     repeatUntil: e.repeatUntil ? toDbDate(e.repeatUntil) : null,
+    timeZone: e.repeat === "NONE" ? null : e.timeZone,
     readOnly: e.readOnly,
     externalEtag: e.etag,
     externalUpdatedAt: remoteAt,
@@ -122,8 +125,9 @@ async function applyUpsert(userId: string, conn: Connection, e: ExternalEvent): 
     if (existing.externalEtag === e.etag) return "same"; // the version we already have, including our own pushes coming back
     const editedHere = existing.externalUpdatedAt !== null && existing.updatedAt > existing.externalUpdatedAt;
     if (editedHere && existing.updatedAt >= remoteAt) return "same"; // the later edit wins; the push pass sends ours
-    await db.event.update({ where, data });
-    return "updated";
+    // Only if nobody saved the event since it was read: a save in between is newer, and the push pass sends it.
+    const { count } = await db.event.updateMany({ where: { id: existing.id, updatedAt: existing.updatedAt }, data });
+    return count ? "updated" : "same";
   };
 
   if (!(await db.event.findUnique({ where, select: { id: true } }))) {
@@ -133,8 +137,14 @@ async function applyUpsert(userId: string, conn: Connection, e: ExternalEvent): 
   }
   if (await db.event.findUnique({ where, select: { id: true } })) return update();
   try {
-    await db.event.create({ data: { ...data, userId, connectionId: conn.id, externalId: e.externalId, kind: e.url ? "MEETING" : "PERSONAL" } });
-    return "created";
+    // Under the same lock as a delete in Fern: an event deleted after this sync fetched it is not brought back.
+    const created = await db.$transaction(async (tx) => {
+      await lockLinkedEvent(tx, conn.id, e.externalId);
+      if (await tx.calendarDeletion.findUnique({ where: { connectionId_externalId: { connectionId: conn.id, externalId: e.externalId } }, select: { id: true } })) return false;
+      await tx.event.create({ data: { ...data, userId, connectionId: conn.id, externalId: e.externalId, kind: e.url ? "MEETING" : "PERSONAL" } });
+      return true;
+    });
+    return created ? "created" : "same";
   } catch (err) {
     if (!isUniqueViolation(err)) throw err;
     return update(); // another pull created it first
@@ -169,10 +179,12 @@ async function pushPending(conn: Connection, adapter: CalendarAdapter): Promise<
 
 /** The provider will not take this event: stop retrying it. A refused edit stays only in Fern; a refused create leaves a plain Fern event. */
 async function settleRefused(ev: EventRow): Promise<void> {
+  // Only the version that was refused: a save made since then is a new version and gets its own try.
+  const where = { id: ev.id, updatedAt: ev.updatedAt };
   if (ev.externalId && ev.externalUpdatedAt) {
-    await db.event.update({ where: { id: ev.id }, data: { externalUpdatedAt: ev.updatedAt, updatedAt: ev.updatedAt } });
+    await db.event.updateMany({ where, data: { externalUpdatedAt: ev.updatedAt, updatedAt: ev.updatedAt } });
   } else {
-    await db.event.update({ where: { id: ev.id }, data: { connectionId: null, externalId: null, updatedAt: ev.updatedAt } });
+    await db.event.updateMany({ where, data: { connectionId: null, externalId: null, updatedAt: ev.updatedAt } });
   }
 }
 
@@ -181,15 +193,30 @@ async function pushOne(ev: EventRow, conn: Connection, adapter: CalendarAdapter)
     // New to the provider. Fern picks the id and stores it first, so a repeated or simultaneous push cannot create a
     // second copy, and a pull that sees the new event before the answer arrives finds this row.
     const externalId = ev.externalId ?? fernExternalId(ev.id);
-    if (ev.externalId === null) await db.event.update({ where: { id: ev.id }, data: { connectionId: conn.id, externalId, updatedAt: ev.updatedAt } });
+    if (ev.externalId === null) {
+      // Keeps updatedAt as read, so this bookkeeping does not count as an edit, unless the event was saved meanwhile.
+      const claimed = await db.event.updateMany({ where: { id: ev.id, updatedAt: ev.updatedAt }, data: { connectionId: conn.id, externalId, updatedAt: ev.updatedAt } });
+      if (!claimed.count && !(await db.event.updateMany({ where: { id: ev.id }, data: { connectionId: conn.id, externalId } })).count) return; // deleted meanwhile
+    }
     const r = await adapter.create(toPush(ev), externalId);
-    const at = new Date(r.updatedAt);
-    await db.event.update({ where: { id: ev.id }, data: { externalEtag: r.etag, externalUpdatedAt: at, updatedAt: at } });
+    await acknowledge(ev, r);
     return;
   }
   const r = await adapter.update(ev.externalId, toPush(ev), { fernOriginated: ev.externalId === fernExternalId(ev.id) });
+  await acknowledge(ev, r);
+}
+
+/**
+ * Records the provider's answer to a push of `sent`. If the event was saved again while the push was out, that newer
+ * version never reached the provider: keep the provider's etag (so our own change coming back is recognised) but leave
+ * the event marked as edited since the last sync, so the next push sends it.
+ */
+async function acknowledge(sent: EventRow, r: { etag: string; updatedAt: string }): Promise<void> {
   const at = new Date(r.updatedAt);
-  await db.event.update({ where: { id: ev.id }, data: { externalEtag: r.etag, externalUpdatedAt: at, updatedAt: at } });
+  const { count } = await db.event.updateMany({ where: { id: sent.id, updatedAt: sent.updatedAt }, data: { externalEtag: r.etag, externalUpdatedAt: at, updatedAt: at } });
+  if (count) return;
+  // updatedAt is left to Prisma (now), later than the version sent, so the event still counts as edited.
+  await db.event.updateMany({ where: { id: sent.id }, data: { externalEtag: r.etag, externalUpdatedAt: sent.updatedAt } });
 }
 
 /**
@@ -213,8 +240,12 @@ export async function pullChanges(userId: string, provider: ProviderName, adapte
       result = await adapter.list({ syncToken: null, window });
     }
     const seen = new Set<string>();
+    // Deleted in Fern (confirmed by the provider or not): never bring these back. A delete that lands after this read
+    // is caught when the import takes the event's lock.
+    const pendingDelete = new Set((await db.calendarDeletion.findMany({ where: { connectionId: conn.id }, select: { externalId: true } })).map((d) => d.externalId));
     for (const e of result.upserts) {
       seen.add(e.externalId);
+      if (pendingDelete.has(e.externalId)) continue;
       const r = await applyUpsert(userId, conn, e);
       if (r === "created") out.created += 1;
       else if (r === "updated") out.updated += 1;
@@ -223,13 +254,12 @@ export async function pullChanges(userId: string, provider: ProviderName, adapte
       out.deleted += (await db.event.deleteMany({ where: { connectionId: conn.id, externalId: { in: result.deletedIds } } })).count;
     }
     if (full) {
-      // A full import shows everything the provider has in the window, so linked events missing from it were deleted there.
+      // A full import shows everything the provider has that is not over yet, so linked events missing from it were deleted there.
       const stale = await db.event.findMany({
         where: {
           connectionId: conn.id,
           externalId: { not: null },
           externalUpdatedAt: { not: null }, // only events that reached the provider; a new one still waiting to be created is not "deleted there"
-          startsAt: { lt: window.to },
           OR: [{ endsAt: { gt: window.from } }, { repeat: { not: "NONE" } }],
         },
         select: { id: true, externalId: true },
@@ -238,6 +268,7 @@ export async function pullChanges(userId: string, provider: ProviderName, adapte
       if (gone.length) out.deleted += (await db.event.deleteMany({ where: { id: { in: gone } } })).count;
     }
     await db.calendarConnection.update({ where: { id: conn.id }, data: { syncToken: result.nextSyncToken, lastSyncedAt: now, lastError: null, failureCount: 0 } });
+    await pushDeletions(conn, adapter);
     await pushPending(conn, adapter);
   } catch (err) {
     await recordFailure(conn.id, err);
@@ -252,23 +283,54 @@ export async function pushSaved(userId: string, provider: ProviderName, eventId:
   if (!conn) return;
   const ev = await db.event.findFirst({ where: { id: eventId, userId } });
   if (!ev || ev.readOnly || (ev.connectionId && ev.connectionId !== conn.id)) return;
+  let sent = ev; // the version being pushed, which a refusal settles
   try {
     // Mark it as this connection's first, so a failed create is retried by the next sync.
-    const marked = ev.connectionId ? ev : await db.event.update({ where: { id: ev.id }, data: { connectionId: conn.id } });
-    await pushOne(marked, conn, adapter);
+    if (!ev.connectionId) sent = await db.event.update({ where: { id: ev.id }, data: { connectionId: conn.id } });
+    await pushOne(sent, conn, adapter);
   } catch (err) {
-    if (err instanceof SyncEventError) await settleRefused(ev).catch(() => {});
+    if (err instanceof SyncEventError) await settleRefused(sent).catch(() => {});
     await recordFailure(conn.id, err);
   }
 }
 
-/** After a linked event is deleted in Fern: deletes it at the provider. A failure is only recorded. */
+/**
+ * Confirms one provider-side delete: done, or refused for good. Either way it is not tried again. The record stays
+ * for a while so that a sync which fetched the event before the delete still skips it.
+ */
+const settleDeletion = (connectionId: string, externalId: string) =>
+  db.calendarDeletion.updateMany({ where: { connectionId, externalId, confirmedAt: null }, data: { confirmedAt: new Date() } });
+const KEEP_CONFIRMED_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Retries provider deletes still waiting from earlier (see CalendarDeletion). An already-gone event counts as deleted;
+ * a refused one is dropped so it never blocks the others; sign-in or outage problems stop the run and keep the rest.
+ */
+async function pushDeletions(conn: Connection, adapter: CalendarAdapter): Promise<void> {
+  await db.calendarDeletion.deleteMany({ where: { connectionId: conn.id, confirmedAt: { lt: new Date(Date.now() - KEEP_CONFIRMED_MS) } } });
+  const waiting = await db.calendarDeletion.findMany({ where: { connectionId: conn.id, confirmedAt: null }, orderBy: { createdAt: "asc" } });
+  for (const d of waiting) {
+    try {
+      await adapter.remove(d.externalId);
+    } catch (err) {
+      if (!(err instanceof SyncEventError)) throw err;
+    }
+    await settleDeletion(conn.id, d.externalId);
+  }
+}
+
+/**
+ * After a linked event is deleted in Fern: deletes it at the provider. A failure is only recorded; the
+ * CalendarDeletion written with the delete keeps it waiting, and the next sync tries again.
+ */
 export async function pushDeleted(userId: string, provider: ProviderName, externalId: string, adapter: CalendarAdapter): Promise<void> {
   const conn = await activeConnection(userId, provider);
   if (!conn) return;
   try {
     await adapter.remove(externalId);
+    await settleDeletion(conn.id, externalId);
   } catch (err) {
+    if (err instanceof SyncEventError) await settleDeletion(conn.id, externalId).catch(() => {});
     await recordFailure(conn.id, err);
   }
 }

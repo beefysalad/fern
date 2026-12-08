@@ -10,6 +10,7 @@ import { Icon } from "../icon";
 import { ThemeToggle } from "../theme";
 import { TurnstileWidget } from "./turnstile-widget";
 import { googleSignInErrorMessage } from "./errors";
+import { safeNext } from "@/lib/fern/safe-next";
 
 const ease = [0.2, 0.7, 0.2, 1] as const;
 
@@ -173,13 +174,15 @@ export function AuthPage() {
     () => "",
   );
   const [oauthSeen, setOauthSeen] = useState(false);
-  const oauthCode = new URLSearchParams(search).get("error");
+  const params = new URLSearchParams(search);
+  const oauthCode = params.get("error");
+  // Where to land after signing in: the page that sent the person here, if it is on this site.
+  const next = safeNext(params.get("next"));
   const formMsg = errs.form ?? (oauthCode && !oauthSeen ? oauthErrorMessage(oauthCode) : undefined);
 
   const done = () => {
     queryClient.clear(); // nothing cached before this sign-in may be shown to this account
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Full reload resets the root FernProvider's private in-memory state.
-    window.location.assign("/today");
+    window.location.assign(next); // a full reload resets the root FernProvider's private in-memory state
   };
 
   const submit = async (e: FormEvent) => {
@@ -201,8 +204,8 @@ export function AuthPage() {
     const fetchOptions = captchaToken ? { headers: { "x-captcha-response": captchaToken } } : undefined;
     try {
       const res = up
-        ? await authClient.signUp.email({ name: name.trim(), email: email.trim(), password: pw, callbackURL: "/today", fetchOptions })
-        : await authClient.signIn.email({ email: email.trim(), password: pw, callbackURL: "/today", fetchOptions });
+        ? await authClient.signUp.email({ name: name.trim(), email: email.trim(), password: pw, callbackURL: next, fetchOptions })
+        : await authClient.signIn.email({ email: email.trim(), password: pw, callbackURL: next, fetchOptions });
       if (res.error) {
         // Not a failure: the password was right, the address just needs confirming. A fresh link is already on its way.
         if (!up && res.error.code === "EMAIL_NOT_VERIFIED") {
@@ -235,7 +238,7 @@ export function AuthPage() {
     setErrs({});
     setBusy("google");
     try {
-      const res = await authClient.signIn.social({ provider: "google", callbackURL: "/today", errorCallbackURL: "/auth" });
+      const res = await authClient.signIn.social({ provider: "google", callbackURL: next, errorCallbackURL: next === "/today" ? "/auth" : `/auth?next=${encodeURIComponent(next)}` });
       if (res.error) {
         setErrs({ form: googleSignInErrorMessage(res.error) });
         setBusy(null);

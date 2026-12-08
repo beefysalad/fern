@@ -65,6 +65,21 @@ describe("PageSaver", () => {
     expect(statuses.at(-1)).toBe("saved");
   });
 
+  it("tells a retrying save apart from unsaved text only the person can resolve", async () => {
+    let reply: () => Promise<SaveReply> = async () => { throw new Error("offline"); };
+    const { saver } = setup(() => reply());
+    saver.edit({ doc: doc("a") });
+    await vi.advanceTimersByTimeAsync(800);
+    expect(saver).toMatchObject({ hasUnsaved: true, waitsForPerson: false }); // retrying by itself
+    reply = async () => ({ ok: false, rejected: "invalid" });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(saver).toMatchObject({ hasUnsaved: true, waitsForPerson: true }); // refused: no retry will send it
+    const conflicted = setup(async () => ({ ok: false, conflict: true, latest: { title: "t", doc: [], revision: 5 } })).saver;
+    conflicted.edit({ title: "mine" });
+    await vi.advanceTimersByTimeAsync(800);
+    expect(conflicted).toMatchObject({ hasUnsaved: true, waitsForPerson: true });
+  });
+
   it("stops and reports a conflict, and ignores further edits", async () => {
     const save = vi.fn(async (): Promise<SaveReply> => ({ ok: false, conflict: true, latest: { title: "t", doc: [], revision: 5 } }));
     const { saver, statuses, conflicts } = setup(save);

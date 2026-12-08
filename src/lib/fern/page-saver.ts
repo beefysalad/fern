@@ -43,6 +43,12 @@ export class PageSaver {
     this.o = { newId: () => crypto.randomUUID(), delay: 800, retryDelays: [2000, 5000, 15_000, 30_000], ...options };
   }
 
+  /**
+   * Unsaved text that no retry will ever send: a conflict, or a save the server refused (too big, page gone).
+   * Only the person can resolve it, from the page itself.
+   */
+  get waitsForPerson() { return this.conflicted || this.held !== null; }
+
   get hasUnsaved() { return this.conflicted || this.held !== null || this.inflight !== null || this.pending.title !== undefined || this.pending.doc !== undefined; }
 
   edit(patch: Patch): void {

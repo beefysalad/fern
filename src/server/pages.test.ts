@@ -272,3 +272,15 @@ describe("pages: search", () => {
     await expect(searchPages(u, "   ")).rejects.toThrow();
   });
 });
+
+describe("pages: text PostgreSQL cannot store", () => {
+  it("saves a title and document with NUL characters by dropping them, instead of failing every retry", async () => {
+    const u = await person();
+    const p = await createPage(u, { title: "Pasted\u0000 title" });
+    expect(await savePage(u, p.id, { title: "A\u0000B", doc: doc("Hello\u0000world"), baseRevision: 1, saveId: "nul" })).toEqual({ ok: true, revision: 2 });
+    const saved = await getPage(u, p.id);
+    expect(saved.title).toBe("AB");
+    expect(JSON.stringify(saved.doc)).not.toContain("\\u0000");
+    expect(JSON.stringify(saved.doc)).toContain("Helloworld");
+  });
+});

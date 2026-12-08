@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { google } from "better-auth/social-providers";
-import { resetDb, testDb } from "@/test/db";
+import { decryptOAuthToken, setTokenUtil } from "better-auth/oauth2";
+import { makeUser, resetDb, testDb } from "@/test/db";
 
 vi.mock("@/lib/db", () => ({ db: testDb }));
 
@@ -60,14 +61,8 @@ describe("Better Auth", () => {
     expect(await testDb.account.count()).toBe(1);
   });
 
-  it("Google sign-in links to an existing unverified password account with the same email", async () => {
-    // Owner decision: trust Google and link by email even though the local password account is
-    // unverified (there is no email provider yet). Revisit when email verification is added.
-    expect((await signUp()).ok).toBe(true);
-    const existing = await testDb.user.findUniqueOrThrow({ where: { email: body.email } });
-    expect(existing.emailVerified).toBe(false);
-
-    const sessionsBefore = await testDb.session.count({ where: { userId: existing.id } });
+  /** Signs in with Google as the owner of `body.email`; only Google's external verification is stubbed. */
+  async function googleSignIn() {
     const context = await auth.$context;
     const profile = { user: { name: "Real Owner", email: body.email, emailVerified: true }, data: { sub: "google-user-123" } };
     const provider = {
@@ -75,27 +70,63 @@ describe("Better Auth", () => {
       getUserInfo: vi.fn(async () => profile),
       getUserInfoFromIdToken: vi.fn(async () => profile),
     };
-    // Stub only Google's external verification/profile boundary. Better Auth's real social
-    // sign-in, email matching and link policy execute against Postgres.
+    // Better Auth's real social sign-in, email matching and link policy execute against Postgres.
     context.socialProviders.unshift(provider);
     try {
-      const response = await auth.api.signInSocial({ body: { provider: "google", idToken: { token: "test-only-id-token" } }, headers, asResponse: true });
-      expect(response.status).toBe(200);
-      expect(response.headers.getSetCookie().join(";")).toContain("session_token=");
-      expect(provider.getUserInfoFromIdToken).toHaveBeenCalled();
-
-      // Same person, same user row: no duplicate user, and both sign-in methods are attached.
-      expect(await testDb.user.count()).toBe(1);
-      const accounts = await testDb.account.findMany({ where: { userId: existing.id }, orderBy: { providerId: "asc" } });
-      expect(accounts.map((a) => a.providerId)).toEqual(["credential", "google"]);
-      expect(await testDb.session.count({ where: { userId: existing.id } })).toBe(sessionsBefore + 1);
-
-      // The password still works afterwards.
-      const again = await auth.api.signInEmail({ body: { email: body.email, password: body.password }, headers, asResponse: true });
-      expect(again.ok).toBe(true);
+      return await auth.api.signInSocial({ body: { provider: "google", idToken: { token: "test-only-id-token" } }, headers, asResponse: true });
     } finally {
       context.socialProviders.shift();
     }
+  }
+
+  it("Google sign-in never links to an unverified password account, even with email off", async () => {
+    // Otherwise anyone could pre-register another person's address with their own password
+    // and keep access once the real owner signs in with Google.
+    expect((await signUp()).ok).toBe(true);
+    const existing = await testDb.user.findUniqueOrThrow({ where: { email: body.email } });
+    expect(existing.emailVerified).toBe(false);
+    const sessionsBefore = await testDb.session.count({ where: { userId: existing.id } });
+
+    const response = await googleSignIn();
+    expect(response.ok).toBe(false);
+    expect(response.headers.getSetCookie().join(";")).not.toContain("session_token=");
+    expect(await testDb.user.count()).toBe(1);
+    expect(await testDb.account.count({ where: { providerId: "google" } })).toBe(0);
+    expect(await testDb.session.count({ where: { userId: existing.id } })).toBe(sessionsBefore);
+  });
+
+  it("Google sign-in links to a verified password account with the same email", async () => {
+    expect((await signUp()).ok).toBe(true);
+    const existing = await testDb.user.update({ where: { email: body.email }, data: { emailVerified: true } });
+
+    const response = await googleSignIn();
+    expect(response.status).toBe(200);
+    expect(response.headers.getSetCookie().join(";")).toContain("session_token=");
+
+    // Same person, same user row: no duplicate user, and both sign-in methods are attached.
+    expect(await testDb.user.count()).toBe(1);
+    const accounts = await testDb.account.findMany({ where: { userId: existing.id }, orderBy: { providerId: "asc" } });
+    expect(accounts.map((a) => a.providerId)).toEqual(["credential", "google"]);
+  });
+
+  it("stores Google's access and refresh tokens encrypted, and still reads ones saved before encryption", async () => {
+    // The same helpers Better Auth runs on every token it writes (sign-in, linking, refresh) and reads.
+    // The context type is narrower than the helpers' declared one; at runtime it is the same object Better Auth passes.
+    const context = (await auth.$context) as unknown as Parameters<typeof setTokenUtil>[1];
+    const stored = await setTokenUtil("test-only-refresh-token", context);
+    expect(stored).toBeTruthy();
+    expect(stored).not.toContain("test-only-refresh-token");
+    expect(await decryptOAuthToken(stored!, context)).toBe("test-only-refresh-token");
+    // A row from before encryption was turned on keeps working until Google refreshes it.
+    expect(await decryptOAuthToken("ya29.plain-legacy-token", context)).toBe("ya29.plain-legacy-token");
+  });
+
+  it("the database refuses a second account for the same outside identity", async () => {
+    const a = await makeUser({ email: "a1@x.com" }), b = await makeUser({ email: "b1@x.com" });
+    await testDb.account.create({ data: { id: "acc-a", accountId: "google-sub-1", providerId: "google", userId: a.id } });
+    await expect(testDb.account.create({ data: { id: "acc-b", accountId: "google-sub-1", providerId: "google", userId: b.id } })).rejects.toMatchObject({ code: "P2002" });
+    // The same id at another provider is a different identity.
+    await testDb.account.create({ data: { id: "acc-c", accountId: "google-sub-1", providerId: "github", userId: b.id } });
   });
 
   it("signOut revokes the session", async () => {

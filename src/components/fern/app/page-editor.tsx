@@ -6,6 +6,7 @@ import { BlockNoteView } from "@blocknote/mantine";
 import { getDefaultReactSlashMenuItems, SuggestionMenuController, useCreateBlockNote } from "@blocknote/react";
 import "@blocknote/mantine/style.css";
 import type { PageBlock } from "@/lib/fern/page-doc";
+import { linkifyDoc } from "@/lib/fern/page-links";
 import { curTheme } from "../store";
 
 // Only the blocks a page may hold. Images, video, audio and files are left out until uploads exist.
@@ -26,7 +27,8 @@ export default function PageEditor({ initial, editable, onDoc }: { initial: Page
   const editor = useCreateBlockNote({
     schema,
     // An empty list is not valid starting content, so a blank page starts from the editor's own empty line.
-    initialContent: initial.length ? (initial as never) : undefined,
+    // Addresses written as plain text open as links; they are saved as links with the next edit.
+    initialContent: initial.length ? (linkifyDoc(initial) as never) : undefined,
   });
   return (
     <BlockNoteView

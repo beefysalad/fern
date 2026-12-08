@@ -5,6 +5,7 @@ import "./fern.css";
 import { Providers } from "@/components/providers";
 import { FernProvider } from "@/components/fern/store";
 import { Overlays } from "@/components/fern/overlays";
+import { ServiceWorker } from "@/components/fern/service-worker";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -51,6 +52,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             {children}
             <Overlays />
           </FernProvider>
+          <ServiceWorker />
         </Providers>
       </body>
     </html>

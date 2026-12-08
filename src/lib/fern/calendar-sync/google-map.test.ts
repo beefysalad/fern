@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { expandOccurrences } from "@/lib/fern/recurrence";
 import { fromGoogleEvent, toGoogleEvent, type GoogleEvent } from "./google-map";
 
 const g = (o: Partial<GoogleEvent> = {}): GoogleEvent => ({
@@ -29,6 +30,7 @@ describe("fromGoogleEvent", () => {
       repeat: "NONE",
       repeatUntil: null,
       readOnly: false,
+      timeZone: null,
     });
   });
 
@@ -129,5 +131,32 @@ describe("toGoogleEvent", () => {
     // Google answers with offsets; emulate that for the wall-clock times we sent.
     const back = upsert({ ...body, id: "g9", etag: '"e2"', updated: "2026-12-02T00:00:00.000Z", start: { dateTime: "2026-12-07T09:00:00+08:00" }, end: { dateTime: "2026-12-07T09:30:00+08:00" } } as GoogleEvent);
     expect(back).toMatchObject({ title: e.title, startsAt: e.startsAt, endsAt: e.endsAt, url: e.url, repeat: e.repeat, repeatUntil: e.repeatUntil, readOnly: false });
+  });
+});
+
+describe("imported series keep their own time zone", () => {
+  // A Monday 09:00 New York meeting, seen by someone in Singapore. New York moves its clocks on 2026-03-08.
+  const ny = g({
+    start: { dateTime: "2026-03-02T09:00:00-05:00", timeZone: "America/New_York" },
+    end: { dateTime: "2026-03-02T10:00:00-05:00", timeZone: "America/New_York" },
+    recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20260324T035959Z"],
+  });
+
+  it("stores the zone of a repeating event, and none for a single one", () => {
+    expect(upsert(ny, "Asia/Singapore")).toMatchObject({ repeat: "WEEKLY", timeZone: "America/New_York" });
+    expect(upsert(g(), "Asia/Singapore").timeZone).toBeNull();
+    expect(upsert(g({ ...ny, start: { ...ny.start, timeZone: "Not/AZone" } }), "Asia/Singapore").timeZone).toBeNull();
+  });
+
+  it("keeps 09:00 New York time across New York's clock change, wherever the viewer is", () => {
+    const e = upsert(ny, "Asia/Singapore");
+    const range = { from: new Date("2026-03-01T00:00:00Z"), to: new Date("2026-04-01T00:00:00Z") };
+    const starts = expandOccurrences(e, range, "Asia/Singapore").map((o) => o.startsAt);
+    // EST (UTC-5) before the change, EDT (UTC-4) after; UNTIL is Monday 23 March, end of day in New York.
+    expect(starts).toEqual(["2026-03-02T14:00:00.000Z", "2026-03-09T13:00:00.000Z", "2026-03-16T13:00:00.000Z", "2026-03-23T13:00:00.000Z"]);
+  });
+
+  it("reads the repeat end day in the series' zone", () => {
+    expect(upsert(ny, "Asia/Singapore").repeatUntil).toBe("2026-03-23");
   });
 });

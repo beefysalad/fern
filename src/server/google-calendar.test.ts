@@ -50,13 +50,13 @@ describe("googleAdapter.list", () => {
     expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${TOKEN}`);
   });
 
-  it("keeps only events inside the window on a first import, but every change on an incremental one", async () => {
+  it("drops only past events on a first import (later ones move into the window over time), but keeps every change on an incremental one", async () => {
     const old = timed("old", { start: { dateTime: "2025-01-07T09:00:00+08:00" }, end: { dateTime: "2025-01-07T10:00:00+08:00" } });
     const series = timed("series", { start: { dateTime: "2024-01-01T09:00:00+08:00" }, end: { dateTime: "2024-01-01T10:00:00+08:00" }, recurrence: ["RRULE:FREQ=WEEKLY"] });
     const future = timed("future", { start: { dateTime: "2031-01-07T09:00:00+08:00" }, end: { dateTime: "2031-01-07T10:00:00+08:00" } });
     const items = [timed("inside"), old, series, future];
     const first = setup(json({ items, nextSyncToken: "S" }));
-    expect((await first.adapter.list({ syncToken: null, window: WINDOW })).upserts.map((e) => e.externalId)).toEqual(["inside", "series"]);
+    expect((await first.adapter.list({ syncToken: null, window: WINDOW })).upserts.map((e) => e.externalId)).toEqual(["inside", "series", "future"]);
     const later = setup(json({ items, nextSyncToken: "S" }));
     expect((await later.adapter.list({ syncToken: "S0", window: WINDOW })).upserts).toHaveLength(4);
   });

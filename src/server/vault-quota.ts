@@ -1,3 +1,4 @@
+import "server-only";
 import { db } from "@/lib/db";
 
 export type QuotaBucket = "tmdb" | "preview";

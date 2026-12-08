@@ -9,7 +9,7 @@ import { TasksSync } from "@/components/fern/tasks-sync";
 import { PreferenceSync } from "@/components/fern/preference-sync";
 import { TimeZoneSync } from "@/components/fern/time-zone-sync";
 import { todayIn } from "@/lib/fern/dates";
-import { calendarWindow, toClientEvents } from "@/server/event-view";
+import { calendarWindow, toClientEvents } from "@/lib/fern/event-view";
 import { listEvents } from "@/server/events";
 import { getPreferences } from "@/server/preferences";
 import { listIdsByName, toClientTasks } from "@/server/task-view";

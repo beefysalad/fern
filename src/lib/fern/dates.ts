@@ -78,26 +78,31 @@ function offsetMs(at: Date, tz: string): number {
   return asUtc - Math.floor(at.getTime() / 1000) * 1000;
 }
 
-function localMidnightUtc(ymd: string, tz: string): Date {
-  const guess = toDbDate(ymd).getTime();
-  let result = guess - offsetMs(new Date(guess), tz);
-  const corrected = guess - offsetMs(new Date(result), tz);
-  if (corrected !== result) result = corrected;
-  return new Date(result);
-}
+/** Where the day starts: midnight, or the first minute after it where a time change skips midnight itself. */
+const localMidnightUtc = (ymd: string, tz: string): Date => zonedTimeToUtc(ymd, 0, tz);
 
 /** The UTC instants where the calendar day `ymd` starts and ends in `tz` (end is exclusive). */
 export function dayRangeUtc(ymd: string, tz: string): { start: Date; end: Date } {
   return { start: localMidnightUtc(ymd, tz), end: localMidnightUtc(addDays(ymd, 1), tz) };
 }
 
-/** The instant at which the wall clock in `tz` reads `minutes` after midnight on `ymd`. */
+/**
+ * The instant at which the wall clock in `tz` reads `minutes` after midnight on `ymd`.
+ * Around a clock change it follows the usual "compatible" rule (as Temporal and most calendars do):
+ * - a time that never happens (02:30 when clocks jump from 02:00 to 03:00) moves forward by the jump (03:30);
+ * - a time that happens twice (01:30 when clocks fall back) is the first of the two.
+ */
 export function zonedTimeToUtc(ymd: string, minutes: number, tz: string): Date {
-  const guess = toDbDate(ymd).getTime() + minutes * 60_000;
-  let result = guess - offsetMs(new Date(guess), tz);
-  const corrected = guess - offsetMs(new Date(result), tz);
-  if (corrected !== result) result = corrected;
-  return new Date(result);
+  const wall = toDbDate(ymd).getTime() + minutes * 60_000; // the wall time, written as if it were UTC
+  // Offsets either side of it. Clock changes are months apart, so a day each way spans at most one change.
+  const before = offsetMs(new Date(wall - 86_400_000), tz);
+  const after = offsetMs(new Date(wall + 86_400_000), tz);
+  const reads = (t: number) => t + offsetMs(new Date(t), tz) === wall;
+  const early = wall - before, late = wall - after;
+  const valid = [early, late].filter(reads);
+  if (valid.length) return new Date(Math.min(...valid));
+  // Skipped by a jump forward: read it with the offset from before the jump, which lands as far past the jump.
+  return new Date(early);
 }
 
 /** The local calendar day and minutes after local midnight for an instant, in `tz`. */

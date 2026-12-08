@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { toClientEvents } from "./event-view";
-import type { ServerEvent } from "./events";
+import type { ServerEvent } from "@/server/events";
 
-const ev = (o: Partial<ServerEvent>): ServerEvent => ({ id: "e", title: "t", startsAt: "2026-12-07T01:30:00.000Z", endsAt: "2026-12-07T02:30:00.000Z", kind: "MEETING", taskId: null, url: null, repeat: "NONE", repeatUntil: null, readOnly: false, source: null, ...o });
+const ev = (o: Partial<ServerEvent>): ServerEvent => ({ id: "e", title: "t", startsAt: "2026-12-07T01:30:00.000Z", endsAt: "2026-12-07T02:30:00.000Z", kind: "MEETING", taskId: null, url: null, repeat: "NONE", repeatUntil: null, timeZone: null, readOnly: false, source: null, ...o });
 
 describe("toClientEvents", () => {
   it("uses the user's local day, minutes after midnight and duration", () => {

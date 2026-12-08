@@ -1,3 +1,4 @@
+import "server-only";
 import { db } from "@/lib/db";
 import { DEFAULT_ORDER, LISTS } from "@/lib/fern/data";
 

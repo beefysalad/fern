@@ -111,3 +111,31 @@ describe("zonedTimeToUtc / utcToZoned", () => {
     expect(utcToZoned(new Date("2026-12-07T20:00:00Z"), "Asia/Manila")).toEqual({ ymd: "2026-12-08", minutes: 240 });
   });
 });
+
+describe("zonedTimeToUtc around clock changes", () => {
+  it("moves a time that never happens forward by the jump, never back", () => {
+    // New York jumps from 02:00 to 03:00 on 2026-03-08, so 02:30 does not exist: it becomes 03:30 EDT.
+    const at = zonedTimeToUtc("2026-03-08", 150, "America/New_York");
+    expect(at.toISOString()).toBe("2026-03-08T07:30:00.000Z");
+    expect(utcToZoned(at, "America/New_York")).toEqual({ ymd: "2026-03-08", minutes: 210 });
+  });
+  it("takes the first of a time that happens twice", () => {
+    // New York falls back from 02:00 to 01:00 on 2026-11-01: 01:30 happens in EDT, then again in EST.
+    expect(zonedTimeToUtc("2026-11-01", 90, "America/New_York").toISOString()).toBe("2026-11-01T05:30:00.000Z");
+    expect(zonedTimeToUtc("2026-11-01", 150, "America/New_York").toISOString()).toBe("2026-11-01T07:30:00.000Z");
+  });
+  it("round-trips every quarter hour of both change days", () => {
+    for (const ymd of ["2026-03-08", "2026-11-01"]) {
+      for (let m = 0; m < 1440; m += 15) {
+        const back = utcToZoned(zonedTimeToUtc(ymd, m, "America/New_York"), "America/New_York");
+        if (ymd === "2026-03-08" && m >= 120 && m < 180) expect(back).toEqual({ ymd, minutes: m + 60 });
+        else expect(back).toEqual({ ymd, minutes: m });
+      }
+    }
+  });
+  it("starts a day whose midnight is skipped at the first minute that exists", () => {
+    // Santiago jumps from 00:00 to 01:00 on 2026-09-06.
+    const { start } = dayRangeUtc("2026-09-06", "America/Santiago");
+    expect(utcToZoned(start, "America/Santiago")).toEqual({ ymd: "2026-09-06", minutes: 60 });
+  });
+});

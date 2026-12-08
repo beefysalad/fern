@@ -1,3 +1,4 @@
+import "server-only";
 import { db } from "@/lib/db";
 import type { OnboardingInput } from "@/lib/fern/onboarding";
 

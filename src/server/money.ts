@@ -1,3 +1,4 @@
+import "server-only";
 import { db } from "@/lib/db";
 import { fromDbDate, monthRange, toDbDate, todayIn } from "@/lib/fern/dates";
 import { billSchema, expenseCategories, expenseSchema, subscriptionSchema, type BillInput, type ExpenseInput, type ExpenseCategory, type SubscriptionInput } from "@/lib/fern/money-input";

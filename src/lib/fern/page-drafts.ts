@@ -18,7 +18,11 @@ export function hashContent(title: string, doc: unknown): string {
 
 const keyFor = (userId: string, pageId: string, tabId: string) => `${PREFIX}${userId}.${pageId}.${tabId}`;
 
+/** Set once this tab has signed out: from then on no draft is written, even by a page closing as it leaves. */
+let signedOut = false;
+
 export function writeDraft(store: DraftStore, userId: string, pageId: string, tabId: string, draft: PageDraft): void {
+  if (signedOut) return;
   try { store.setItem(keyFor(userId, pageId, tabId), JSON.stringify(draft)); } catch { /* Storage full or blocked: the in-memory copy still holds. */ }
 }
 
@@ -60,5 +64,21 @@ export function pruneDrafts(store: DraftStore, now = Date.now()): void {
       if (!draft || now - draft.at > MAX_AGE) stale.push(key);
     }
     for (const key of stale) store.removeItem(key);
+  } catch { /* Nothing to do. */ }
+}
+
+/**
+ * Removes every page draft in this browser, for every account, and stops this tab writing new ones: on sign-out,
+ * so a shared device keeps no page text (a page that closes as the tab leaves must not write one back).
+ */
+export function clearAllDrafts(store: DraftStore): void {
+  signedOut = true;
+  try {
+    const mine: string[] = [];
+    for (let i = 0; i < store.length; i++) {
+      const key = store.key(i);
+      if (key?.startsWith(PREFIX)) mine.push(key);
+    }
+    for (const key of mine) store.removeItem(key);
   } catch { /* Nothing to do. */ }
 }

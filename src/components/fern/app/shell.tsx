@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { saveOpenPages } from "@/lib/fern/open-pages";
 import { signOutAndClear } from "../../query-keys";
 import { LISTS, NAVMETA, SIDEBAR_NAV } from "@/lib/fern/data";
 import { isIntroPage } from "@/lib/fern/intros";
@@ -52,7 +53,8 @@ function useSidebarCollapsed() {
 }
 
 function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
-  const { s, sideOpen, goView, goList, toast } = useFern();
+  const { s, sideOpen, leaveForView, goList, toast } = useFern();
+  const [signingOut, setSigningOut] = useState(false);
   const open = openTasks(s);
   const { due, doneCount } = useHabits();
   const { money } = useMoney();
@@ -83,7 +85,7 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
           key={k}
           href={"/" + k}
           className={"sbtn" + (view === k && !(k === "tasks" && s.list !== "all") ? " on" : "")}
-          onClick={() => goView(k)}
+          onClick={leaveForView}
           prefetch
           title={l}
         >
@@ -102,21 +104,37 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
         </button>
       ))}
       <div className="spacer" />
-      <Link href="/settings" className={"sbtn" + (view === "settings" ? " on" : "")} onClick={() => goView("settings")} prefetch title="Settings">
+      <Link href="/settings" className={"sbtn" + (view === "settings" ? " on" : "")} onClick={leaveForView} prefetch title="Settings">
         <Icon n="sliders" />
         <span className="lbl">Settings</span>
       </Link>
       <button
         className="sbtn"
         title="Sign out"
+        disabled={signingOut}
+        aria-busy={signingOut}
         onClick={() => {
-          void signOutAndClear(queryClient)
-            .catch(() => toast("Sign-out could not be confirmed. Please try again."))
-            .finally(() => {
-              queryClient.clear();
-              // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Full reload resets the root FernProvider's private in-memory state.
-              window.location.assign("/");
-            });
+          void (async () => {
+            if (signingOut) return;
+            setSigningOut(true);
+            // Signing out removes this browser's page drafts, so every page with pending changes must reach the server first.
+            const unsaved = await saveOpenPages();
+            if (unsaved.length) {
+              setSigningOut(false);
+              toast(`"${unsaved[0]}" has changes that are not saved yet. Open it and check, then sign out.`);
+              return;
+            }
+            try {
+              await signOutAndClear(queryClient);
+            } catch {
+              // Still signed in: stay here and say so, instead of leaving for a page that would bounce back.
+              setSigningOut(false);
+              toast("Could not sign you out. Check your connection and try again.");
+              return;
+            }
+            // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Full reload resets the root FernProvider's private in-memory state.
+            window.location.assign("/");
+          })();
         }}
       >
         <Icon n="arrow" />

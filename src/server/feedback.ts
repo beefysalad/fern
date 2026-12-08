@@ -1,3 +1,4 @@
+import "server-only";
 import { createHash } from "node:crypto";
 import { db } from "@/lib/db";
 import { feedbackSchema, firstName, type FeedbackInput } from "@/lib/fern/feedback-input";
@@ -10,6 +11,8 @@ export type ReviewSummary = { count: number; average: number | null; stars: [num
 export type PublicComment = { id: string; rating: number; name: string; message: string; createdAt: string };
 export type MyFeedback = { rating: number; message: string; showPublic: boolean };
 
+/** Stands in for the address when the request carried none. */
+export const UNKNOWN_ADDRESS = "unknown";
 export const hashAddress = (address: string) => createHash("sha256").update(`${process.env.BETTER_AUTH_SECRET ?? ""}:${address}`).digest("hex").slice(0, 32);
 
 /** Saves a rating. A signed-in person has one that later submissions replace; visitors are rate limited by address. Bots that fill the hidden field are silently dropped. */
@@ -25,11 +28,15 @@ export async function submitFeedback(input: FeedbackInput, who: { userId: string
     await db.feedback.upsert({ where: { userId: who.userId }, create: { userId: who.userId, ...fields }, update: fields });
     return;
   }
-  if (who.ipHash) {
-    const recent = await db.feedback.count({ where: { ipHash: who.ipHash, createdAt: { gt: new Date(Date.now() - WINDOW_MS) } } });
+  // Visitors with no known address share one allowance, so a missing header never switches the limit off.
+  const ipHash = who.ipHash ?? UNKNOWN_ADDRESS;
+  await db.$transaction(async (tx) => {
+    // Count and insert one at a time per address: without the lock, a burst all counts the same rows and gets in.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"feedback:" + ipHash}))`;
+    const recent = await tx.feedback.count({ where: { ipHash, createdAt: { gt: new Date(Date.now() - WINDOW_MS) } } });
     if (recent >= MAX_PER_WINDOW) throw new Error("Too many reviews from here. Please try again later.");
-  }
-  await db.feedback.create({ data: { userId: null, ...fields } });
+    await tx.feedback.create({ data: { userId: null, ...fields, ipHash } });
+  });
 }
 
 export async function getReviewSummary(): Promise<ReviewSummary> {

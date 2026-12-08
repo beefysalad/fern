@@ -226,6 +226,55 @@ describe("calendar sync engine", () => {
     await expect(pushDeleted(u, "GOOGLE", "z", cal)).resolves.toBeUndefined();
   });
 
+  it("keeps a failed deletion waiting, never re-imports it, and deletes it at the provider on the next sync", async () => {
+    const u = await person();
+    const cal = new FakeCalendar(oldClock);
+    await connectCalendar(u, "GOOGLE");
+    const e = await saveEvent(u, base);
+    await pushSaved(u, "GOOGLE", e.id, cal);
+    const link = await linkOf(u, e.id);
+    await deleteEvent(u, e.id);
+    expect(await testDb.calendarDeletion.count()).toBe(1);
+
+    cal.failNext = new SyncRetryError("Google is busy");
+    await pushDeleted(u, link!.provider, link!.externalId, cal);
+    expect(cal.size).toBe(1); // still at Google
+    expect(await testDb.calendarDeletion.count()).toBe(1);
+
+    // Edited at Google meanwhile, and a reconnect forces a full import: the event still does not come back.
+    cal.put({ externalId: link!.externalId, title: "Edited at Google" }, FAR_FUTURE);
+    await connectCalendar(u, "GOOGLE");
+    cal.failNext = null;
+    const remove = cal.remove.bind(cal);
+    let blockRemoves = true;
+    cal.remove = async (id: string) => { if (blockRemoves) throw new SyncRetryError("Google is busy"); return remove(id); };
+    expect(await pullChanges(u, "GOOGLE", cal)).toMatchObject({ created: 0, status: "error" });
+    expect(await rows(u)).toHaveLength(0);
+    expect(await testDb.calendarDeletion.count()).toBe(1);
+
+    blockRemoves = false;
+    expect(await pullChanges(u, "GOOGLE", cal)).toMatchObject({ created: 0, status: "ok" });
+    expect(cal.size).toBe(0);
+    expect(await rows(u)).toHaveLength(0);
+    expect(await testDb.calendarDeletion.count({ where: { confirmedAt: null } })).toBe(0);
+  });
+
+  it("a successful deletion leaves nothing waiting, and an unlinked event leaves no record", async () => {
+    const u = await person();
+    const cal = new FakeCalendar(oldClock);
+    await connectCalendar(u, "GOOGLE");
+    const plain = await saveEvent(u, base);
+    await deleteEvent(u, plain.id);
+    expect(await testDb.calendarDeletion.count({ where: { confirmedAt: null } })).toBe(0);
+    const e = await saveEvent(u, base);
+    await pushSaved(u, "GOOGLE", e.id, cal);
+    const link = await linkOf(u, e.id);
+    await deleteEvent(u, e.id);
+    await pushDeleted(u, link!.provider, link!.externalId, cal);
+    expect(cal.size).toBe(0);
+    expect(await testDb.calendarDeletion.count({ where: { confirmedAt: null } })).toBe(0);
+  });
+
   it("does nothing for a user who has not connected", async () => {
     const u = await person();
     const cal = new FakeCalendar(oldClock);
@@ -390,5 +439,159 @@ describe("sync hardening", () => {
     await saveEvent(u, { ...base, id: mine.id, title: "Mine, renamed" });
     await pushSaved(u, "GOOGLE", mine.id, cal);
     expect(cal.lastUpdate).toMatchObject({ externalId: fernExternalId(mine.id), opts: { fernOriginated: true } });
+  });
+});
+
+describe("sync races", () => {
+  beforeEach(resetDb);
+  afterAll(() => testDb.$disconnect());
+
+  it("an edit saved while its push is out is still sent by the next sync", async () => {
+    const u = await person();
+    const cal = new FakeCalendar(oldClock);
+    await connectCalendar(u, "GOOGLE");
+    const e = await saveEvent(u, base);
+    await pushSaved(u, "GOOGLE", e.id, cal);
+
+    const update = cal.update.bind(cal);
+    cal.update = async (...args: Parameters<FakeCalendar["update"]>) => {
+      const r = await update(...args);
+      await saveEvent(u, { ...base, id: e.id, title: "Saved mid-push" }); // lands before Google's answer is recorded
+      return r;
+    };
+    await saveEvent(u, { ...base, id: e.id, title: "First edit" });
+    await pushSaved(u, "GOOGLE", e.id, cal);
+    expect(cal.get(fernExternalId(e.id))?.title).toBe("First edit");
+    cal.update = update;
+
+    await pullChanges(u, "GOOGLE", cal);
+    expect(cal.get(fernExternalId(e.id))?.title).toBe("Saved mid-push");
+    expect((await rows(u))[0].title).toBe("Saved mid-push");
+  });
+
+  it("a pull never overwrites an edit saved after it read the event, and sends that edit instead", async () => {
+    const u = await person();
+    const cal = new FakeCalendar(oldClock);
+    await connectCalendar(u, "GOOGLE");
+    const e = await saveEvent(u, base);
+    await pushSaved(u, "GOOGLE", e.id, cal);
+    cal.put({ externalId: fernExternalId(e.id), title: "Google edit" });
+
+    // Save in Fern right after the pull has read the event and decided to replace it.
+    let injected = false;
+    const read = testDb.event.findUnique.bind(testDb.event);
+    const spy = vi.spyOn(testDb.event, "findUnique").mockImplementation((async (args: Parameters<typeof read>[0]) => {
+      const row = await read(args);
+      if (!injected && row && !args.select) {
+        injected = true;
+        await saveEvent(u, { ...base, id: e.id, title: "Local edit" });
+      }
+      return row;
+    }) as never);
+    try {
+      await pullChanges(u, "GOOGLE", cal);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(injected).toBe(true);
+    expect((await rows(u))[0].title).toBe("Local edit");
+    expect(cal.get(fernExternalId(e.id))?.title).toBe("Local edit");
+  });
+});
+
+describe("deletion races", () => {
+  beforeEach(resetDb);
+  afterAll(() => testDb.$disconnect());
+
+  it("an event deleted after a sync fetched it is not brought back by that sync", async () => {
+    const u = await person();
+    const cal = new FakeCalendar(oldClock);
+    cal.put({ externalId: "a" });
+    await connectCalendar(u, "GOOGLE");
+    await pullChanges(u, "GOOGLE", cal);
+    const ev = (await rows(u))[0];
+    await testDb.calendarConnection.updateMany({ data: { syncToken: null } });
+
+    // Delete in Fern right after the sync has read which deletions are pending.
+    const read = testDb.calendarDeletion.findMany.bind(testDb.calendarDeletion);
+    const spy = vi.spyOn(testDb.calendarDeletion, "findMany").mockImplementationOnce((async (args: Parameters<typeof read>[0]) => {
+      const snapshot = await read(args);
+      await deleteEvent(u, ev.id);
+      return snapshot;
+    }) as never);
+    try {
+      await pullChanges(u, "GOOGLE", cal);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await rows(u)).toHaveLength(0);
+    expect(cal.size).toBe(0); // and the same sync sent the deletion
+  });
+
+  it("a sync that fetched the event before another sync confirmed its deletion still skips it", async () => {
+    const u = await person();
+    const cal = new FakeCalendar(oldClock);
+    await connectCalendar(u, "GOOGLE");
+    const e = await saveEvent(u, base);
+    await pushSaved(u, "GOOGLE", e.id, cal);
+    const link = await linkOf(u, e.id);
+    await deleteEvent(u, e.id);
+    await pushDeleted(u, link!.provider, link!.externalId, cal); // confirmed and settled
+    // A slow sync still holding the event from before the delete:
+    cal.put({ externalId: link!.externalId, title: "Stale copy" });
+    await testDb.calendarConnection.updateMany({ data: { syncToken: null } });
+    await pullChanges(u, "GOOGLE", cal);
+    expect(await rows(u)).toHaveLength(0);
+  });
+
+  it("forgets confirmed deletions after a week", async () => {
+    const u = await person();
+    const cal = new FakeCalendar(oldClock);
+    await connectCalendar(u, "GOOGLE");
+    const conn = await testDb.calendarConnection.findFirstOrThrow();
+    await testDb.calendarDeletion.createMany({ data: [
+      { connectionId: conn.id, externalId: "old", confirmedAt: new Date(Date.now() - 8 * 86_400_000) },
+      { connectionId: conn.id, externalId: "recent", confirmedAt: new Date() },
+    ] });
+    await pullChanges(u, "GOOGLE", cal);
+    expect((await testDb.calendarDeletion.findMany()).map((d) => d.externalId)).toEqual(["recent"]);
+  });
+});
+
+describe("series time zones", () => {
+  beforeEach(resetDb);
+  afterAll(() => testDb.$disconnect());
+
+  it("stores an imported series' zone, and a full import fills it in on a series imported before zones were kept", async () => {
+    const u = await person();
+    const cal = new FakeCalendar(oldClock);
+    cal.put({ externalId: "s", repeat: "WEEKLY", timeZone: null });
+    await connectCalendar(u, "GOOGLE");
+    await pullChanges(u, "GOOGLE", cal);
+    expect((await rows(u))[0].timeZone).toBeNull();
+
+    // The migration's own statements (plain SQL, so updatedAt stays and the event does not look edited in Fern).
+    cal.put({ externalId: "s", timeZone: "America/New_York" }, (await rows(u))[0].externalUpdatedAt!.toISOString());
+    await testDb.$executeRaw`UPDATE "CalendarConnection" SET "syncToken" = NULL`;
+    await testDb.$executeRaw`UPDATE "Event" SET "externalEtag" = NULL WHERE "connectionId" IS NOT NULL AND "externalId" IS NOT NULL`;
+    await pullChanges(u, "GOOGLE", cal);
+    expect((await rows(u))[0].timeZone).toBe("America/New_York");
+  });
+
+  it("the backfill also re-reads a series the old import stored as read-only", async () => {
+    // Monday 18:00 in New York is Tuesday 07:00 in Singapore, so the old import (weekday in the viewer's zone)
+    // could not map BYDAY=MO and kept it as a read-only single event.
+    const u = await person();
+    await connectCalendar(u, "GOOGLE");
+    const cal = new FakeCalendar(oldClock);
+    const remote = cal.put({ externalId: "weekly", startsAt: "2026-12-07T23:00:00.000Z", endsAt: "2026-12-08T00:00:00.000Z", repeat: "WEEKLY", timeZone: "America/New_York" });
+    const conn = await testDb.calendarConnection.findFirstOrThrow({ where: { userId: u } });
+    const at = new Date(remote.updatedAt);
+    await testDb.event.create({ data: { userId: u, connectionId: conn.id, externalId: remote.externalId, externalEtag: remote.etag, externalUpdatedAt: at, updatedAt: at, title: remote.title, startsAt: new Date(remote.startsAt), endsAt: new Date(remote.endsAt), readOnly: true, repeat: "NONE", kind: "PERSONAL" } });
+
+    await testDb.$executeRaw`UPDATE "CalendarConnection" SET "syncToken" = NULL`;
+    await testDb.$executeRaw`UPDATE "Event" SET "externalEtag" = NULL WHERE "connectionId" IS NOT NULL AND "externalId" IS NOT NULL`;
+    await pullChanges(u, "GOOGLE", cal);
+    expect(await testDb.event.findFirstOrThrow({ where: { userId: u } })).toMatchObject({ repeat: "WEEKLY", readOnly: false, timeZone: "America/New_York" });
   });
 });
