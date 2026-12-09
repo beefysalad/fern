@@ -107,7 +107,7 @@ export function BriefingCard() {
       <header className="bf-head">
         <Icon n="spark" />
         <h3>Briefing</h3>
-        <span className={`bf-chip${stale ? " warn" : ""}`}>{stale ? `From ${staleDays === -1 ? "yesterday" : dayLabel} · ${age}` : `Written by Claude · ${age}`}</span>
+        <span className={`bf-chip${stale ? " warn" : ""}`}>Written by Claude · {age}</span>
         {briefing.sources.length > 0 && <span className="bf-from">from {briefing.sources.join(", ")}</span>}
         <Link className="link bf-all" href="/briefings">All briefings</Link>
         <button type="button" className="bf-x" aria-label="Hide briefing for today" disabled={hide.isPending} onClick={onHide}><Icon n="x" /></button>
