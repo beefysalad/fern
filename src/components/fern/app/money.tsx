@@ -7,6 +7,7 @@ import { Icon } from "../icon";
 import { BrandMark } from "../brand-mark";
 import { MoneyDialog } from "./money-dialog";
 import { useMoney } from "../hooks/money";
+import { PageHeader } from "./shared";
 import { PageIntro } from "../intro/page-intro";
 
 /** Eases a number toward its target so totals glide instead of snapping. */
@@ -89,16 +90,7 @@ export function MoneyView() {
   return (
     <div className="page mn">
       <PageIntro page="money" />
-      <div className="mn-top">
-        <div>
-          <h1>Money</h1>
-          <div className="date">What you owe and what renews, in the order it hits.</div>
-        </div>
-        <button className="btn btn-a btn-sm" type="button" onClick={() => setAdding(true)} disabled={!today} data-tour="money-add">
-          <Icon n="plus" />
-          Add
-        </button>
-      </div>
+      <PageHeader title="Money" sub="What you owe and what renews, in the order it hits." action={{ label: "New bill", onClick: () => setAdding(true), disabled: !today, tour: "money-add" }} />
       <div className="stats mn-stats">
         <Stat label="Overdue" value={money.overdueTotal} note={money.overdueCount ? plural(money.overdueCount, "bill") + " past due" : "Nothing late"} tone={money.overdueCount ? "bad" : undefined} />
         <Stat label="Due this week" value={money.weekTotal} note={plural(money.weekCount, "item")} />

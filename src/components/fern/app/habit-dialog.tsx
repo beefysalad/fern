@@ -11,7 +11,7 @@ import { useModal, useOpener } from "../hooks/modal";
 import { useReminderRules } from "../hooks/reminders";
 import { RemindField } from "../remind-field";
 import { inPopup } from "@/lib/fern/fields";
-import { TimeChoice } from "../fields";
+import { MoreOptions, TimeChoice } from "../fields";
 import { normalizeSetting, rulesToSetting, type ReminderSetting } from "@/lib/fern/reminders";
 
 type Schedule = HabitInput["schedule"];
@@ -19,6 +19,10 @@ const SCHEDULES: [Schedule, string][] = [["DAILY", "Every day"], ["WEEKDAYS", "W
 /** Monday first. Values are 0 = Sunday to 6 = Saturday. */
 const DAY_VALUES = [1, 2, 3, 4, 5, 6, 0];
 const COLOR_NAMES: Record<string, string> = { "#0f7b6c": "Green", "#2383e2": "Blue", "#7a2fc2": "Purple", "#d9730d": "Orange", "#d44c47": "Red", "#b7791f": "Gold" };
+/** Units offered as pills. Litres is a convenience: amounts are stored whole, so 2 L is saved as 2000 ml. */
+const UNIT_PILLS = ["ml", "L", "oz", "g", "cups", "min"] as const;
+const UNIT_GOAL: Record<string, string> = { ml: "2000", L: "2", oz: "64", g: "500", cups: "8", min: "30", custom: "10" };
+const UNIT_STEPS: Record<string, string[]> = { ml: ["100", "250", "500"], L: ["0.25", "0.5", "1"], oz: ["8", "12", "16"], g: ["50", "100", "250"], cups: ["1", "2"], min: ["5", "10", "15"], custom: ["1", "5", "10"] };
 const toTime = (m: number | null) => (m == null ? "" : `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`);
 
 /** Add a habit, or edit one. Mirrors the New task and Money dialogs. */
@@ -59,7 +63,8 @@ function DialogBody({ habit, onClose }: { habit: HabitSummary | null; onClose: (
   const [weekly, setWeekly] = useState(habit?.weeklyTarget ?? 3);
   const [amount, setAmount] = useState(habit?.target != null);
   const [target, setTarget] = useState(habit?.target != null ? String(habit.target) : "");
-  const [unit, setUnit] = useState(habit?.unit ?? "");
+  const [unit, setUnit] = useState<string>(() => (!habit?.unit ? "ml" : (UNIT_PILLS as readonly string[]).includes(habit.unit) ? habit.unit : "custom"));
+  const [customUnit, setCustomUnit] = useState(habit?.unit && !(UNIT_PILLS as readonly string[]).includes(habit.unit) ? habit.unit : "");
   const [step, setStep] = useState(habit?.step != null ? String(habit.step) : "");
   const [time, setTime] = useState(toTime(habit?.timeMinutes ?? null));
   const [color, setColor] = useState<string>(habit?.color ?? HABIT_COLORS[2]);
@@ -67,17 +72,21 @@ function DialogBody({ habit, onClose }: { habit: HabitSummary | null; onClose: (
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const moreSummary = [remind.leads.length || remind.atMinutes != null ? "reminder on" : "no reminder", COLOR_NAMES[color]?.toLowerCase() ?? "custom color", icon].join(" · ");
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const count = Number(target), size = Number(step);
+    const k = unit === "L" ? 1000 : 1;
+    const count = Math.round(Number(target) * k), size = Math.round(Number(step) * k);
+    const storedUnit = unit === "L" ? "ml" : unit === "custom" ? customUnit.trim() : unit;
     if (!name.trim()) return setError("Give the habit a name.");
-    if (amount && (!Number.isInteger(count) || count <= 0)) return setError("Enter a whole-number goal, like 2000.");
-    if (amount && step.trim() && (!Number.isInteger(size) || size <= 0)) return setError("The quick-add size must be a whole number.");
+    if (amount && (!Number.isFinite(count) || count <= 0 || !target.trim())) return setError("Enter a goal, like 2000.");
+    if (amount && step.trim() && (!Number.isFinite(size) || size <= 0)) return setError("Enter a quick-add size, like 250.");
     const [h, m] = time ? time.split(":").map(Number) : [0, 0];
     const input: HabitInput = {
       ...defaultHabit(name), name, schedule, color, icon: icon as HabitInput["icon"],
       days: schedule === "DAYS" ? days : [], weeklyTarget: schedule === "WEEKLY" ? weekly : null,
-      target: amount ? count : null, unit: amount ? unit : null, step: amount && step.trim() ? size : null,
+      target: amount ? count : null, unit: amount ? storedUnit : null, step: amount && step.trim() ? size : null,
       timeMinutes: time ? h * 60 + m : null,
     };
     const parsed = habitInputSchema.safeParse(input);
@@ -146,15 +155,36 @@ function DialogBody({ habit, onClose }: { habit: HabitSummary | null; onClose: (
           </div>
         </div>
         {amount && (
-          <div className="nt-row">
-            <label className="nt-k" htmlFor="hbTarget"><Icon n="pulse" />Daily amount</label>
-            <div className="nt-v hb-amount">
-              <input id="hbTarget" inputMode="numeric" placeholder="2000" value={target} onChange={(e) => { setTarget(e.target.value); setError(""); }} aria-label="Daily amount" />
-              <input inputMode="text" placeholder="unit, like ml" maxLength={24} value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="Unit" />
-              <span>quick add</span>
-              <input inputMode="numeric" placeholder="250" value={step} onChange={(e) => setStep(e.target.value)} aria-label="Quick-add size" />
+          <>
+            <div className="nt-row">
+              <label className="nt-k" htmlFor="hbTarget"><Icon n="pulse" />Daily goal</label>
+              <div className="nt-v hb-amount">
+                <input id="hbTarget" inputMode="decimal" placeholder={UNIT_GOAL[unit]} value={target} onChange={(e) => { setTarget(e.target.value); setError(""); }} aria-label="Daily goal" />
+                {unit !== "custom" && <span>{unit}</span>}
+              </div>
             </div>
-          </div>
+            <div className="nt-row">
+              <span className="nt-k" id="hbUnit"><Icon n="sliders" />Unit</span>
+              <div className="nt-v lp-row" role="radiogroup" aria-labelledby="hbUnit">
+                {[...UNIT_PILLS, "custom"].map((u) => (
+                  <label key={u} className={"lp" + (unit === u ? " on" : "")}>
+                    <input type="radio" name="hbUnit" checked={unit === u} onChange={() => { setUnit(u); if (!step || Object.values(UNIT_STEPS).some((l) => l.includes(step))) setStep(UNIT_STEPS[u][1] ?? UNIT_STEPS[u][0]); }} />
+                    {u === "custom" ? "Custom" : u}
+                  </label>
+                ))}
+                {unit === "custom" && <input className="hb-u" placeholder="pages, reps…" maxLength={24} value={customUnit} onChange={(e) => setCustomUnit(e.target.value)} aria-label="Custom unit" />}
+              </div>
+            </div>
+            <div className="nt-row">
+              <label className="nt-k" htmlFor="hbStep"><Icon n="plus" />Quick add</label>
+              <div className="nt-v lp-row hb-amount">
+                {UNIT_STEPS[unit].map((n) => (
+                  <button type="button" key={n} className={"lp" + (step === n ? " on" : "")} aria-pressed={step === n} onClick={() => { setStep(n); setError(""); }}>{n}</button>
+                ))}
+                <input id="hbStep" inputMode="decimal" placeholder="Other" value={UNIT_STEPS[unit].includes(step) ? "" : step} onChange={(e) => { setStep(e.target.value); setError(""); }} aria-label="Quick-add size" />
+              </div>
+            </div>
+          </>
         )}
         <div className="nt-row">
           <label className="nt-k" htmlFor="hbTime"><Icon n="clock" />Time</label>
@@ -164,6 +194,7 @@ function DialogBody({ habit, onClose }: { habit: HabitSummary | null; onClose: (
             {!time && <span className="hb-hint">Anytime</span>}
           </div>
         </div>
+        <MoreOptions summary={moreSummary}>
         <RemindField idPrefix="hbRemind" value={remind} onChange={(v) => { setRemind(v); setRemindDirty(true); }} ymd={null} minutes={time ? 0 : null} type="HABIT" disabled={!time || !loaded} />
         <div className="nt-row">
           <span className="nt-k" id="hbColor"><Icon n="spark" />Color</span>
@@ -183,6 +214,7 @@ function DialogBody({ habit, onClose }: { habit: HabitSummary | null; onClose: (
             ))}
           </div>
         </div>
+        </MoreOptions>
       </div>
       <div className="dact">
         {habit && (

@@ -3,6 +3,7 @@
 import type { Bill, Task } from "@/lib/fern/types";
 import { LISTS } from "@/lib/fern/data";
 import { dueLabel, fmt, usd } from "@/lib/fern/utils";
+import type { ReactNode } from "react";
 import { Icon } from "../icon";
 import { useFern } from "../store";
 import { useMoney } from "../hooks/money";
@@ -75,6 +76,34 @@ export function BillRow({ b }: { b: Bill }) {
         <button className="link" onClick={() => pay(b.id)}>
           Pay
         </button>
+      )}
+    </div>
+  );
+}
+
+/** The header every page shares: title, one quiet line under it, and the create button at the top right. Extra controls (like week arrows) go in `tools`, before the button. */
+export function PageHeader({ title, sub, action, tools }: {
+  title: string;
+  sub?: ReactNode;
+  action?: { label: string; onClick: () => void; disabled?: boolean; tour?: string; id?: string };
+  tools?: ReactNode;
+}) {
+  return (
+    <div className="mn-top">
+      <div>
+        <h1>{title}</h1>
+        {sub !== undefined && <div className="date">{sub}</div>}
+      </div>
+      {(tools || action) && (
+        <div className="mn-top-r">
+          {tools}
+          {action && (
+            <button className="btn btn-a btn-sm" type="button" id={action.id} onClick={action.onClick} disabled={action.disabled} data-tour={action.tour} aria-label={action.label}>
+              <Icon n="plus" />
+              <span className="mn-top-l">{action.label}</span>
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
