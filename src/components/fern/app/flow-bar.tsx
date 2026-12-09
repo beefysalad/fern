@@ -13,10 +13,10 @@ import { FlowAsk } from "./flow-ask";
 const spring = { type: "spring", stiffness: 380, damping: 32 } as const;
 
 /** One state of the bar. Each enters and leaves with a soft rise and fade, and the bar glides between heights. */
-function Frame({ id, className, label, children }: { id: string; className: string; label: string; children: ReactNode }) {
+function Frame({ className, label, role = "group", children }: { className: string; label: string; role?: "group" | "status"; children: ReactNode }) {
   return (
-    <motion.div key={id} layout className={className} role="group" aria-label={label}
-      initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={spring}>
+    <motion.div layout className={className} role={role} aria-label={label}
+      initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8, transition: { duration: 0.12 } }} transition={spring}>
       {children}
     </motion.div>
   );
@@ -40,7 +40,7 @@ export function FlowBar() {
   let view: ReactNode;
   if (ask && last && task) {
     view = (
-      <Frame id="ask" className="fl-row ask" label="Did you finish this task?">
+      <Frame key="ask" role="status" className="fl-row ask" label="Did you finish this task?">
         <FlowAsk sessionId={last.id} title={task.title} breakRemaining={phase === "break" ? remaining : null}
           onYes={() => { if (!app.tasks.find((t) => t.id === task.id)?.done) toggleTask(task.id); }}
           onAnother={() => flow.start({ taskId: task.id })} />
@@ -48,7 +48,7 @@ export function FlowBar() {
     );
   } else if (phase === "break") {
     view = (
-      <Frame id="break" className="fl-row brk" label="Flow break">
+      <Frame key="break" className="fl-row brk" label="Flow break">
         <Icon n="timer" />
         <span className="fl-row-clock">{clockLabel(remaining)}</span>
         <span className="fl-row-what">Break · back to it when the clock runs out</span>
@@ -59,7 +59,7 @@ export function FlowBar() {
     );
   } else if (phase === "running" || phase === "paused") {
     view = (
-      <Frame id="live" className="fl-row live" label="Flow session">
+      <Frame key="live" className="fl-row live" label="Flow session">
         <Icon n="timer" />
         <span className="fl-row-clock">{clockLabel(remaining)}</span>
         <span className="fl-row-what">
@@ -77,7 +77,7 @@ export function FlowBar() {
     );
   } else {
     view = (
-      <Frame id="idle" className="fl-row" label="Flow timer">
+      <Frame key="idle" className="fl-row" label="Flow timer">
         <Icon n="timer" />
         <span className="fl-row-what">
           <b>Flow</b> · {s.prefs.focusMinutes} min focus, {s.prefs.breakMinutes} min break
@@ -97,5 +97,5 @@ export function FlowBar() {
       </Frame>
     );
   }
-  return <AnimatePresence initial={false} mode="popLayout">{view}</AnimatePresence>;
+  return <AnimatePresence initial={false} mode="wait">{view}</AnimatePresence>;
 }

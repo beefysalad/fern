@@ -147,6 +147,11 @@ const answeredList = (stored: string | null): string[] => {
 /** Whether a "Did you finish it?" prompt for this session was already answered, from the stored text. Anything unreadable counts as no. */
 export const wasAnswered = (stored: string | null, sessionId: string): boolean => answeredList(stored).includes(sessionId);
 
+/** Answers from storage and from memory together, as stored text. Lets an answer survive a storage write that was refused. */
+export function mergeAnswered(stored: string | null, memory: string | null): string {
+  return JSON.stringify([...new Set([...answeredList(stored), ...answeredList(memory)])].slice(-ANSWERED_KEEP));
+}
+
 /** The stored text with this session added, keeping only the last 20. */
 export function addAnswered(stored: string | null, sessionId: string): string {
   const list = answeredList(stored).filter((id) => id !== sessionId);

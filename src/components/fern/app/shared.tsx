@@ -3,7 +3,7 @@
 import type { Bill, Task } from "@/lib/fern/types";
 import { LISTS } from "@/lib/fern/data";
 import { dueLabel, fmt, usd } from "@/lib/fern/utils";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Icon } from "../icon";
 import { useFern } from "../store";
 import { useMoney } from "../hooks/money";
@@ -15,14 +15,17 @@ import { useFocusStart, useTaskFocus } from "../hooks/flow";
 export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
   const { toggleTask, blockTask, delTask, openTaskEdit } = useFern();
   const focus = useFocusStart();
-  const tally = focusTally(...(Object.values(useTaskFocus().get(t.id) ?? { sessions: 0, minutes: 0 }) as [number, number]));
+  const found = useTaskFocus().get(t.id);
+  const tally = focusTally(found?.sessions ?? 0, found?.minutes ?? 0);
+  // Draw the check only when you tick this row yourself, not each time an already finished row appears.
+  const [ticked, setTicked] = useState(false);
   const live = focus.activeTaskId === t.id;
   return (
     <motion.div layout="position" transition={{ type: "spring", stiffness: 420, damping: 36 }} className={"trow" + (t.done ? " done" : "") + (live ? " focusing" : "")} data-tour={!t.done && isStarterTask(t.title) ? "tasks-example" : undefined}>
-      <button className={"chk" + (t.done ? " on" : "")} aria-label={t.done ? "Mark as not done" : "Mark as done"} onClick={() => toggleTask(t.id)}>
+      <button className={"chk" + (t.done ? " on" : "")} aria-label={t.done ? "Mark as not done" : "Mark as done"} onClick={() => { setTicked(!t.done); toggleTask(t.id); }}>
         {t.done ? (
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <motion.path d="M5 12l5 5L20 7" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.25, ease: "easeOut" }} />
+            <motion.path d="M5 12l5 5L20 7" initial={ticked ? { pathLength: 0 } : false} animate={{ pathLength: 1 }} transition={{ duration: 0.25, ease: "easeOut" }} />
           </svg>
         ) : (
           <Icon n="check" />
@@ -62,7 +65,7 @@ export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
         </div>
       </div>
       {!t.done && (
-        <button className="tfocus" disabled={focus.busy} aria-label={"Focus on " + t.title} onClick={() => focus.start(t.id)}>
+        <button className="tfocus" disabled={focus.busy} aria-label={(live ? "Focusing on " : "Focus on ") + t.title} title={focus.busy && !live ? "A session is already running" : undefined} onClick={() => focus.start(t.id)}>
           <Icon n="play" />
           <span>{live ? "Focusing" : "Focus"}</span>
         </button>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addAnswered, askDoneAbout, ASK_DONE_WINDOW_MS, clockLabel, focusTally, wasAnswered, completeIfDue, elapsedMs, finishEarly, remainingMs, weekStats, type FlowTimes, allPresets, cleanPresets, FLOW_PRESET_LIMITS, FLOW_PRESETS, isFlowPreset } from "./flow";
+import { addAnswered, askDoneAbout, mergeAnswered, ASK_DONE_WINDOW_MS, clockLabel, focusTally, wasAnswered, completeIfDue, elapsedMs, finishEarly, remainingMs, weekStats, type FlowTimes, allPresets, cleanPresets, FLOW_PRESET_LIMITS, FLOW_PRESETS, isFlowPreset } from "./flow";
 
 const MIN = 60_000;
 const at = (hhmm: string) => new Date(`2026-12-08T${hhmm}:00.000Z`);
@@ -156,5 +156,17 @@ describe("answered prompts", () => {
   });
   it("does not repeat an id", () => {
     expect(JSON.parse(addAnswered(addAnswered(null, "s1"), "s1"))).toEqual(["s1"]);
+  });
+});
+
+describe("mergeAnswered", () => {
+  it("keeps answers from storage and from memory, so a refused write does not undo one", () => {
+    const merged = mergeAnswered(JSON.stringify(["old"]), JSON.stringify(["new"]));
+    expect(wasAnswered(merged, "old")).toBe(true);
+    expect(wasAnswered(merged, "new")).toBe(true);
+  });
+  it("returns the same text for the same answers, so subscribers see no change", () => {
+    expect(mergeAnswered('["a"]', '["a"]')).toBe(mergeAnswered('["a"]', '["a"]'));
+    expect(mergeAnswered(null, "")).toBe("[]");
   });
 });

@@ -20,12 +20,10 @@ export async function fetchFlow() {
   const user = await requireUser();
   return getFlowSummary(user.id);
 }
-const taskIdsSchema = z.array(z.string().min(1).max(128)).max(500);
-
 /** Finished focus sessions per task, for the signed-in person's own tasks. */
-export async function fetchTaskFocus(taskIds: string[], since?: string) {
+export async function fetchTaskFocus(since?: string) {
   const user = await requireUser();
-  return taskFocus(user.id, taskIdsSchema.parse(taskIds), since ? new Date(z.iso.datetime().parse(since)) : undefined);
+  return taskFocus(user.id, undefined, since ? new Date(z.iso.datetime().parse(since)) : undefined);
 }
 export async function startFlowAction(input: FlowStartInput) {
   const user = await requireUser();

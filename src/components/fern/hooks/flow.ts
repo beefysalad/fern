@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   deleteFlowAction, discardFlowAction, fetchFlow, fetchTaskFocus, finishFlowAction, logFlowAction, pauseFlowAction, resumeFlowAction,
   saveFlowPresets, saveFlowSettings, skipBreakAction, startFlowAction, type FlowLogForm,
@@ -66,18 +66,19 @@ export function useCoarseNow(offsetMs: number): number {
 export type TaskFocus = { sessions: number; minutes: number };
 
 /**
- * How much focus each of the person's tasks has had. One query for every task in the store. It sits under the same key
- * prefix as the Flow summary, so whatever refreshes Flow (starting, finishing, logging, deleting) refreshes this too.
+ * How much focus each of the person's tasks has had (this week, if `since` is given). It sits under the same key prefix as the
+ * Flow summary, so starting, finishing, logging or deleting refreshes it. It is also keyed on the last finished session, so a
+ * session that ends by itself refreshes it too. Task changes don't blank it: it asks for every task that has sessions.
  */
 export function useTaskFocus(since?: string): Map<string, TaskFocus> {
-  const { userId } = useAccountDay();
-  const { s } = useFern();
-  const ids = useMemo(() => s.tasks.map((t) => t.id).sort(), [s.tasks]);
+  const { userId, today } = useAccountDay();
+  const lastId = useQuery(flowQueryOptions(userId, today)).data?.summary.last?.id ?? "none";
   const query = useQuery({
-    queryKey: [...qk.flow(userId), "tasks", since ?? "all", ids.join(",")],
-    queryFn: () => fetchTaskFocus(ids, since),
-    enabled: !!userId && ids.length > 0,
+    queryKey: [...qk.flow(userId), "tasks", since ?? "all", lastId],
+    queryFn: () => fetchTaskFocus(since),
+    enabled: !!userId,
     staleTime: 30_000,
+    placeholderData: keepPreviousData,
   });
   return useMemo(() => new Map((query.data ?? []).map((r) => [r.taskId, { sessions: r.sessions, minutes: r.minutes }])), [query.data]);
 }
@@ -106,7 +107,7 @@ export function useFocusStart() {
     onError: () => toast("Could not start a focus session. Please try again."),
   });
   const active = data?.summary.active ?? null;
-  return { busy: !!active, activeTaskId: active?.taskId ?? null, start: (taskId: string) => begin.mutate({ taskId }) };
+  return { busy: !!active || begin.isPending, activeTaskId: active?.taskId ?? null, start: (taskId: string) => begin.mutate({ taskId }) };
 }
 
 export function useFlow() {

@@ -28,7 +28,7 @@ export function FlowAsk({ sessionId, title, breakRemaining, onYes, onAnother }: 
     <>
       <Icon n="timer" />
       <span className="fl-row-what fl-ask-q">
-        <span>{breakRemaining ? `Time is up. Break ${clockLabel(breakRemaining)}` : "Time is up"}</span>
+        <span>{breakRemaining ? `Session done. Break ${clockLabel(breakRemaining)}` : "Session done"}</span>
         <b>Did you finish &ldquo;{title}&rdquo;?</b>
       </span>
       <motion.div className="fl-row-acts" variants={group} initial="hidden" animate="shown">

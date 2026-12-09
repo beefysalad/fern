@@ -1,4 +1,4 @@
-import { addAnswered } from "@/lib/fern/flow";
+import { addAnswered, mergeAnswered } from "@/lib/fern/flow";
 
 const KEY = "fern.flow.answered";
 const listeners = new Set<() => void>();
@@ -8,9 +8,9 @@ let memory = "";
 /** The stored list of answered Flow prompts, as text. Empty when there is none or storage cannot be read. */
 export function readAnswered(): string {
   try {
-    return localStorage.getItem(KEY) ?? memory;
+    return mergeAnswered(localStorage.getItem(KEY), memory);
   } catch {
-    return memory;
+    return mergeAnswered(null, memory);
   }
 }
 
@@ -25,9 +25,9 @@ export function subscribeAnswered(onChange: () => void): () => void {
 
 /** Remembers that the "Did you finish it?" prompt for this session was answered. A convenience only; it may be lost. */
 export function markAnswered(sessionId: string): void {
-  memory = addAnswered(readAnswered(), sessionId);
+  memory = addAnswered(memory, sessionId);
   try {
-    localStorage.setItem(KEY, memory);
+    localStorage.setItem(KEY, mergeAnswered(localStorage.getItem(KEY), memory));
   } catch {}
   listeners.forEach((l) => l());
 }

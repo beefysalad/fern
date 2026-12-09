@@ -114,6 +114,17 @@ describe("flow (server)", () => {
     expect(await taskFocus(u, [])).toEqual([]);
   });
 
+  it("with no list of tasks, returns every task that has sessions, however many tasks there are", async () => {
+    const u = await person();
+    const tasks = await Promise.all(Array.from({ length: 3 }, (_, i) => testDb.task.create({ data: { userId: u, title: `T${i}` } })));
+    for (const [i, t] of tasks.entries()) {
+      await testDb.flowSession.create({ data: { userId: u, taskId: t.id, focusMinutes: 25, breakMinutes: 5, startedAt: later(i * 60), endedAt: later(i * 60 + 25), minutes: 25 } });
+    }
+    const all = await taskFocus(u);
+    expect(all.map((r) => r.taskId).sort()).toEqual(tasks.map((t) => t.id).sort());
+    expect(all.every((r) => r.sessions === 1 && r.minutes === 25)).toBe(true);
+  });
+
   it("counts only sessions that started on or after `since`", async () => {
     const u = await person();
     const a = await testDb.task.create({ data: { userId: u, title: "A" } });
