@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createTokenAction, listTokensAction, revokeTokenAction, tokenActivityAction } from "@/app/actions/api-tokens";
-import { MCP_AREAS, type McpArea } from "@/lib/fern/api-token-shape";
+import { MCP_AREAS, TOKEN_FORM_DEFAULTS, type McpArea } from "@/lib/fern/api-token-shape";
 import { mcpCommand } from "@/lib/fern/mcp-command";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Choice } from "../fields";
@@ -49,9 +49,9 @@ export function McpTokens() {
   const list = useQuery({ queryKey: key, queryFn: listTokensAction, enabled: !!userId });
 
   const [name, setName] = useState("");
-  const [readOnly, setReadOnly] = useState(false);
+  const [readOnly, setReadOnly] = useState<boolean>(TOKEN_FORM_DEFAULTS.readOnly);
   const [areas, setAreas] = useState<McpArea[]>([...MCP_AREAS]);
-  const [expiry, setExpiry] = useState<"30" | "90" | "never">("never");
+  const [expiry, setExpiry] = useState<"30" | "90" | "never">(TOKEN_FORM_DEFAULTS.expiry);
   // The plain token lives only here, in this component's state. It is never put in the query cache.
   const [made, setMade] = useState<{ name: string; token: string } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -76,10 +76,12 @@ export function McpTokens() {
     onError: () => toast("Could not revoke the token. Please try again."),
   });
 
-  const copy = (text: string) => {
-    const fail = () => toast("Could not copy. Select the text and copy it.");
+  // The command is only ever copied, never rendered. If the clipboard is unavailable the panel stays open
+  // so the user can try again (for example after focusing the window); the token is not shown as a fallback.
+  const copyCommand = (text: string) => {
+    const fail = () => toast("Could not copy. Click Copy command to try again.");
     if (!navigator.clipboard) return fail();
-    return navigator.clipboard.writeText(text).then(() => toast("Copied"), fail);
+    return navigator.clipboard.writeText(text).then(() => toast("Copied. Paste it into your terminal."), fail);
   };
   const toggleArea = (a: McpArea) => setAreas((cur) => MCP_AREAS.filter((x) => (x === a ? !cur.includes(a) : cur.includes(x))));
 
@@ -92,15 +94,9 @@ export function McpTokens() {
       {made && (
         <div className="rv-set" role="status" aria-label="New token">
           <h3>Token for {made.name}</h3>
-          <p>Copy it now. It will not be shown again.</p>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 8 }}>
-            <code style={{ overflowWrap: "anywhere", flex: 1 }} data-testid="new-token">{made.token}</code>
-            <button className="btn btn-s btn-sm" onClick={() => void copy(made.token)}>Copy token</button>
-          </div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <code style={{ overflowWrap: "anywhere", flex: 1 }} data-testid="new-command">{line}</code>
-            <button className="btn btn-s btn-sm" onClick={() => void copy(line)}>Copy command</button>
-          </div>
+          <p>Copy the command now. It will not be shown again.</p>
+          <p className="set-err">This is a password. Do not paste it into a chat or share a screenshot of it.</p>
+          <button className="btn btn-s btn-sm" onClick={() => void copyCommand(line)}>Copy command</button>
           <div style={{ marginTop: 12 }}>
             <button className="btn btn-a btn-sm" onClick={() => { setMade(null); create.reset(); }}>Done</button>
           </div>
@@ -123,9 +119,8 @@ export function McpTokens() {
                   <b>{t.name}</b>
                   <span><code>{t.prefix}…</code> · {t.canWrite ? "Read and write" : "Read-only"}</span>
                   <span>{t.areas.length ? t.areas.map((a) => AREA_LABEL[a]).join(", ") : "No areas"}</span>
-                  <span>
-                    {t.lastUsedAt ? `Last used ${when(t.lastUsedAt)}` : "Never used"} · {t.expiresAt ? `${expired ? "Expired" : "Expires"} ${when(t.expiresAt)}` : "Never expires"}
-                  </span>
+                  <span>{t.lastUsedAt ? `Last used ${when(t.lastUsedAt)}` : "Never used"}</span>
+                  <span>{t.expiresAt ? `${expired ? "Expired" : "Expires"} ${when(t.expiresAt)}` : "Never expires"}</span>
                 </div>
                 <button className="btn btn-s btn-sm" aria-expanded={open === t.id} onClick={() => setOpen(open === t.id ? null : t.id)}>Recent activity</button>
                 <button

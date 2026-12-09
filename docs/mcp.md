@@ -6,9 +6,10 @@ Fern runs an MCP server at `/api/mcp`. A tool such as Claude Code can use it to 
 
 1. Open Settings and find the token section.
 2. Give the token a name, choose read-only or read and write, switch on the areas it may reach (Sleep, Money, Vault, Pages), and choose when it expires (30 days, 90 days or never).
-3. Create it. The token is shown once. Copy it now; Fern keeps only a hash and cannot show it again.
+   The form starts safe: read-only on and a 30 day expiry. Switch read-only off or choose a longer expiry only if you need to. Existing tokens are not changed.
+3. Create it. Fern keeps only a hash and cannot show the token again.
 
-Settings also shows the full connect command for the new token, with your app's address filled in.
+Settings does not display the token or the command as text. It shows a "Copy command" button that copies the full connect command, with your app's address filled in, and a toast confirms it. Treat the command as a password: do not paste it into a chat or share a screenshot of it. If copying fails, click the button again. Once you press Done the command is gone and you need a new token.
 
 ## Connect Claude Code
 
