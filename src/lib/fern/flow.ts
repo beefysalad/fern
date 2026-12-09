@@ -1,5 +1,6 @@
 import { addDays, diffDays, utcToZoned } from "./dates";
 import { mondayOf } from "./habit-rules";
+import { fmtDuration } from "./sleep";
 
 /** The three session lengths (focus and break, minutes). */
 export const FLOW_PRESETS: readonly { focus: number; break: number }[] = [
@@ -126,4 +127,9 @@ export function askDoneAbout(
 ): boolean {
   if (!last?.taskId || !last.endedAt || !task || task.id !== last.taskId || task.done || answered) return false;
   return now - Date.parse(last.endedAt) < ASK_DONE_WINDOW_MS;
+}
+
+/** "3 sessions · 1h 15m" for a task's meta line; null before its first session. */
+export function focusTally(sessions: number, minutes: number): string | null {
+  return sessions < 1 ? null : `${sessions} ${sessions === 1 ? "session" : "sessions"} · ${fmtDuration(minutes)}`;
 }

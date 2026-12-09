@@ -70,19 +70,39 @@ export function useTaskFocus(): Map<string, TaskFocus> {
   return useMemo(() => new Map((query.data ?? []).map((r) => [r.taskId, { sessions: r.sessions, minutes: r.minutes }])), [query.data]);
 }
 
-export function useFlow() {
-  const { userId, today } = useAccountDay();
-  const { toast } = useFern();
-  const client = useQueryClient();
-  const key = [...qk.flow(userId), today];
-  const query = useQuery({
-    queryKey: key,
+/** The one Flow summary query. Every reader (the timer, the clock, a task row) shares it, so there is a single request. */
+function flowQueryOptions(userId: string, today: string | null) {
+  return {
+    queryKey: [...qk.flow(userId), today],
     // The clock offset uses the middle of the request, so the round trip doesn't skew it.
     queryFn: async () => { const sent = Date.now(); const summary = await fetchFlow(); return { summary, fetchedAt: (sent + Date.now()) / 2 }; },
     enabled: !!userId && !!today,
     refetchInterval: 60_000,
     refetchOnWindowFocus: true,
+  };
+}
+
+/** What a task row needs to offer Focus: whether a session is already live, which task it is on, and a way to start one. */
+export function useFocusStart() {
+  const { userId, today } = useAccountDay();
+  const { toast } = useFern();
+  const client = useQueryClient();
+  const { data } = useQuery(flowQueryOptions(userId, today));
+  const begin = useMutation({
+    mutationFn: startFlowAction,
+    onSettled: () => client.invalidateQueries({ queryKey: qk.flow(userId) }),
+    onError: () => toast("Could not start a focus session. Please try again."),
   });
+  const active = data?.summary.active ?? null;
+  return { busy: !!active, activeTaskId: active?.taskId ?? null, start: (taskId: string) => begin.mutate({ taskId }) };
+}
+
+export function useFlow() {
+  const { userId, today } = useAccountDay();
+  const { toast } = useFern();
+  const client = useQueryClient();
+  const key = [...qk.flow(userId), today];
+  const query = useQuery(flowQueryOptions(userId, today));
   const summary = query.data?.summary ?? null;
   // The server's clock minus ours, so every tab and device counts down to the same second.
   const offsetMs = query.data ? Date.parse(query.data.summary.now) - query.data.fetchedAt : 0;

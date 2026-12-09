@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askDoneAbout, ASK_DONE_WINDOW_MS, clockLabel, completeIfDue, elapsedMs, finishEarly, remainingMs, weekStats, type FlowTimes, allPresets, cleanPresets, FLOW_PRESET_LIMITS, FLOW_PRESETS, isFlowPreset } from "./flow";
+import { askDoneAbout, ASK_DONE_WINDOW_MS, clockLabel, focusTally, completeIfDue, elapsedMs, finishEarly, remainingMs, weekStats, type FlowTimes, allPresets, cleanPresets, FLOW_PRESET_LIMITS, FLOW_PRESETS, isFlowPreset } from "./flow";
 
 const MIN = 60_000;
 const at = (hhmm: string) => new Date(`2026-12-08T${hhmm}:00.000Z`);
@@ -124,5 +124,15 @@ describe("askDoneAbout", () => {
     expect(ASK_DONE_WINDOW_MS).toBe(30 * MIN);
     expect(askDoneAbout(last({ endedAt: new Date(NOW - ASK_DONE_WINDOW_MS + 1000).toISOString() }), open, false, NOW)).toBe(true);
     expect(askDoneAbout(last({ endedAt: new Date(NOW - ASK_DONE_WINDOW_MS).toISOString() }), open, false, NOW)).toBe(false);
+  });
+});
+
+describe("focusTally", () => {
+  it("says how many sessions and how long, singular for one", () => {
+    expect(focusTally(1, 25)).toBe("1 session · 25m");
+    expect(focusTally(3, 75)).toBe("3 sessions · 1h 15m");
+  });
+  it("says nothing before the first session", () => {
+    expect(focusTally(0, 0)).toBeNull();
   });
 });

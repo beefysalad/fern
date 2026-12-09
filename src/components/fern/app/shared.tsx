@@ -8,11 +8,16 @@ import { Icon } from "../icon";
 import { useFern } from "../store";
 import { useMoney } from "../hooks/money";
 import { isStarterTask } from "@/lib/fern/starter";
+import { focusTally } from "@/lib/fern/flow";
+import { useFocusStart, useTaskFocus } from "../hooks/flow";
 
 export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
   const { toggleTask, blockTask, delTask, openTaskEdit } = useFern();
+  const focus = useFocusStart();
+  const tally = focusTally(...(Object.values(useTaskFocus().get(t.id) ?? { sessions: 0, minutes: 0 }) as [number, number]));
+  const live = focus.activeTaskId === t.id;
   return (
-    <div className={"trow" + (t.done ? " done" : "")} data-tour={!t.done && isStarterTask(t.title) ? "tasks-example" : undefined}>
+    <div className={"trow" + (t.done ? " done" : "") + (live ? " focusing" : "")} data-tour={!t.done && isStarterTask(t.title) ? "tasks-example" : undefined}>
       <button className={"chk" + (t.done ? " on" : "")} aria-label={t.done ? "Mark as not done" : "Mark as done"} onClick={() => toggleTask(t.id)}>
         <Icon n="check" />
       </button>
@@ -40,6 +45,7 @@ export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
           )}
           {t.status === "IN_PROGRESS" && <span className="tg prog">In progress</span>}
           {t.due != null && !t.done && <span className={"tg" + (t.due < 0 ? " bad" : "")}>{dueLabel(t.due)}</span>}
+          {tally && <span className="tg acc">{tally}</span>}
           {t.time != null && (
             <span className="tg warn">
               <Icon n="bell" />
@@ -48,6 +54,12 @@ export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
           )}
         </div>
       </div>
+      {!t.done && (
+        <button className="tfocus" disabled={focus.busy} aria-label={"Focus on " + t.title} onClick={() => focus.start(t.id)}>
+          <Icon n="play" />
+          <span>{live ? "Focusing" : "Focus"}</span>
+        </button>
+      )}
       <div className="tact">
         {block && !t.done && (
           <button aria-label="Block time on calendar" title="Block time" onClick={() => blockTask(t.id)}>
