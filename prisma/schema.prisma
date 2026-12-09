@@ -98,6 +98,7 @@ model User {
   oauthAccessTokens   OauthAccessToken[]
   oauthRefreshTokens  OauthRefreshToken[]
   oauthConsents       OauthConsent[]
+  briefings           Briefing[]
 
   @@unique([email])
   @@map("user")
@@ -846,4 +847,28 @@ model McpClientRegistration {
 
   @@index([ipHash, at])
   @@index([at])
+}
+
+model Briefing {
+  id          String    @id @default(uuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// DAILY, WEEKLY or CUSTOM (CHECK in the migration).
+  kind        String
+  /// daily:<date>, weekly:<monday> or custom:<uuid>; one row per slot.
+  slot        String
+  forDate     DateTime  @db.Date
+  title       String
+  summary     String
+  /// [{ id, heading, group, items: [{ id, text, source?, url? }] }], ids assigned by the server.
+  sections    Json
+  sources     String[]
+  dismissedAt DateTime? @db.Timestamptz(3)
+  /// Ids of items already added as tasks.
+  taskedItems String[]
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@unique([userId, slot])
+  @@index([userId, forDate])
 }
