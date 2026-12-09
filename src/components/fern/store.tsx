@@ -120,8 +120,8 @@ interface Ctx {
   goList: (l: ListName) => void;
   setTab: (t: TabKey) => void;
   // tasks
-  /** `after` runs once the task has a saved id, for things that attach to it (such as reminders). */
-  addTask: (o: Partial<Task> & { title: string }, after?: (id: string) => void) => void;
+  /** `after` runs once the task has a saved id, for things that attach to it (such as reminders). `onFail` runs if the task was never created (the save failed, or it was removed while saving). */
+  addTask: (o: Partial<Task> & { title: string }, after?: (id: string) => void, onFail?: () => void) => void;
   /** The "new task" dialog: free-written title, optional date and time, and one list. */
   taskDraft: TaskDraft | null;
   openTaskDialog: (title?: string) => void;
@@ -249,8 +249,9 @@ export function FernProvider({ children }: { children: ReactNode }) {
   const dueDateOf = (due: number | null) => (due == null || !taskCtx.current.today ? undefined : addDays(taskCtx.current.today, due));
 
   const addTask = useCallback(
-    (o: Partial<Task> & { title: string }, after?: (id: string) => void) => {
+    (o: Partial<Task> & { title: string }, after?: (id: string) => void, onFail?: () => void) => {
       const tmp = "tmp-" + ++uid.current;
+      let created = false;
       const task: Task = { done: false, status: "NOT_STARTED", time: null, due: null, list: "Personal", ...o, id: tmp };
       setS((p) => ({ ...p, tasks: [task, ...p.tasks] }));
       const due = dueOffset(task);
@@ -266,8 +267,11 @@ export function FernProvider({ children }: { children: ReactNode }) {
           // Reconcile anything the person did to the task while it was still saving.
           const now = sRef.current.tasks.find((x) => x.id === tmp);
           setS((p) => ({ ...p, tasks: p.tasks.map((x) => (x.id === tmp ? { ...x, id: saved.id } : x)) }));
-          if (!now) await deleteTaskAction(saved.id);
-          else {
+          if (!now) {
+            await deleteTaskAction(saved.id);
+            onFail?.();
+          } else {
+            created = true;
             after?.(saved.id);
             if (now.status !== task.status) await setTaskStatusAction(saved.id, now.status);
             // A reschedule changes the day and an edit can change the time: either one was never sent.
@@ -278,6 +282,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
         .catch(() => {
           setS((p) => ({ ...p, tasks: p.tasks.filter((x) => x.id !== tmp) }));
           toast("Could not save the task. Try again.");
+          if (!created) onFail?.();
         });
     },
     [toast],

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BriefingView } from "./briefing";
+import { todayIn } from "./dates";
 import { briefingDayLabel, filterBriefings, groupByRecency, recentCount } from "./briefing-page";
 
 const make = (id: string, kind: BriefingView["kind"], forDate: string): BriefingView => ({
@@ -20,11 +21,13 @@ describe("filterBriefings", () => {
 });
 
 describe("groupByRecency", () => {
-  it("puts the last 7 days under This week and the rest under Earlier, newest first", () => {
-    const shuffled = [list[2], list[4], list[0], list[3], list[1]];
-    expect(groupByRecency(shuffled, "2026-12-09")).toEqual([
-      { title: "This week", items: [list[0], list[1], list[2]] },
-      { title: "Earlier", items: [list[3], list[4]] },
+  // 2026-12-09 is a Wednesday, so this week began on Monday 2026-12-07.
+  it("puts this calendar week (from Monday) under This week and the rest under Earlier, newest first", () => {
+    const week = [make("tue", "DAILY", "2026-12-08"), make("mon", "WEEKLY", "2026-12-07"), make("wed", "DAILY", "2026-12-09")];
+    const earlier = [make("sun", "DAILY", "2026-12-06"), make("old", "DAILY", "2026-11-20")];
+    expect(groupByRecency([week[1], earlier[1], week[2], earlier[0], week[0]], "2026-12-09")).toEqual([
+      { title: "This week", items: [week[2], week[0], week[1]] },
+      { title: "Earlier", items: [earlier[0], earlier[1]] },
     ]);
   });
 
@@ -33,9 +36,21 @@ describe("groupByRecency", () => {
     expect(groupByRecency([], "2026-12-09")).toEqual([]);
   });
 
-  it("counts a briefing 6 days back as this week and 7 days back as earlier", () => {
-    expect(groupByRecency([make("a", "DAILY", "2026-12-03")], "2026-12-09")[0].title).toBe("This week");
-    expect(groupByRecency([make("a", "DAILY", "2026-12-02")], "2026-12-09")[0].title).toBe("Earlier");
+  it("on a Monday only that Monday is this week; the Sunday before is earlier", () => {
+    const groups = groupByRecency([make("mon", "DAILY", "2026-12-14"), make("sun", "DAILY", "2026-12-13")], "2026-12-14");
+    expect(groups.map((g) => [g.title, g.items.map((b) => b.id)])).toEqual([["This week", ["mon"]], ["Earlier", ["sun"]]]);
+  });
+
+  it("on a Sunday the whole week back to Monday is still this week", () => {
+    const groups = groupByRecency([make("mon", "DAILY", "2026-12-07"), make("sun", "DAILY", "2026-12-06")], "2026-12-13");
+    expect(groups.map((g) => [g.title, g.items.map((b) => b.id)])).toEqual([["This week", ["mon"]], ["Earlier", ["sun"]]]);
+  });
+
+  it("uses the user's zone for today: just after midnight Monday in Manila is already the new week", () => {
+    const now = new Date("2026-12-13T16:30:00Z"); // Sunday 16:30 UTC, Monday 00:30 in Manila
+    const sun = make("sun", "DAILY", "2026-12-13");
+    expect(groupByRecency([sun], todayIn("UTC", now))[0].title).toBe("This week");
+    expect(groupByRecency([sun], todayIn("Asia/Manila", now))[0].title).toBe("Earlier");
   });
 });
 

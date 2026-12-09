@@ -7,6 +7,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BRIEFING_GROUPS, briefingAge, safeLink, taskFromItem, type BriefingItem, type BriefingKind, type BriefingView } from "@/lib/fern/briefing";
+import { isLocked, lockAdding, lockUnsaved, unlock, type ItemLocks } from "@/lib/fern/briefing-locks";
+import { todayIn } from "@/lib/fern/dates";
 import { briefingDayLabel, filterBriefings, groupByRecency, type BriefingFilter } from "@/lib/fern/briefing-page";
 import { Icon } from "../icon";
 import { useFern } from "../store";
@@ -20,8 +22,6 @@ const GROUP_LABEL = { needs: "Needs you", waiting: "Waiting on others", done: "D
 const COMMANDS = ["/mcp__fern__daily_briefing", "/mcp__fern__weekly_review"];
 const SENTENCE = "Summarise my day from Jira and Slack and save it to Fern";
 const SAVE_ERROR = "Could not save, try again.";
-/** addTask reports a failure itself with a toast and never calls back, so a button locked for it comes back after a moment. */
-const ADD_UNLOCK_MS = 8000;
 
 function Copy({ text, label }: { text: string; label: string }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
@@ -90,45 +90,22 @@ function Item({ item, tasked, unsaved, busy, onAdd }: {
   );
 }
 
-function Detail({ briefing, timeZone, onBack, onGone }: { briefing: BriefingView; timeZone: string; onBack: () => void; onGone: () => void }) {
-  const { addTask } = useFern();
-  const { markTasked, remove, saveAsPage } = useBriefings();
-  const [adding, setAdding] = useState<string[]>([]);
-  // The task exists but the briefing could not record it: never offer a plain retry, it would make a second task.
-  const [unsaved, setUnsaved] = useState<string[]>([]);
-  const [failure, setFailure] = useState<{ id: string; message: string } | null>(null);
+type Failure = { id: string; message: string } | null;
+
+function Detail({ briefing, timeZone, locks, failure, onAdd, onBack, onGone, setFailure }: {
+  briefing: BriefingView; timeZone: string; locks: ItemLocks; failure: Failure; onAdd: (briefing: BriefingView, item: BriefingItem) => void;
+  onBack: () => void; onGone: () => void; setFailure: (f: Failure) => void;
+}) {
+  const { remove, saveAsPage } = useBriefings();
   const error = failure?.id === briefing.id ? failure.message : null;
   const [saved, setSaved] = useState<{ id: string; pageId: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const called = useRef(new Set<string>());
-  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
-  useEffect(() => {
-    const open = timers.current;
-    return () => open.forEach(clearTimeout);
-  }, []);
 
   const taskedIds = new Set(briefing.taskedItems);
   const sections = [...briefing.sections].sort((a, b) => BRIEFING_GROUPS.indexOf(a.group) - BRIEFING_GROUPS.indexOf(b.group));
   const age = briefingAge(briefing.updatedAt, new Date(), timeZone);
   const pageId = saved?.id === briefing.id ? saved.pageId : null;
 
-  const onAdd = (item: BriefingItem) => {
-    const key = `${briefing.id}:${item.id}`;
-    if (adding.includes(key) || unsaved.includes(key) || taskedIds.has(item.id)) return;
-    setFailure(null);
-    setAdding((a) => [...a, key]);
-    called.current.delete(key);
-    const unlock = () => setAdding((a) => a.filter((x) => x !== key));
-    addTask(taskFromItem(item), () => {
-      called.current.add(key);
-      markTasked.mutate({ id: briefing.id, itemId: item.id }, {
-        onError: () => { setUnsaved((u) => [...u, key]); setFailure({ id: briefing.id, message: "The task was added, but this briefing could not remember it." }); },
-        onSettled: unlock,
-      });
-    });
-    const timer = setTimeout(() => { timers.current.delete(timer); if (!called.current.has(key)) unlock(); }, ADD_UNLOCK_MS);
-    timers.current.add(timer);
-  };
   const onSave = () => {
     setFailure(null);
     saveAsPage.mutate(briefing.id, {
@@ -166,8 +143,8 @@ function Detail({ briefing, timeZone, onBack, onGone }: { briefing: BriefingView
             {section.items.length > 0 && (
               <ul className="bf-list">
                 {section.items.map((item) => {
-                  const key = `${briefing.id}:${item.id}`;
-                  return <Item key={item.id} item={item} tasked={taskedIds.has(item.id)} unsaved={unsaved.includes(key)} busy={adding.includes(key)} onAdd={onAdd} />;
+                  const lock = isLocked(locks, `${briefing.id}:${item.id}`);
+                  return <Item key={item.id} item={item} tasked={taskedIds.has(item.id)} unsaved={lock === "unsaved"} busy={lock === "adding"} onAdd={(it) => onAdd(briefing, it)} />;
                 })}
               </ul>
             )}
@@ -225,14 +202,38 @@ export function BriefingsView() {
   // On a phone the list and the detail take turns; on a desktop both show and this is ignored.
   const [reading, setReading] = useState(false);
   const [ask, setAsk] = useState(false);
+  // Held here, not in Detail, so a lock survives switching briefings, filtering the list empty and coming back.
+  const [locks, setLocks] = useState<ItemLocks>({});
+  const [failure, setFailure] = useState<Failure>(null);
+  const { addTask } = useFern();
+  const { markTasked } = useBriefings();
 
+  const day = today ?? (preferences.isError ? todayIn("UTC") : null);
   const shown = useMemo(() => filterBriefings(briefings, filter), [briefings, filter]);
-  const groups = useMemo(() => (today ? groupByRecency(shown, today) : []), [shown, today]);
+  const groups = useMemo(() => (day ? groupByRecency(shown, day) : []), [shown, day]);
   const ordered = groups.flatMap((g) => g.items);
   // The newest briefing is open by default; a pick that is gone (deleted, filtered out) falls back to it.
   const current = ordered.find((b) => b.id === picked) ?? ordered[0] ?? null;
+  // If the saved zone cannot be read, the page still works on UTC rather than staying blank.
   const timeZone = preferences.data?.timeZone ?? "UTC";
-  const ready = loaded && !error && !!today && !!preferences.data;
+  const ready = loaded && !error && !!day;
+
+  const onAdd = (briefing: BriefingView, item: BriefingItem) => {
+    const key = `${briefing.id}:${item.id}`;
+    if (isLocked(locks, key) || briefing.taskedItems.includes(item.id)) return;
+    setFailure(null);
+    setLocks((l) => lockAdding(l, key));
+    // The lock ends only on a real signal: the briefing recorded the task, or the task was never created.
+    addTask(taskFromItem(item), () => {
+      markTasked.mutate({ id: briefing.id, itemId: item.id }, {
+        onError: () => {
+          setLocks((l) => lockUnsaved(l, key));
+          setFailure({ id: briefing.id, message: "The task was added, but this briefing could not remember it." });
+        },
+        onSettled: () => setLocks((l) => unlock(l, key, "adding")),
+      });
+    }, () => setLocks((l) => unlock(l, key, "adding")));
+  };
 
   return (
     <div className="page bfp">
@@ -256,7 +257,7 @@ export function BriefingsView() {
 
       {ask && <AskClaude connected={assistantConnected} />}
 
-      {!userId || (!loaded && !error) ? (
+      {!userId || (!error && !ready) ? (
         <div className="bfp-skel" aria-busy="true" aria-label="Loading your briefings">
           <div className="bfp-skel-bar" /><div className="bfp-skel-bar" /><div className="bfp-skel-bar" />
         </div>
@@ -265,7 +266,7 @@ export function BriefingsView() {
           <p className="vault-empty-t">Could not load your briefings</p>
           <p className="vault-empty-s">Check your connection and reload the page.</p>
         </section>
-      ) : !ready ? null : briefings.length === 0 ? (
+      ) : briefings.length === 0 ? (
         <section className="bfp-empty">
           <span className="bfp-empty-ic" aria-hidden="true"><Icon n="spark" /></span>
           <p className="vault-empty-t">No briefings yet</p>
@@ -291,7 +292,7 @@ export function BriefingsView() {
           </nav>
           {current && (
             <Detail
-              briefing={current} timeZone={timeZone}
+              briefing={current} timeZone={timeZone} locks={locks} failure={failure} onAdd={onAdd} setFailure={setFailure}
               onBack={() => setReading(false)}
               onGone={() => { setPicked(null); setReading(false); }}
             />
