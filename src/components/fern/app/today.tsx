@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type CSSProperties } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { addDays, toDbDate } from "@/lib/fern/dates";
 import { formatAmount, scheduleLabel, streakLabel } from "@/lib/fern/habit-ui";
 import { buildTimeline, countdown, durationLabel, EVENT_COLOR, flowEntries, type TimelineEntry } from "@/lib/fern/today-ui";
@@ -273,7 +273,7 @@ function WrapUp({ today, onTimeline }: { today: string; onTimeline: () => void }
   );
 }
 
-export function TodayView() {
+export function TodayView({ briefingHello = null }: { briefingHello?: ReactNode }) {
   const { s, openTaskDialog } = useFern();
   const { today, now } = useAccountDay();
   const { habits, due, doneCount } = useHabits();
@@ -329,7 +329,7 @@ export function TodayView() {
 
       <div className="td-grid">
         <div className="td-main">
-          <BriefingCard />
+          <BriefingCard hello={briefingHello} />
           <FlowBar />
           {evening ? (
             <WrapUp today={today} onTimeline={() => setTimeline(true)} />

@@ -6,7 +6,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { BRIEFING_GROUPS, briefingAge, safeLink, taskFromItem, type BriefingItem, type BriefingKind, type BriefingView } from "@/lib/fern/briefing";
+import { BRIEFING_GROUPS, briefingAge, itemAge, safeLink, taskFromItem, type BriefingItem, type BriefingKind, type BriefingView } from "@/lib/fern/briefing";
 import { isLocked, lockAdding, lockUnsaved, unlock, type ItemLocks } from "@/lib/fern/briefing-locks";
 import { todayIn } from "@/lib/fern/dates";
 import { briefingDayLabel, filterBriefings, groupByRecency, type BriefingFilter } from "@/lib/fern/briefing-page";
@@ -64,8 +64,8 @@ function AskClaude({ connected }: { connected: boolean }) {
 }
 
 /** Everything Claude wrote is untrusted: it is only ever rendered as plain text, and a link only when safeLink allows it. */
-function Item({ item, tasked, unsaved, busy, onAdd }: {
-  item: BriefingItem; tasked: boolean; unsaved: boolean; busy: boolean; onAdd: (item: BriefingItem) => void;
+function Item({ item, today, tasked, unsaved, busy, onAdd }: {
+  item: BriefingItem; today: string; tasked: boolean; unsaved: boolean; busy: boolean; onAdd: (item: BriefingItem) => void;
 }) {
   const link = item.url ? safeLink(item.url) : null;
   return (
@@ -73,6 +73,7 @@ function Item({ item, tasked, unsaved, busy, onAdd }: {
       <div className="bf-item-body">
         <span className="bf-item-text">{item.text}</span>
         <span className="bf-item-meta">
+          {item.when && <span>{itemAge(item.when, today)}</span>}
           {item.source && <span className="bf-src">{item.source}</span>}
           {link && <a className="bf-link" href={link.href} target="_blank" rel="noopener noreferrer">{link.host}</a>}
         </span>
@@ -92,8 +93,8 @@ function Item({ item, tasked, unsaved, busy, onAdd }: {
 
 type Failure = { id: string; message: string } | null;
 
-function Detail({ briefing, timeZone, locks, failure, onAdd, onBack, onGone, setFailure }: {
-  briefing: BriefingView; timeZone: string; locks: ItemLocks; failure: Failure; onAdd: (briefing: BriefingView, item: BriefingItem) => void;
+function Detail({ briefing, today, timeZone, locks, failure, onAdd, onBack, onGone, setFailure }: {
+  briefing: BriefingView; today: string; timeZone: string; locks: ItemLocks; failure: Failure; onAdd: (briefing: BriefingView, item: BriefingItem) => void;
   onBack: () => void; onGone: () => void; setFailure: (f: Failure) => void;
 }) {
   const { remove, saveAsPage } = useBriefings();
@@ -144,7 +145,7 @@ function Detail({ briefing, timeZone, locks, failure, onAdd, onBack, onGone, set
               <ul className="bf-list">
                 {section.items.map((item) => {
                   const lock = isLocked(locks, `${briefing.id}:${item.id}`);
-                  return <Item key={item.id} item={item} tasked={taskedIds.has(item.id)} unsaved={lock === "unsaved"} busy={lock === "adding"} onAdd={(it) => onAdd(briefing, it)} />;
+                  return <Item key={item.id} item={item} today={today} tasked={taskedIds.has(item.id)} unsaved={lock === "unsaved"} busy={lock === "adding"} onAdd={(it) => onAdd(briefing, it)} />;
                 })}
               </ul>
             )}
@@ -292,7 +293,7 @@ export function BriefingsView() {
           </nav>
           {current && (
             <Detail
-              briefing={current} timeZone={timeZone} locks={locks} failure={failure} onAdd={onAdd} setFailure={setFailure}
+              briefing={current} today={day ?? todayIn("UTC")} timeZone={timeZone} locks={locks} failure={failure} onAdd={onAdd} setFailure={setFailure}
               onBack={() => setReading(false)}
               onGone={() => { setPicked(null); setReading(false); }}
             />

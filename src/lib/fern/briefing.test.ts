@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { markdownToBlocks } from "./markdown-blocks";
 import {
-  briefingAge, briefingInputSchema, briefingToMarkdown, cleanText, groupBriefingItems, mondayOf, pickBriefing,
-  safeLink, showEmptyBriefing, slotFor, taskFromItem, type BriefingView,
+  BRIEFINGS_PAGE_TITLE, briefingAge, briefingApps, briefingIsQuiet, findBriefingsParent, firstFutureItemDate, firstNameOf, itemAge, briefingInputSchema, briefingToMarkdown, cleanText, groupBriefingItems, mondayOf, pickBriefing,
+  safeLink, showEmptyBriefing, slotFor, taskFromItem, todayItems, type BriefingView,
 } from "./briefing";
 
 const item = (text = "Reply to Sam"): { text: string; url?: string } => ({ text });
@@ -161,6 +161,88 @@ describe("groupBriefingItems", () => {
   });
   it("returns empty lists for a briefing with no sections", () => {
     expect(groupBriefingItems(view())).toEqual({ needs: [], more: [] });
+  });
+});
+
+describe("findBriefingsParent", () => {
+  const page = (id: string, title: string, parentId: string | null = null) => ({ id, parentId, title });
+  it("finds the top-level Briefings page", () => {
+    expect(findBriefingsParent([page("a", "Notes"), page("b", BRIEFINGS_PAGE_TITLE)])).toBe("b");
+  });
+  it("ignores case and spaces in the title", () => {
+    expect(findBriefingsParent([page("a", "  briefings ")])).toBe("a");
+  });
+  it("ignores a Briefings page nested under another page", () => {
+    expect(findBriefingsParent([page("a", "Notes"), page("b", "Briefings", "a")])).toBeNull();
+  });
+  it("returns null when there is none", () => expect(findBriefingsParent([])).toBeNull());
+});
+
+describe("item priority and dates", () => {
+  it("accepts priority 1 to 3 and a real date, and rejects anything else", () => {
+    const ok = (extra: object) => briefingInputSchema.safeParse(valid({ sections: [section([{ text: "x", ...extra }])] })).success;
+    expect(ok({ priority: 2, when: "2026-12-08" })).toBe(true);
+    expect(ok({ priority: 0 })).toBe(false);
+    expect(ok({ priority: 4 })).toBe(false);
+    expect(ok({ when: "yesterday" })).toBe(false);
+    expect(ok({ when: "2026-02-31" })).toBe(false);
+  });
+  it("labels an item's day", () => {
+    expect(itemAge("2026-12-09", "2026-12-09")).toBe("today");
+    expect(itemAge("2026-12-08", "2026-12-09")).toBe("yesterday");
+    expect(itemAge("2026-12-07", "2026-12-09")).toBe("Mon");
+    expect(itemAge("2026-11-20", "2026-12-09")).toBe("Nov 20");
+  });
+  it("finds an item dated after today", () => {
+    const sections = [{ items: [{ when: "2026-12-08" }, { when: "2026-12-10" }] }];
+    expect(firstFutureItemDate(sections, "2026-12-09")).toBe("2026-12-10");
+    expect(firstFutureItemDate([{ items: [{}, { when: "2026-12-09" }] }], "2026-12-09")).toBeNull();
+  });
+  it("is quiet with nothing needing you, or when two or more days old", () => {
+    expect(briefingIsQuiet(0, 0)).toBe(true);
+    expect(briefingIsQuiet(3, 1)).toBe(false);
+    expect(briefingIsQuiet(3, 2)).toBe(true);
+  });
+});
+
+describe("firstNameOf", () => {
+  it.each([["John Patrick Ryan Mandal", "John"], ["  Maya ", "Maya"], ["", ""], [null, ""]])("greets %j as %j", (name, first) => expect(firstNameOf(name)).toBe(first));
+});
+
+describe("briefingApps", () => {
+  it("lists each app once, whatever the channel or area", () => {
+    expect(briefingApps(["Slack #a", "Slack #b", "Fern sleep", "Fern habits", "Gmail"])).toEqual(["Slack", "Fern", "Gmail"]);
+  });
+  it("returns nothing for no sources", () => expect(briefingApps([])).toEqual([]));
+});
+
+describe("todayItems", () => {
+  const many = Array.from({ length: 5 }, (_, i) => ({ id: `n${i}`, text: `need ${i}` }));
+  const list = [
+    { id: "s1", heading: "Needs you", group: "needs" as const, items: many },
+    { id: "s2", heading: "Done", group: "done" as const, items: [{ id: "d1", text: "shipped" }] },
+  ];
+  it("caps the Today card at three needs items and counts everything for the link", () => {
+    const { shown, total } = todayItems(view({ sections: list }));
+    expect(shown.map((i) => i.id)).toEqual(["n0", "n1", "n2"]);
+    expect(total).toBe(6);
+  });
+  it("shows priority 1 first and keeps Claude's order within a rank", () => {
+    const items = [{ id: "a", text: "a" }, { id: "b", text: "b", priority: 2 as const }, { id: "c", text: "c", priority: 1 as const }, { id: "d", text: "d", priority: 2 as const }];
+    const { shown } = todayItems(view({ sections: [{ id: "s", heading: "Needs", group: "needs" as const, items }] }));
+    expect(shown.map((i) => i.id)).toEqual(["c", "b", "d"]);
+  });
+  it("counts the needs items separately from the total", () => {
+    expect(todayItems(view({ sections: list })).needs).toBe(5);
+  });
+  it("never shows non-needs items on Today", () => {
+    const { shown, total } = todayItems(view({ sections: [list[1]] }));
+    expect(shown).toEqual([]);
+    expect(total).toBe(1);
+  });
+  it("shows every needs item when there are fewer than the cap", () => {
+    const { shown } = todayItems(view({ sections: [{ ...list[0], items: many.slice(0, 2) }] }));
+    expect(shown).toHaveLength(2);
   });
 });
 

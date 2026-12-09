@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import {
-  BRIEFING_LIMITS, briefingInputSchema, slotFor,
+  BRIEFING_LIMITS, briefingInputSchema, firstFutureItemDate, slotFor,
   type BriefingInput, type BriefingKind, type BriefingSection, type BriefingView,
 } from "@/lib/fern/briefing";
 import { addDays, diffDays, fromDbDate, toDbDate } from "@/lib/fern/dates";
@@ -67,6 +67,8 @@ export async function saveBriefing(userId: string, input: BriefingInput, today: 
   const forDate = parsed.forDate ?? today;
   if (diffDays(forDate, today) > 0) throw new Error("Date must not be in the future");
   if (diffDays(forDate, today) < -BRIEFING_LIMITS.keepDays) throw new Error(`Date must not be older than ${BRIEFING_LIMITS.keepDays} days`);
+  const future = firstFutureItemDate(parsed.sections, today);
+  if (future) throw new Error(`Item date ${future} is in the future`);
   const slot = slotFor(parsed.kind, forDate);
   const data = {
     kind: parsed.kind, forDate: toDbDate(forDate), title: parsed.title, summary: parsed.summary,

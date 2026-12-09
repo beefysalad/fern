@@ -11,7 +11,8 @@ export type BriefingKind = (typeof BRIEFING_KINDS)[number];
 export const BRIEFING_GROUPS = ["needs", "waiting", "done", "other"] as const;
 export type BriefingGroup = (typeof BRIEFING_GROUPS)[number];
 
-export type BriefingItem = { id: string; text: string; source?: string; url?: string };
+/** priority 1 is the most important; when is the day the source message is from (YYYY-MM-DD). */
+export type BriefingItem = { id: string; text: string; source?: string; url?: string; priority?: 1 | 2 | 3; when?: string };
 export type BriefingSection = { id: string; heading: string; group: BriefingGroup; items: BriefingItem[] };
 export type BriefingView = {
   id: string; kind: BriefingKind; forDate: string; title: string; summary: string;
@@ -63,10 +64,15 @@ const text = (max: number, what: string, clean: (value: string) => string = clea
 const urlSchema = z.string().transform((value) => value.trim()).refine(
   (value) => safeLink(value) !== null, `Link must be https, without credentials, at most ${BRIEFING_LIMITS.url} characters`,
 );
+const dayText = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD").refine((value) => {
+  try { return toDbDate(value) instanceof Date; } catch { return false; }
+}, "Date is not a real day");
 const itemSchema = z.object({
   text: text(BRIEFING_LIMITS.itemText, "Item text"),
   source: text(BRIEFING_LIMITS.source, "Item source").optional(),
   url: urlSchema.optional(),
+  priority: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+  when: dayText.optional(),
 }).strict();
 const sectionSchema = z.object({
   heading: text(BRIEFING_LIMITS.heading, "Heading"),
@@ -90,7 +96,7 @@ export const briefingInputSchema = z.object({
 
 export type BriefingInput = {
   kind: BriefingKind; forDate?: string; title: string; summary: string;
-  sections: { heading: string; group: BriefingGroup; items: { text: string; source?: string; url?: string }[] }[];
+  sections: { heading: string; group: BriefingGroup; items: { text: string; source?: string; url?: string; priority?: 1 | 2 | 3; when?: string }[] }[];
   sources: string[];
 };
 
@@ -117,6 +123,58 @@ export function groupBriefingItems(briefing: BriefingView): { needs: GroupedItem
   const ordered = [...briefing.sections].sort((a, b) => BRIEFING_GROUPS.indexOf(a.group) - BRIEFING_GROUPS.indexOf(b.group));
   const items = ordered.flatMap((s) => s.items.map((item) => ({ ...item, heading: s.heading, group: s.group })));
   return { needs: items.filter((i) => i.group === "needs"), more: items.filter((i) => i.group !== "needs") };
+}
+
+/** The Today card stays short: a few "Needs you" items, with the rest on the Briefings page. */
+export const TODAY_ITEM_LIMIT = 3;
+
+export function todayItems(briefing: BriefingView, limit = TODAY_ITEM_LIMIT): { shown: GroupedItem[]; needs: number; total: number } {
+  const { needs, more } = groupBriefingItems(briefing);
+  // Priority 1 first, then 2, 3 and unranked; items of the same rank keep the order Claude wrote them in.
+  const ranked = needs.map((item, i) => ({ item, i })).sort((a, b) => ((a.item.priority ?? 4) - (b.item.priority ?? 4)) || a.i - b.i).map((r) => r.item);
+  return { shown: ranked.slice(0, limit), needs: needs.length, total: needs.length + more.length };
+}
+
+/** An item's date as a short label: "today", "yesterday", a weekday inside the last week, otherwise "Dec 3". */
+export function itemAge(when: string, today: string): string {
+  const days = diffDays(when, today);
+  if (days === 0) return "today";
+  if (days === -1) return "yesterday";
+  const opts: Intl.DateTimeFormatOptions = days > -7 && days < 0 ? { weekday: "short" } : { month: "short", day: "numeric" };
+  return toDbDate(when).toLocaleDateString("en-US", { timeZone: "UTC", ...opts });
+}
+
+/** The first item date that is after today, if any. Claude cannot know the future, so such a briefing is refused. */
+export function firstFutureItemDate(sections: { items: { when?: string }[] }[], today: string): string | null {
+  for (const section of sections) for (const item of section.items) if (item.when && diffDays(item.when, today) > 0) return item.when;
+  return null;
+}
+
+/** The Today card shrinks to one slim row when nothing needs the person, or when the briefing is two or more days old. */
+export function briefingIsQuiet(needs: number, daysOld: number): boolean {
+  return needs === 0 || daysOld >= 2;
+}
+
+export const BRIEFINGS_PAGE_TITLE = "Briefings";
+
+/** The top-level page saved briefings go under. An existing one is reused, however its title is cased. */
+export function findBriefingsParent(pages: { id: string; parentId: string | null; title: string }[]): string | null {
+  return pages.find((p) => p.parentId === null && p.title.trim().toLowerCase() === BRIEFINGS_PAGE_TITLE.toLowerCase())?.id ?? null;
+}
+
+/** "John Patrick Ryan Mandal" is greeted as John; a blank name gets no greeting. */
+export function firstNameOf(name: string | null | undefined): string {
+  return (name ?? "").trim().split(/\s+/)[0] ?? "";
+}
+
+/** The apps a briefing drew on, once each: "Slack #a, Slack #b, Fern sleep" reads as Slack, Fern. */
+export function briefingApps(sources: string[]): string[] {
+  const apps: string[] = [];
+  for (const source of sources) {
+    const app = source.trim().split(/[\s#]/)[0];
+    if (app && !apps.includes(app)) apps.push(app);
+  }
+  return apps;
 }
 
 const TASK_TITLE_MAX = 200;
@@ -156,7 +214,7 @@ export function briefingToMarkdown(b: BriefingView): string {
     lines.push("", `## ${plainHeading(section.heading)}`, "");
     for (const item of section.items) {
       const link = item.url ? safeLink(item.url) : null;
-      const parts = [plainMd(item.text), item.source ? plainMd(item.source) : "", link ? plainMd(link.href) : ""];
+      const parts = [plainMd(item.text), item.source ? plainMd(item.source) : "", item.when ?? "", link ? plainMd(link.href) : ""];
       lines.push(`- ${parts.filter(Boolean).join(" \u2014 ")}`);
     }
   }

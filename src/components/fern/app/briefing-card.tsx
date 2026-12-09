@@ -1,12 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { briefingAge, groupBriefingItems, pickBriefing, safeLink, showEmptyBriefing, taskFromItem, type GroupedItem } from "@/lib/fern/briefing";
-import { isLocked, lockAdding, lockUnsaved, unlock, type ItemLocks } from "@/lib/fern/briefing-locks";
+import { useState, type ReactNode } from "react";
+import { briefingAge, briefingApps, briefingIsQuiet, itemAge, pickBriefing, safeLink, showEmptyBriefing, todayItems, type GroupedItem } from "@/lib/fern/briefing";
 import { diffDays, toDbDate } from "@/lib/fern/dates";
 import { Icon } from "../icon";
-import { useFern } from "../store";
 import { useAccountDay } from "../hooks/account";
 import { useBriefings } from "../hooks/briefings";
 
@@ -14,40 +12,32 @@ const HINT = "Brief me on today";
 const PROMPTS = ["Brief me on today", "What needs me this morning?", "Summarise my Slack and Jira"];
 const SAVE_ERROR = "Could not save, try again.";
 
-/** Everything Claude wrote is untrusted: it is only ever rendered as plain text, and a link only when safeLink allows it. */
-function Item({ item, tasked, unsaved, busy, onAdd }: {
-  item: GroupedItem; tasked: boolean; unsaved: boolean; busy: boolean; onAdd: (item: GroupedItem) => void;
-}) {
+/** Everything Claude wrote is untrusted: it is only ever rendered as plain text, and a link only when safeLink allows it. Adding to tasks lives on the Briefings page. */
+function Item({ item, today }: { item: GroupedItem; today: string }) {
   const link = item.url ? safeLink(item.url) : null;
+  // An item from today needs no label; an older one says so.
+  const age = item.when && item.when !== today ? itemAge(item.when, today) : null;
   return (
-    <li className="bf-item">
-      <div className="bf-item-body">
-        <span className="bf-item-text">{item.text}</span>
-        <span className="bf-item-meta">
-          {item.source && <span className="bf-src">{item.source}</span>}
+    <li className="bfc-item">
+      <span className="bfc-dot" aria-hidden="true" />
+      <span className="bfc-text">{item.text}</span>
+      {(item.source || link || age) && (
+        <span className="bfc-meta">
+          {age && <span>{age}</span>}
+          {item.source && <span className="bfc-src">{item.source}</span>}
           {link && <a className="bf-link" href={link.href} target="_blank" rel="noopener noreferrer">{link.host}</a>}
         </span>
-      </div>
-      {tasked ? (
-        <span className="bf-done"><Icon n="check" />Added to tasks</span>
-      ) : unsaved ? (
-        <span className="bf-done warn" role="status">Added, not saved</span>
-      ) : (
-        <button type="button" className="btn btn-s btn-sm bf-add" disabled={busy} onClick={() => onAdd(item)}>+ Task</button>
       )}
     </li>
   );
 }
 
 /** Today's briefing from Claude: the daily summary and what needs the person, or an invitation to ask for the first one. */
-export function BriefingCard() {
+export function BriefingCard({ hello = null }: { hello?: ReactNode }) {
   const { today, preferences } = useAccountDay();
-  const { briefings, assistantConnected, loaded, error, hide, markTasked } = useBriefings();
-  const { addTask } = useFern();
-  const [open, setOpen] = useState(false);
+  const { briefings, assistantConnected, loaded, error, hide } = useBriefings();
   const [hint, setHint] = useState(false);
   const [revealed, setRevealed] = useState<string | null>(null);
-  const [locks, setLocks] = useState<ItemLocks>({});
   const [failed, setFailed] = useState(false);
 
   if (!loaded || error || !today || !preferences.data) return null;
@@ -81,64 +71,51 @@ export function BriefingCard() {
     );
   }
 
-  const { needs, more } = groupBriefingItems(briefing);
-  const shown = open ? [...needs, ...more] : needs;
+  const { shown, needs, total } = todayItems(briefing);
+  const apps = briefingApps(briefing.sources);
   const age = briefingAge(briefing.updatedAt, new Date(), preferences.data.timeZone);
   const dayLabel = toDbDate(briefing.forDate).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long" });
   const staleDays = diffDays(briefing.forDate, today);
-  const taskedIds = new Set(briefing.taskedItems);
 
   const onHide = () => {
     setFailed(false);
     setRevealed(null);
     hide.mutate(briefing.id, { onError: () => setFailed(true) });
   };
-  const onAdd = (item: GroupedItem) => {
-    const key = `${briefing.id}:${item.id}`;
-    if (isLocked(locks, key) || taskedIds.has(item.id)) return;
-    setFailed(false);
-    setLocks((l) => lockAdding(l, key));
-    // The lock ends only on a real signal: the briefing recorded the task, or the task was never created.
-    addTask(taskFromItem(item), () => {
-      markTasked.mutate({ id: briefing.id, itemId: item.id }, {
-        onError: () => { setLocks((l) => lockUnsaved(l, key)); setFailed(true); },
-        onSettled: () => setLocks((l) => unlock(l, key, "adding")),
-      });
-    }, () => setLocks((l) => unlock(l, key, "adding")));
-  };
+
+  if (briefingIsQuiet(needs, -staleDays)) {
+    return (
+      <section className="bfc-quiet" aria-label="Briefing" data-tour="today-briefing">
+        <p className="bfc-quiet-t">
+          {hello}
+          {needs === 0 ? "Nothing needs you today." : `Your last briefing is from ${dayLabel}. Ask Claude for today's.`}
+        </p>
+        <Link className="link" href="/briefings">View briefing</Link>
+        <button type="button" className="bf-x" aria-label="Hide briefing for today" disabled={hide.isPending} onClick={onHide}><Icon n="x" /></button>
+      </section>
+    );
+  }
 
   return (
-    <section className={`td-card bf${stale ? " is-stale" : ""}`} aria-label="Briefing" data-tour="today-briefing">
-      <header className="bf-head">
-        <Icon n="spark" />
-        <h3>Briefing</h3>
-        <span className={`bf-chip${stale ? " warn" : ""}`}>Written by Claude · {age}</span>
-        {briefing.sources.length > 0 && <span className="bf-from">from {briefing.sources.join(", ")}</span>}
-        <Link className="link bf-all" href="/briefings">All briefings</Link>
+    <section className={`td-card bfc${stale ? " is-stale" : ""}`} aria-label="Briefing" data-tour="today-briefing">
+      <div className="bfc-top">
+        <p className="bfc-sum">
+          {stale && <span className="bfc-stale">From {staleDays === -1 ? "yesterday" : dayLabel}. </span>}
+          {hello}{briefing.summary}
+        </p>
         <button type="button" className="bf-x" aria-label="Hide briefing for today" disabled={hide.isPending} onClick={onHide}><Icon n="x" /></button>
-      </header>
-      <div className="bf-body">
-        {stale && <p className="bf-stale">This is from {staleDays === -1 ? "yesterday" : dayLabel}. Ask Claude for today&apos;s.</p>}
-        <p className="bf-sum">{briefing.summary}</p>
-        {shown.length > 0 && (
-          <ul className="bf-list">
-            {shown.map((item) => {
-              const lock = isLocked(locks, `${briefing.id}:${item.id}`);
-              return <Item key={item.id} item={item} tasked={taskedIds.has(item.id)} unsaved={lock === "unsaved"} busy={lock === "adding"} onAdd={onAdd} />;
-            })}
-          </ul>
-        )}
-        {more.length > 0 && (
-          <button type="button" className="link bf-more" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-            {open ? "Show less" : `Show ${more.length} more`}
-          </button>
-        )}
-        {failed && <p className="bf-err" role="alert">{SAVE_ERROR}</p>}
       </div>
-      <footer className="bf-foot">
-        <span>Claude wrote this from your apps. Fern cannot check it.</span>
-        <button type="button" className="link" aria-expanded={hint} onClick={() => setHint((h) => !h)}>{hint ? "Hide" : "Refresh with Claude"}</button>
-      </footer>
+      {shown.length > 0 && (
+        <ul className="bfc-list">
+          {shown.map((item) => <Item key={item.id} item={item} today={today} />)}
+        </ul>
+      )}
+      {failed && <p className="bf-err" role="alert">{SAVE_ERROR}</p>}
+      <div className="bfc-foot">
+        {total > shown.length ? <Link className="link" href="/briefings">View all {total}</Link> : <Link className="link" href="/briefings">All briefings</Link>}
+        <span className="bfc-note">Claude · {age}{apps.length > 0 ? ` · ${apps.join(", ")}` : ""}</span>
+        <button type="button" className="link bfc-refresh" aria-expanded={hint} onClick={() => setHint((h) => !h)}>{hint ? "Hide" : "Refresh"}</button>
+      </div>
       {hint && <div className="bf-hint">In Claude, say: <b>&ldquo;{HINT}&rdquo;</b></div>}
     </section>
   );

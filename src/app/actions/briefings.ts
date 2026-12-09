@@ -1,12 +1,12 @@
 "use server";
 
 import { z } from "zod";
-import { briefingToMarkdown, type BriefingView } from "@/lib/fern/briefing";
+import { BRIEFINGS_PAGE_TITLE, briefingToMarkdown, findBriefingsParent, type BriefingView } from "@/lib/fern/briefing";
 import { markdownToBlocks } from "@/lib/fern/markdown-blocks";
 import {
   BriefingNotFoundError, deleteBriefing, dismissBriefing, hasAssistantConnected, listBriefings, markItemTasked,
 } from "@/server/briefings";
-import { createPage, savePage } from "@/server/pages";
+import { createPage, listPageTree, savePage } from "@/server/pages";
 import { requireUser } from "@/server/session";
 
 type Rejected = { ok: false; rejected: "invalid" | "missing" };
@@ -41,14 +41,15 @@ export async function removeBriefing(id: string): Promise<{ ok: true } | Rejecte
   try { await deleteBriefing(u.id, idSchema.parse(id)); return { ok: true }; } catch (error) { return reject(error); }
 }
 
-/** Saves the briefing as a page, the way the create_page tool builds one. A missing briefing throws. */
+/** Saves the briefing as a page under the top-level Briefings page, which is created the first time. A missing briefing throws. */
 export async function briefingAsPage(id: string): Promise<{ pageId: string }> {
   const u = await requireUser();
   const briefing = (await listBriefings(u.id)).find((b) => b.id === idSchema.parse(id));
   if (!briefing) throw new BriefingNotFoundError();
   // Everything that can fail on the content fails here, before a page exists.
   const doc = markdownToBlocks(briefingToMarkdown(briefing));
-  const { id: pageId } = await createPage(u.id, { title: briefing.title });
+  const parentId = findBriefingsParent(await listPageTree(u.id)) ?? (await createPage(u.id, { title: BRIEFINGS_PAGE_TITLE })).id;
+  const { id: pageId } = await createPage(u.id, { title: briefing.title, parentId });
   const saved = await savePage(u.id, pageId, { doc, baseRevision: 1, saveId: crypto.randomUUID() });
   if (!saved.ok) throw new Error("The page was created but its content could not be saved");
   return { pageId };
