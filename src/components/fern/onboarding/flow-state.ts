@@ -1,6 +1,6 @@
-import type { OnboardingInput } from "@/lib/fern/onboarding";
+import { DEFAULT_SLEEP_NEED_MINUTES, DEFAULT_WAKE_MINUTES, type OnboardingInput } from "@/lib/fern/onboarding";
 
-export const STEPS = ["welcome", "name", "card", "world", "studio"] as const;
+export const STEPS = ["welcome", "name", "card", "world", "rhythm", "studio", "claude"] as const;
 export type StepId = (typeof STEPS)[number];
 export const NAME_ERROR = "Tell us what to call you.";
 export const NAME_TOO_LONG = "Keep your name under 80 characters.";
@@ -13,7 +13,7 @@ export type FlowAction =
   | { type: "back" };
 
 export function initialState(name: string): FlowState {
-  return { step: "welcome", dir: 1, draft: { name, accent: "violet", avatar: "leaf", useFor: [] }, error: null };
+  return { step: "welcome", dir: 1, draft: { name, accent: "violet", avatar: "leaf", useFor: [], timeZone: "", wakeMinutes: DEFAULT_WAKE_MINUTES, sleepNeedMinutes: DEFAULT_SLEEP_NEED_MINUTES }, error: null };
 }
 
 const index = (s: StepId) => STEPS.indexOf(s);

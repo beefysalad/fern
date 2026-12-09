@@ -1,10 +1,12 @@
 "use client";
 
-import { useState, type Dispatch, type KeyboardEvent } from "react";
+import { useMemo, useState, useSyncExternalStore, type Dispatch, type KeyboardEvent } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { FernLogo } from "../logo";
 import { Icon } from "../icon";
-import { ACCENT_KEYS, ACCENTS, AVATAR_KEYS, USE_FOR, type OnboardingInput } from "@/lib/fern/onboarding";
+import { ACCENT_KEYS, ACCENTS, AVATAR_KEYS, SLEEP_CHOICES, USE_FOR, WAKE_CHOICES, type OnboardingInput } from "@/lib/fern/onboarding";
+import { mcpOAuthCommand } from "@/lib/fern/mcp-command";
+import { Choice } from "../fields";
 import { SIDEBAR_NAV } from "@/lib/fern/data";
 import { INTROS } from "@/lib/fern/intros";
 import { AVATARS, AvatarGlyph, MemberCard } from "./card";
@@ -144,6 +146,91 @@ function WorldStep({ draft, dispatch, dir }: Props) {
   );
 }
 
+const clock = (minutes: number) => {
+  const h = Math.floor(minutes / 60), m = minutes % 60;
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
+};
+const hours = (minutes: number) => `${minutes / 60} hours`;
+const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/** The three settings that make Today and Sleep correct from the first day. */
+function RhythmStep({ draft, dispatch, dir }: Props) {
+  // The server has no browser zone; it reads as empty there and fills in once on the client.
+  const detected = useSyncExternalStore(() => () => {}, browserZone, () => "");
+  const zone = draft.timeZone || detected;
+  const zones = useMemo(() => {
+    const all = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
+    return zone && !all.includes(zone) ? [zone, ...all] : all;
+  }, [zone]);
+  return (
+    <Slide dir={dir} narrow>
+      <span className="ob-pill good">Your rhythm</span>
+      <h1>When does your day start?</h1>
+      <p className="ob-sub">Fern uses these to know when &ldquo;today&rdquo; begins, and to suggest a bedtime. Change any of it later in Settings.</p>
+      <div className="ob-group">
+        <span className="ob-group-l" id="ob-zone-l">Time zone</span>
+        <Choice
+          ariaLabel="Time zone" className="w-full max-w-sm" value={zone || null} placeholder="Detecting…"
+          onChange={(z) => dispatch({ type: "set", patch: { timeZone: z } })}
+          options={zones.map((z) => ({ value: z, label: z.replace(/_/g, " ") }))}
+        />
+      </div>
+      <div className="ob-group" role="group" aria-label="Wake time">
+        <span className="ob-group-l">I usually wake up around</span>
+        <div className="ob-chips">
+          {WAKE_CHOICES.map((m) => (
+            <button key={m} type="button" className={"ob-chip" + (draft.wakeMinutes === m ? " on" : "")} aria-pressed={draft.wakeMinutes === m}
+              onClick={() => dispatch({ type: "set", patch: { wakeMinutes: m } })}>
+              {clock(m)}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="ob-group" role="group" aria-label="Sleep goal">
+        <span className="ob-group-l">I want to sleep about</span>
+        <div className="ob-chips">
+          {SLEEP_CHOICES.map((m) => (
+            <button key={m} type="button" className={"ob-chip" + (draft.sleepNeedMinutes === m ? " on" : "")} aria-pressed={draft.sleepNeedMinutes === m}
+              onClick={() => dispatch({ type: "set", patch: { sleepNeedMinutes: m } })}>
+              {hours(m)}
+            </button>
+          ))}
+        </div>
+      </div>
+    </Slide>
+  );
+}
+
+/** Optional, last: the way to let Claude write briefings. Needs no secret, so the command is safe to show. */
+function ClaudeStep({ dir }: Props) {
+  const origin = useSyncExternalStore(() => () => {}, () => window.location.origin, () => "");
+  const command = mcpOAuthCommand(origin || "https://your-fern-address");
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(command); setState("copied"); } catch { setState("failed"); }
+  };
+  return (
+    <Slide dir={dir} narrow>
+      <span className="ob-pill accent">Optional</span>
+      <h1 className="ob-h-sm">Let Claude brief you.</h1>
+      <p className="ob-sub">
+        Connect Claude and ask for a daily briefing. It reads your other apps, like Slack, and writes the summary into Fern.
+        You approve access on a Fern page, and you can disconnect any time in Settings.
+      </p>
+      <div className="ob-cmd">
+        <code aria-label="Connect command">{command}</code>
+        <button type="button" className="btn btn-s btn-sm" onClick={() => void copy()}>{state === "copied" ? "Copied" : state === "failed" ? "Press Ctrl C" : "Copy"}</button>
+      </div>
+      <ol className="ob-steps">
+        <li>Run this in your terminal.</li>
+        <li>In Claude Code type <code>/mcp</code> and choose Authenticate.</li>
+        <li>Then say: <b>&ldquo;Summarise my day and save it to Fern&rdquo;</b>.</li>
+      </ol>
+      <p className="ob-sub ob-skip">Not using Claude Code? Skip this. You can connect any time from Settings.</p>
+    </Slide>
+  );
+}
+
 function StudioStep({ dir }: Props) {
   return (
     <Slide dir={dir}>
@@ -172,5 +259,7 @@ export const STEP_VIEW: Record<StepId, (p: Props) => React.ReactNode> = {
   name: (p) => <NameStep {...p} />,
   card: (p) => <CardStep {...p} />,
   world: (p) => <WorldStep {...p} />,
+  rhythm: (p) => <RhythmStep {...p} />,
   studio: (p) => <StudioStep {...p} />,
+  claude: (p) => <ClaudeStep {...p} />,
 };

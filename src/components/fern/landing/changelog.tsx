@@ -3,9 +3,22 @@ import { Rv } from "./reveal";
 import { AboutNav } from "./site-nav";
 import { SiteFooter } from "./site-footer";
 
-type Entry = { date: string; title: string; points: string[] };
+type Entry = { date: string; title: string; points: string[]; version?: string };
 
 const LOG: Entry[] = [
+  {
+    version: "0.2.0",
+    date: "December 9, 2026",
+    title: "Sleep, Claude, themes and a real welcome",
+    points: [
+      "Sleep: log your nights, see your sleep debt, and get a bedtime for tonight. A new Flow timer sits beside it.",
+      "Connect Claude to Fern with a sign-in you approve. It can read your day, add tasks and log habits, and you can disconnect any time in Settings.",
+      "Briefings: Claude reads your other apps, like Slack, and writes a short daily or weekly summary. Today shows the top few things, and the Briefings page has the rest.",
+      "Colour themes for the inside of the app, and Settings split into tabs.",
+      "A tour on each page the first time you open it, redesigned add dialogs, and Fern installs on your phone like an app.",
+      "A better welcome: it asks your time zone, wake time and sleep goal, and starts you off with a few example tasks, two habits and a sample Netflix subscription. Connecting Claude is optional, at the end.",
+    ],
+  },
   {
     date: "December 8, 2026",
     title: "Vault, and a calmer Today",
@@ -65,7 +78,7 @@ export function ChangelogPage() {
             {LOG.map((e) => (
               <li key={e.title}>
                 <Rv className="cl-item">
-                  <time className="mono">{e.date}</time>
+                  <time className="mono">{e.version ? `${e.date} · v${e.version}` : e.date}</time>
                   <div>
                     <h2>{e.title}</h2>
                     <ul>
