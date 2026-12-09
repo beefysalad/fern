@@ -1009,7 +1009,7 @@ button.lp:disabled{opacity:.5;cursor:not-allowed}
 .ob-main{display:grid;place-items:center;padding:28px 40px;min-width:0;min-height:0}
 .ob-card{position:relative;width:min(880px,100%);height:min(640px,100%);background:var(--bg);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);overflow:hidden}
 .ob-progress{position:absolute;left:0;top:0;height:3px;width:100%;background:var(--accent);transform-origin:0 50%;transition:background .4s}
-.ob-body{position:absolute;inset:0 0 84px 0;display:flex;align-items:center;justify-content:center;padding:36px 72px;overflow:hidden}
+.ob-body{position:absolute;inset:0 0 84px 0;display:flex;align-items:safe center;justify-content:center;padding:36px 72px;overflow-x:hidden;overflow-y:auto}
 .ob-slot{width:100%;display:flex;justify-content:center}
 .ob-step{width:100%;max-width:640px}
 .ob-step.narrow{max-width:560px}
@@ -1054,6 +1054,13 @@ button.lp:disabled{opacity:.5;cursor:not-allowed}
 .ob-chips{display:flex;gap:10px;flex-wrap:wrap}
 .ob-chip{height:36px;padding:0 16px;border-radius:999px;border:1px solid var(--line);font-size:14.5px;color:var(--text-2);transition:background .25s,border-color .25s,color .25s}
 .ob-chip:hover{background:var(--bg-soft)}
+.ob-group{display:flex;flex-direction:column;gap:8px;margin-top:18px}
+.ob-group-l{font-size:13px;font-weight:500;color:var(--text-2)}
+.ob-cmd{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px}
+.ob-cmd code{flex:1 1 260px;min-width:0;overflow-wrap:anywhere;font-family:var(--mono);font-size:12.5px;background:var(--bg-soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.ob-steps{margin:14px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--text-2)}
+.ob-steps code{font-family:var(--mono);font-size:12.5px}
+.ob-skip{margin-top:14px}
 .ob-chip.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:500}
 .ob-foot{position:absolute;left:0;right:0;bottom:0;height:84px;display:flex;align-items:center;justify-content:space-between;padding:0 20px}
 .ob-foot-r{display:flex;gap:10px;align-items:center}

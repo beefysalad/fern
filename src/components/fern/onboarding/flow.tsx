@@ -27,7 +27,8 @@ export function OnboardingFlow({ initialName }: { initialName: string }) {
     start(async () => {
       setFailed(false);
       try {
-        await finishOnboarding(draft);
+        // The zone shown on the rhythm step is the one saved, even when the dropdown was never touched.
+        await finishOnboarding({ ...draft, timeZone: draft.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone });
         setLeaving(true);
         window.setTimeout(() => router.replace("/today"), reduced ? 0 : 450);
       } catch {

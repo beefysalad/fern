@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ACCENT_KEYS, accentCss, parseOnboarding } from "@/lib/fern/onboarding";
 
-const valid = { name: "Patrick", accent: "teal", avatar: "leaf", useFor: ["work", "home"] };
+const valid = { name: "Patrick", accent: "teal", avatar: "leaf", useFor: ["work", "home"], timeZone: "Asia/Singapore", wakeMinutes: 420, sleepNeedMinutes: 480 };
 
 describe("parseOnboarding", () => {
   it("trims the name", () => {
@@ -10,6 +10,15 @@ describe("parseOnboarding", () => {
 
   it("drops a comingFrom sent by an older client", () => {
     expect(parseOnboarding({ ...valid, comingFrom: "other" })).not.toHaveProperty("comingFrom");
+  });
+
+  it("fills the new fields with defaults for a client from before they existed", () => {
+    const { name, accent, avatar, useFor } = valid;
+    expect(parseOnboarding({ name, accent, avatar, useFor })).toMatchObject({ timeZone: "", wakeMinutes: 420, sleepNeedMinutes: 480 });
+  });
+
+  it("accepts no time zone, meaning use the browser's", () => {
+    expect(parseOnboarding({ ...valid, timeZone: "" }).timeZone).toBe("");
   });
 
   it("collapses duplicate useFor values", () => {
@@ -23,6 +32,11 @@ describe("parseOnboarding", () => {
     ["an unknown accent", { accent: "neon" }],
     ["an unknown avatar", { avatar: "skull" }],
     ["an unknown useFor", { useFor: ["gym"] }],
+    ["an unknown time zone", { timeZone: "Mars/Olympus" }],
+    ["a wake time past midnight", { wakeMinutes: 1440 }],
+    ["a fractional wake time", { wakeMinutes: 420.5 }],
+    ["a sleep goal under 4 hours", { sleepNeedMinutes: 239 }],
+    ["a sleep goal over 12 hours", { sleepNeedMinutes: 721 }],
   ])("rejects %s", (_label, patch) => {
     expect(() => parseOnboarding({ ...valid, ...patch })).toThrow();
   });

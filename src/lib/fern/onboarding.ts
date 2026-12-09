@@ -14,6 +14,22 @@ export type OnboardingInput = {
   accent: AccentKey;
   avatar: AvatarKey;
   useFor: UseFor[];
+  /** An IANA zone the person picked. Empty means they did not, and the browser's zone is used. */
+  timeZone: string;
+  /** When they aim to wake, minutes after midnight. */
+  wakeMinutes: number;
+  /** Sleep they aim for a night, in minutes. */
+  sleepNeedMinutes: number;
+};
+
+/** The wake times and sleep goals onboarding offers. Sleep takes any value in its range; these are the common ones. */
+export const WAKE_CHOICES = [360, 390, 420, 450, 480, 540] as const;
+export const SLEEP_CHOICES = [420, 450, 480, 540] as const;
+export const DEFAULT_WAKE_MINUTES = 420;
+export const DEFAULT_SLEEP_NEED_MINUTES = 480;
+
+const validZone = (zone: string) => {
+  try { new Intl.DateTimeFormat("en-US", { timeZone: zone }); return true; } catch { return false; }
 };
 
 /** Light and dark accent per key. Violet is Fern's brand colour and the default. */
@@ -31,6 +47,10 @@ const schema = z.object({
   accent: z.enum(ACCENT_KEYS),
   avatar: z.enum(AVATAR_KEYS),
   useFor: z.array(z.enum(USE_FOR)).transform((v) => [...new Set(v)]),
+  // A client from before these fields existed still finishes onboarding, with the defaults.
+  timeZone: z.string().max(64).refine((zone) => zone === "" || validZone(zone), "Unknown time zone").default(""),
+  wakeMinutes: z.number().int().min(0).max(1439).default(DEFAULT_WAKE_MINUTES),
+  sleepNeedMinutes: z.number().int().min(240).max(720).default(DEFAULT_SLEEP_NEED_MINUTES),
 });
 
 /** The sidebar list for each area of life picked in onboarding. */
