@@ -7,7 +7,7 @@ export type SidebarSection = { title: string | null; pages: SidebarPage[] };
 /** Today on its own; Plan is what you write and schedule; Track is what you log. */
 const GROUPS: { title: string | null; keys: SidebarKey[] }[] = [
   { title: null, keys: ["today"] },
-  { title: "Plan", keys: ["tasks", "calendar", "pages", "vault"] },
+  { title: "Plan", keys: ["tasks", "calendar", "pages", "briefings", "vault"] },
   { title: "Track", keys: ["flow", "habits", "sleep", "money"] },
 ];
 

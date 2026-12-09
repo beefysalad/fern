@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { dayRangeUtc, diffDays, todayIn } from "@/lib/fern/dates";
 import { expandOccurrences } from "@/lib/fern/recurrence";
+import { BRIEFING_KINDS } from "@/lib/fern/briefing";
+import { getBriefing } from "@/server/briefings";
 import { listEvents } from "@/server/events";
 import { getFlowSummary } from "@/server/flow";
 import { listHabits } from "@/server/habits";
@@ -96,6 +98,12 @@ export const readTools: ToolDef[] = [
     area: "money",
     input: { month: z.string().regex(/^\d{4}-\d{2}$/, "Use YYYY-MM") },
     run: (auth, args: { month: string }) => listMoney(auth.userId, args.month),
+  }),
+  read({
+    name: "get_briefing",
+    description: "The newest briefing saved in Fern, optionally for one kind or one day (YYYY-MM-DD), or null if there is none." + STORED,
+    input: { kind: z.enum(BRIEFING_KINDS).optional(), forDate: ymd.optional() },
+    run: (auth, args: { kind?: (typeof BRIEFING_KINDS)[number]; forDate?: string }) => getBriefing(auth.userId, args),
   }),
   read({
     name: "list_vault",

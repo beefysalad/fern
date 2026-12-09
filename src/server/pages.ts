@@ -89,6 +89,32 @@ export async function createPage(userId: string, input: z.input<typeof createSch
   });
 }
 
+/**
+ * Creates a page with its content under the top-level page called parentTitle, creating that parent the first time.
+ * One locked transaction, so two saves at once make one parent and a failed save leaves no blank page behind.
+ */
+export async function createPageUnder(userId: string, parentTitle: string, input: { title: string; doc: unknown }): Promise<{ id: string }> {
+  const parentName = pageTitleSchema.parse(parentTitle);
+  const title = pageTitleSchema.parse(input.title);
+  const doc = parsePageDoc(input.doc);
+  return db.$transaction(async (tx) => {
+    await lockUser(tx, userId);
+    const rows = await tx.page.findMany({ where: { userId, deletedAt: null }, select: { id: true, parentId: true, title: true } });
+    const wanted = parentName.trim().toLowerCase();
+    let parentId = rows.find((r) => r.parentId === null && r.title.trim().toLowerCase() === wanted)?.id ?? null;
+    if (rows.length + (parentId ? 1 : 2) > PAGE_LIMITS.pagesPerAccount) throw new Error("You have reached the page limit");
+    if (!parentId) {
+      const top = await tx.page.aggregate({ where: { userId, parentId: null, deletedAt: null }, _max: { position: true } });
+      parentId = (await tx.page.create({ data: { userId, parentId: null, title: parentName, position: (top._max.position ?? -1) + 1 }, select: { id: true } })).id;
+    }
+    const last = await tx.page.aggregate({ where: { userId, parentId, deletedAt: null }, _max: { position: true } });
+    return tx.page.create({
+      data: { userId, parentId, title, position: (last._max.position ?? -1) + 1, doc: doc as unknown as Prisma.InputJsonValue, plainText: docToPlainText(doc) },
+      select: { id: true },
+    });
+  });
+}
+
 const saveSchema = z.object({
   title: pageTitleSchema.optional(),
   doc: z.unknown().optional(),

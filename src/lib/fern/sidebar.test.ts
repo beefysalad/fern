@@ -8,7 +8,7 @@ describe("sidebar", () => {
   it("puts Today alone on top, then Plan and Track", () => {
     expect(keys(sidebarSections([]))).toEqual([
       [null, ["today"]],
-      ["Plan", ["tasks", "calendar", "pages", "vault"]],
+      ["Plan", ["tasks", "calendar", "pages", "briefings", "vault"]],
       ["Track", ["flow", "habits", "sleep", "money"]],
     ]);
   });
@@ -20,13 +20,19 @@ describe("sidebar", () => {
   it("drops hidden pages, and a group with nothing left in it", () => {
     expect(keys(sidebarSections(["money", "vault"]))).toEqual([
       [null, ["today"]],
-      ["Plan", ["tasks", "calendar", "pages"]],
+      ["Plan", ["tasks", "calendar", "pages", "briefings"]],
       ["Track", ["flow", "habits", "sleep"]],
     ]);
     expect(keys(sidebarSections(["flow", "habits", "sleep", "money"]))).toEqual([
       [null, ["today"]],
-      ["Plan", ["tasks", "calendar", "pages", "vault"]],
+      ["Plan", ["tasks", "calendar", "pages", "briefings", "vault"]],
     ]);
+  });
+
+  it("lets Briefings be hidden like any other page", () => {
+    expect(HIDEABLE_PAGES).toContain("briefings");
+    expect(keys(sidebarSections(["briefings"]))[1]).toEqual(["Plan", ["tasks", "calendar", "pages", "vault"]]);
+    expect(cleanHiddenPages(["briefings", "money"])).toEqual(["briefings", "money"]);
   });
 
   it("never hides Today", () => {

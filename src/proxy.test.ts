@@ -13,6 +13,10 @@ describe("proxy", () => {
     expect(unstable_doesMiddlewareMatch({ config, url: "/oauth/consent?client_id=x" })).toBe(true);
   });
 
+  it("covers the Briefings page", () => {
+    expect(unstable_doesMiddlewareMatch({ config, url: "/briefings" })).toBe(true);
+  });
+
   it("sends a signed-out visitor of the consent page to sign in, keeping the whole request", () => {
     const res = proxy(at("/oauth/consent?client_id=x"));
     expect(res.status).toBe(307);

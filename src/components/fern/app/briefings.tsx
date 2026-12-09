@@ -1,0 +1,330 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { BRIEFING_GROUPS, briefingAge, itemAge, safeLink, taskFromItem, type BriefingItem, type BriefingKind, type BriefingView } from "@/lib/fern/briefing";
+import { isLocked, lockAdding, unlock, type ItemLocks } from "@/lib/fern/briefing-locks";
+import { todayIn } from "@/lib/fern/dates";
+import { briefingDayLabel, filterBriefings, groupByRecency, type BriefingFilter } from "@/lib/fern/briefing-page";
+import { Icon } from "../icon";
+import { useFern } from "../store";
+import { useAccountDay } from "../hooks/account";
+import { useBriefings } from "../hooks/briefings";
+import { PageIntro } from "../intro/page-intro";
+
+const KIND_LABEL: Record<BriefingKind, string> = { DAILY: "Daily", WEEKLY: "Weekly", CUSTOM: "Custom" };
+const FILTERS: [BriefingFilter, string][] = [["all", "All"], ["DAILY", "Daily"], ["WEEKLY", "Weekly"]];
+const GROUP_LABEL = { needs: "Needs you", waiting: "Waiting on others", done: "Done", other: "Other" } as const;
+const COMMANDS = ["/mcp__fern__daily_briefing", "/mcp__fern__weekly_review"];
+const SENTENCE = "Summarise my day from Jira and Slack and save it to Fern";
+const SCHEDULES = ["Every weekday at 8:00, run /mcp__fern__daily_briefing", "Every Friday at 17:00, run /mcp__fern__weekly_review"];
+const SAVE_ERROR = "Could not save, try again.";
+
+function Copy({ text, label }: { text: string; label: string }) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setState("copied");
+    } catch {
+      setState("failed");
+    }
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setState("idle"), 2000);
+  };
+  return (
+    <span className="bfp-copy-row">
+      <code className="bfp-code">{text}</code>
+      <button type="button" className="btn btn-s btn-sm bfp-copy" aria-label={`Copy ${label}`} onClick={() => void copy()}>
+        {state === "copied" && <Icon n="check" />}{state === "copied" ? "Copied" : state === "failed" ? "Press Ctrl C" : "Copy"}
+      </button>
+    </span>
+  );
+}
+
+/** What to say to Claude. Fern cannot write a briefing itself. */
+function AskClaude({ connected }: { connected: boolean }) {
+  return (
+    <div className="bfp-ask">
+      <p className="bfp-ask-t">Fern does not write briefings itself. Ask Claude, in Claude Code or the Claude app.</p>
+      {!connected && <p className="bfp-ask-s">Claude is not connected to Fern yet. Connect it in Settings first.</p>}
+      <ul className="bfp-ask-list">
+        <li><span>Run a ready-made prompt</span><Copy text={COMMANDS[0]} label="the daily briefing command" /></li>
+        <li><span>Or the weekly one</span><Copy text={COMMANDS[1]} label="the weekly review command" /></li>
+        <li><span>Or say it in your own words</span><Copy text={SENTENCE} label="the sentence" /></li>
+        <li><span>Run it on a schedule: say this to Claude and it sets up the recurring task</span><Copy text={SCHEDULES[0]} label="the daily schedule" /></li>
+        <li><span>Or every week</span><Copy text={SCHEDULES[1]} label="the weekly schedule" /></li>
+      </ul>
+      <p className="bfp-ask-s">A briefing that runs on its own is not read by anyone first. Look at the &ldquo;Written by Claude&rdquo; label and the source before you act on a line.</p>
+      <p className="bfp-ask-s">It appears here a moment after Claude saves it.</p>
+    </div>
+  );
+}
+
+/** Everything Claude wrote is untrusted: it is only ever rendered as plain text, and a link only when safeLink allows it. */
+function Item({ item, today, tasked, handled, unsaved, busy, onAdd, onHandle }: {
+  item: BriefingItem; today: string; tasked: boolean; handled: boolean; unsaved: boolean; busy: boolean;
+  onAdd: (item: BriefingItem) => void; onHandle: (item: BriefingItem, handled: boolean) => void;
+}) {
+  const link = item.url ? safeLink(item.url) : null;
+  return (
+    <li className={"bf-item" + (handled ? " is-handled" : "")}>
+      <div className="bf-item-body">
+        <span className="bf-item-text">{item.text}</span>
+        <span className="bf-item-meta">
+          {item.when && <span>{itemAge(item.when, today)}</span>}
+          {item.source && <span className="bf-src">{item.source}</span>}
+          {link && <a className="bf-link" href={link.href} target="_blank" rel="noopener noreferrer">{link.host}</a>}
+        </span>
+      </div>
+      <div className="bf-acts">
+        {tasked ? (
+          <span className="bf-done"><Icon n="check" />Added to tasks</span>
+        ) : unsaved ? (
+          <span className="bf-done warn" role="status">Added, not saved</span>
+        ) : handled ? (
+          <button type="button" className="btn btn-s btn-sm" aria-label={`Undo handled: ${item.text}`} onClick={() => onHandle(item, false)}>Handled · Undo</button>
+        ) : (
+          <>
+            <button type="button" className="btn btn-s btn-sm bf-add" disabled={busy} aria-label={`Add to tasks: ${item.text}`} onClick={() => onAdd(item)}>
+              {busy ? "Adding" : "+ Task"}
+            </button>
+            <button type="button" className="btn btn-sm bf-hd" aria-label={`Mark handled: ${item.text}`} onClick={() => onHandle(item, true)}>Handled</button>
+          </>
+        )}
+      </div>
+    </li>
+  );
+}
+
+type Failure = { id: string; message: string } | null;
+
+function Detail({ briefing, today, timeZone, locks, failure, onAdd, onHandle, onBack, onGone, setFailure }: {
+  briefing: BriefingView; today: string; timeZone: string; locks: ItemLocks; failure: Failure; onAdd: (briefing: BriefingView, item: BriefingItem) => void;
+  onHandle: (briefing: BriefingView, item: BriefingItem, handled: boolean) => void;
+  onBack: () => void; onGone: () => void; setFailure: (f: Failure) => void;
+}) {
+  const { remove, saveAsPage } = useBriefings();
+  const error = failure?.id === briefing.id ? failure.message : null;
+  const [saved, setSaved] = useState<{ id: string; pageId: string } | null>(null);
+  const [confirming, setConfirming] = useState(false);
+
+  const taskedIds = new Set(briefing.taskedItems);
+  const handledIds = new Set(briefing.handledItems);
+  const sections = [...briefing.sections].sort((a, b) => BRIEFING_GROUPS.indexOf(a.group) - BRIEFING_GROUPS.indexOf(b.group));
+  const age = briefingAge(briefing.updatedAt, new Date(), timeZone);
+  const pageId = saved?.id === briefing.id ? saved.pageId : null;
+
+  const onSave = () => {
+    setFailure(null);
+    saveAsPage.mutate(briefing.id, {
+      onSuccess: (r) => setSaved({ id: briefing.id, pageId: r.pageId }),
+      onError: () => setFailure({ id: briefing.id, message: SAVE_ERROR }),
+    });
+  };
+  const onDelete = () => {
+    setConfirming(false);
+    setFailure(null);
+    remove.mutate(briefing.id, { onSuccess: onGone, onError: () => setFailure({ id: briefing.id, message: "Could not delete, try again." }) });
+  };
+
+  return (
+    <section className="td-card bf bfp-detail" aria-label={briefing.title} data-tour="briefings-detail">
+      <button type="button" className="link bfp-back" onClick={onBack}><Icon n="chevl" />All briefings</button>
+      <header className="bf-head">
+        <Icon n="spark" />
+        <h2 className="bfp-title">{briefing.title}</h2>
+        <span className="bfp-kind">{KIND_LABEL[briefing.kind]}</span>
+        <span className="bf-chip">Written by Claude · {age}</span>
+        <span className="bfp-when">
+          {briefingDayLabel(briefing.forDate)}
+          {briefing.sources.length > 0 && <> · from {briefing.sources.join(", ")}</>}
+        </span>
+      </header>
+      <div className="bf-body">
+        <p className="bf-sum bfp-sum">{briefing.summary}</p>
+        {sections.map((section) => (
+          <div className="bfp-sec" key={section.id}>
+            <h3 className="bfp-sec-h">
+              {section.heading}
+              {section.heading.toLowerCase() !== GROUP_LABEL[section.group].toLowerCase() && <span className="bfp-sec-g">{GROUP_LABEL[section.group]}</span>}
+            </h3>
+            {section.items.length > 0 && (
+              <ul className="bf-list">
+                {section.items.map((item) => {
+                  const lock = isLocked(locks, `${briefing.id}:${item.id}`);
+                  return <Item key={item.id} item={item} today={today} tasked={taskedIds.has(item.id)} handled={handledIds.has(item.id)} unsaved={lock === "unsaved"} busy={lock === "adding"} onAdd={(it) => onAdd(briefing, it)} onHandle={(it, h) => onHandle(briefing, it, h)} />;
+                })}
+              </ul>
+            )}
+          </div>
+        ))}
+        {error && <p className="bf-err" role="alert">{error}</p>}
+      </div>
+      <footer className="bf-foot bfp-foot">
+        {pageId ? (
+          <span className="bfp-saved" role="status">Saved. <Link className="link" href={`/pages/${pageId}`}>Open the page</Link></span>
+        ) : (
+          <button type="button" className="btn btn-s btn-sm" disabled={saveAsPage.isPending} onClick={onSave}>
+            {saveAsPage.isPending ? "Saving" : "Save as a page"}
+          </button>
+        )}
+        <span className="bfp-note">Claude wrote this from your apps. Fern cannot check it, so look at the source before you act.</span>
+        <button type="button" className="btn btn-sm bfp-del" disabled={remove.isPending} onClick={() => setConfirming(true)}>Delete</button>
+      </footer>
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this briefing?</AlertDialogTitle>
+            <AlertDialogDescription>It is removed from Fern for good. Tasks and pages you made from it stay.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={onDelete}>Delete</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
+  );
+}
+
+function Row({ b, on, onPick }: { b: BriefingView; on: boolean; onPick: () => void }) {
+  return (
+    <li>
+      <button type="button" className={"bfp-row" + (on ? " on" : "")} aria-pressed={on} onClick={onPick}>
+        <span className="bfp-row-top">
+          <b className="bfp-row-t">{b.title}</b>
+          <span className="bfp-kind">{KIND_LABEL[b.kind]}</span>
+        </span>
+        <span className="bfp-row-p">{b.summary}</span>
+        <span className="bfp-row-m">{briefingDayLabel(b.forDate)}</span>
+      </button>
+    </li>
+  );
+}
+
+export function BriefingsView() {
+  const { briefings, assistantConnected, loaded, error, userId } = useBriefings();
+  const { today, preferences } = useAccountDay();
+  const [filter, setFilter] = useState<BriefingFilter>("all");
+  // The Today card links here with ?b=<id>, so the briefing it showed is the one that opens. Read once, on the client.
+  const linked = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("b");
+  const [picked, setPicked] = useState<string | null>(linked);
+  // On a phone the list and the detail take turns; on a desktop both show and this is ignored.
+  const [reading, setReading] = useState(linked !== null);
+  const [ask, setAsk] = useState(false);
+  // Held here, not in Detail, so a lock survives switching briefings, filtering the list empty and coming back.
+  const [locks, setLocks] = useState<ItemLocks>({});
+  const [failure, setFailure] = useState<Failure>(null);
+  const { addTask } = useFern();
+  const { claim, release, handle } = useBriefings();
+
+  const day = today ?? (preferences.isError ? todayIn("UTC") : null);
+  const shown = useMemo(() => filterBriefings(briefings, filter), [briefings, filter]);
+  const groups = useMemo(() => (day ? groupByRecency(shown, day) : []), [shown, day]);
+  const ordered = groups.flatMap((g) => g.items);
+  // The newest briefing is open by default; a pick that is gone (deleted, filtered out) falls back to it.
+  const current = ordered.find((b) => b.id === picked) ?? ordered[0] ?? null;
+  // If the saved zone cannot be read, the page still works on UTC rather than staying blank.
+  const timeZone = preferences.data?.timeZone ?? "UTC";
+  const ready = loaded && !error && !!day;
+
+  const onHandle = (briefing: BriefingView, item: BriefingItem, handled: boolean) => {
+    setFailure(null);
+    handle.mutate({ id: briefing.id, itemId: item.id, handled }, { onError: () => setFailure({ id: briefing.id, message: "Could not save that, try again." }) });
+  };
+  const onAdd = (briefing: BriefingView, item: BriefingItem) => {
+    const key = `${briefing.id}:${item.id}`;
+    if (isLocked(locks, key) || briefing.taskedItems.includes(item.id)) return;
+    setFailure(null);
+    setLocks((l) => lockAdding(l, key));
+    const done = () => setLocks((l) => unlock(l, key, "adding"));
+    const fail = (message: string) => { setFailure({ id: briefing.id, message }); done(); };
+    // The server hands the item to one caller only, so a second tab cannot make a second task.
+    claim.mutate({ id: briefing.id, itemId: item.id }, {
+      onSuccess: (r) => {
+        if (!r.ok) return fail("Could not add that, try again.");
+        // Already added from somewhere else: the briefing now shows it as added, and no task is made here.
+        if (!r.claimed) return done();
+        addTask(taskFromItem(item), done, () => {
+          release.mutate({ id: briefing.id, itemId: item.id });
+          fail("Could not save the task, try again.");
+        });
+      },
+      onError: () => fail("Could not add that, try again."),
+    });
+  };
+
+  return (
+    <div className="page bfp">
+      <PageIntro page="briefings" />
+      <header className="bfp-head">
+        <div>
+          <h1>Briefings</h1>
+          <p className="date">Written by Claude from your other apps. Fern keeps them for 30 days.</p>
+        </div>
+        <div className="bfp-tools">
+          <Tabs value={filter} onValueChange={(v) => { setFilter(v as BriefingFilter); setReading(false); }}>
+            <TabsList className="bfp-seg" aria-label="Kind" data-tour="briefings-filter">
+              {FILTERS.map(([k, label]) => <TabsTrigger key={k} value={k} className="bfp-seg-b">{label}</TabsTrigger>)}
+            </TabsList>
+          </Tabs>
+          <button type="button" className="btn btn-a btn-sm bfp-new" aria-expanded={ask} data-tour="briefings-new" onClick={() => setAsk((a) => !a)}>
+            New briefing
+          </button>
+        </div>
+      </header>
+
+      {ask && <AskClaude connected={assistantConnected} />}
+
+      {!userId || (!error && !ready) ? (
+        <div className="bfp-skel" aria-busy="true" aria-label="Loading your briefings">
+          <div className="bfp-skel-bar" /><div className="bfp-skel-bar" /><div className="bfp-skel-bar" />
+        </div>
+      ) : error ? (
+        <section className="vault-empty" role="alert">
+          <p className="vault-empty-t">Could not load your briefings</p>
+          <p className="vault-empty-s">Check your connection and reload the page.</p>
+        </section>
+      ) : briefings.length === 0 ? (
+        <section className="bfp-empty">
+          <span className="bfp-empty-ic" aria-hidden="true"><Icon n="spark" /></span>
+          <p className="vault-empty-t">No briefings yet</p>
+          <p className="vault-empty-s">Claude writes them from your other apps. Tell it what you need and it saves the summary here.</p>
+          {!ask && <AskClaude connected={assistantConnected} />}
+        </section>
+      ) : shown.length === 0 ? (
+        <section className="bfp-empty">
+          <p className="vault-empty-t">No {filter === "DAILY" ? "daily" : "weekly"} briefings</p>
+          <p className="vault-empty-s">Pick All to see the others.</p>
+        </section>
+      ) : (
+        <div className={"bfp-cols" + (reading ? " is-reading" : "")}>
+          <nav className="bfp-list" aria-label="Briefings">
+            {groups.map((g) => (
+              <section key={g.title} aria-label={g.title}>
+                <h2 className="bfp-grp">{g.title}</h2>
+                <ul className="bfp-rows">
+                  {g.items.map((b) => <Row key={b.id} b={b} on={current?.id === b.id} onPick={() => { setPicked(b.id); setReading(true); }} />)}
+                </ul>
+              </section>
+            ))}
+          </nav>
+          {current && (
+            <Detail
+              briefing={current} today={day ?? todayIn("UTC")} timeZone={timeZone} locks={locks} failure={failure} onAdd={onAdd} onHandle={onHandle} setFailure={setFailure}
+              onBack={() => setReading(false)}
+              onGone={() => { setPicked(null); setReading(false); }}
+            />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

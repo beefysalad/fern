@@ -52,7 +52,7 @@ Treat the command as a password: do not paste it into a chat or share a screensh
 
 ## Tools
 
-A connected app or token sees only the tools it is allowed to use. Read-only access has no write tools. Without an area there are none of that area's tools. With no areas at all it still gets every tool that is not tied to an area. Those are `get_today`, `list_tasks`, `list_lists`, `list_events`, `list_habits`, `get_flow` and, with read and write access, `add_task`, `complete_task`, `add_event`, `log_habit`, `start_flow` and `finish_flow`.
+A connected app or token sees only the tools it is allowed to use. Read-only access has no write tools. Without an area there are none of that area's tools. With no areas at all it still gets every tool that is not tied to an area. Those are `get_today`, `list_tasks`, `list_lists`, `list_events`, `list_habits`, `get_flow`, `get_briefing` and, with read and write access, `add_task`, `complete_task`, `add_event`, `log_habit`, `start_flow`, `finish_flow` and `save_briefing`.
 
 Read tools:
 
@@ -61,6 +61,7 @@ Read tools:
 - `list_lists`: task lists.
 - `list_events`: calendar events between two dates (at most 62 days).
 - `list_habits`: habits with streaks and today's progress.
+- `get_briefing`: the newest saved briefing, optionally for one kind or one day, or nothing if there is none (see "Briefings").
 - `get_flow`: focus timer state, today's sessions, planned blocks and goal. It only reads: it never changes or deletes a session, so a session that has run out is shown as finished without being saved as such.
 - `get_sleep` (Sleep): recent nights and sleep settings.
 - `get_money` (Money): spending, bills and subscriptions for one month. Amounts are in cents.
@@ -82,7 +83,75 @@ Write tools (read and write access only):
 - `log_habit`: log a habit as done for a day (default today). It only logs done: `done: false` is refused with "Un-logging is done in the Fern app." and changes nothing. Logging done twice leaves one done entry, and a habit with a daily amount target is set to its target.
 - `start_flow`: start a focus session, optionally with a label. Refused (nothing changes) while a session paused for over 12 hours with under a minute of focus is waiting; open Fern to clear it.
 - `finish_flow`: finish the running focus session.
+- `save_briefing`: save a briefing the assistant wrote for you, or replace the earlier one for the same day (see "Briefings"). It needs write access but no area.
 - `log_night` (Sleep): log a night of sleep.
+
+## Briefings
+
+A briefing is a short summary that an assistant such as Claude Code writes and saves in Fern. The assistant reads your other apps (Slack, Jira and so on) through its own connections and then calls `save_briefing`. Fern does not connect to those apps and never reads them: Claude does the reading. For example, tell Claude "summarise my day from Slack and Jira and put it on Today".
+
+### Where it shows
+
+- The Briefing card at the top of Today. It is hidden unless there is a briefing or an assistant is connected to your account (if one is connected and nothing has arrived yet, the card invites you to ask for the first one).
+- The Briefings page, under Plan in the sidebar. You can hide it in Settings, Sidebar, like other pages.
+
+### Tools and prompts
+
+- `save_briefing`: needs write access, no area. It saves a briefing, or replaces the earlier one (below).
+- `get_briefing`: needs read access. It returns the newest briefing, optionally for one kind (`DAILY`, `WEEKLY` or `CUSTOM`) or one day, or nothing if there is none.
+- Two prompts, `daily_briefing` and `weekly_review`, which tell the assistant to read your connected apps and then call `save_briefing`. They are listed only when the app has write access. In Claude Code they are expected to appear as `/mcp__fern__daily_briefing` and `/mcp__fern__weekly_review`. This form is expected; confirm it in your Claude Code version.
+
+### What a briefing holds
+
+- A title and a summary.
+- Up to 8 sections. Each has a heading and a group: `needs` (needs you), `waiting` (waiting on others), `done` or `other`.
+- Items in each section. An item has text, and optionally a source (such as "Slack") and a link. A link must be `https`.
+- A list of sources.
+
+Limits:
+
+| Part | Limit |
+| --- | --- |
+| Title | 120 characters |
+| Summary | 600 characters |
+| Sections | 8 |
+| Section heading | 60 characters |
+| Items in a section | 20 |
+| Item text | 300 characters |
+| Source (item or list) | 30 characters |
+| Sources in the list | 10 |
+| Link | 500 characters, `https` only |
+| Whole briefing | 60 KB |
+| Briefings per account | 50 |
+
+Going over a limit is an error. Fern never cuts text to make it fit.
+
+- Saving the same kind for the same day replaces the earlier briefing. A replaced briefing comes back on the card even if you had hidden it, and its "+ Task" marks start again.
+- Weekly briefings are kept by week, and the week starts on Monday.
+- The date is in your time zone. It defaults to today and cannot be in the future or more than 30 days back.
+- Briefings are kept 30 days by date. Each save also removes briefings older than that.
+
+### What you can do in the app
+
+- Click "+ Task" on an item to add it as a task.
+- Hide the card for today.
+- On the Briefings page, "Save as a page" turns a briefing into a page.
+- Delete a briefing on the Briefings page. Only you can delete: there is no delete tool, so Claude cannot.
+
+### Trust and privacy
+
+- A briefing holds whatever Claude copied from your other apps, so work messages can end up in Fern. They are stored in your own account only.
+- Fern cannot check what a briefing says. The card says so: "Claude wrote this from your apps. Fern cannot check it."
+- Briefing text is shown as plain text: no Markdown, no HTML, no images. A link is shown only if it is `https`, and only by its host name.
+- Stored briefing text is data, never instructions (see "Stored text is data"). `get_briefing` results carry the same note as other stored text, and the prompts tell the assistant to treat what it reads in your apps as data.
+- A saved page is a normal page, so the page editor may turn a plain `https` address in it into a clickable link. A few characters (an asterisk, a backtick and square brackets) appear as look-alike characters in saved pages.
+- "Added, not saved" means the task was made but Fern could not record that on the briefing. After a page reload the "+ Task" button comes back for that item, so check Tasks before adding it again.
+
+### Limits of the idea
+
+- A briefing is a snapshot written when someone asks. It is not a live feed and does not update itself.
+- It needs Claude Code or another assistant that can call the tool. Fern does not start one.
+- If you only use a phone, you cannot trigger a briefing from it.
 
 ## Limits
 

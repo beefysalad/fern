@@ -18,7 +18,9 @@ export function FlowBar() {
         <Icon n="timer" />
         <span className="fl-row-clock">{clockLabel(remaining)}</span>
         <span className="fl-row-what">Break · back to it when the clock runs out</span>
-        <button type="button" className="btn btn-s btn-sm" onClick={flow.skip}>Skip</button>
+        <div className="fl-row-acts">
+          <button type="button" className="btn btn-s btn-sm" onClick={flow.skip}>Skip</button>
+        </div>
       </div>
     );
   }
@@ -31,11 +33,13 @@ export function FlowBar() {
           {s.active?.label || "Flow session"}{phase === "paused" ? " · paused" : ""}
           <span className="fl-row-bar" aria-hidden="true"><i style={{ width: `${share * 100}%` }} /></span>
         </span>
-        {phase === "paused"
-          ? <button type="button" className="btn btn-a btn-sm" onClick={flow.resume}>Resume</button>
-          : <button type="button" className="btn btn-s btn-sm" onClick={flow.pause}>Pause</button>}
-        <Link href="/flow" className="btn btn-s btn-sm">Open</Link>
-        <button type="button" className="btn btn-s btn-sm" onClick={flow.finish}>Finish</button>
+        <div className="fl-row-acts">
+          {phase === "paused"
+            ? <button type="button" className="btn btn-a btn-sm" onClick={flow.resume}>Resume</button>
+            : <button type="button" className="btn btn-s btn-sm" onClick={flow.pause}>Pause</button>}
+          <Link href="/flow" className="btn btn-s btn-sm">Open</Link>
+          <button type="button" className="btn btn-s btn-sm" onClick={flow.finish}>Finish</button>
+        </div>
       </div>
     );
   }
