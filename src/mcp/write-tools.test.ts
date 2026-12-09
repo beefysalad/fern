@@ -1,0 +1,307 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { makeUser, resetDb, testDb } from "@/test/db";
+vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
+import type { McpAuth } from "@/server/api-tokens";
+import { PAGE_LIMITS } from "@/lib/fern/page-doc";
+import { writeTools } from "./write-tools";
+
+const NOW = new Date("2026-12-08T23:30:00.000Z"); // Dec 8 in Los Angeles, Dec 9 in Auckland
+const tool = (name: string) => writeTools.find((t) => t.name === name)!;
+const authFor = (userId: string): McpAuth => ({ userId, canWrite: true, areas: ["sleep", "money", "vault", "pages"], key: { tokenId: "t" } });
+const run = (name: string, userId: string, args: unknown = {}) => tool(name).run(authFor(userId), args);
+
+async function person(timeZone = "America/Los_Angeles") {
+  const user = await makeUser();
+  await testDb.preference.create({ data: { userId: user.id, timeZone } });
+  return user.id;
+}
+const counts = async () => ({
+  task: await testDb.task.count(), event: await testDb.event.count(), bill: await testDb.bill.count(),
+  sub: await testDb.subscription.count(), tx: await testDb.transaction.count(), page: await testDb.page.count(),
+  vault: await testDb.vaultItem.count(), log: await testDb.habitLog.count(), night: await testDb.sleepNight.count(), flow: await testDb.flowSession.count(),
+});
+
+beforeEach(async () => {
+  await resetDb();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+});
+afterEach(() => vi.useRealTimers());
+
+describe("write tools: shape", () => {
+  it("all write, right areas, nothing deletes", () => {
+    expect(writeTools.map((t) => t.name).sort()).toEqual(
+      ["add_bill", "add_event", "add_expense", "add_subscription", "add_task", "add_vault_item", "complete_task", "create_page", "finish_flow", "log_habit", "log_night", "start_flow"],
+    );
+    expect(writeTools.every((t) => t.write)).toBe(true);
+    expect(writeTools.some((t) => /delete|remove|trash/i.test(t.name))).toBe(false);
+    const areas = Object.fromEntries(writeTools.map((t) => [t.name, t.area]));
+    expect(areas).toMatchObject({ add_bill: "money", add_subscription: "money", add_expense: "money", create_page: "pages", add_vault_item: "vault", log_night: "sleep", add_task: null, complete_task: null, add_event: null, log_habit: null, start_flow: null, finish_flow: null });
+  });
+});
+
+describe("happy paths", () => {
+  it("add_task and complete_task", async () => {
+    const u = await person();
+    const list = await testDb.list.create({ data: { userId: u, name: "L", color: "#ffffff" } });
+    const t = (await run("add_task", u, { title: " Buy milk ", description: "2%", dueDate: "2026-12-10", dueTime: "09:30", listId: list.id })) as { id: string };
+    const row = await testDb.task.findUniqueOrThrow({ where: { id: t.id } });
+    expect(row).toMatchObject({ title: "Buy milk", description: "2%", listId: list.id, dueTime: 570, userId: u });
+    expect(row.dueDate?.toISOString()).toBe("2026-12-10T00:00:00.000Z");
+    await run("complete_task", u, { id: t.id });
+    expect((await testDb.task.findUniqueOrThrow({ where: { id: t.id } })).status).toBe("DONE");
+    await run("complete_task", u, { id: t.id });
+    expect((await testDb.task.findUniqueOrThrow({ where: { id: t.id } })).status).toBe("DONE");
+  });
+
+  it("add_event converts times in the user's zone", async () => {
+    const u = await person();
+    await run("add_event", u, { title: "Standup", date: "2026-12-10", start: "09:00", end: "09:30", kind: "FOCUS" });
+    const e = await testDb.event.findFirstOrThrow({ where: { userId: u } });
+    expect(e.startsAt.toISOString()).toBe("2026-12-10T17:00:00.000Z");
+    expect(e.endsAt.toISOString()).toBe("2026-12-10T17:30:00.000Z");
+    expect(e.kind).toBe("FOCUS");
+  });
+
+  it("money tools store cents", async () => {
+    const u = await person();
+    await run("add_expense", u, { name: "Lunch", amount: 15.49, date: "2026-12-08", category: "FOOD" });
+    await run("add_bill", u, { name: "Rent", amount: 1200, dueDate: "2026-12-31" });
+    await run("add_subscription", u, { name: "Music", amount: 9.99, renewsOn: "2027-01-05", interval: "YEARLY" });
+    expect(await testDb.transaction.findFirstOrThrow({ where: { userId: u } })).toMatchObject({ amountCents: 1549, category: "FOOD" });
+    expect(await testDb.bill.findFirstOrThrow({ where: { userId: u } })).toMatchObject({ amountCents: 120000, category: "OTHER" });
+    expect(await testDb.subscription.findFirstOrThrow({ where: { userId: u } })).toMatchObject({ amountCents: 999, interval: "YEARLY" });
+  });
+
+  it("create_page stores blocks and plainText", async () => {
+    const u = await person();
+    const { id } = (await run("create_page", u, { title: "Notes", markdown: "# Head\n\nbody needle" })) as { id: string };
+    const p = await testDb.page.findUniqueOrThrow({ where: { id } });
+    expect(p.title).toBe("Notes");
+    expect(p.revision).toBe(2);
+    expect((p.doc as { type: string }[])[0].type).toBe("heading");
+    expect(p.plainText).toContain("needle");
+  });
+
+  it("add_vault_item", async () => {
+    const u = await person();
+    await run("add_vault_item", u, { kind: "ARTICLE", title: "Read me", url: "https://example.com/a" });
+    expect(await testDb.vaultItem.findFirstOrThrow({ where: { userId: u } })).toMatchObject({ title: "Read me", kind: "ARTICLE" });
+  });
+
+  it("log_habit only logs done, idempotently, even concurrently", async () => {
+    const u = await person();
+    const h = await testDb.habit.create({ data: { userId: u, name: "Run", position: 0 } });
+    await run("log_habit", u, { habitId: h.id, done: true });
+    await run("log_habit", u, { habitId: h.id, done: true });
+    await Promise.all([run("log_habit", u, { habitId: h.id, done: true }), run("log_habit", u, { habitId: h.id, done: true })]);
+    const logs = await testDb.habitLog.findMany({ where: { userId: u } });
+    expect(logs).toHaveLength(1);
+    expect(logs[0].date.toISOString()).toBe("2026-12-08T00:00:00.000Z"); // today in Los Angeles
+    expect(logs[0].status).toBe("DONE");
+  });
+
+  it("log_habit done:false is refused and leaves the log untouched", async () => {
+    const u = await person();
+    const h = await testDb.habit.create({ data: { userId: u, name: "Run", position: 0 } });
+    await run("log_habit", u, { habitId: h.id, done: true });
+    const before = await testDb.habitLog.findMany({ where: { userId: u } });
+    await expect(run("log_habit", u, { habitId: h.id, done: false })).rejects.toThrow("Un-logging is done in the Fern app.");
+    expect(await testDb.habitLog.findMany({ where: { userId: u } })).toEqual(before);
+  });
+
+  it("log_habit done:true on a habit with a target meets the target, and stays put when repeated", async () => {
+    const u = await person();
+    const h = await testDb.habit.create({ data: { userId: u, name: "Water", position: 0, target: 2000, unit: "ml" } });
+    await testDb.habitLog.create({ data: { userId: u, habitId: h.id, date: new Date("2026-12-08T00:00:00.000Z"), status: "DONE", amount: 500 } });
+    await run("log_habit", u, { habitId: h.id, done: true });
+    await run("log_habit", u, { habitId: h.id, done: true });
+    const logs = await testDb.habitLog.findMany({ where: { userId: u } });
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({ status: "DONE", amount: 2000 });
+  });
+
+  it("add_event on a DST day uses the right offsets", async () => {
+    const u = await person();
+    await run("add_event", u, { title: "Spring", date: "2027-03-14", start: "09:00", end: "10:00" }); // PDT from Mar 14 2027
+    await run("add_event", u, { title: "Fall", date: "2026-11-01", start: "09:00", end: "10:00" }); // PST after Nov 1 2026 2am
+    const rows = await testDb.event.findMany({ where: { userId: u }, orderBy: { startsAt: "asc" } });
+    expect(rows.map((r) => r.startsAt.toISOString())).toEqual(["2026-11-01T17:00:00.000Z", "2027-03-14T16:00:00.000Z"]);
+  });
+
+  it("start_flow and finish_flow", async () => {
+    const u = await person();
+    await run("start_flow", u, { label: "Deep work" });
+    expect(await testDb.flowSession.findFirstOrThrow({ where: { userId: u } })).toMatchObject({ label: "Deep work", endedAt: null });
+    vi.setSystemTime(new Date(NOW.getTime() + 10 * 60_000));
+    await run("finish_flow", u, {});
+    expect((await testDb.flowSession.findFirstOrThrow({ where: { userId: u } })).endedAt).not.toBeNull();
+  });
+
+  it("log_night: bed after noon is the evening before, in the user's zone", async () => {
+    const u = await person();
+    await run("log_night", u, { wakeOn: "2026-12-08", bed: "23:00", wake: "07:00" });
+    const n = await testDb.sleepNight.findFirstOrThrow({ where: { userId: u } });
+    expect(n.awakeAt.toISOString()).toBe("2026-12-08T15:00:00.000Z");
+    expect(n.asleepAt.toISOString()).toBe("2026-12-08T07:00:00.000Z");
+    expect(n.wakeOn.toISOString()).toBe("2026-12-08T00:00:00.000Z");
+  });
+
+  it("log_night: a bed time before noon is the same day as waking", async () => {
+    const u = await person();
+    await run("log_night", u, { wakeOn: "2026-12-08", bed: "00:30", wake: "07:00" });
+    const n = await testDb.sleepNight.findFirstOrThrow({ where: { userId: u } });
+    expect(n.asleepAt.toISOString()).toBe("2026-12-08T08:30:00.000Z");
+  });
+});
+
+describe("finish_flow and log_night guards", () => {
+  it("refuses to finish a session under a minute and keeps the row", async () => {
+    const u = await person();
+    await run("start_flow", u, {});
+    vi.setSystemTime(new Date(NOW.getTime() + 30_000));
+    await expect(run("finish_flow", u, {})).rejects.toThrow(/under a minute/);
+    expect(await testDb.flowSession.findFirstOrThrow({ where: { userId: u } })).toMatchObject({ endedAt: null });
+  });
+
+  it("finishing over a minute keeps whole minutes; with none running it does nothing", async () => {
+    const u = await person();
+    await run("finish_flow", u, {});
+    expect(await testDb.flowSession.count()).toBe(0);
+    await run("start_flow", u, {});
+    vi.setSystemTime(new Date(NOW.getTime() + 150_000));
+    await run("finish_flow", u, {});
+    expect(await testDb.flowSession.findFirstOrThrow({ where: { userId: u } })).toMatchObject({ minutes: 2 });
+  });
+
+  it("log_night is create-only per wake day", async () => {
+    const u = await person();
+    await run("log_night", u, { wakeOn: "2026-12-08", bed: "23:00", wake: "07:00" });
+    const first = await testDb.sleepNight.findFirstOrThrow({ where: { userId: u } });
+    await expect(run("log_night", u, { wakeOn: "2026-12-08", bed: "22:00", wake: "06:00" })).rejects.toThrow("A night is already logged for that day. Edit it in the Fern app.");
+    expect(await testDb.sleepNight.findMany({ where: { userId: u } })).toEqual([first]);
+    await run("log_night", u, { wakeOn: "2026-12-07", bed: "23:00", wake: "07:00" });
+    expect(await testDb.sleepNight.count()).toBe(2);
+  });
+});
+
+describe("concurrency guards", () => {
+  it("two concurrent log_night calls for one empty day: one wins, the first call's times stay", async () => {
+    const u = await person();
+    const [a, b] = await Promise.allSettled([
+      run("log_night", u, { wakeOn: "2026-12-08", bed: "23:00", wake: "07:00" }),
+      run("log_night", u, { wakeOn: "2026-12-08", bed: "22:00", wake: "06:00" }),
+    ]);
+    const results = [a, b];
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const rejected = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    expect(rejected.reason.message).toBe("A night is already logged for that day. Edit it in the Fern app.");
+    const rows = await testDb.sleepNight.findMany({ where: { userId: u } });
+    expect(rows).toHaveLength(1);
+    const winner = (results.find((r) => r.status === "fulfilled") as PromiseFulfilledResult<{ asleepAt: Date }>).value;
+    expect(rows[0].asleepAt.toISOString()).toBe(new Date(winner.asleepAt).toISOString());
+  });
+
+  it("finish_flow racing start_flow never deletes the new session", async () => {
+    for (let i = 0; i < 15; i++) {
+      const u = await person();
+      await Promise.allSettled([run("finish_flow", u, {}), run("start_flow", u, {})]);
+      expect(await testDb.flowSession.count({ where: { userId: u } })).toBe(1);
+    }
+  });
+
+  it("start_flow refuses while a short session sits stale-paused, and keeps it", async () => {
+    const u = await person();
+    await testDb.flowSession.create({ data: { userId: u, focusMinutes: 25, breakMinutes: 5, startedAt: new Date(NOW.getTime() - 13 * 3_600_000 - 30_000), pausedAt: new Date(NOW.getTime() - 13 * 3_600_000) } });
+    await expect(run("start_flow", u, {})).rejects.toThrow("A paused Flow session is waiting. Open Fern to clear it.");
+    expect(await testDb.flowSession.count({ where: { userId: u } })).toBe(1);
+  });
+
+  it("start_flow still settles an expired session and starts", async () => {
+    const u = await person();
+    await testDb.flowSession.create({ data: { userId: u, focusMinutes: 25, breakMinutes: 5, startedAt: new Date(NOW.getTime() - 2 * 3_600_000) } });
+    await run("start_flow", u, {});
+    expect(await testDb.flowSession.count({ where: { userId: u } })).toBe(2);
+  });
+});
+
+describe("validation writes nothing", () => {
+  it("rejects bad input", async () => {
+    const u = await person();
+    const bad: [string, unknown][] = [
+      ["add_expense", { name: "x", amount: -5, date: "2026-12-08" }],
+      ["add_expense", { name: "x", amount: 0, date: "2026-12-08" }],
+      ["add_expense", { name: "x", amount: Infinity, date: "2026-12-08" }],
+      ["add_expense", { name: "x", amount: 5, date: "2026-13-40" }],
+      ["add_expense", { name: "x", amount: 5, date: "12/08/2026" }],
+      ["add_bill", { name: "  ", amount: 5, dueDate: "2026-12-08" }],
+      ["add_subscription", { name: "x", amount: -1, renewsOn: "2026-12-08", interval: "MONTHLY" }],
+      ["add_task", { title: "" }],
+      ["add_task", { title: "x".repeat(201) }],
+      ["add_task", { title: "x", dueDate: "2026-02-30" }],
+      ["add_task", { title: "x", dueTime: "09:00" }],
+      ["add_task", { title: "x", dueDate: "2026-12-10", dueTime: "25:00" }],
+      ["add_event", { title: "x", date: "2026-12-10", start: "10:00", end: "09:00" }],
+      ["add_event", { title: "x", date: "2026-12-10", start: "10:00", end: "10:00" }],
+      ["add_event", { title: "x", date: "2026/12/10", start: "10:00", end: "11:00" }],
+      ["add_event", { title: "x", date: "2026-12-10", start: "9am", end: "11:00" }],
+      ["add_event", { title: "", date: "2026-12-10", start: "10:00", end: "11:00" }],
+      ["create_page", { title: "x", markdown: "x".repeat(PAGE_LIMITS.bytes + 1) }],
+      ["add_vault_item", { kind: "ARTICLE", title: "" }],
+      ["add_expense", { name: "x", amount: 1e12, date: "2026-12-08" }],
+      ["add_expense", { name: "x", amount: NaN, date: "2026-12-08" }],
+      ["add_task", { title: "x", dueDate: "2026-12-10", dueTime: "25:99" }],
+      ["add_task", { title: "x", surprise: 1 }],
+      ["create_page", { title: "  ", markdown: "hi" }],
+      ["log_night", { wakeOn: "2026-12-8", bed: "23:00", wake: "07:00" }],
+      ["log_night", { wakeOn: "2026-12-08", bed: "23:60", wake: "07:00" }],
+    ];
+    for (const [name, args] of bad) {
+      await expect(run(name, u, args), `${name} ${JSON.stringify(args)}`).rejects.toThrow();
+    }
+    expect(Object.values(await counts()).every((n) => n === 0)).toBe(true);
+  });
+
+  it("rounds to cents and refuses amounts that round to zero", async () => {
+    const u = await person();
+    await expect(run("add_expense", u, { name: "x", amount: 0.001, date: "2026-12-08" })).rejects.toThrow();
+    expect(await testDb.transaction.count()).toBe(0);
+  });
+});
+
+describe("ownership", () => {
+  it("add_task with another user's list fails like a missing list", async () => {
+    const a = await person(), b = await person();
+    const list = await testDb.list.create({ data: { userId: b, name: "B", color: "#ffffff" } });
+    const foreign = await run("add_task", a, { title: "x", listId: list.id }).catch((e: Error) => e.message);
+    const missing = await run("add_task", a, { title: "x", listId: "nope" }).catch((e: Error) => e.message);
+    expect(foreign).toBe(missing);
+    expect(foreign).toMatch(/not found/i);
+    expect(await testDb.task.count()).toBe(0);
+  });
+
+  it("complete_task with another user's task fails like a missing one and changes nothing", async () => {
+    const a = await person(), b = await person();
+    const t = await testDb.task.create({ data: { userId: b, title: "B's" } });
+    const foreign = await run("complete_task", a, { id: t.id }).catch((e: Error) => e.message);
+    const missing = await run("complete_task", a, { id: "nope" }).catch((e: Error) => e.message);
+    expect(foreign).toBe(missing);
+    expect((await testDb.task.findUniqueOrThrow({ where: { id: t.id } })).status).toBe("NOT_STARTED");
+  });
+
+  it("log_habit with another user's habit fails like a missing one and logs nothing", async () => {
+    const a = await person(), b = await person();
+    const h = await testDb.habit.create({ data: { userId: b, name: "B's", position: 0 } });
+    const foreign = await run("log_habit", a, { habitId: h.id, done: true }).catch((e: Error) => e.message);
+    const missing = await run("log_habit", a, { habitId: "nope", done: true }).catch((e: Error) => e.message);
+    expect(foreign).toBe(missing);
+    expect(await testDb.habitLog.count()).toBe(0);
+  });
+
+  it("create_page with another user's parent throws Page not found and creates nothing", async () => {
+    const a = await person(), b = await person();
+    const parent = await testDb.page.create({ data: { userId: b, title: "B" } });
+    await expect(run("create_page", a, { title: "x", markdown: "hi", parentId: parent.id })).rejects.toThrow("Page not found");
+    expect(await testDb.page.count()).toBe(1);
+  });
+});

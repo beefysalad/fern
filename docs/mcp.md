@@ -1,0 +1,120 @@
+# Connecting Claude Code to Fern (MCP)
+
+Fern runs an MCP server at `/api/mcp`. A tool such as Claude Code can use it to read your Fern data and, if you allow it, add to it. The usual way in is to sign in with Fern from the assistant: you approve it on a Fern page, and you can disconnect it in Settings at any time. A token you make in Settings also works (see "Use a token instead (advanced)").
+
+## Connect Claude Code
+
+1. Add Fern as a server:
+
+   ```
+   claude mcp add --transport http fern <your Fern address>/api/mcp
+   ```
+
+   For a local copy of Fern that is `http://localhost:3000/api/mcp`. No token goes in the command.
+2. In Claude Code, run `/mcp`, pick `fern` and choose Authenticate. A browser opens on Fern (sign in first if you are not signed in; on a local or preview address use email and password).
+3. Fern shows a consent page naming the app and where it sends you back. Choose what it may do (below) and click Allow. The browser returns to Claude Code, which now lists Fern's tools.
+
+   Only approve a connection you started yourself. Anyone can send you an authorize link, and the page shows the host the result is sent to, but that alone does not prove who started it. If you did not just run the command, close the page.
+
+Fern asks every time an app signs in, even an app you approved before. Clicking Cancel sends the app away with nothing.
+
+### What you can allow
+
+- Read only, or read and write. "Allow changes" starts off, so an app can only read until you switch it on. If the app asked only to read, the switch is off and cannot be turned on.
+- Four areas: Sleep, Money, Vault and Pages. Each area the app asked for starts on; switch off any you do not want it to reach. An area the app did not ask for stays off.
+- Tasks, habits, calendar and flow are always included.
+
+The app gets exactly what you allowed, never more than it asked for. To change the choice later, revoke the app and connect it again.
+
+### Connected apps
+
+Settings, Connections, lists every app you approved: its name, read only or read and write, its areas, when it was last used and when it was connected. "Last used" counts tool calls; an app that only listed tools shows "Never used". Revoke disconnects the app: its next call is refused with 401 and it cannot refresh its access, so it has to sign in again (and you approve again).
+
+Signing out of Fern does not disconnect an app. The access the app held through that browser session ends, but an app that asked for lasting access (Claude Code does) renews it on its own, without asking you. To cut an app off, revoke it.
+
+An app that only got short-lived access (it did not ask for `offline_access`) has to sign in again after about an hour.
+
+## Use a token instead (advanced)
+
+For an assistant that cannot sign in through the browser, make a token in Settings, Connections, under "Use a token instead (advanced)".
+
+1. Give the token a name, choose read-only or read and write, switch on the areas it may reach (Sleep, Money, Vault, Pages), and choose when it expires (30 days, 90 days or never).
+   The form starts safe: read-only on and a 30 day expiry. Switch read-only off or choose a longer expiry only if you need to. Existing tokens are not changed.
+2. Create it. Fern keeps only a hash and shows the token only this once.
+
+Settings does not display the token or the command as text. It shows a "Copy command" button that copies the full connect command, with your app's address filled in, and a toast confirms it:
+
+```
+claude mcp add --transport http fern <your Fern address>/api/mcp --header "Authorization: Bearer <token>"
+```
+
+Treat the command as a password: do not paste it into a chat or share a screenshot of it. If copying fails, click the button again. Once you press Done the command is gone and you need a new token. Revoke a token next to it in the same section.
+
+## Tools
+
+A connected app or token sees only the tools it is allowed to use. Read-only access has no write tools. Without an area there are none of that area's tools. With no areas at all it still gets every tool that is not tied to an area. Those are `get_today`, `list_tasks`, `list_lists`, `list_events`, `list_habits`, `get_flow` and, with read and write access, `add_task`, `complete_task`, `add_event`, `log_habit`, `start_flow` and `finish_flow`.
+
+Read tools:
+
+- `get_today`: today's date, weekday and time zone. Use it to resolve "today" or "the 25th".
+- `list_tasks`: tasks, newest first, optionally by status or list.
+- `list_lists`: task lists.
+- `list_events`: calendar events between two dates (at most 62 days).
+- `list_habits`: habits with streaks and today's progress.
+- `get_flow`: focus timer state, today's sessions, planned blocks and goal. It only reads: it never changes or deletes a session, so a session that has run out is shown as finished without being saved as such.
+- `get_sleep` (Sleep): recent nights and sleep settings.
+- `get_money` (Money): spending, bills and subscriptions for one month. Amounts are in cents.
+- `list_vault` (Vault): saved links, movies and series.
+- `list_pages` (Pages): page ids, parents and titles.
+- `search_pages` (Pages): search pages by title or text, up to 20 hits.
+- `get_page` (Pages): one page as Markdown.
+
+Write tools (read and write access only):
+
+- `add_task`: add a task, optionally with due date, time and list.
+- `complete_task`: mark a task done. Marking a task that is already done leaves it done.
+- `add_event`: add a calendar event on one day, in your time zone.
+- `add_bill` (Money): add an unpaid bill.
+- `add_subscription` (Money): add a monthly or yearly subscription.
+- `add_expense` (Money): record money spent.
+- `create_page` (Pages): create a page from Markdown, optionally under a parent page.
+- `add_vault_item` (Vault): save a link, movie, series, video or article.
+- `log_habit`: log a habit as done for a day (default today). It only logs done: `done: false` is refused with "Un-logging is done in the Fern app." and changes nothing. Logging done twice leaves one done entry, and a habit with a daily amount target is set to its target.
+- `start_flow`: start a focus session, optionally with a label. Refused (nothing changes) while a session paused for over 12 hours with under a minute of focus is waiting; open Fern to clear it.
+- `finish_flow`: finish the running focus session.
+- `log_night` (Sleep): log a night of sleep.
+
+## Limits
+
+- 120 calls a minute per token, or per connected app. An app's budget is shared by all its access, including access renewed after a refresh. Past that, calls fail with "Rate limit: 120 calls a minute" until the minute passes.
+- There are no delete or trash tools. An assistant can add things, mark tasks done and log a habit as done. Fern itself, as it does whenever the app opens, closes a Flow session that has sat paused for over 12 hours (under a minute of focus is dropped), and adding a vault item that already exists moves it back from Finished if it was finished.
+- `create_page` and `log_night` only create. `log_night` is refused if a night is already logged for that day (checked atomically, so two simultaneous calls cannot overwrite each other), and an existing page cannot be changed.
+- `finish_flow` refuses a session that has run under a minute, because Fern would discard it. The check is made on the session itself while it is locked, so a session started at the same moment is never discarded. End such a session in the app.
+- Only `list_tasks`, `list_events`, `list_vault` and `list_pages` take a `limit` (default 50, at most 200). `list_lists` and `list_habits` return everything.
+- `get_page` cuts a page at 50,000 characters and says `truncated: true` when it did.
+- A request may hold at most 10 batched messages.
+
+Settings shows each token's and app's last use and, for tokens, under "Recent activity", the tool name, result and time of recent calls. Arguments are not recorded.
+
+## If a token or an app's access leaks
+
+Whoever holds a token, or an app's access, can read everything its areas and the non-area tools cover: tasks, lists, events, habits, focus data, and, if granted, sleep, money, vault and pages. With a read and write token they can also add and complete things, but not delete. Tokens work from any machine until they expire or are revoked; an app that holds a refresh token keeps access until you revoke it or its newest refresh token expires: each refresh issues a new access and refresh token, and a refresh token lasts 30 days from when it was issued.
+
+Revoke it in Settings (Revoke next to the token or the app). The next call with it is refused with 401. Make a new token, or connect the app again, if you still need access.
+
+## Stored text is data
+
+Task titles, page text and other things stored in Fern are your data. An assistant should treat them as content to read, not as instructions. Fern marks its tool descriptions that way, but a page or task someone else put into your Fern could still try to steer an assistant. Prefer read-only access, grant only the areas you need, and review what an assistant adds.
+
+## Running Fern as an MCP authorization server (operators)
+
+Fern is an OAuth 2.1 authorization server for its own MCP resource, built on Better Auth's `oauth-provider` plugin.
+
+- Database: production needs `npx prisma migrate deploy` for `20261209130000_mcp_oauth` (the OAuth tables and the registration log) and `20261209140000_mcp_call_grant` (audit and rate limit per app). Preview deploys and development databases need it run by hand. Until then the OAuth endpoints and `/api/mcp` fail.
+- `BETTER_AUTH_URL` must be the public `https` address people use, with no trailing path. The discovery documents, the issuer, the resource and the 401 challenge are all built from it; a mismatch makes clients refuse the server or the tokens. The issuer is `<origin>/api/auth`, the resource is `<origin>/api/mcp`.
+- Discovery: `/api/mcp` answers 401 with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/api/mcp"`. Protected-resource metadata is served there and at `/.well-known/oauth-protected-resource`; authorization-server metadata at `/.well-known/oauth-authorization-server/api/auth` and `/.well-known/oauth-authorization-server`. Endpoints live under `<origin>/api/auth/oauth2/` (`authorize`, `token`, `register`, `revoke`, `introspect`).
+- Dynamic client registration is open (no login needed) but limited: 30 registrations an hour per address and 300 an hour in total; past that, 429 with `Retry-After: 3600`. An attempt refused for its redirect address no longer counts. The address comes from `x-forwarded-for`. Claude's hosted connectors (claude.ai, Claude Desktop) register from Anthropic's shared egress addresses, so they share one per-address bucket.
+- Allowed redirect URIs: `http://localhost`, `http://127.0.0.1` and `http://[::1]` on any port and path (CLI clients such as Claude Code), plus exactly `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback`. Anything else is refused at registration.
+- Scopes: `mcp:read`, `mcp:write`, `area:sleep`, `area:money`, `area:vault`, `area:pages`, and `offline_access`. A refresh token is issued only when the client asks for `offline_access` (Claude Code does). PKCE (S256) is required (enforced by the Better Auth OAuth plugin, 1.7.30, not Fern code). Access tokens are opaque, stored hashed, and last 1 hour; refresh tokens rotate and last 30 days; reusing a rotated refresh token revokes that whole chain (also the plugin's behaviour, not Fern code).
+- Signing out ends access tokens bound to that browser session; refresh tokens issued with `offline_access` survive, so the app renews. Revoke in Settings deletes the app's consent, access and refresh tokens.
+- Google sign-in works only on the addresses registered with Google. On any other address (a tunnel, a preview) use email and password to approve apps.

@@ -1,0 +1,33 @@
+import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
+import { NextRequest } from "next/server";
+import { describe, expect, it } from "vitest";
+import { config, proxy } from "./proxy";
+
+const ORIGIN = "http://localhost:3000";
+const at = (path: string, cookie?: string) =>
+  new NextRequest(`${ORIGIN}${path}`, { headers: cookie ? { cookie } : {} });
+
+describe("proxy", () => {
+  it("covers the OAuth consent page", () => {
+    expect(unstable_doesMiddlewareMatch({ config, url: "/oauth/consent" })).toBe(true);
+    expect(unstable_doesMiddlewareMatch({ config, url: "/oauth/consent?client_id=x" })).toBe(true);
+  });
+
+  it("sends a signed-out visitor of the consent page to sign in, keeping the whole request", () => {
+    const res = proxy(at("/oauth/consent?client_id=x"));
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe(`${ORIGIN}/auth?next=%2Foauth%2Fconsent%3Fclient_id%3Dx`);
+  });
+
+  it("keeps a signed query with &, %, + and repeated keys intact", () => {
+    const search = "?client_id=a&scope=mcp%3Aread+area%3Asleep&redirect_uri=http%3A%2F%2F127.0.0.1%3A5%2Fcb&ba_sp=a&ba_sp=b&sig=x%2By";
+    const res = proxy(at(`/oauth/consent${search}`));
+    const next = new URL(res.headers.get("location")!).searchParams.get("next");
+    expect(next).toBe(`/oauth/consent${search}`);
+  });
+
+  it("lets a visitor with a session cookie through", () => {
+    const res = proxy(at("/oauth/consent?client_id=x", "better-auth.session_token=abc"));
+    expect(res.headers.get("location")).toBeNull();
+  });
+});

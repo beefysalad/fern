@@ -66,15 +66,32 @@ async function openRow(tx: Tx, userId: string): Promise<Row | null> {
 }
 
 /** Completes the open session if its time is up (dated at its real end), and returns whatever is still open. */
-async function settleOpen(tx: Tx, userId: string, now: Date): Promise<Row | null> {
+async function settleOpen(tx: Tx, userId: string, now: Date, noDiscard?: string): Promise<Row | null> {
   const open = await openRow(tx, userId);
   if (!open) return null;
   const stale = !!open.pausedAt && now.getTime() - open.pausedAt.getTime() > STALE_PAUSE_MS;
   const end = completeIfDue(open, now) ?? (stale ? finishEarly(open, open.pausedAt!) : null);
   if (end) await tx.flowSession.update({ where: { id: open.id }, data: end });
-  else if (stale) await tx.flowSession.delete({ where: { id: open.id } }); // under a minute: nothing to keep
+  else if (stale) {
+    // Under a minute: nothing to keep. A caller that must never discard gets an error (and the transaction rolls back) instead.
+    if (noDiscard) throw new Error(noDiscard);
+    await tx.flowSession.delete({ where: { id: open.id } });
+  }
   else return open;
   return null;
+}
+
+/**
+ * The same settling worked out in memory, writing and locking nothing (for read-only callers).
+ * An expired session, or a stale-paused one with a minute or more of focus, comes back as `settled` (completed in memory only).
+ * A stale-paused one with under a minute is not deleted: it stays `open`, still paused.
+ */
+async function peekOpen(tx: Tx, userId: string, now: Date): Promise<{ open: Row | null; settled: Row | null }> {
+  const open = await tx.flowSession.findFirst({ where: { userId, endedAt: null } });
+  if (!open) return { open: null, settled: null };
+  const stale = !!open.pausedAt && now.getTime() - open.pausedAt.getTime() > STALE_PAUSE_MS;
+  const end = completeIfDue(open, now) ?? (stale ? finishEarly(open, open.pausedAt!) : null);
+  return end ? { open: null, settled: { ...open, ...end } } : { open, settled: null };
 }
 
 /** One writer at a time per person for changes that look at other rows (past sessions). */
@@ -85,14 +102,27 @@ async function flowPrefs(tx: Tx, userId: string) {
   return { timeZone: row?.timeZone ?? "UTC", focusMinutes: row?.flowFocusMinutes ?? 25, breakMinutes: row?.flowBreakMinutes ?? 5, dailyGoal: row?.flowDailyGoal ?? 4 };
 }
 
-export async function getFlowSummary(userId: string, now: Date = new Date()): Promise<FlowSummary> {
+/**
+ * `persist: false` is for read-only callers (the MCP get_flow): it never writes, deletes or locks. A session that has run out
+ * (or sat paused over 12 hours with a minute or more of focus) is reported as finished, as the app would settle it, but only in
+ * the response. A stale-paused session under a minute, which the app would delete, is reported as the paused active session.
+ */
+export async function getFlowSummary(userId: string, now: Date = new Date(), opts: { persist?: boolean } = {}): Promise<FlowSummary> {
+  const persist = opts.persist !== false;
   const { active, prefs, rows, last } = await db.$transaction(async (tx) => {
-    const active = await settleOpen(tx, userId, now);
+    let active: Row | null, settled: Row | null = null;
+    if (persist) active = await settleOpen(tx, userId, now);
+    else ({ open: active, settled } = await peekOpen(tx, userId, now));
     const prefs = await flowPrefs(tx, userId);
     const today = todayIn(prefs.timeZone, now);
     const from = dayRangeUtc(addDays(today, -STREAK_LOOKBACK), prefs.timeZone).start;
-    const rows = await tx.flowSession.findMany({ where: { userId, endedAt: { not: null }, startedAt: { gte: from } }, orderBy: { startedAt: "asc" } });
-    const last = await tx.flowSession.findFirst({ where: { userId, endedAt: { not: null }, source: "TIMER" }, orderBy: { endedAt: "desc" } });
+    let rows = await tx.flowSession.findMany({ where: { userId, endedAt: { not: null }, startedAt: { gte: from } }, orderBy: { startedAt: "asc" } });
+    let last = await tx.flowSession.findFirst({ where: { userId, endedAt: { not: null }, source: "TIMER" }, orderBy: { endedAt: "desc" } });
+    if (settled) {
+      // The in-memory finish counts as the latest session; any other finished session ended before it started.
+      if (settled.startedAt >= from) rows = [...rows, settled].sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
+      last = settled;
+    }
     return { active, prefs, rows, last };
   });
   const tz = prefs.timeZone;
@@ -130,12 +160,13 @@ export type FlowStartInput = z.input<typeof startSchema>;
 
 const isUniqueViolation = (e: unknown) => typeof e === "object" && e !== null && (e as { code?: string }).code === "P2002";
 
-export async function startFlow(userId: string, input: FlowStartInput, now: Date = new Date()): Promise<FlowSessionView> {
+/** `refuseDiscard` makes a stale-paused session under a minute stop the start (nothing changes) instead of being deleted. */
+export async function startFlow(userId: string, input: FlowStartInput, now: Date = new Date(), opts: { refuseDiscard?: boolean } = {}): Promise<FlowSessionView> {
   const parsed = startSchema.parse(input);
   try {
     return await db.$transaction(async (tx) => {
       await lockPerson(tx, userId);
-      if (await settleOpen(tx, userId, now)) throw new Error("A Flow session is already running");
+      if (await settleOpen(tx, userId, now, opts.refuseDiscard ? "A paused Flow session is waiting. Open Fern to clear it." : undefined)) throw new Error("A Flow session is already running");
       const prefs = await flowPrefs(tx, userId);
       let { label = null, taskId = null, listId = null } = parsed;
       const eventId = parsed.eventId ?? null;
@@ -179,12 +210,15 @@ export async function resumeFlow(userId: string, now: Date = new Date()): Promis
 }
 
 /** Finish before the time is up: keeps the whole minutes spent, or drops a session under a minute. */
-export async function finishFlow(userId: string, now: Date = new Date()): Promise<void> {
+export const UNDER_A_MINUTE = "That session has run for under a minute, so finishing it would discard it. Let it run, or end it in the Fern app.";
+/** `keepOnly` makes a session under a minute throw (nothing changes) instead of being deleted, judged on the locked row. */
+export async function finishFlow(userId: string, now: Date = new Date(), opts: { keepOnly?: boolean } = {}): Promise<void> {
   await db.$transaction(async (tx) => {
-    const open = await settleOpen(tx, userId, now);
+    const open = await settleOpen(tx, userId, now, opts.keepOnly ? UNDER_A_MINUTE : undefined);
     if (!open) return;
     const end = finishEarly(open, now);
     if (end) await tx.flowSession.update({ where: { id: open.id }, data: end });
+    else if (opts.keepOnly) throw new Error(UNDER_A_MINUTE);
     else await tx.flowSession.delete({ where: { id: open.id } });
   });
 }

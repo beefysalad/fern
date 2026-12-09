@@ -1,0 +1,224 @@
+import { z } from "zod";
+import { db } from "@/lib/db";
+import { addDays, todayIn, toDbDate, zonedTimeToUtc } from "@/lib/fern/dates";
+import { expenseCategories } from "@/lib/fern/money-input";
+import { markdownToBlocks } from "@/lib/fern/markdown-blocks";
+import { PAGE_LIMITS } from "@/lib/fern/page-doc";
+import { VAULT_LIMITS } from "@/lib/fern/vault";
+import { saveEvent } from "@/server/events";
+import { finishFlow, startFlow } from "@/server/flow";
+import { logHabit } from "@/server/habits";
+import { addBill, addExpense, addSubscription } from "@/server/money";
+import { createPage, savePage } from "@/server/pages";
+import { getPreferences } from "@/server/preferences";
+import { saveNight } from "@/server/sleep";
+import { createTask, setTaskDone } from "@/server/tasks";
+import { createVaultItem } from "@/server/vault";
+import type { ToolDef } from "./context";
+
+const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD").refine((v) => {
+  try { toDbDate(v); return true; } catch { return false; }
+}, "Not a real date");
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM (24-hour)");
+const minutesOf = (t: string): number => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+const title = (max: number) => z.string().trim().min(1).max(max);
+const id = z.string().min(1).max(64);
+const amount = z.number().finite().positive().max(21_474_836);
+const toCents = (value: number): number => {
+  const cents = Math.round(value * 100);
+  if (cents < 1) throw new Error("Amount must be at least 0.01");
+  return cents;
+};
+const category = z.enum(expenseCategories);
+
+const write = (def: Omit<ToolDef, "write" | "area"> & { area?: ToolDef["area"] }): ToolDef => ({ area: null, ...def, write: true });
+/** Parses with the tool's own shape, so a direct call to `run` is checked the same as one through the server. */
+const parse = <S extends z.ZodRawShape>(shape: S, args: unknown) => z.object(shape).strict().parse(args ?? {});
+
+const taskInput = {
+  title: title(200),
+  description: z.string().max(5000).optional(),
+  dueDate: ymd.optional().describe("YYYY-MM-DD"),
+  dueTime: hhmm.optional().describe("HH:MM, needs dueDate"),
+  listId: id.optional(),
+};
+const eventInput = {
+  title: title(200),
+  date: ymd.describe("YYYY-MM-DD, in the user's time zone"),
+  start: hhmm.describe("HH:MM in the user's time zone"),
+  end: hhmm.describe("HH:MM, after start, same day"),
+  kind: z.enum(["MEETING", "FOCUS", "PERSONAL"]).optional(),
+};
+const billInput = { name: title(200), amount: amount.describe("In currency units, e.g. 15.49"), dueDate: ymd, category: category.optional() };
+const subInput = { name: title(200), amount: amount.describe("In currency units, e.g. 9.99"), renewsOn: ymd, interval: z.enum(["MONTHLY", "YEARLY"]) };
+const expenseInput = { name: title(200), amount: amount.describe("In currency units, e.g. 15.49"), date: ymd, category: category.optional() };
+const pageInput = { title: title(PAGE_LIMITS.title), markdown: z.string().max(PAGE_LIMITS.bytes), parentId: id.optional() };
+const vaultInput = { kind: z.enum(["MOVIE", "SERIES", "VIDEO", "ARTICLE"]), title: title(VAULT_LIMITS.title), url: z.string().max(VAULT_LIMITS.url).optional() };
+const habitInput = { habitId: id, date: ymd.optional().describe("YYYY-MM-DD, default today; not in the future"), done: z.boolean().describe("Must be true; un-logging is done in the Fern app") };
+const flowInput = { label: z.string().max(120).optional() };
+const nightInput = {
+  wakeOn: ymd.describe("The day you woke up"),
+  bed: hhmm.describe("Bed time; 12:00 or later means the evening before wakeOn"),
+  wake: hhmm.describe("Wake time on wakeOn"),
+};
+
+export const writeTools: ToolDef[] = [
+  write({
+    name: "add_task",
+    description: "Add a task, optionally with a due date, time (HH:MM) and list.",
+    input: taskInput,
+    run: async (auth, args) => {
+      const a = parse(taskInput, args);
+      const task = await createTask(auth.userId, {
+        title: a.title, description: a.description, listId: a.listId, dueDate: a.dueDate,
+        dueTime: a.dueTime === undefined ? undefined : minutesOf(a.dueTime),
+      });
+      return { id: task.id };
+    },
+  }),
+  write({
+    name: "complete_task",
+    description: "Mark a task done. Doing it again changes nothing.",
+    input: { id },
+    run: async (auth, args) => {
+      const a = parse({ id }, args);
+      await setTaskDone(auth.userId, a.id, true);
+      return { id: a.id, done: true };
+    },
+  }),
+  write({
+    name: "add_event",
+    description: "Add a calendar event on one day. Times are in the user's time zone.",
+    input: eventInput,
+    run: async (auth, args) => {
+      const a = parse(eventInput, args);
+      const start = minutesOf(a.start), end = minutesOf(a.end);
+      if (end <= start) throw new Error("An event must end after it starts");
+      const { timeZone } = await getPreferences(auth.userId);
+      const event = await saveEvent(auth.userId, {
+        title: a.title, kind: a.kind ?? "MEETING",
+        startsAt: zonedTimeToUtc(a.date, start, timeZone), endsAt: zonedTimeToUtc(a.date, end, timeZone),
+      });
+      return { id: event.id, startsAt: event.startsAt, endsAt: event.endsAt };
+    },
+  }),
+  write({
+    name: "add_bill",
+    description: "Add an unpaid bill. Amount is in currency units.",
+    area: "money",
+    input: billInput,
+    run: async (auth, args) => {
+      const a = parse(billInput, args);
+      return addBill(auth.userId, { name: a.name, amountCents: toCents(a.amount), dueDate: a.dueDate, category: a.category ?? "OTHER" });
+    },
+  }),
+  write({
+    name: "add_subscription",
+    description: "Add a recurring subscription. Amount is in currency units.",
+    area: "money",
+    input: subInput,
+    run: async (auth, args) => {
+      const a = parse(subInput, args);
+      return addSubscription(auth.userId, { name: a.name, amountCents: toCents(a.amount), renewsOn: a.renewsOn, interval: a.interval });
+    },
+  }),
+  write({
+    name: "add_expense",
+    description: "Record money spent. Amount is in currency units.",
+    area: "money",
+    input: expenseInput,
+    run: async (auth, args) => {
+      const a = parse(expenseInput, args);
+      return addExpense(auth.userId, { name: a.name, amountCents: toCents(a.amount), occurredOn: a.date, category: a.category ?? "OTHER" });
+    },
+  }),
+  write({
+    name: "create_page",
+    description: "Create a page from Markdown (headings, lists, checklists, code, quotes, tables, links). Optionally under a parent page.",
+    area: "pages",
+    input: pageInput,
+    run: async (auth, args) => {
+      const a = parse(pageInput, args);
+      // Everything that can fail on the content fails here, before a page exists.
+      const doc = markdownToBlocks(a.markdown);
+      const { id: pageId } = await createPage(auth.userId, { title: a.title, parentId: a.parentId });
+      try {
+        const saved = await savePage(auth.userId, pageId, { doc, baseRevision: 1, saveId: crypto.randomUUID() });
+        if (!saved.ok) throw new Error("conflict");
+      } catch (error) {
+        // No tool deletes, so the empty page stays. Say so plainly and do not hand back an id as if it had worked.
+        const why = error instanceof Error ? error.message : "unknown error";
+        throw new Error(`The page was created but its content could not be saved (${why}). An empty page titled "${a.title}" remains (id ${pageId}).`);
+      }
+      return { id: pageId };
+    },
+  }),
+  write({
+    name: "add_vault_item",
+    description: "Save a link, movie, series, video or article to the vault.",
+    area: "vault",
+    input: vaultInput,
+    run: async (auth, args) => {
+      const a = parse(vaultInput, args);
+      const result = await createVaultItem(auth.userId, { kind: a.kind, title: a.title, url: a.url });
+      if (result.status === "full") throw new Error("The vault is full");
+      return { status: result.status, id: result.item.id };
+    },
+  }),
+  write({
+    name: "log_habit",
+    description: "Log a habit as done for a day (default today). Doing it twice has the same result. Only logs done: done:false is refused, un-log in the Fern app.",
+    input: habitInput,
+    run: async (auth, args) => {
+      const a = parse(habitInput, args);
+      if (!a.done) throw new Error("Un-logging is done in the Fern app.");
+      const { timeZone } = await getPreferences(auth.userId);
+      const date = a.date ?? todayIn(timeZone);
+      const habit = await db.habit.findFirst({ where: { id: a.habitId, userId: auth.userId, archivedAt: null } });
+      if (!habit) throw new Error("Habit not found");
+      // The set-done action runs under the habit's row lock, so repeated or concurrent calls leave the day done once.
+      await logHabit(auth.userId, habit.id, date, { type: "done" });
+      return { habitId: habit.id, date, done: true };
+    },
+  }),
+  write({
+    name: "start_flow",
+    description: "Start a focus timer session, optionally with a label.",
+    input: flowInput,
+    run: async (auth, args) => {
+      const a = parse(flowInput, args);
+      const session = await startFlow(auth.userId, { label: a.label }, new Date(), { refuseDiscard: true });
+      return { id: session.id };
+    },
+  }),
+  write({
+    name: "finish_flow",
+    description: "Finish the running focus session early, keeping the whole minutes spent. Refused (nothing changes) if it has run for under a minute, because Fern would discard it; end such a session in the Fern app. Does nothing if none is running.",
+    input: {},
+    run: async (auth, args) => {
+      parse({}, args);
+      // keepOnly: judged on the locked row, so a session under a minute is refused rather than deleted, even if it was just started.
+      await finishFlow(auth.userId, new Date(), { keepOnly: true });
+      return { finished: true };
+    },
+  }),
+  write({
+    name: "log_night",
+    description: "Log a night of sleep in the user's time zone. A bed time of 12:00 or later is the evening before wakeOn. Create-only: refused if a night is already logged for that wake day (edit it in the Fern app).",
+    area: "sleep",
+    input: nightInput,
+    run: async (auth, args) => {
+      const a = parse(nightInput, args);
+      const { timeZone } = await getPreferences(auth.userId);
+      const bed = minutesOf(a.bed);
+      const bedDay = bed >= 12 * 60 ? addDays(a.wakeOn, -1) : a.wakeOn;
+      const night = await saveNight(auth.userId, {
+        wakeOn: a.wakeOn,
+        asleepAt: zonedTimeToUtc(bedDay, bed, timeZone),
+        awakeAt: zonedTimeToUtc(a.wakeOn, minutesOf(a.wake), timeZone),
+        source: "MANUAL",
+      }, { createOnly: true });
+      return { id: night.id, asleepAt: night.asleepAt, awakeAt: night.awakeAt, minutes: night.minutes };
+    },
+  }),
+];
