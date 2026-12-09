@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BriefingView } from "./briefing";
 import { todayIn } from "./dates";
-import { briefingDayLabel, filterBriefings, groupByRecency, recentCount } from "./briefing-page";
+import { briefingDayLabel, filterBriefings, groupByRecency, needsSummary, recentCount, sinkDealtWith } from "./briefing-page";
 
 const make = (id: string, kind: BriefingView["kind"], forDate: string): BriefingView => ({
   id, kind, forDate, title: id, summary: "", sections: [], sources: [], dismissed: false, dismissedAt: null, taskedItems: [], handledItems: [],
@@ -63,5 +63,40 @@ describe("recentCount", () => {
 describe("briefingDayLabel", () => {
   it("names the day in short form", () => {
     expect(briefingDayLabel("2026-12-09")).toBe("Wed, Dec 9");
+  });
+});
+
+describe("needsSummary", () => {
+  const withNeeds = (ids: string[], over: Partial<BriefingView> = {}): BriefingView => ({
+    ...make("b", "DAILY", "2026-12-09"),
+    sections: [
+      { id: "s1", heading: "Needs you", group: "needs", items: ids.map((id) => ({ id, text: id })) },
+      { id: "s2", heading: "Waiting", group: "waiting", items: [{ id: "w", text: "w" }] },
+    ],
+    ...over,
+  });
+  it("counts open needs items only, ignoring other sections", () => {
+    expect(needsSummary(withNeeds(["a", "b", "c"]))).toEqual({ left: 3, total: 3, text: "3 items need you" });
+    expect(needsSummary(withNeeds(["a"]))).toEqual({ left: 1, total: 1, text: "1 item needs you" });
+  });
+  it("does not count items that are handled or already added as tasks", () => {
+    const b = withNeeds(["a", "b", "c"], { handledItems: ["a"], taskedItems: ["b"] });
+    expect(needsSummary(b)).toEqual({ left: 1, total: 3, text: "1 item needs you" });
+  });
+  it("says All handled when every needs item is dealt with, and Nothing needs you when there are none", () => {
+    expect(needsSummary(withNeeds(["a"], { handledItems: ["a"] })).text).toBe("All handled");
+    expect(needsSummary(withNeeds([])).text).toBe("Nothing needs you");
+    expect(needsSummary(make("x", "DAILY", "2026-12-09")).text).toBe("Nothing needs you");
+  });
+});
+
+describe("sinkDealtWith", () => {
+  const items = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }];
+  it("moves dealt-with items to the end, keeping the order within each part", () => {
+    expect(sinkDealtWith(items, new Set(["a", "c"])).map((i) => i.id)).toEqual(["b", "d", "a", "c"]);
+  });
+  it("leaves the list alone when nothing is dealt with, and does not change the input", () => {
+    expect(sinkDealtWith(items, new Set()).map((i) => i.id)).toEqual(["a", "b", "c", "d"]);
+    expect(items.map((i) => i.id)).toEqual(["a", "b", "c", "d"]);
   });
 });

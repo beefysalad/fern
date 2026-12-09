@@ -34,3 +34,18 @@ export function recentCount(list: BriefingView[], today: string): number {
 export function briefingDayLabel(forDate: string): string {
   return toDbDate(forDate).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
 }
+
+/** How many "needs you" items are still open (not handled, not added as a task), and the words for it. */
+export function needsSummary(b: BriefingView): { left: number; total: number; text: string } {
+  const dealt = new Set([...b.handledItems, ...b.taskedItems]);
+  const needs = b.sections.filter((s) => s.group === "needs").flatMap((s) => s.items);
+  const left = needs.filter((i) => !dealt.has(i.id)).length;
+  const total = needs.length;
+  const text = total === 0 ? "Nothing needs you" : left === 0 ? "All handled" : left === 1 ? "1 item needs you" : `${left} items need you`;
+  return { left, total, text };
+}
+
+/** Items you have dealt with (handled or added as a task) drop to the bottom; the order within each part is kept. */
+export function sinkDealtWith<T extends { id: string }>(items: T[], dealt: ReadonlySet<string>): T[] {
+  return [...items.filter((i) => !dealt.has(i.id)), ...items.filter((i) => dealt.has(i.id))];
+}
