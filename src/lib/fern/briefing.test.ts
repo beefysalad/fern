@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { briefingInputSchema, cleanText, mondayOf, safeLink, slotFor } from "./briefing";
+import {
+  briefingAge, briefingInputSchema, briefingToMarkdown, cleanText, groupBriefingItems, mondayOf, pickBriefing,
+  safeLink, showEmptyBriefing, slotFor, taskFromItem, type BriefingView,
+} from "./briefing";
 
 const item = (text = "Reply to Sam"): { text: string; url?: string } => ({ text });
 const section = (items = [item()]) => ({ heading: "Needs you", group: "needs" as const, items });
@@ -10,6 +13,16 @@ const valid = (over: Record<string, unknown> = {}) => ({
 describe("cleanText", () => {
   it("strips control, zero-width and bidi override characters and trims", () => {
     expect(cleanText("  a\u0000b\u200Bc\u202Ed  ")).toBe("abcd");
+  });
+  it.each([
+    ["Arabic letter mark", "\u061C"], ["soft hyphen", "\u00AD"], ["Mongolian vowel separator", "\u180E"],
+    ["variation selector 1", "\uFE00"], ["variation selector 16", "\uFE0F"],
+    ["tag space", "\u{E0020}"], ["tag range start", "\u{E0000}"], ["tag range end", "\u{E007F}"],
+  ])("strips the %s", (_name, ch) => {
+    expect(cleanText(`a${ch}b`)).toBe("ab");
+  });
+  it("keeps characters just outside the stripped ranges", () => {
+    expect(cleanText("a\uFDFFb\u{E0080}c")).toBe("a\uFDFFb\u{E0080}c");
   });
 });
 
@@ -69,5 +82,161 @@ describe("briefingInputSchema", () => {
   it("cleans text before counting it", () => {
     const result = briefingInputSchema.parse(valid({ title: " Hi\u200B " }));
     expect(result.title).toBe("Hi");
+  });
+});
+
+describe("single-line fields", () => {
+  const parse = (over: Record<string, unknown>) => briefingInputSchema.parse(valid(over));
+  it("collapses newlines, tabs and runs of spaces to one space in the title", () => {
+    expect(parse({ title: "a\nb\tc" }).title).toBe("a b c");
+    expect(parse({ title: "a \r\n  b" }).title).toBe("a b");
+  });
+  it("does the same for heading, item text, item source and sources", () => {
+    const out = parse({
+      sections: [{ heading: "H\n1", group: "needs", items: [{ text: "x\ty\nz", source: "S\nl" }] }],
+      sources: ["Sl\nack"],
+    });
+    expect(out.sections[0].heading).toBe("H 1");
+    expect(out.sections[0].items[0]).toMatchObject({ text: "x y z", source: "S l" });
+    expect(out.sources).toEqual(["Sl ack"]);
+  });
+  it("keeps newlines in the summary", () => {
+    expect(parse({ summary: "line one\nline two" }).summary).toBe("line one\nline two");
+  });
+  it("still rejects a field that is only whitespace", () => {
+    expect(() => parse({ title: " \n\t " })).toThrow();
+  });
+});
+
+const view = (over: Partial<BriefingView> = {}): BriefingView => ({
+  id: "b1", kind: "DAILY", forDate: "2026-12-09", title: "Wednesday", summary: "Quiet.", sections: [], sources: [],
+  dismissed: false, taskedItems: [], createdAt: "2026-12-09T00:00:00.000Z", updatedAt: "2026-12-09T00:00:00.000Z", ...over,
+});
+
+describe("pickBriefing", () => {
+  const today = "2026-12-09";
+  it("returns today's daily as fresh", () => {
+    const list = [view({ id: "old", forDate: "2026-12-08" }), view({ id: "today" })];
+    expect(pickBriefing(list, today)).toMatchObject({ briefing: { id: "today" }, stale: false });
+  });
+  it("falls back to the newest daily from the last 3 days as stale", () => {
+    const list = [view({ id: "d3", forDate: "2026-12-06" }), view({ id: "d1", forDate: "2026-12-08" }), view({ id: "d2", forDate: "2026-12-07" })];
+    expect(pickBriefing(list, today)).toMatchObject({ briefing: { id: "d1" }, stale: true });
+    expect(pickBriefing([list[0]], today)).toMatchObject({ briefing: { id: "d3" }, stale: true });
+  });
+  it("returns null when the newest daily is older than 3 days or there is none", () => {
+    expect(pickBriefing([view({ forDate: "2026-12-05" })], today)).toBeNull();
+    expect(pickBriefing([], today)).toBeNull();
+  });
+  it("ignores weekly and custom briefings, even for today", () => {
+    expect(pickBriefing([view({ kind: "WEEKLY" }), view({ kind: "CUSTOM", id: "c" })], today)).toBeNull();
+  });
+  it("ignores a daily dated in the future", () => {
+    expect(pickBriefing([view({ forDate: "2026-12-10" })], today)).toBeNull();
+  });
+});
+
+describe("showEmptyBriefing", () => {
+  it("is true only when an assistant is connected and there are no briefings", () => {
+    expect(showEmptyBriefing(true, false)).toBe(true);
+    expect(showEmptyBriefing(true, true)).toBe(false);
+    expect(showEmptyBriefing(false, false)).toBe(false);
+    expect(showEmptyBriefing(false, true)).toBe(false);
+  });
+});
+
+const sections: BriefingView["sections"] = [
+  { id: "s1", heading: "Done", group: "done", items: [{ id: "i1", text: "Shipped" }] },
+  { id: "s2", heading: "Needs you", group: "needs", items: [{ id: "i2", text: "Reply" }, { id: "i3", text: "Review" }] },
+  { id: "s3", heading: "Waiting", group: "waiting", items: [{ id: "i4", text: "Sam" }] },
+];
+
+describe("groupBriefingItems", () => {
+  it("puts needs items in needs and everything else in more, in group order", () => {
+    const { needs, more } = groupBriefingItems(view({ sections }));
+    expect(needs.map((i) => i.id)).toEqual(["i2", "i3"]);
+    expect(more.map((i) => i.id)).toEqual(["i4", "i1"]);
+    expect(needs[0]).toMatchObject({ heading: "Needs you", group: "needs" });
+  });
+  it("returns empty lists for a briefing with no sections", () => {
+    expect(groupBriefingItems(view())).toEqual({ needs: [], more: [] });
+  });
+});
+
+describe("taskFromItem", () => {
+  it("uses short text as the title with no description", () => {
+    const text = "a".repeat(120);
+    expect(taskFromItem({ id: "x", text })).toEqual({ title: text });
+  });
+  it("cuts long text to at most 200 characters at a word boundary and keeps the full text as description", () => {
+    const text = Array.from({ length: 60 }, (_, i) => `w${i}xx`).join(" ");
+    expect(text.length).toBeGreaterThan(300);
+    const task = taskFromItem({ id: "x", text });
+    expect(task.title.length).toBeLessThanOrEqual(200);
+    expect(text.startsWith(task.title)).toBe(true);
+    expect(text[task.title.length]).toBe(" ");
+    expect(task.description).toBe(text);
+  });
+  it("hard-cuts at 200 when the text has no spaces", () => {
+    const text = "a".repeat(320);
+    expect(taskFromItem({ id: "x", text })).toEqual({ title: "a".repeat(200), description: text });
+  });
+  it("keeps exactly 200 characters whole", () => {
+    const text = "a".repeat(200);
+    expect(taskFromItem({ id: "x", text })).toEqual({ title: text });
+  });
+});
+
+describe("briefingToMarkdown", () => {
+  const md = (over: Partial<BriefingView>) => briefingToMarkdown(view(over));
+  it("escapes markdown characters and backslashes in every field", () => {
+    const nasty = "*_[]()#>`~|\\";
+    const out = md({
+      title: nasty, summary: nasty, sources: [nasty],
+      sections: [{ id: "s", heading: nasty, group: "needs", items: [{ id: "i", text: nasty, source: nasty }] }],
+    });
+    const escaped = "\\*\\_\\[\\]\\(\\)\\#\\>\\`\\~\\|\\\\";
+    expect(out.split(escaped).length - 1).toBeGreaterThanOrEqual(4);
+    expect(out.replace(/^(## |- )/gm, "")).not.toMatch(/(^|[^\\])[*_[\]()#>`~|]/m);
+  });
+  it("turns javascript: and markdown-link text into plain escaped text", () => {
+    const out = md({ sections: [{ id: "s", heading: "H", group: "needs", items: [{ id: "i", text: "[click](javascript:alert(1))", url: "javascript:alert(1)" }] }] });
+    expect(out).toContain("\\[click\\]\\(javascript:alert\\(1\\)\\)");
+    expect(out).not.toContain("](");
+    expect(out).not.toMatch(/javascript:alert\(1\)(?!\\)/);
+  });
+  it("writes a safe https link as plain escaped text, never as a markdown link", () => {
+    const out = md({ sections: [{ id: "s", heading: "H", group: "needs", items: [{ id: "i", text: "Review", url: "https://example.com/a_b" }] }] });
+    expect(out).toContain("example.com");
+    expect(out).toContain("a\\_b");
+    expect(out).not.toMatch(/\]\(|<https?:/);
+  });
+  it("writes headings and bullets in group order", () => {
+    const out = md({ sections });
+    const at = (s: string) => out.indexOf(s);
+    expect(at("## Needs you")).toBeGreaterThan(-1);
+    expect(at("## Needs you")).toBeLessThan(at("## Waiting"));
+    expect(at("## Waiting")).toBeLessThan(at("## Done"));
+    expect(out).toContain("- Reply");
+    expect(at("- Reply")).toBeLessThan(at("- Review"));
+    expect(out.startsWith("Quiet.")).toBe(true);
+  });
+});
+
+describe("briefingAge", () => {
+  const now = new Date("2026-12-09T10:00:00Z");
+  it("shows the time for today in the given zone", () => {
+    expect(briefingAge("2026-12-09T00:12:00Z", now, "Asia/Manila")).toBe("8:12 am");
+  });
+  it("says yesterday for the day before in that zone", () => {
+    expect(briefingAge("2026-12-08T10:00:00Z", now, "UTC")).toBe("yesterday");
+  });
+  it("uses the zone, not UTC, to decide the day", () => {
+    const late = new Date("2026-12-09T17:00:00Z"); // 01:00 on the 10th in Manila
+    expect(briefingAge("2026-12-09T05:00:00Z", late, "Asia/Manila")).toBe("yesterday");
+    expect(briefingAge("2026-12-09T05:00:00Z", late, "UTC")).toBe("5:00 am");
+  });
+  it("gives a short date for older ones", () => {
+    expect(briefingAge("2026-12-05T10:00:00Z", now, "UTC")).toBe("Dec 5");
   });
 });

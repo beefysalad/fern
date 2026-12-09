@@ -1,8 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeUser, resetDb, testDb } from "@/test/db";
+import { obtainOAuthGrant, seedMcpResource } from "@/test/oauth";
 import { todayIn } from "@/lib/fern/dates";
 import type { BriefingInput } from "@/lib/fern/briefing";
 
+// Keys a local .env may carry must not switch on Turnstile or email for the sign-up in the OAuth fixture.
+vi.hoisted(() => {
+  process.env.TURNSTILE_SECRET_KEY = "";
+  process.env.RESEND_API_KEY = "";
+});
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 import {
   BriefingNotFoundError, dismissBriefing, deleteBriefing, getBriefing, hasAssistantConnected, listBriefings,
@@ -164,5 +170,13 @@ describe("hasAssistantConnected", () => {
     expect(await hasAssistantConnected(userId)).toBe(false);
     await token(userId, { expiresAt: new Date(Date.now() + 86_400_000) });
     expect(await hasAssistantConnected(userId)).toBe(true);
+  });
+  it("is true for a user with an OAuth grant and no token, false for a user with neither", async () => {
+    await seedMcpResource();
+    const granted = await obtainOAuthGrant({ scope: "mcp:read offline_access" });
+    expect(await testDb.apiToken.count({ where: { userId: granted.userId } })).toBe(0);
+    expect(await hasAssistantConnected(granted.userId)).toBe(true);
+    const { id: other } = await makeUser();
+    expect(await hasAssistantConnected(other)).toBe(false);
   });
 });

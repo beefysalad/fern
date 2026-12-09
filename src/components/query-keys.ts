@@ -15,6 +15,7 @@ export const qk = {
   pageTree: (userId: string) => ["pages", userId, "tree"] as const,
   page: (userId: string, id: string) => ["pages", userId, "page", id] as const,
   pageTrash: (userId: string) => ["pages", userId, "trash"] as const,
+  briefings: (userId: string) => ["briefings", userId] as const,
   vault: (userId: string) => ["vault", userId] as const,
   preferences: (userId: string) => ["preferences", userId] as const,
   tokens: (userId: string) => ["tokens", userId] as const,

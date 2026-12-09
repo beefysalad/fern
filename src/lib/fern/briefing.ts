@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { addDays, toDbDate } from "@/lib/fern/dates";
+import { addDays, diffDays, todayIn, toDbDate } from "@/lib/fern/dates";
 
 export const BRIEFING_LIMITS = {
   title: 120, summary: 600, sections: 8, heading: 60, items: 20, itemText: 300,
@@ -19,12 +19,18 @@ export type BriefingView = {
   createdAt: string; updatedAt: string;
 };
 
-// Control characters except tab and newline, plus zero-width, line/paragraph separators and bidi controls.
-const STRIPPED = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/g;
+// Control characters except tab and newline, plus zero-width, line/paragraph separators, bidi controls, soft hyphen,
+// variation selectors and the tag block (used to smuggle invisible text).
+const STRIPPED = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFE00-\uFE0F\uFEFF\u{E0000}-\u{E007F}]/gu;
 
 /** Text from Claude is untrusted: drop characters that hide or reorder content, then trim. */
 export function cleanText(value: string): string {
   return value.replace(STRIPPED, "").trim();
+}
+
+/** For single-line fields: as cleanText, with every run of whitespace (newlines and tabs too) collapsed to one space. */
+export function cleanLine(value: string): string {
+  return cleanText(value).replace(/\s+/g, " ");
 }
 
 /** A link is shown only when it is https, has no credentials and is short enough. */
@@ -51,7 +57,7 @@ export function slotFor(kind: BriefingKind, forDate: string, uid: string = crypt
   return `custom:${uid}`;
 }
 
-const text = (max: number, what: string) => z.string().transform(cleanText).pipe(
+const text = (max: number, what: string, clean: (value: string) => string = cleanLine) => z.string().transform(clean).pipe(
   z.string().min(1, `${what} must not be empty`).max(max, `${what} must be at most ${max} characters`),
 );
 const urlSchema = z.string().transform((value) => value.trim()).refine(
@@ -74,7 +80,7 @@ export const briefingInputSchema = z.object({
     try { return toDbDate(value) instanceof Date; } catch { return false; }
   }, "Date is not a real day").optional(),
   title: text(BRIEFING_LIMITS.title, "Title"),
-  summary: text(BRIEFING_LIMITS.summary, "Summary"),
+  summary: text(BRIEFING_LIMITS.summary, "Summary", cleanText),
   sections: z.array(sectionSchema).max(BRIEFING_LIMITS.sections, `A briefing holds at most ${BRIEFING_LIMITS.sections} sections`),
   sources: z.array(text(BRIEFING_LIMITS.source, "Source")).max(BRIEFING_LIMITS.sources, `At most ${BRIEFING_LIMITS.sources} sources`),
 }).strict().refine(
@@ -87,3 +93,71 @@ export type BriefingInput = {
   sections: { heading: string; group: BriefingGroup; items: { text: string; source?: string; url?: string }[] }[];
   sources: string[];
 };
+
+const DAILY_STALE_DAYS = 3;
+
+/** Today's daily is fresh; failing that, the newest daily from the last 3 days is stale. Weekly and custom never show on Today. */
+export function pickBriefing(list: BriefingView[], today: string): { briefing: BriefingView; stale: boolean } | null {
+  const dailies = list.filter((b) => b.kind === "DAILY" && b.forDate <= today);
+  const fresh = dailies.find((b) => b.forDate === today);
+  if (fresh) return { briefing: fresh, stale: false };
+  const newest = dailies.reduce<BriefingView | null>((best, b) => (!best || b.forDate > best.forDate ? b : best), null);
+  return newest && diffDays(newest.forDate, today) >= -DAILY_STALE_DAYS ? { briefing: newest, stale: true } : null;
+}
+
+/** Today invites a first briefing only when an assistant is connected and none has arrived yet. */
+export function showEmptyBriefing(assistantConnected: boolean, hasAny: boolean): boolean {
+  return assistantConnected && !hasAny;
+}
+
+export type GroupedItem = BriefingItem & { heading: string; group: BriefingGroup };
+
+/** "Needs you" items come first; everything else sits behind Show more, in group order. */
+export function groupBriefingItems(briefing: BriefingView): { needs: GroupedItem[]; more: GroupedItem[] } {
+  const ordered = [...briefing.sections].sort((a, b) => BRIEFING_GROUPS.indexOf(a.group) - BRIEFING_GROUPS.indexOf(b.group));
+  const items = ordered.flatMap((s) => s.items.map((item) => ({ ...item, heading: s.heading, group: s.group })));
+  return { needs: items.filter((i) => i.group === "needs"), more: items.filter((i) => i.group !== "needs") };
+}
+
+const TASK_TITLE_MAX = 200;
+
+/** A task from an item: long text is cut at a word boundary for the title and kept whole in the description. */
+export function taskFromItem(item: BriefingItem): { title: string; description?: string } {
+  if (item.text.length <= TASK_TITLE_MAX) return { title: item.text };
+  const head = item.text.slice(0, TASK_TITLE_MAX + 1);
+  // Cutting at the 201st character being a space keeps a whole word; otherwise back up to the last space.
+  const space = head.lastIndexOf(" ");
+  const title = (space > 0 ? head.slice(0, space) : head.slice(0, TASK_TITLE_MAX)).trimEnd();
+  return { title, description: item.text };
+}
+
+const escapeMd = (value: string) => value.replace(/[\\*_[\]()#>`~|]/g, "\\$&");
+
+/** Page body for a briefing. Every field is escaped so Claude's text cannot become a link, heading or table; links are plain text. */
+export function briefingToMarkdown(b: BriefingView): string {
+  const lines = [escapeMd(b.summary)];
+  const ordered = [...b.sections].sort((x, y) => BRIEFING_GROUPS.indexOf(x.group) - BRIEFING_GROUPS.indexOf(y.group));
+  for (const section of ordered) {
+    lines.push("", `## ${escapeMd(section.heading)}`, "");
+    for (const item of section.items) {
+      const link = item.url ? safeLink(item.url) : null;
+      const parts = [escapeMd(item.text), item.source ? escapeMd(item.source) : "", link ? escapeMd(link.href) : ""];
+      lines.push(`- ${parts.filter(Boolean).join(" — ")}`);
+    }
+  }
+  if (b.sources.length) lines.push("", `Sources: ${b.sources.map(escapeMd).join(", ")}`);
+  return lines.join("\n");
+}
+
+/** "8:12 am" for today, "yesterday", otherwise a short date, all in the user's time zone. */
+export function briefingAge(updatedAt: string, now: Date, timeZone: string): string {
+  const at = new Date(updatedAt);
+  const day = todayIn(timeZone, at);
+  const today = todayIn(timeZone, now);
+  if (day === today) {
+    const time = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit", hour12: true }).format(at);
+    return time.replace(/\s/g, " ").toLowerCase();
+  }
+  if (diffDays(day, today) === -1) return "yesterday";
+  return new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" }).format(at);
+}
