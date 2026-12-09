@@ -11,6 +11,7 @@ import { emailConfigProblem, emailEnabled, sendEmail } from "@/server/email";
 import { existingAccountEmail, resetPasswordEmail, verifyEmail } from "@/server/email-templates";
 import { mcpResource, OAUTH_SCOPES } from "@/server/mcp-oauth";
 import { guardClientRegistration } from "@/server/oauth-registration";
+import { forceConsentPrompt } from "@/server/oauth-consent";
 
 const secret = process.env.BETTER_AUTH_SECRET;
 const baseURL = process.env.BETTER_AUTH_URL;
@@ -86,15 +87,21 @@ export const auth = betterAuth({
     },
   },
   hooks: {
-    // Narrows open client registration to MCP callbacks and caps it per address (the plugin allows any https callback).
-    before: createAuthMiddleware(async (ctx) => guardClientRegistration(ctx)),
+    // Narrows open client registration to MCP callbacks and caps it per address (the plugin allows any https callback),
+    // and makes every authorization request show Fern's consent page, even for an app the user approved before.
+    before: createAuthMiddleware(async (ctx) => {
+      await guardClientRegistration(ctx);
+      forceConsentPrompt(ctx);
+    }),
   },
   plugins: [
     ...getTurnstilePlugins(),
     // OAuth sign-in for MCP clients such as Claude Code: they register themselves, a signed-in user approves them on
     // Fern's consent page, and they get an access token for /api/mcp only.
     oauthProvider({
-      loginPage: "/auth",
+      // Signed out, the provider sends people to the consent page too: the proxy turns that into /auth?next=<the page>,
+      // so signing in (password, Google or an emailed link) returns to the same request. /auth itself would drop it.
+      loginPage: "/oauth/consent",
       consentPage: "/oauth/consent",
       scopes: OAUTH_SCOPES,
       // Opaque access tokens, stored hashed and looked up on every call, so revoking takes effect at once. No JWT plugin.

@@ -274,3 +274,109 @@ describe("OAuth authorization code flow", () => {
     expect(afterReplay.status).toBe(400);
   });
 });
+
+describe("OAuth consent is always asked", () => {
+  async function setUp() {
+    const signUp = await auth.api.signUpEmail({
+      body: { name: "OAuth User", email: "again@fern.test", password: "correct horse battery" },
+      headers: new Headers({ origin: ORIGIN }),
+      returnHeaders: true,
+    });
+    const cookie = signUp.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+    const { client_id } = await (await register(claudeCode([LOOPBACK]))).json();
+    const verifier = randomBytes(32).toString("base64url");
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+    const authorizeUrl = (extra: Record<string, string> = {}) => {
+      const url = new URL(`${ISSUER}/oauth2/authorize`);
+      for (const [k, v] of Object.entries({
+        response_type: "code", client_id, redirect_uri: LOOPBACK, scope: [...MCP_SCOPES, "offline_access"].join(" "),
+        state: "s1", code_challenge: challenge, code_challenge_method: "S256", resource: RESOURCE, ...extra,
+      })) url.searchParams.set(k, v);
+      return url;
+    };
+    const token = (form: Record<string, string>) =>
+      auth.handler(new Request(`${ISSUER}/oauth2/token`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams(form),
+      }));
+    const approve = async (oauthQuery: string, scope: string) => {
+      const res = await auth.handler(new Request(`${ISSUER}/oauth2/consent`, {
+        method: "POST",
+        headers: { cookie, origin: ORIGIN, "content-type": "application/json" },
+        body: JSON.stringify({ accept: true, scope, oauth_query: oauthQuery }),
+      }));
+      expect(res.status).toBe(200);
+      return new URL((await res.json()).url);
+    };
+    return { cookie, client_id, verifier, authorizeUrl, token, approve };
+  }
+  const consentQuery = (res: Response) => {
+    expect(res.status, res.headers.get("location") ?? "").toBe(302);
+    const to = new URL(res.headers.get("location")!, ORIGIN);
+    expect(to.pathname, to.href).toBe("/oauth/consent");
+    expect(to.searchParams.get("code")).toBeNull();
+    return to.search.slice(1);
+  };
+
+  it("sends an already-approved client back to the consent page instead of issuing a code", async () => {
+    const { cookie, client_id, authorizeUrl, approve } = await setUp();
+    const first = consentQuery(await auth.handler(new Request(authorizeUrl(), { headers: { cookie } })));
+    const back = await approve(first, [...MCP_SCOPES, "offline_access"].join(" "));
+    expect(back.searchParams.get("code")).toEqual(expect.any(String));
+    // The stored consent now covers everything the client asks for, yet a second request still asks the user.
+    const consentRow = await testDb.oauthConsent.findFirstOrThrow({ where: { clientId: client_id } });
+    expect(consentRow.scopes).toEqual(expect.arrayContaining([...MCP_SCOPES]));
+    consentQuery(await auth.handler(new Request(authorizeUrl(), { headers: { cookie } })));
+    // The same for a narrower request, and when the request arrives as a POST form.
+    consentQuery(await auth.handler(new Request(authorizeUrl({ scope: "mcp:read offline_access", state: "s2" }), { headers: { cookie } })));
+    const form = await auth.handler(new Request(`${ISSUER}/oauth2/authorize`, {
+      method: "POST",
+      headers: { cookie, origin: ORIGIN, "content-type": "application/x-www-form-urlencoded" },
+      body: authorizeUrl().searchParams,
+    }));
+    if (form.status === 302) consentQuery(form);
+    else {
+      const body = await form.json();
+      expect(new URL(body.url, ORIGIN).pathname).toBe("/oauth/consent");
+    }
+  });
+
+  it("refuses prompt=none rather than issuing a code silently", async () => {
+    const { cookie, authorizeUrl, approve } = await setUp();
+    await approve(consentQuery(await auth.handler(new Request(authorizeUrl(), { headers: { cookie } }))), [...MCP_SCOPES, "offline_access"].join(" "));
+    const silent = await auth.handler(new Request(authorizeUrl({ prompt: "none" }), { headers: { cookie } }));
+    const to = silent.headers.get("location") ?? "";
+    expect(to).not.toContain("code=");
+    expect(silent.status === 302 ? new URL(to).searchParams.get("error") : (await silent.json()).error).toBe("consent_required");
+  });
+
+  it("asks a signed-in user for consent even when the client wants a fresh login or a max_age", async () => {
+    const { cookie, authorizeUrl } = await setUp();
+    const q = new URLSearchParams(consentQuery(await auth.handler(new Request(authorizeUrl({ prompt: "login", max_age: "0" }), { headers: { cookie } }))));
+    expect(q.get("prompt")).toBe("consent");
+    expect(q.get("max_age")).toBeNull();
+  });
+
+  it("sends a signed-out visitor to the consent page, which the proxy turns into sign-in and back", async () => {
+    const { authorizeUrl } = await setUp();
+    const res = await auth.handler(new Request(authorizeUrl()));
+    const query = consentQuery(res);
+    expect(new URLSearchParams(query).get("sig")).toEqual(expect.any(String));
+  });
+
+  it("a refresh asking for wider scope never gets it", async () => {
+    const { cookie, client_id, verifier, authorizeUrl, token, approve } = await setUp();
+    const back = await approve(consentQuery(await auth.handler(new Request(authorizeUrl(), { headers: { cookie } }))), "mcp:read area:sleep offline_access");
+    const tokens = await (await token({ grant_type: "authorization_code", code: back.searchParams.get("code")!, redirect_uri: LOOPBACK, client_id, code_verifier: verifier, resource: RESOURCE })).json();
+    expect(tokens.scope).toBe("mcp:read area:sleep offline_access");
+    const wider = await token({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id, resource: RESOURCE, scope: "mcp:read mcp:write area:sleep area:money offline_access" });
+    if (wider.status === 200) {
+      const scope: string = (await wider.json()).scope;
+      expect(scope.split(" ")).not.toContain("mcp:write");
+      expect(scope.split(" ")).not.toContain("area:money");
+    } else expect(wider.status).toBe(400);
+    const access = await testDb.oauthAccessToken.findMany({ where: { clientId: client_id } });
+    for (const row of access) expect(row.scopes).not.toContain("mcp:write");
+  });
+});
