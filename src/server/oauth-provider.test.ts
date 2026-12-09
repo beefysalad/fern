@@ -18,7 +18,7 @@ import { GET as resourceMetadataAtPath } from "@/app/.well-known/oauth-protected
 import { GET as resourceMetadataAtRoot } from "@/app/.well-known/oauth-protected-resource/route";
 import { GET as serverMetadataAtPath } from "@/app/.well-known/oauth-authorization-server/api/auth/route";
 import { GET as serverMetadataAtRoot } from "@/app/.well-known/oauth-authorization-server/route";
-import { REGISTRATIONS_PER_HOUR } from "@/server/oauth-registration";
+import { REGISTRATIONS_PER_HOUR, TOTAL_REGISTRATIONS_PER_HOUR } from "@/server/oauth-registration";
 import { seedMcpResource } from "@/test/oauth";
 import { config as proxyConfig } from "@/proxy";
 
@@ -165,6 +165,27 @@ describe("OAuth dynamic client registration", () => {
     expect(await testDb.oauthClient.count()).toBe(REGISTRATIONS_PER_HOUR);
     // Another address is unaffected.
     expect((await register(claudeCode([LOOPBACK]), "203.0.113.8")).status).toBe(201);
+  });
+
+  it(`refuses every address once ${TOTAL_REGISTRATIONS_PER_HOUR} registrations were made within an hour, inserting nothing`, async () => {
+    // Many distinct addresses, each well under its own allowance; older rows fall outside the window and do not count.
+    const now = Date.now();
+    await testDb.mcpClientRegistration.createMany({
+      data: [
+        ...Array.from({ length: TOTAL_REGISTRATIONS_PER_HOUR }, (_, i) => ({ ipHash: `seeded-${i}`, at: new Date(now - 30 * 60_000) })),
+        { ipHash: "seeded-old", at: new Date(now - 61 * 60_000) },
+      ],
+    });
+    const refused = await register(claudeCode([LOOPBACK]), "192.0.2.200");
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("retry-after")).toBe("3600");
+    expect(await testDb.oauthClient.count()).toBe(0);
+    expect(await testDb.mcpClientRegistration.count({ where: { ipHash: { not: { startsWith: "seeded-" } } } })).toBe(0);
+
+    // One slot below the cap, the next registration gets in.
+    await testDb.mcpClientRegistration.deleteMany({ where: { ipHash: "seeded-0" } });
+    expect((await register(claudeCode([LOOPBACK]), "192.0.2.201")).status).toBe(201);
+    expect((await register(claudeCode([LOOPBACK]), "192.0.2.202")).status).toBe(429);
   });
 });
 

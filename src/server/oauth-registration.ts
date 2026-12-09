@@ -15,6 +15,8 @@ export const CLAUDE_CALLBACKS: readonly string[] = ["https://claude.ai/api/mcp/a
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 export const REGISTRATIONS_PER_HOUR = 30;
+/** Across all addresses, so many addresses (IPv6 ranges, botnets) still cannot register without limit. */
+export const TOTAL_REGISTRATIONS_PER_HOUR = 300;
 const WINDOW_MS = 60 * 60 * 1000;
 
 export function isAllowedRedirectUri(uri: string): boolean {
@@ -44,12 +46,20 @@ function assertRedirectUris(uris: unknown, required: boolean): void {
   }
 }
 
-/** Records a registration from the address, or returns false (recording nothing) once it made the hourly allowance. */
+/**
+ * Records a registration from the address, or returns false (recording nothing) once the address made its hourly
+ * allowance or all addresses together made theirs. Errors propagate, so a failure refuses the registration.
+ */
 export async function claimRegistration(ipHash: string, now: Date = new Date()): Promise<boolean> {
+  const since = new Date(now.getTime() - WINDOW_MS);
   const claimed = await db.$transaction(async (tx) => {
-    // Count and insert one at a time per address, so a burst can't all count the same rows and get in.
+    // Count and insert one at a time, so a burst can't all count the same rows and get in. The global lock is always
+    // taken first and the per-address one second, so every transaction locks in the same order and none can deadlock.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"oauth-register:*"}))`;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"oauth-register:" + ipHash}))`;
-    const recent = await tx.mcpClientRegistration.count({ where: { ipHash, at: { gt: new Date(now.getTime() - WINDOW_MS) } } });
+    const total = await tx.mcpClientRegistration.count({ where: { at: { gt: since } } });
+    if (total >= TOTAL_REGISTRATIONS_PER_HOUR) return false;
+    const recent = await tx.mcpClientRegistration.count({ where: { ipHash, at: { gt: since } } });
     if (recent >= REGISTRATIONS_PER_HOUR) return false;
     await tx.mcpClientRegistration.create({ data: { ipHash, at: now } });
     return true;
@@ -75,7 +85,7 @@ export async function guardClientRegistration(ctx: { path: string; body?: unknow
     if (!(await claimRegistration(address === UNKNOWN_ADDRESS ? UNKNOWN_ADDRESS : hashAddress(address)))) {
       throw new APIError(
         "TOO_MANY_REQUESTS",
-        { error: "too_many_requests", error_description: "Too many client registrations from this address. Try again later." },
+        { error: "too_many_requests", error_description: "Too many client registrations. Try again later." },
         { "Retry-After": String(WINDOW_MS / 1000) },
       );
     }
