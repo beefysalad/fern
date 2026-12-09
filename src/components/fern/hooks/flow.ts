@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  deleteFlowAction, discardFlowAction, fetchFlow, finishFlowAction, logFlowAction, pauseFlowAction, resumeFlowAction,
+  deleteFlowAction, discardFlowAction, fetchFlow, fetchTaskFocus, finishFlowAction, logFlowAction, pauseFlowAction, resumeFlowAction,
   saveFlowPresets, saveFlowSettings, skipBreakAction, startFlowAction, type FlowLogForm,
 } from "@/app/actions/flow";
 import { qk } from "@/components/query-keys";
@@ -49,6 +49,25 @@ export function flowPhase(s: FlowSummary | null, now: number): { phase: FlowPhas
     return { phase: "break", remaining: Date.parse(s.breakEndsAt) - now, total: s.last.breakMinutes * 60_000 };
   }
   return { phase: "idle", remaining: (s?.prefs.focusMinutes ?? 25) * 60_000, total: (s?.prefs.focusMinutes ?? 25) * 60_000 };
+}
+
+export type TaskFocus = { sessions: number; minutes: number };
+
+/**
+ * How much focus each of the person's tasks has had. One query for every task in the store. It sits under the same key
+ * prefix as the Flow summary, so whatever refreshes Flow (starting, finishing, logging, deleting) refreshes this too.
+ */
+export function useTaskFocus(): Map<string, TaskFocus> {
+  const { userId } = useAccountDay();
+  const { s } = useFern();
+  const ids = useMemo(() => s.tasks.map((t) => t.id).sort(), [s.tasks]);
+  const query = useQuery({
+    queryKey: [...qk.flow(userId), "tasks", ids.join(",")],
+    queryFn: () => fetchTaskFocus(ids),
+    enabled: !!userId && ids.length > 0,
+    staleTime: 30_000,
+  });
+  return useMemo(() => new Map((query.data ?? []).map((r) => [r.taskId, { sessions: r.sessions, minutes: r.minutes }])), [query.data]);
 }
 
 export function useFlow() {
