@@ -897,6 +897,10 @@ button.lp:disabled{opacity:.5;cursor:not-allowed}
 .set-prev.system{background:linear-gradient(115deg,#fff 50%,#18161c 50%)}
 .set-prev.system i:first-child{background:linear-gradient(90deg,#7a2fc2 50%,#b58af0 50%)}
 .set-prev.system i:nth-child(2),.set-prev.system i:nth-child(3){background:linear-gradient(90deg,#e8e4ee 50%,#322e3b 50%);width:88%}
+/* Colour themes: each card previews its own light or dark colours, whichever the app is showing now. */
+.set-prev.pal{--p-bg:var(--pl-bg);--p-bar:var(--pl-line);--p-acc:var(--pl-acc)}
+:root[data-theme="dark"] .set-prev.pal{--p-bg:var(--pd-bg);--p-bar:var(--pd-line);--p-acc:var(--pd-acc)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .set-prev.pal{--p-bg:var(--pd-bg);--p-bar:var(--pd-line);--p-acc:var(--pd-acc)}}
 .set-field{display:flex;flex-direction:column;gap:8px;max-width:360px}
 .set-sel{position:relative;display:flex;align-items:center;height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);transition:border-color .2s,box-shadow .2s}
 .set-sel:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}

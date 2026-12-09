@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { DEFAULT_ORDER, normalizeWidgetOrder } from "@/lib/fern/data";
 import { cleanIntrosSeen, type IntroPage } from "@/lib/fern/intros";
 import { cleanHiddenPages, HIDEABLE_PAGES, type SidebarKey } from "@/lib/fern/sidebar";
+import { cleanPalette, parsePalette, type PaletteKey } from "@/lib/fern/palettes";
 import { ACCENT_KEYS, AVATAR_KEYS, cleanUseFor, USE_FOR, type AccentKey, type AvatarKey, type UseFor } from "@/lib/fern/onboarding";
 
 export type ThemeSetting = "SYSTEM" | "LIGHT" | "DARK";
@@ -12,6 +13,8 @@ export type Preferences = {
   widgetOrder: string[];
   monthlyBudgetCents: number;
   accent: AccentKey;
+  /** The full theme; light and dark still follow `theme`. */
+  palette: PaletteKey;
   avatar: AvatarKey;
   onboardedAt: Date | null;
   /** Areas picked in onboarding or Settings; they decide which lists the sidebar shows. */
@@ -62,6 +65,7 @@ export async function getPreferences(userId: string): Promise<Preferences> {
     monthlyBudgetCents: row.monthlyBudgetCents,
     // Stored as plain text; anything unrecognised falls back to the brand defaults.
     accent: (ACCENT_KEYS as readonly string[]).includes(row.accent) ? (row.accent as AccentKey) : "violet",
+    palette: cleanPalette(row.palette),
     avatar: (AVATAR_KEYS as readonly string[]).includes(row.avatar) ? (row.avatar as AvatarKey) : "leaf",
     onboardedAt: row.onboardedAt,
     useFor: cleanUseFor(row.useFor),
@@ -90,6 +94,11 @@ export async function savePreferences(userId: string, input: PreferencesInput): 
     data.monthlyBudgetCents = input.monthlyBudgetCents;
   }
   await db.preference.update({ where: { userId }, data });
+}
+
+/** Saves the full theme. Rejects anything outside the allowlist. */
+export async function savePalette(userId: string, palette: string): Promise<void> {
+  await db.preference.update({ where: { userId }, data: { palette: parsePalette(palette) } });
 }
 
 /** Marks one page's intro as seen. Adding a page that is already there changes nothing. */

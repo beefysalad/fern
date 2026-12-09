@@ -3,7 +3,7 @@ import { makeUser, resetDb, testDb } from "@/test/db";
 
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 
-import { getPreferences, markIntroSeen, resetIntros, saveHiddenPages, savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
+import { getPreferences, markIntroSeen, resetIntros, saveHiddenPages, savePalette, savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
 
 beforeEach(resetDb);
 
@@ -63,6 +63,7 @@ describe("getPreferences / savePreferences", () => {
       widgetOrder: ["focus", "schedule", "pages", "reminders", "habits", "money"],
       monthlyBudgetCents: 0,
       accent: "violet",
+      palette: "fern",
       avatar: "leaf",
       onboardedAt: null,
       useFor: [],
@@ -111,6 +112,37 @@ describe("getPreferences / savePreferences", () => {
     const { id } = await makeUser();
     await expect(savePreferences(id, { theme: "DARK" })).rejects.toThrow();
     await expect(getPreferences(id)).rejects.toThrow();
+  });
+});
+
+describe("savePalette", () => {
+  it("saves a known palette and reads it back", async () => {
+    const id = await userWithPreference();
+    await savePalette(id, "midnight");
+    expect((await getPreferences(id)).palette).toBe("midnight");
+    await savePalette(id, "fern");
+    expect((await getPreferences(id)).palette).toBe("fern");
+  });
+
+  it("rejects an unknown palette and keeps the stored one", async () => {
+    const id = await userWithPreference();
+    await savePalette(id, "forest");
+    await expect(savePalette(id, "neon")).rejects.toThrow();
+    await expect(savePalette(id, "paper; DROP TABLE")).rejects.toThrow();
+    expect((await getPreferences(id)).palette).toBe("forest");
+  });
+
+  it("reads a retired stored palette as Fern", async () => {
+    const id = await userWithPreference();
+    await testDb.$executeRaw`UPDATE "Preference" SET "palette" = 'retired' WHERE "userId" = ${id}`;
+    expect((await getPreferences(id)).palette).toBe("fern");
+  });
+
+  it("only changes the given user", async () => {
+    const a = await userWithPreference();
+    const b = await userWithPreference();
+    await savePalette(a, "sunset");
+    expect((await getPreferences(b)).palette).toBe("fern");
   });
 });
 

@@ -423,6 +423,8 @@ model Preference {
   monthlyBudgetCents Int             @default(0)
   onboardedAt        DateTime?       @db.Timestamptz(3)
   accent             String          @default("violet")
+  /// The full theme (colours for light and dark), a key from src/lib/fern/palettes.ts; unknown values read as "fern".
+  palette            String          @default("fern")
   avatar             String          @default("leaf")
   comingFrom         String?
   useFor             String[]        @default([])

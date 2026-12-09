@@ -2,9 +2,11 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { saveHiddenPagesAction, saveTheme, saveTimeZone, saveUseForAction, saveWidgetOrder } from "@/app/actions/preferences";
+import { saveHiddenPagesAction, savePaletteAction, saveTheme, saveTimeZone, saveUseForAction, saveWidgetOrder } from "@/app/actions/preferences";
 import { HIDEABLE_PAGES, sidebarSections, type SidebarKey } from "@/lib/fern/sidebar";
 import { LIST_OF, USE_FOR, type UseFor } from "@/lib/fern/onboarding";
+import { PALETTE_KEYS, PALETTES, type PaletteKey } from "@/lib/fern/palettes";
+import { applyPalette } from "../palette-live";
 import { useIntros } from "../hooks/intros";
 import { authClient } from "@/lib/auth-client";
 import { DEFAULT_ORDER } from "@/lib/fern/data";
@@ -115,6 +117,17 @@ export function SettingsView() {
     }
   };
 
+  const pickPalette = (key: PaletteKey) => {
+    if (!prefs || key === prefs.palette) return;
+    const before = prefs.palette;
+    patch({ palette: key });
+    applyPalette(key, prefs.accent);
+    savePaletteAction(key).catch(() => {
+      applyPalette(before, prefs.accent);
+      rollback("Couldn't save your theme. Please try again.");
+    });
+  };
+
   const pickZone = (zone: string) => {
     if (!prefs || zone === prefs.timeZone) return;
     patch({ timeZone: zone });
@@ -220,6 +233,43 @@ export function SettingsView() {
                   </span>
                 </button>
               ))}
+            </div>
+          </Section>
+
+          <Section title="Theme" hint="Pick a colour theme for inside Fern. It works with light and dark, and the landing page stays as it is.">
+            <div className="set-themes" role="radiogroup" aria-label="Colour theme">
+              {PALETTE_KEYS.map((key) => {
+                const { label, vibe, light, dark } = PALETTES[key];
+                const on = prefs?.palette === key;
+                return (
+                  <button
+                    key={key}
+                    role="radio"
+                    aria-checked={on}
+                    aria-label={`${label}: ${vibe}`}
+                    className={"set-theme" + (on ? " on" : "")}
+                    disabled={!prefs}
+                    onClick={() => pickPalette(key)}
+                  >
+                    <span
+                      className="set-prev pal"
+                      aria-hidden="true"
+                      style={{
+                        "--pl-bg": light.bg, "--pl-line": light.line, "--pl-acc": light.accent,
+                        "--pd-bg": dark.bg, "--pd-line": dark.line, "--pd-acc": dark.accent,
+                      } as React.CSSProperties}
+                    >
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                    <span className="set-theme-l">
+                      {label}
+                      {on && <Icon n="check" />}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </Section>
 
