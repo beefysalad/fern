@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
@@ -10,7 +11,7 @@ import { BRIEFING_GROUPS, briefingAge, itemAge, safeLink, taskFromItem, type Bri
 import { isLocked, lockAdding, unlock, type ItemLocks } from "@/lib/fern/briefing-locks";
 import { todayIn } from "@/lib/fern/dates";
 import { ASK_TABS, type AskTab } from "@/lib/fern/briefing-ask";
-import { briefingDayLabel, filterBriefings, groupByRecency, needsSummary, sinkDealtWith, type BriefingFilter } from "@/lib/fern/briefing-page";
+import { briefingDayLabel, filterBriefings, needsSummary, sinkDealtWith, type BriefingFilter } from "@/lib/fern/briefing-page";
 import { Icon } from "../icon";
 import { useFern } from "../store";
 import { useAccountDay } from "../hooks/account";
@@ -130,10 +131,11 @@ function Item({ item, today, tasked, handled, unsaved, busy, onAdd, onHandle }: 
 
 type Failure = { id: string; message: string } | null;
 
-function Detail({ briefing, today, timeZone, locks, failure, onAdd, onHandle, onBack, onGone, setFailure }: {
-  briefing: BriefingView; today: string; timeZone: string; locks: ItemLocks; failure: Failure; onAdd: (briefing: BriefingView, item: BriefingItem) => void;
+/** One briefing's content. `head` is the title block: the latest briefing has it, an earlier one gets its title from its own header. */
+function Detail({ briefing, today, timeZone, locks, failure, head, onAdd, onHandle, setFailure }: {
+  briefing: BriefingView; today: string; timeZone: string; locks: ItemLocks; failure: Failure; head: boolean; onAdd: (briefing: BriefingView, item: BriefingItem) => void;
   onHandle: (briefing: BriefingView, item: BriefingItem, handled: boolean) => void;
-  onBack: () => void; onGone: () => void; setFailure: (f: Failure) => void;
+  setFailure: (f: Failure) => void;
 }) {
   const { remove, saveAsPage } = useBriefings();
   const error = failure?.id === briefing.id ? failure.message : null;
@@ -156,20 +158,21 @@ function Detail({ briefing, today, timeZone, locks, failure, onAdd, onHandle, on
   const onDelete = () => {
     setConfirming(false);
     setFailure(null);
-    remove.mutate(briefing.id, { onSuccess: onGone, onError: () => setFailure({ id: briefing.id, message: "Could not delete, try again." }) });
+    remove.mutate(briefing.id, { onError: () => setFailure({ id: briefing.id, message: "Could not delete, try again." }) });
   };
 
   return (
-    <section className="bfp-detail" aria-label={briefing.title} data-tour="briefings-detail">
-      <button type="button" className="bfp-back" onClick={onBack}><Icon n="chevl" />Briefings</button>
-      <header className="bfp-dhead">
-        <h2 className="bfp-title">{briefing.title}</h2>
-        <div className="bfp-when">
-          <span className="bfp-kind">{KIND_LABEL[briefing.kind]}</span>
-          <span>Written by Claude · {age}</span>
-          <span>{briefingDayLabel(briefing.forDate)}{briefing.sources.length > 0 && <> · from {briefing.sources.join(", ")}</>}</span>
-        </div>
-      </header>
+    <section className="bfp-detail" aria-label={briefing.title} data-tour={head ? "briefings-detail" : undefined}>
+      {head && (
+        <header className="bfp-dhead">
+          <h2 className="bfp-title">{briefing.title}</h2>
+          <div className="bfp-when">
+            <span className="bfp-kind">{KIND_LABEL[briefing.kind]}</span>
+            <span>Written by Claude · {age}</span>
+            <span>{briefingDayLabel(briefing.forDate)}{briefing.sources.length > 0 && <> · from {briefing.sources.join(", ")}</>}</span>
+          </div>
+        </header>
+      )}
       <p className="bfp-sum">{briefing.summary}</p>
       {sections.map((section) => {
         const folded = section.group === "waiting" || section.group === "done";
@@ -224,22 +227,27 @@ function Detail({ briefing, today, timeZone, locks, failure, onAdd, onHandle, on
   );
 }
 
-function Row({ b, on, card, timeZone, onPick }: { b: BriefingView; on: boolean; card: boolean; timeZone: string; onPick: () => void }) {
+/** An earlier briefing: a card that opens in place, so the page stays one column. */
+function Earlier({ b, open, timeZone, onToggle, children }: { b: BriefingView; open: boolean; timeZone: string; onToggle: () => void; children: React.ReactNode }) {
   const { left, text } = needsSummary(b);
   return (
-    <li>
-      <button type="button" className={"bfp-row" + (card ? " is-card" : " is-slim") + (on ? " on" : "")} aria-pressed={on} onClick={onPick}>
-        {card && (
-          <span className="bfp-row-top">
-            <span className="bfp-kind">{KIND_LABEL[b.kind]}</span>
-            <span className="bfp-row-m">{briefingAge(b.updatedAt, new Date(), timeZone)}</span>
-          </span>
-        )}
+    <li className={"bfp-earl" + (open ? " open" : "")}>
+      <button type="button" className="bfp-earl-h" aria-expanded={open} onClick={onToggle}>
+        <span className="bfp-row-top">
+          <span className="bfp-kind">{KIND_LABEL[b.kind]}</span>
+          <span className="bfp-row-m">{briefingAge(b.updatedAt, new Date(), timeZone)}</span>
+        </span>
         <b className="bfp-row-t">{b.title}</b>
-        {card && <span className="bfp-row-p">{b.summary}</span>}
         <span className={"bfp-row-c" + (left > 0 ? " open" : "")}>{text}</span>
         <Icon n="chevr" />
       </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div className="bfp-earl-b" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.24, ease: [0.2, 0.7, 0.2, 1] }}>
+            {children}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </li>
   );
 }
@@ -250,9 +258,8 @@ export function BriefingsView() {
   const [filter, setFilter] = useState<BriefingFilter>("all");
   // The Today card links here with ?b=<id>, so the briefing it showed is the one that opens. Read once, on the client.
   const linked = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("b");
-  const [picked, setPicked] = useState<string | null>(linked);
-  // On a phone the list and the detail take turns; on a desktop both show and this is ignored.
-  const [reading, setReading] = useState(linked !== null);
+  // The newest briefing is always open. Earlier ones open in place; a linked one starts open.
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(linked ? [linked] : []));
   const [ask, setAsk] = useState(false);
   // Held here, not in Detail, so a lock survives switching briefings, filtering the list empty and coming back.
   const [locks, setLocks] = useState<ItemLocks>({});
@@ -262,10 +269,7 @@ export function BriefingsView() {
 
   const day = today ?? (preferences.isError ? todayIn("UTC") : null);
   const shown = useMemo(() => filterBriefings(briefings, filter), [briefings, filter]);
-  const groups = useMemo(() => (day ? groupByRecency(shown, day) : []), [shown, day]);
-  const ordered = groups.flatMap((g) => g.items);
-  // The newest briefing is open by default; a pick that is gone (deleted, filtered out) falls back to it.
-  const current = ordered.find((b) => b.id === picked) ?? ordered[0] ?? null;
+  const [latest, ...earlier] = shown;
   // If the saved zone cannot be read, the page still works on UTC rather than staying blank.
   const timeZone = preferences.data?.timeZone ?? "UTC";
   const ready = loaded && !error && !!day;
@@ -297,7 +301,7 @@ export function BriefingsView() {
   };
 
   return (
-    <div className={"page bfp" + (reading ? " is-reading" : "")}>
+    <div className="page bfp">
       <PageIntro page="briefings" />
       <div className="bfp-head">
         <PageHeader
@@ -307,7 +311,7 @@ export function BriefingsView() {
         />
         <div className="seg bfp-filter" role="group" aria-label="Kind" data-tour="briefings-filter">
           {FILTERS.map(([k, label]) => (
-            <button key={k} type="button" className={filter === k ? "on" : ""} aria-pressed={filter === k} onClick={() => { setFilter(k); setReading(false); }}>{label}</button>
+            <button key={k} type="button" className={filter === k ? "on" : ""} aria-pressed={filter === k} onClick={() => setFilter(k)}>{label}</button>
           ))}
         </div>
       </div>
@@ -336,23 +340,26 @@ export function BriefingsView() {
           <p className="vault-empty-s">Pick All to see the others.</p>
         </section>
       ) : (
-        <div className={"bfp-cols" + (reading ? " is-reading" : "")}>
-          <nav className="bfp-list" aria-label="Briefings">
-            {groups.map((g) => (
-              <section key={g.title} aria-label={g.title}>
-                <h2 className="bfp-grp">{g.title}</h2>
-                <ul className="bfp-rows">
-                  {g.items.map((b) => <Row key={b.id} b={b} on={current?.id === b.id} card={b.forDate === day} timeZone={timeZone} onPick={() => { setPicked(b.id); setReading(true); }} />)}
-                </ul>
-              </section>
-            ))}
-          </nav>
-          {current && (
-            <Detail
-              briefing={current} today={day ?? todayIn("UTC")} timeZone={timeZone} locks={locks} failure={failure} onAdd={onAdd} onHandle={onHandle} setFailure={setFailure}
-              onBack={() => setReading(false)}
-              onGone={() => { setPicked(null); setReading(false); }}
-            />
+        <div className="bfp-cols">
+          <section aria-label="Latest briefing">
+            <h2 className="bfp-grp">Latest</h2>
+            <div className="bfp-card">
+              <Detail
+                briefing={latest} today={day ?? todayIn("UTC")} timeZone={timeZone} locks={locks} failure={failure} head onAdd={onAdd} onHandle={onHandle} setFailure={setFailure}
+              />
+            </div>
+          </section>
+          {earlier.length > 0 && (
+            <section aria-label="Earlier briefings">
+              <h2 className="bfp-grp">Earlier</h2>
+              <ul className="bfp-rows">
+                {earlier.map((b) => (
+                  <Earlier key={b.id} b={b} open={open.has(b.id)} timeZone={timeZone} onToggle={() => setOpen((o) => { const n = new Set(o); if (!n.delete(b.id)) n.add(b.id); return n; })}>
+                    <Detail briefing={b} today={day ?? todayIn("UTC")} timeZone={timeZone} locks={locks} failure={failure} head={false} onAdd={onAdd} onHandle={onHandle} setFailure={setFailure} />
+                  </Earlier>
+                ))}
+              </ul>
+            </section>
           )}
         </div>
       )}
