@@ -8,6 +8,14 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/auth/reset", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
+      // The consent page must not be framed: a page that frames it could trick a click on Allow.
+      {
+        source: "/oauth/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "X-Frame-Options", value: "DENY" },
+        ],
+      },
       // The service worker: always fetched fresh so an update reaches everyone, and allowed to load only itself.
       {
         source: "/sw.js",

@@ -14,6 +14,8 @@ Fern runs an MCP server at `/api/mcp`. A tool such as Claude Code can use it to 
 2. In Claude Code, run `/mcp`, pick `fern` and choose Authenticate. A browser opens on Fern (sign in first if you are not signed in; on a local or preview address use email and password).
 3. Fern shows a consent page naming the app and where it sends you back. Choose what it may do (below) and click Allow. The browser returns to Claude Code, which now lists Fern's tools.
 
+   Only approve a connection you started yourself. Anyone can send you an authorize link, and the page shows the host the result is sent to, but that alone does not prove who started it. If you did not just run the command, close the page.
+
 Fern asks every time an app signs in, even an app you approved before. Clicking Cancel sends the app away with nothing.
 
 ### What you can allow
@@ -96,7 +98,7 @@ Settings shows each token's and app's last use and, for tokens, under "Recent ac
 
 ## If a token or an app's access leaks
 
-Whoever holds a token, or an app's access, can read everything its areas and the non-area tools cover: tasks, lists, events, habits, focus data, and, if granted, sleep, money, vault and pages. With a read and write token they can also add and complete things, but not delete. Tokens work from any machine until they expire or are revoked; an app's access renews itself for up to 30 days of disuse.
+Whoever holds a token, or an app's access, can read everything its areas and the non-area tools cover: tasks, lists, events, habits, focus data, and, if granted, sleep, money, vault and pages. With a read and write token they can also add and complete things, but not delete. Tokens work from any machine until they expire or are revoked; an app that holds a refresh token keeps access until you revoke it or its newest refresh token expires: each refresh issues a new access and refresh token, and a refresh token lasts 30 days from when it was issued.
 
 Revoke it in Settings (Revoke next to the token or the app). The next call with it is refused with 401. Make a new token, or connect the app again, if you still need access.
 
@@ -111,8 +113,8 @@ Fern is an OAuth 2.1 authorization server for its own MCP resource, built on Bet
 - Database: production needs `npx prisma migrate deploy` for `20261209130000_mcp_oauth` (the OAuth tables and the registration log) and `20261209140000_mcp_call_grant` (audit and rate limit per app). Preview deploys and development databases need it run by hand. Until then the OAuth endpoints and `/api/mcp` fail.
 - `BETTER_AUTH_URL` must be the public `https` address people use, with no trailing path. The discovery documents, the issuer, the resource and the 401 challenge are all built from it; a mismatch makes clients refuse the server or the tokens. The issuer is `<origin>/api/auth`, the resource is `<origin>/api/mcp`.
 - Discovery: `/api/mcp` answers 401 with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/api/mcp"`. Protected-resource metadata is served there and at `/.well-known/oauth-protected-resource`; authorization-server metadata at `/.well-known/oauth-authorization-server/api/auth` and `/.well-known/oauth-authorization-server`. Endpoints live under `<origin>/api/auth/oauth2/` (`authorize`, `token`, `register`, `revoke`, `introspect`).
-- Dynamic client registration is open (no login needed) but limited: 30 registrations an hour per address and 300 an hour in total; past that, 429 with `Retry-After: 3600`. A refused registration attempt also counts. The address comes from `x-forwarded-for`. Claude's hosted connectors (claude.ai, Claude Desktop) register from Anthropic's shared egress addresses, so they share one per-address bucket.
+- Dynamic client registration is open (no login needed) but limited: 30 registrations an hour per address and 300 an hour in total; past that, 429 with `Retry-After: 3600`. An attempt refused for its redirect address no longer counts. The address comes from `x-forwarded-for`. Claude's hosted connectors (claude.ai, Claude Desktop) register from Anthropic's shared egress addresses, so they share one per-address bucket.
 - Allowed redirect URIs: `http://localhost`, `http://127.0.0.1` and `http://[::1]` on any port and path (CLI clients such as Claude Code), plus exactly `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback`. Anything else is refused at registration.
-- Scopes: `mcp:read`, `mcp:write`, `area:sleep`, `area:money`, `area:vault`, `area:pages`, and `offline_access`. A refresh token is issued only when the client asks for `offline_access` (Claude Code does). PKCE (S256) is required. Access tokens are opaque, stored hashed, and last 1 hour; refresh tokens rotate and last 30 days; reusing a rotated refresh token revokes that whole chain.
+- Scopes: `mcp:read`, `mcp:write`, `area:sleep`, `area:money`, `area:vault`, `area:pages`, and `offline_access`. A refresh token is issued only when the client asks for `offline_access` (Claude Code does). PKCE (S256) is required (enforced by the Better Auth OAuth plugin, 1.7.30, not Fern code). Access tokens are opaque, stored hashed, and last 1 hour; refresh tokens rotate and last 30 days; reusing a rotated refresh token revokes that whole chain (also the plugin's behaviour, not Fern code).
 - Signing out ends access tokens bound to that browser session; refresh tokens issued with `offline_access` survive, so the app renews. Revoke in Settings deletes the app's consent, access and refresh tokens.
 - Google sign-in works only on the addresses registered with Google. On any other address (a tunnel, a preview) use email and password to approve apps.
