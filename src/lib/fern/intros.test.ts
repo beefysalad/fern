@@ -32,8 +32,12 @@ describe("example stops", () => {
 });
 
 describe("flow intro", () => {
-  it("tours the timer, the list tiles and today's log", () => {
-    expect(INTROS.flow.stops.map((s) => s.target)).toEqual(["flow-timer", "flow-lists", "flow-today"]);
+  it("tours the timer, the list tiles, today's log and time by task", () => {
+    expect(INTROS.flow.stops.map((s) => s.target)).toEqual(["flow-timer", "flow-lists", "flow-today", "flow-tasks"]);
+  });
+  it("explains Flow as time on a task, and mentions the Focus button", () => {
+    expect(INTROS.flow.body).toMatch(/task/i);
+    expect(INTROS.flow.stops.some((s) => /focus/i.test(s.body))).toBe(true);
   });
 });
 

@@ -88,13 +88,14 @@ export const INTROS: Record<IntroPage, Intro> = {
     ],
   },
   flow: {
-    summary: "A focus timer that keeps you in the moment.",
+    summary: "Focus on one task at a time, and see where the time went.",
     title: "This is Flow",
-    body: "Work in short, timed sessions with a break between. The countdown follows you around Fern until it's done.",
+    body: "Press Focus on any task to start a timed session on it. When time is up, Fern asks if you finished, and the task keeps its running total. This page is the history.",
     stops: [
-      { target: "flow-timer", title: "Start a session", body: "Pick a length, say what you're working on, and press play." },
+      { target: "flow-timer", title: "Or start from here", body: "Pick a length and press play. Start from a task's Focus button and the session is named after it." },
       { target: "flow-lists", title: "Or start on a list", body: "One tap starts a session tagged with that list." },
       { target: "flow-today", title: "Today's sessions", body: "Every finished session lands here and in Your day on Today." },
+      { target: "flow-tasks", title: "Time by task", body: "The tasks you gave the most focus this week, with how many sessions each took.", optional: true },
     ],
   },
   sleep: {
