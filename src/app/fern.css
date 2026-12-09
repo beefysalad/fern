@@ -1662,6 +1662,22 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 .vd-row{min-height:72px}
 .vd-poster{width:36px;height:54px;border-radius:6px;object-fit:cover;flex:none;background:var(--bg-soft);box-shadow:0 1px 3px rgba(0,0,0,.25)}
 .vd-credit{margin-top:10px;font-size:11.5px;color:var(--text-3)}
+.mcpd-chips{display:flex;gap:8px;flex-wrap:wrap}
+.mcpd-term{margin-top:16px;padding:16px 18px;border-radius:12px;background:var(--bg-soft);border:1px solid var(--line);font-family:var(--mono);font-size:13.5px;line-height:1.6;min-height:132px}
+.mcpd-play{display:flex;flex-direction:column;gap:10px;animation:mcpd-in .35s ease both}
+.mcpd-say{color:var(--text)}
+.mcpd-say span{color:var(--accent);margin-right:6px}
+.mcpd-tool{color:var(--text-2)}
+.mcpd-tool b{font-weight:500;color:var(--accent);background:var(--accent-soft);border-radius:6px;padding:2px 8px;margin-right:8px}
+.mcpd-tool small{font-size:12.5px;color:var(--text-3)}
+.mcpd-done{color:var(--text-2)}
+.mcpd-done::before{content:"\2713";margin-right:8px;color:var(--accent)}
+.mcpd-cmd-l{margin:18px 0 6px;font-size:12.5px;color:var(--text-3)}
+.mcpd-cmd{display:block;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-family:var(--mono);font-size:12px;color:var(--text-2);overflow-x:auto;white-space:nowrap}
+.lv-grid>*{min-width:0}
+@media(max-width:860px){.lv-grid.flip .lv-card{order:2}}
+@keyframes mcpd-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.mcpd-play{animation:none}}
 
 /* Phone layout fixes for the app (desktop untouched) */
 @media (max-width:640px){

@@ -9,6 +9,7 @@ import { originOf, setTheme } from "../store";
 import { Rv } from "./reveal";
 import { TourVideo } from "./tour-video";
 import { VaultDemo } from "./vault-demo";
+import { McpDemo } from "./mcp-demo";
 import { LogoLink } from "./site-nav";
 import { SiteFooter } from "./site-footer";
 
@@ -640,6 +641,30 @@ export function Landing() {
         </div>
       </section>
 
+      <section className="sec" id="assistant">
+        <div className="wrap lv-grid flip">
+          <Rv className="lv-card">
+            <McpDemo />
+          </Rv>
+          <div>
+            <Rv className="eyebrow">Claude Code</Rv>
+            <Rv as="h2">
+              Just tell Claude.
+              <br />
+              It lands in Fern.
+            </Rv>
+            <Rv as="p" className="sub">
+              Connect Claude Code once, then add a bill, a task, a movie or a whole page from your terminal in plain words. No tab to switch to, no form to fill.
+            </Rv>
+            <Rv as="ul" className="vault-pts">
+              <li>One command to connect, then approve on a Fern page. No token to paste</li>
+              <li>You choose read only or read and write, and which of Sleep, Money, Vault and Pages it can reach</li>
+              <li>It can add and read. It cannot delete anything, and you can disconnect it in Settings</li>
+            </Rv>
+          </div>
+        </div>
+      </section>
+
       <section className="sec isnt" id="honest">
         <div className="wrap">
           <Rv className="eyebrow">Straight answers</Rv>
@@ -648,7 +673,7 @@ export function Landing() {
             {[
               ["Not a team tool", "Fern is one calm page for one person. No shared boards, no assignees, no notifications for other people."],
               ["Not a calendar replacement", "It syncs both ways with Google Calendar and sits next to it. Your calendar stays where it is."],
-              ["Not a pile of integrations", "Google Calendar is connected. Gmail and others are not, and the page says so instead of implying more."],
+              ["Not a pile of integrations", "Google Calendar syncs, and Claude Code can connect over MCP. Gmail and others are not connected, and the page says so instead of implying more."],
               ["Not a streaming guide", "Vault remembers what you want to watch. It does not tell you where to stream it."],
             ].map(([h, p]) => (
               <Rv className="acard" key={h}>
