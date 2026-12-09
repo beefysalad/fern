@@ -2,11 +2,15 @@ import { after } from "next/server";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "@better-auth/prisma-adapter";
 import { nextCookies } from "better-auth/next-js";
+import { createAuthMiddleware } from "better-auth/api";
+import { oauthProvider } from "@better-auth/oauth-provider";
 import { db } from "@/lib/db";
 import { provisionUser } from "@/server/provision";
 import { getTurnstilePlugins } from "@/lib/turnstile";
 import { emailConfigProblem, emailEnabled, sendEmail } from "@/server/email";
 import { existingAccountEmail, resetPasswordEmail, verifyEmail } from "@/server/email-templates";
+import { mcpResource, OAUTH_SCOPES } from "@/server/mcp-oauth";
+import { guardClientRegistration } from "@/server/oauth-registration";
 
 const secret = process.env.BETTER_AUTH_SECRET;
 const baseURL = process.env.BETTER_AUTH_URL;
@@ -81,5 +85,33 @@ export const auth = betterAuth({
       },
     },
   },
-  plugins: [...getTurnstilePlugins(), nextCookies()], // nextCookies() stays last
+  hooks: {
+    // Narrows open client registration to MCP callbacks and caps it per address (the plugin allows any https callback).
+    before: createAuthMiddleware(async (ctx) => guardClientRegistration(ctx)),
+  },
+  plugins: [
+    ...getTurnstilePlugins(),
+    // OAuth sign-in for MCP clients such as Claude Code: they register themselves, a signed-in user approves them on
+    // Fern's consent page, and they get an access token for /api/mcp only.
+    oauthProvider({
+      loginPage: "/auth",
+      consentPage: "/oauth/consent",
+      scopes: OAUTH_SCOPES,
+      // Opaque access tokens, stored hashed and looked up on every call, so revoking takes effect at once. No JWT plugin.
+      disableJwtPlugin: true,
+      // Clients register without an account; the guard in hooks.before narrows what they may register.
+      allowDynamicClientRegistration: true,
+      allowUnauthenticatedClientRegistration: true,
+      // Claude Code registers a http://127.0.0.1 callback and may omit application_type; such clients count as native.
+      clientRegistrationDefaultApplicationType: "infer",
+      // No client_credentials: every token belongs to a user who approved it.
+      grantTypes: ["authorization_code", "refresh_token"],
+      accessTokenExpiresIn: 60 * 60,
+      refreshTokenExpiresIn: 30 * 24 * 60 * 60,
+      // allowedScopes is set so the seeded row has no null list (Prisma refuses null for String[]).
+      resources: [{ identifier: mcpResource(), name: "Fern MCP", allowedScopes: OAUTH_SCOPES }],
+      clientRegistrationDefaultResources: [mcpResource()],
+    }),
+    nextCookies(), // stays last
+  ],
 });

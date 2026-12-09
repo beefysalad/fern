@@ -1,6 +1,7 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { buildMcpServer } from "@/mcp/server";
 import { authenticateToken } from "@/server/api-tokens";
+import { mcpChallenge } from "@/server/mcp-oauth";
 
 // Not in proxy.ts's matcher: this route authenticates with a bearer token, never the session cookie.
 
@@ -17,7 +18,8 @@ const rpcError = (status: number, code: number, message: string) =>
 
 export async function POST(request: Request): Promise<Response> {
   const auth = await authenticateToken(bearerToken(request));
-  if (!auth) return Response.json({ error: "unauthorized" }, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
+  // resource_metadata tells an MCP client where to start OAuth sign-in (RFC 9728).
+  if (!auth) return Response.json({ error: "unauthorized" }, { status: 401, headers: { "WWW-Authenticate": mcpChallenge() } });
 
   let body: unknown;
   try {
