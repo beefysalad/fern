@@ -2,9 +2,9 @@
 
 import { z } from "zod";
 import { PALETTE_KEYS } from "@/lib/fern/palettes";
-import { USE_FOR } from "@/lib/fern/onboarding";
+import { ACCENT_KEYS, USE_FOR } from "@/lib/fern/onboarding";
 import { HIDEABLE_PAGES } from "@/lib/fern/sidebar";
-import { saveHiddenPages, savePalette, savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
+import { saveAccent, saveHiddenPages, savePalette, savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
 import { requireUser } from "@/server/session";
 
 const zoneSchema = z.string().min(1).max(64);
@@ -49,6 +49,14 @@ const paletteSchema = z.enum(PALETTE_KEYS);
 export async function savePaletteAction(palette: string): Promise<void> {
   const user = await requireUser();
   await savePalette(user.id, paletteSchema.parse(palette));
+}
+
+const accentSchema = z.enum(ACCENT_KEYS);
+
+/** Saves an accent over the theme's own ("violet" means the theme's accent shows). */
+export async function saveAccentAction(accent: string): Promise<void> {
+  const user = await requireUser();
+  await saveAccent(user.id, accentSchema.parse(accent));
 }
 
 const hiddenSchema = z.array(z.enum(HIDEABLE_PAGES as [string, ...string[]])).max(HIDEABLE_PAGES.length);

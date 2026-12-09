@@ -96,9 +96,18 @@ export async function savePreferences(userId: string, input: PreferencesInput): 
   await db.preference.update({ where: { userId }, data });
 }
 
-/** Saves the full theme. Rejects anything outside the allowlist. */
+/**
+ * Saves the full theme. Picking a theme also clears any accent override (back to "violet", which means the theme's own accent),
+ * so the two change together. Rejects anything outside the allowlist.
+ */
 export async function savePalette(userId: string, palette: string): Promise<void> {
-  await db.preference.update({ where: { userId }, data: { palette: parsePalette(palette) } });
+  await db.preference.update({ where: { userId }, data: { palette: parsePalette(palette), accent: "violet" } });
+}
+
+/** Saves an accent over the theme's own. "violet" means no override. Rejects anything outside the allowlist. */
+export async function saveAccent(userId: string, accent: string): Promise<void> {
+  if (!(ACCENT_KEYS as readonly string[]).includes(accent)) throw new Error("Invalid accent");
+  await db.preference.update({ where: { userId }, data: { accent } });
 }
 
 /** Marks one page's intro as seen. Adding a page that is already there changes nothing. */

@@ -3,7 +3,7 @@ import { makeUser, resetDb, testDb } from "@/test/db";
 
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 
-import { getPreferences, markIntroSeen, resetIntros, saveHiddenPages, savePalette, savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
+import { getPreferences, markIntroSeen, resetIntros, saveHiddenPages, saveAccent, savePalette, savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
 
 beforeEach(resetDb);
 
@@ -138,11 +138,47 @@ describe("savePalette", () => {
     expect((await getPreferences(id)).palette).toBe("fern");
   });
 
+  it("clears an accent override, so the theme's own accent shows", async () => {
+    const id = await userWithPreference();
+    await saveAccent(id, "teal");
+    await savePalette(id, "paper");
+    expect(await getPreferences(id)).toMatchObject({ palette: "paper", accent: "violet" });
+  });
+
+  it("keeps the accent when the palette is rejected", async () => {
+    const id = await userWithPreference();
+    await saveAccent(id, "rose");
+    await expect(savePalette(id, "neon")).rejects.toThrow();
+    expect((await getPreferences(id)).accent).toBe("rose");
+  });
+
   it("only changes the given user", async () => {
     const a = await userWithPreference();
     const b = await userWithPreference();
     await savePalette(a, "sunset");
     expect((await getPreferences(b)).palette).toBe("fern");
+  });
+});
+
+describe("saveAccent", () => {
+  it("saves a known accent and reads it back", async () => {
+    const id = await userWithPreference();
+    await saveAccent(id, "amber");
+    expect((await getPreferences(id)).accent).toBe("amber");
+  });
+
+  it("rejects an unknown accent and keeps the stored one", async () => {
+    const id = await userWithPreference();
+    await saveAccent(id, "slate");
+    await expect(saveAccent(id, "neon")).rejects.toThrow(/accent/i);
+    expect((await getPreferences(id)).accent).toBe("slate");
+  });
+
+  it("leaves the palette alone", async () => {
+    const id = await userWithPreference();
+    await savePalette(id, "forest");
+    await saveAccent(id, "indigo");
+    expect(await getPreferences(id)).toMatchObject({ palette: "forest", accent: "indigo" });
   });
 });
 

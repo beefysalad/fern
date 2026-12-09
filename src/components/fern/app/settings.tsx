@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { saveHiddenPagesAction, savePaletteAction, saveTheme, saveTimeZone, saveUseForAction, saveWidgetOrder } from "@/app/actions/preferences";
+import { saveHiddenPagesAction, saveAccentAction, savePaletteAction, saveTheme, saveTimeZone, saveUseForAction, saveWidgetOrder } from "@/app/actions/preferences";
 import { HIDEABLE_PAGES, sidebarSections, type SidebarKey } from "@/lib/fern/sidebar";
-import { LIST_OF, USE_FOR, type UseFor } from "@/lib/fern/onboarding";
+import { ACCENT_KEYS, ACCENTS, LIST_OF, USE_FOR, type AccentKey, type UseFor } from "@/lib/fern/onboarding";
 import { PALETTE_KEYS, PALETTES, type PaletteKey } from "@/lib/fern/palettes";
 import { applyPalette } from "../palette-live";
 import { useIntros } from "../hooks/intros";
@@ -119,12 +119,24 @@ export function SettingsView() {
 
   const pickPalette = (key: PaletteKey) => {
     if (!prefs || key === prefs.palette) return;
-    const before = prefs.palette;
-    patch({ palette: key });
-    applyPalette(key, prefs.accent);
+    const { palette: before, accent: accentBefore } = prefs;
+    // A new theme brings its own accent: any override is cleared with it.
+    patch({ palette: key, accent: "violet" });
+    applyPalette(key, "violet");
     savePaletteAction(key).catch(() => {
-      applyPalette(before, prefs.accent);
+      applyPalette(before, accentBefore);
       rollback("Couldn't save your theme. Please try again.");
+    });
+  };
+
+  const pickAccent = (key: AccentKey) => {
+    if (!prefs || key === prefs.accent) return;
+    const before = prefs.accent;
+    patch({ accent: key });
+    applyPalette(prefs.palette, key);
+    saveAccentAction(key).catch(() => {
+      applyPalette(prefs.palette, before);
+      rollback("Couldn't save your accent. Please try again.");
     });
   };
 
@@ -267,6 +279,34 @@ export function SettingsView() {
                       {label}
                       {on && <Icon n="check" />}
                     </span>
+                  </button>
+                );
+              })}
+            </div>
+          </Section>
+
+          <Section title="Accent" hint="The highlight colour for buttons and links. Picking a theme resets it to that theme's own.">
+            <div className="set-accs" role="radiogroup" aria-label="Accent colour">
+              {(["violet", ...ACCENT_KEYS.filter((k) => k !== "violet")] as AccentKey[]).map((key) => {
+                const isDefault = key === "violet";
+                const colors = isDefault && prefs ? PALETTES[prefs.palette] : null;
+                const light = colors ? colors.light.accent : ACCENTS[key].light;
+                const dark = colors ? colors.dark.accent : ACCENTS[key].dark;
+                const label = isDefault ? "Theme" : ACCENTS[key].label;
+                const on = prefs?.accent === key;
+                return (
+                  <button
+                    key={key}
+                    role="radio"
+                    aria-checked={on}
+                    aria-label={isDefault ? "Theme's own accent" : `${label} accent`}
+                    className={"set-acc" + (on ? " on" : "")}
+                    disabled={!prefs}
+                    onClick={() => pickAccent(key)}
+                  >
+                    <i aria-hidden="true" style={{ "--al": light, "--ad": dark } as React.CSSProperties} />
+                    {label}
+                    {on && <Icon n="check" />}
                   </button>
                 );
               })}
