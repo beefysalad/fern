@@ -6,7 +6,7 @@ import {
   BRIEFING_LIMITS, briefingInputSchema, firstFutureItemDate, slotFor,
   type BriefingInput, type BriefingKind, type BriefingSection, type BriefingView,
 } from "@/lib/fern/briefing";
-import { addDays, diffDays, fromDbDate, toDbDate } from "@/lib/fern/dates";
+import { addDays, diffDays, fromDbDate, todayIn, toDbDate } from "@/lib/fern/dates";
 import { listOAuthGrants } from "@/server/oauth-grants";
 
 type Tx = Prisma.TransactionClient;
@@ -20,7 +20,7 @@ export class BriefingLimitError extends Error {
 
 const rowSelect = {
   id: true, kind: true, forDate: true, title: true, summary: true, sections: true, sources: true,
-  dismissedAt: true, taskedItems: true, createdAt: true, updatedAt: true,
+  dismissedAt: true, taskedItems: true, handledItems: true, createdAt: true, updatedAt: true,
 } as const;
 type Row = Prisma.BriefingGetPayload<{ select: typeof rowSelect }>;
 
@@ -33,7 +33,9 @@ const toView = (row: Row): BriefingView => ({
   sections: row.sections as unknown as BriefingSection[],
   sources: row.sources,
   dismissed: row.dismissedAt !== null,
+  dismissedAt: row.dismissedAt?.toISOString() ?? null,
   taskedItems: row.taskedItems,
+  handledItems: row.handledItems,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 });
@@ -73,7 +75,7 @@ export async function saveBriefing(userId: string, input: BriefingInput, today: 
   const data = {
     kind: parsed.kind, forDate: toDbDate(forDate), title: parsed.title, summary: parsed.summary,
     sections: withIds(parsed.sections) as unknown as Prisma.InputJsonValue, sources: parsed.sources,
-    dismissedAt: null, taskedItems: [] as string[],
+    dismissedAt: null, taskedItems: [] as string[], handledItems: [] as string[],
   };
   const write = () => db.$transaction(async (tx) => {
     await lockUser(tx, userId);
@@ -94,37 +96,69 @@ export async function saveBriefing(userId: string, input: BriefingInput, today: 
   }
 }
 
+/** A briefing past its 30 days is never returned, even if no save has pruned it yet. One spare day covers zone differences. */
+const readableFrom = () => toDbDate(addDays(todayIn("UTC"), -(BRIEFING_LIMITS.keepDays + 1)));
+
 export async function listBriefings(userId: string): Promise<BriefingView[]> {
-  const rows = await db.briefing.findMany({ where: { userId }, select: rowSelect, orderBy: [{ forDate: "desc" }, { updatedAt: "desc" }] });
+  const rows = await db.briefing.findMany({ where: { userId, forDate: { gte: readableFrom() } }, select: rowSelect, orderBy: [{ forDate: "desc" }, { updatedAt: "desc" }] });
   return rows.map(toView);
 }
 
 export async function getBriefing(userId: string, filter: { kind?: BriefingKind; forDate?: string }): Promise<BriefingView | null> {
   const row = await db.briefing.findFirst({
-    where: { userId, ...(filter.kind ? { kind: filter.kind } : {}), ...(filter.forDate ? { forDate: toDbDate(filter.forDate) } : {}) },
+    where: { userId, forDate: { gte: readableFrom() }, ...(filter.kind ? { kind: filter.kind } : {}), ...(filter.forDate ? { AND: [{ forDate: toDbDate(filter.forDate) }] } : {}) },
     select: rowSelect,
     orderBy: [{ forDate: "desc" }, { updatedAt: "desc" }],
   });
   return row ? toView(row) : null;
 }
 
+/** Hides the briefing for the day it is pressed. Pressing it again on a later day hides it for that day. */
 export async function dismissBriefing(userId: string, id: string): Promise<BriefingView> {
   return db.$transaction(async (tx) => {
     await lockUser(tx, userId);
     const row = await ownedRow(tx, userId, id);
-    if (row.dismissedAt) return toView(row);
-    return toView(await tx.briefing.update({ where: { id, userId }, data: { dismissedAt: new Date() }, select: rowSelect }));
+    // Hiding or adding a task is the person's doing: updatedAt stays the time Claude wrote the briefing.
+    return toView(await tx.briefing.update({ where: { id, userId }, data: { dismissedAt: new Date(), updatedAt: row.updatedAt }, select: rowSelect }));
   });
 }
 
-/** Records that an item became a task. An id that is not in the briefing changes nothing. */
-export async function markItemTasked(userId: string, id: string, itemId: string): Promise<BriefingView> {
+/**
+ * Claims an item for a task, once. claimed is false when the item is not in the briefing or was already claimed
+ * (for example from another tab), so only one caller goes on to create the task.
+ */
+export async function claimItem(userId: string, id: string, itemId: string): Promise<{ claimed: boolean; briefing: BriefingView }> {
   return db.$transaction(async (tx) => {
     await lockUser(tx, userId);
     const row = await ownedRow(tx, userId, id);
     const known = (row.sections as unknown as BriefingSection[]).some((section) => section.items.some((item) => item.id === itemId));
-    if (!known || row.taskedItems.includes(itemId)) return toView(row);
-    return toView(await tx.briefing.update({ where: { id, userId }, data: { taskedItems: [...row.taskedItems, itemId] }, select: rowSelect }));
+    if (!known || row.taskedItems.includes(itemId)) return { claimed: false, briefing: toView(row) };
+    const next = await tx.briefing.update({ where: { id, userId }, data: { taskedItems: [...row.taskedItems, itemId], updatedAt: row.updatedAt }, select: rowSelect });
+    return { claimed: true, briefing: toView(next) };
+  });
+}
+
+/** Marks an item handled, or takes the mark off. An item that is not in the briefing changes nothing. */
+export async function setItemHandled(userId: string, id: string, itemId: string, handled: boolean): Promise<BriefingView> {
+  return db.$transaction(async (tx) => {
+    await lockUser(tx, userId);
+    const row = await ownedRow(tx, userId, id);
+    const known = (row.sections as unknown as BriefingSection[]).some((section) => section.items.some((item) => item.id === itemId));
+    if (!known || row.handledItems.includes(itemId) === handled) return toView(row);
+    const handledItems = handled ? [...row.handledItems, itemId] : row.handledItems.filter((x) => x !== itemId);
+    return toView(await tx.briefing.update({ where: { id, userId }, data: { handledItems, updatedAt: row.updatedAt }, select: rowSelect }));
+  });
+}
+
+/** Undoes a claim when the task could not be created, so the item can be added again. */
+export async function releaseItem(userId: string, id: string, itemId: string): Promise<BriefingView> {
+  return db.$transaction(async (tx) => {
+    await lockUser(tx, userId);
+    const row = await ownedRow(tx, userId, id);
+    if (!row.taskedItems.includes(itemId)) return toView(row);
+    return toView(await tx.briefing.update({
+      where: { id, userId }, data: { taskedItems: row.taskedItems.filter((x) => x !== itemId), updatedAt: row.updatedAt }, select: rowSelect,
+    }));
   });
 }
 

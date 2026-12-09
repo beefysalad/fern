@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { markdownToBlocks } from "./markdown-blocks";
 import {
-  BRIEFINGS_PAGE_TITLE, briefingAge, briefingApps, briefingIsQuiet, findBriefingsParent, firstFutureItemDate, firstNameOf, itemAge, briefingInputSchema, briefingToMarkdown, cleanText, groupBriefingItems, mondayOf, pickBriefing,
+  briefingAge, briefingApps, briefingIsQuiet, firstFutureItemDate, hiddenToday, firstNameOf, itemAge, promptDateLine, briefingInputSchema, briefingToMarkdown, cleanText, groupBriefingItems, mondayOf, pickBriefing,
   safeLink, showEmptyBriefing, slotFor, taskFromItem, todayItems, type BriefingView,
 } from "./briefing";
 
@@ -111,7 +111,7 @@ describe("single-line fields", () => {
 
 const view = (over: Partial<BriefingView> = {}): BriefingView => ({
   id: "b1", kind: "DAILY", forDate: "2026-12-09", title: "Wednesday", summary: "Quiet.", sections: [], sources: [],
-  dismissed: false, taskedItems: [], createdAt: "2026-12-09T00:00:00.000Z", updatedAt: "2026-12-09T00:00:00.000Z", ...over,
+  dismissed: false, dismissedAt: null, taskedItems: [], handledItems: [], createdAt: "2026-12-09T00:00:00.000Z", updatedAt: "2026-12-09T00:00:00.000Z", ...over,
 });
 
 describe("pickBriefing", () => {
@@ -164,20 +164,6 @@ describe("groupBriefingItems", () => {
   });
 });
 
-describe("findBriefingsParent", () => {
-  const page = (id: string, title: string, parentId: string | null = null) => ({ id, parentId, title });
-  it("finds the top-level Briefings page", () => {
-    expect(findBriefingsParent([page("a", "Notes"), page("b", BRIEFINGS_PAGE_TITLE)])).toBe("b");
-  });
-  it("ignores case and spaces in the title", () => {
-    expect(findBriefingsParent([page("a", "  briefings ")])).toBe("a");
-  });
-  it("ignores a Briefings page nested under another page", () => {
-    expect(findBriefingsParent([page("a", "Notes"), page("b", "Briefings", "a")])).toBeNull();
-  });
-  it("returns null when there is none", () => expect(findBriefingsParent([])).toBeNull());
-});
-
 describe("item priority and dates", () => {
   it("accepts priority 1 to 3 and a real date, and rejects anything else", () => {
     const ok = (extra: object) => briefingInputSchema.safeParse(valid({ sections: [section([{ text: "x", ...extra }])] })).success;
@@ -202,6 +188,25 @@ describe("item priority and dates", () => {
     expect(briefingIsQuiet(0, 0)).toBe(true);
     expect(briefingIsQuiet(3, 1)).toBe(false);
     expect(briefingIsQuiet(3, 2)).toBe(true);
+  });
+});
+
+describe("promptDateLine", () => {
+  it("names today in the person's zone for a daily briefing", () => {
+    expect(promptDateLine("DAILY", "2026-12-09", "Asia/Singapore")).toBe("Today is Wednesday, December 9, 2026 in my time zone (Asia/Singapore). ");
+  });
+  it("adds the exact seven-day range for a weekly review", () => {
+    expect(promptDateLine("WEEKLY", "2026-12-09", "UTC")).toBe("Today is Wednesday, December 9, 2026 in my time zone (UTC). The last 7 days run from Dec 3 to Dec 9. ");
+  });
+});
+
+describe("hiddenToday", () => {
+  it("is hidden only on the day it was hidden, in the person's zone", () => {
+    const hiddenAt = "2026-12-08T18:00:00.000Z"; // 02:00 on Dec 9 in Singapore, still Dec 8 in UTC
+    expect(hiddenToday({ dismissedAt: hiddenAt }, "2026-12-09", "Asia/Singapore")).toBe(true);
+    expect(hiddenToday({ dismissedAt: hiddenAt }, "2026-12-10", "Asia/Singapore")).toBe(false);
+    expect(hiddenToday({ dismissedAt: hiddenAt }, "2026-12-09", "UTC")).toBe(false);
+    expect(hiddenToday({ dismissedAt: null }, "2026-12-09", "UTC")).toBe(false);
   });
 });
 
@@ -231,6 +236,12 @@ describe("todayItems", () => {
     const items = [{ id: "a", text: "a" }, { id: "b", text: "b", priority: 2 as const }, { id: "c", text: "c", priority: 1 as const }, { id: "d", text: "d", priority: 2 as const }];
     const { shown } = todayItems(view({ sections: [{ id: "s", heading: "Needs", group: "needs" as const, items }] }));
     expect(shown.map((i) => i.id)).toEqual(["c", "b", "d"]);
+  });
+  it("drops items already made into tasks or marked handled, and counts only what is open", () => {
+    const { shown, needs, total } = todayItems(view({ sections: list, taskedItems: ["n0"], handledItems: ["n1"] }));
+    expect(shown.map((i) => i.id)).toEqual(["n2", "n3", "n4"]);
+    expect(needs).toBe(3);
+    expect(total).toBe(4);
   });
   it("counts the needs items separately from the total", () => {
     expect(todayItems(view({ sections: list })).needs).toBe(5);

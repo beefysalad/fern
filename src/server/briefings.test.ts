@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeUser, resetDb, testDb } from "@/test/db";
 import { obtainOAuthGrant, seedMcpResource } from "@/test/oauth";
 import { todayIn } from "@/lib/fern/dates";
@@ -12,10 +12,13 @@ vi.hoisted(() => {
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 import {
   BriefingNotFoundError, dismissBriefing, deleteBriefing, getBriefing, hasAssistantConnected, listBriefings,
-  markItemTasked, saveBriefing,
+  claimItem, releaseItem, saveBriefing, setItemHandled,
 } from "./briefings";
 
 const TODAY = "2026-12-09";
+// Reads drop briefings past 30 days by the real clock, so the clock is pinned (Date only; timers stay real for the database).
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-09T04:00:00Z")); });
+afterEach(() => { vi.useRealTimers(); });
 const input = (over: Partial<BriefingInput> = {}): BriefingInput => ({
   kind: "DAILY", title: "Wednesday", summary: "Quiet.", sources: ["Slack"],
   sections: [{ heading: "Needs you", group: "needs", items: [{ text: "Reply to Sam" }, { text: "Review PR", url: "https://example.com/pr" }] }],
@@ -48,7 +51,7 @@ describe("saveBriefing", () => {
     const first = await saveBriefing(userId, input(), TODAY);
     const view = (await getBriefing(userId, {}))!;
     await dismissBriefing(userId, first.id);
-    await markItemTasked(userId, first.id, view.sections[0].items[0].id);
+    await claimItem(userId, first.id, view.sections[0].items[0].id);
     const second = await saveBriefing(userId, input({ title: "Rewritten" }), TODAY);
     expect(second).toEqual({ id: first.id, replaced: true });
     const rows = await testDb.briefing.findMany();
@@ -130,14 +133,76 @@ describe("reading and changing briefings", () => {
     expect((await getBriefing(userId, { forDate: "2026-12-07" }))?.forDate).toBe("2026-12-07");
   });
 
-  it("dismisses, marks items tasked once, and ignores unknown item ids", async () => {
+  it("dismisses, and claims an item only once, ignoring unknown item ids", async () => {
     const { id: userId } = await makeUser();
     const { id } = await saveBriefing(userId, input(), TODAY);
     const itemId = (await getBriefing(userId, {}))!.sections[0].items[0].id;
     expect((await dismissBriefing(userId, id)).dismissed).toBe(true);
-    expect((await markItemTasked(userId, id, itemId)).taskedItems).toEqual([itemId]);
-    expect((await markItemTasked(userId, id, itemId)).taskedItems).toEqual([itemId]);
-    expect((await markItemTasked(userId, id, "nope")).taskedItems).toEqual([itemId]);
+    expect(await claimItem(userId, id, itemId)).toMatchObject({ claimed: true, briefing: { taskedItems: [itemId] } });
+    expect(await claimItem(userId, id, itemId)).toMatchObject({ claimed: false, briefing: { taskedItems: [itemId] } });
+    expect(await claimItem(userId, id, "nope")).toMatchObject({ claimed: false, briefing: { taskedItems: [itemId] } });
+  });
+
+  it("hands an item to only one of two simultaneous claims, and a release frees it", async () => {
+    const { id: userId } = await makeUser();
+    const { id } = await saveBriefing(userId, input(), TODAY);
+    const itemId = (await getBriefing(userId, {}))!.sections[0].items[0].id;
+    const results = await Promise.all([claimItem(userId, id, itemId), claimItem(userId, id, itemId)]);
+    expect(results.filter((r) => r.claimed)).toHaveLength(1);
+    expect((await releaseItem(userId, id, itemId)).taskedItems).toEqual([]);
+    expect((await claimItem(userId, id, itemId)).claimed).toBe(true);
+  });
+
+  it("marks an item handled and unhandled, ignores unknown ids, and a re-save clears the marks", async () => {
+    const { id: userId } = await makeUser();
+    const { id } = await saveBriefing(userId, input(), TODAY);
+    const itemId = (await getBriefing(userId, {}))!.sections[0].items[0].id;
+    expect((await setItemHandled(userId, id, itemId, true)).handledItems).toEqual([itemId]);
+    expect((await setItemHandled(userId, id, itemId, true)).handledItems).toEqual([itemId]);
+    expect((await setItemHandled(userId, id, "nope", true)).handledItems).toEqual([itemId]);
+    expect((await setItemHandled(userId, id, itemId, false)).handledItems).toEqual([]);
+    await setItemHandled(userId, id, itemId, true);
+    await saveBriefing(userId, input({ title: "Rewritten" }), TODAY);
+    expect((await getBriefing(userId, {}))!.handledItems).toEqual([]);
+  });
+
+  it("refuses to mark another user's item handled", async () => {
+    const { id: userId } = await makeUser(), { id: other } = await makeUser();
+    const { id } = await saveBriefing(userId, input(), TODAY);
+    const itemId = (await getBriefing(userId, {}))!.sections[0].items[0].id;
+    await expect(setItemHandled(other, id, itemId, true)).rejects.toBeInstanceOf(BriefingNotFoundError);
+  });
+
+  it("keeps the time Claude wrote the briefing when it is hidden or an item is claimed", async () => {
+    const { id: userId } = await makeUser();
+    const { id } = await saveBriefing(userId, input(), TODAY);
+    const itemId = (await getBriefing(userId, {}))!.sections[0].items[0].id;
+    const written = (await getBriefing(userId, {}))!.updatedAt;
+    vi.setSystemTime(new Date("2026-12-09T09:00:00Z"));
+    await dismissBriefing(userId, id);
+    await claimItem(userId, id, itemId);
+    await setItemHandled(userId, id, itemId, true);
+    expect((await getBriefing(userId, {}))!.updatedAt).toBe(written);
+  });
+
+  it("records when it was hidden, and hiding again on a later day moves that day", async () => {
+    const { id: userId } = await makeUser();
+    const { id } = await saveBriefing(userId, input(), TODAY);
+    const first = (await dismissBriefing(userId, id)).dismissedAt;
+    vi.setSystemTime(new Date("2026-12-10T04:00:00Z"));
+    const second = (await dismissBriefing(userId, id)).dismissedAt;
+    expect(first).toBe("2026-12-09T04:00:00.000Z");
+    expect(second).toBe("2026-12-10T04:00:00.000Z");
+  });
+
+  it("does not return a briefing past its 30 days, even if no save has removed it", async () => {
+    const { id: userId } = await makeUser();
+    await saveBriefing(userId, input({ forDate: "2026-11-10" }), "2026-11-10");
+    await saveBriefing(userId, input({ forDate: "2026-12-05" }), "2026-12-05");
+    vi.setSystemTime(new Date("2026-12-20T04:00:00Z")); // Nov 10 is now 40 days old, Dec 5 is 15
+    expect((await listBriefings(userId)).map((b) => b.forDate)).toEqual(["2026-12-05"]);
+    expect(await getBriefing(userId, { forDate: "2026-11-10" })).toBeNull();
+    expect(await getBriefing(userId, {})).toMatchObject({ forDate: "2026-12-05" });
   });
 
   it("refuses another user's briefing and changes nothing", async () => {
@@ -145,7 +210,7 @@ describe("reading and changing briefings", () => {
     const { id } = await saveBriefing(userId, input(), TODAY);
     const itemId = (await getBriefing(userId, {}))!.sections[0].items[0].id;
     await expect(dismissBriefing(other, id)).rejects.toBeInstanceOf(BriefingNotFoundError);
-    await expect(markItemTasked(other, id, itemId)).rejects.toBeInstanceOf(BriefingNotFoundError);
+    await expect(claimItem(other, id, itemId)).rejects.toBeInstanceOf(BriefingNotFoundError);
     await expect(deleteBriefing(other, id)).rejects.toBeInstanceOf(BriefingNotFoundError);
     expect(await testDb.briefing.findUniqueOrThrow({ where: { id } })).toMatchObject({ dismissedAt: null, taskedItems: [] });
   });

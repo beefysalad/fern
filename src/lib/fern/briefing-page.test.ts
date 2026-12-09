@@ -4,7 +4,7 @@ import { todayIn } from "./dates";
 import { briefingDayLabel, filterBriefings, groupByRecency, recentCount } from "./briefing-page";
 
 const make = (id: string, kind: BriefingView["kind"], forDate: string): BriefingView => ({
-  id, kind, forDate, title: id, summary: "", sections: [], sources: [], dismissed: false, taskedItems: [],
+  id, kind, forDate, title: id, summary: "", sections: [], sources: [], dismissed: false, dismissedAt: null, taskedItems: [], handledItems: [],
   createdAt: "2026-12-09T08:00:00.000Z", updatedAt: "2026-12-09T08:00:00.000Z",
 });
 const list = [

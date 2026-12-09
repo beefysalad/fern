@@ -7,7 +7,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BRIEFING_GROUPS, briefingAge, itemAge, safeLink, taskFromItem, type BriefingItem, type BriefingKind, type BriefingView } from "@/lib/fern/briefing";
-import { isLocked, lockAdding, lockUnsaved, unlock, type ItemLocks } from "@/lib/fern/briefing-locks";
+import { isLocked, lockAdding, unlock, type ItemLocks } from "@/lib/fern/briefing-locks";
 import { todayIn } from "@/lib/fern/dates";
 import { briefingDayLabel, filterBriefings, groupByRecency, type BriefingFilter } from "@/lib/fern/briefing-page";
 import { Icon } from "../icon";
@@ -21,6 +21,7 @@ const FILTERS: [BriefingFilter, string][] = [["all", "All"], ["DAILY", "Daily"],
 const GROUP_LABEL = { needs: "Needs you", waiting: "Waiting on others", done: "Done", other: "Other" } as const;
 const COMMANDS = ["/mcp__fern__daily_briefing", "/mcp__fern__weekly_review"];
 const SENTENCE = "Summarise my day from Jira and Slack and save it to Fern";
+const SCHEDULES = ["Every weekday at 8:00, run /mcp__fern__daily_briefing", "Every Friday at 17:00, run /mcp__fern__weekly_review"];
 const SAVE_ERROR = "Could not save, try again.";
 
 function Copy({ text, label }: { text: string; label: string }) {
@@ -57,19 +58,23 @@ function AskClaude({ connected }: { connected: boolean }) {
         <li><span>Run a ready-made prompt</span><Copy text={COMMANDS[0]} label="the daily briefing command" /></li>
         <li><span>Or the weekly one</span><Copy text={COMMANDS[1]} label="the weekly review command" /></li>
         <li><span>Or say it in your own words</span><Copy text={SENTENCE} label="the sentence" /></li>
+        <li><span>Run it on a schedule: say this to Claude and it sets up the recurring task</span><Copy text={SCHEDULES[0]} label="the daily schedule" /></li>
+        <li><span>Or every week</span><Copy text={SCHEDULES[1]} label="the weekly schedule" /></li>
       </ul>
+      <p className="bfp-ask-s">A briefing that runs on its own is not read by anyone first. Look at the &ldquo;Written by Claude&rdquo; label and the source before you act on a line.</p>
       <p className="bfp-ask-s">It appears here a moment after Claude saves it.</p>
     </div>
   );
 }
 
 /** Everything Claude wrote is untrusted: it is only ever rendered as plain text, and a link only when safeLink allows it. */
-function Item({ item, today, tasked, unsaved, busy, onAdd }: {
-  item: BriefingItem; today: string; tasked: boolean; unsaved: boolean; busy: boolean; onAdd: (item: BriefingItem) => void;
+function Item({ item, today, tasked, handled, unsaved, busy, onAdd, onHandle }: {
+  item: BriefingItem; today: string; tasked: boolean; handled: boolean; unsaved: boolean; busy: boolean;
+  onAdd: (item: BriefingItem) => void; onHandle: (item: BriefingItem, handled: boolean) => void;
 }) {
   const link = item.url ? safeLink(item.url) : null;
   return (
-    <li className="bf-item">
+    <li className={"bf-item" + (handled ? " is-handled" : "")}>
       <div className="bf-item-body">
         <span className="bf-item-text">{item.text}</span>
         <span className="bf-item-meta">
@@ -78,23 +83,31 @@ function Item({ item, today, tasked, unsaved, busy, onAdd }: {
           {link && <a className="bf-link" href={link.href} target="_blank" rel="noopener noreferrer">{link.host}</a>}
         </span>
       </div>
-      {tasked ? (
-        <span className="bf-done"><Icon n="check" />Added to tasks</span>
-      ) : unsaved ? (
-        <span className="bf-done warn" role="status">Added, not saved</span>
-      ) : (
-        <button type="button" className="btn btn-s btn-sm bf-add" disabled={busy} aria-label={`Add to tasks: ${item.text}`} onClick={() => onAdd(item)}>
-          {busy ? "Adding" : "+ Task"}
-        </button>
-      )}
+      <div className="bf-acts">
+        {tasked ? (
+          <span className="bf-done"><Icon n="check" />Added to tasks</span>
+        ) : unsaved ? (
+          <span className="bf-done warn" role="status">Added, not saved</span>
+        ) : handled ? (
+          <button type="button" className="btn btn-s btn-sm" aria-label={`Undo handled: ${item.text}`} onClick={() => onHandle(item, false)}>Handled · Undo</button>
+        ) : (
+          <>
+            <button type="button" className="btn btn-s btn-sm bf-add" disabled={busy} aria-label={`Add to tasks: ${item.text}`} onClick={() => onAdd(item)}>
+              {busy ? "Adding" : "+ Task"}
+            </button>
+            <button type="button" className="btn btn-sm bf-hd" aria-label={`Mark handled: ${item.text}`} onClick={() => onHandle(item, true)}>Handled</button>
+          </>
+        )}
+      </div>
     </li>
   );
 }
 
 type Failure = { id: string; message: string } | null;
 
-function Detail({ briefing, today, timeZone, locks, failure, onAdd, onBack, onGone, setFailure }: {
+function Detail({ briefing, today, timeZone, locks, failure, onAdd, onHandle, onBack, onGone, setFailure }: {
   briefing: BriefingView; today: string; timeZone: string; locks: ItemLocks; failure: Failure; onAdd: (briefing: BriefingView, item: BriefingItem) => void;
+  onHandle: (briefing: BriefingView, item: BriefingItem, handled: boolean) => void;
   onBack: () => void; onGone: () => void; setFailure: (f: Failure) => void;
 }) {
   const { remove, saveAsPage } = useBriefings();
@@ -103,6 +116,7 @@ function Detail({ briefing, today, timeZone, locks, failure, onAdd, onBack, onGo
   const [confirming, setConfirming] = useState(false);
 
   const taskedIds = new Set(briefing.taskedItems);
+  const handledIds = new Set(briefing.handledItems);
   const sections = [...briefing.sections].sort((a, b) => BRIEFING_GROUPS.indexOf(a.group) - BRIEFING_GROUPS.indexOf(b.group));
   const age = briefingAge(briefing.updatedAt, new Date(), timeZone);
   const pageId = saved?.id === briefing.id ? saved.pageId : null;
@@ -145,7 +159,7 @@ function Detail({ briefing, today, timeZone, locks, failure, onAdd, onBack, onGo
               <ul className="bf-list">
                 {section.items.map((item) => {
                   const lock = isLocked(locks, `${briefing.id}:${item.id}`);
-                  return <Item key={item.id} item={item} today={today} tasked={taskedIds.has(item.id)} unsaved={lock === "unsaved"} busy={lock === "adding"} onAdd={(it) => onAdd(briefing, it)} />;
+                  return <Item key={item.id} item={item} today={today} tasked={taskedIds.has(item.id)} handled={handledIds.has(item.id)} unsaved={lock === "unsaved"} busy={lock === "adding"} onAdd={(it) => onAdd(briefing, it)} onHandle={(it, h) => onHandle(briefing, it, h)} />;
                 })}
               </ul>
             )}
@@ -199,15 +213,17 @@ export function BriefingsView() {
   const { briefings, assistantConnected, loaded, error, userId } = useBriefings();
   const { today, preferences } = useAccountDay();
   const [filter, setFilter] = useState<BriefingFilter>("all");
-  const [picked, setPicked] = useState<string | null>(null);
+  // The Today card links here with ?b=<id>, so the briefing it showed is the one that opens. Read once, on the client.
+  const linked = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("b");
+  const [picked, setPicked] = useState<string | null>(linked);
   // On a phone the list and the detail take turns; on a desktop both show and this is ignored.
-  const [reading, setReading] = useState(false);
+  const [reading, setReading] = useState(linked !== null);
   const [ask, setAsk] = useState(false);
   // Held here, not in Detail, so a lock survives switching briefings, filtering the list empty and coming back.
   const [locks, setLocks] = useState<ItemLocks>({});
   const [failure, setFailure] = useState<Failure>(null);
   const { addTask } = useFern();
-  const { markTasked } = useBriefings();
+  const { claim, release, handle } = useBriefings();
 
   const day = today ?? (preferences.isError ? todayIn("UTC") : null);
   const shown = useMemo(() => filterBriefings(briefings, filter), [briefings, filter]);
@@ -219,21 +235,30 @@ export function BriefingsView() {
   const timeZone = preferences.data?.timeZone ?? "UTC";
   const ready = loaded && !error && !!day;
 
+  const onHandle = (briefing: BriefingView, item: BriefingItem, handled: boolean) => {
+    setFailure(null);
+    handle.mutate({ id: briefing.id, itemId: item.id, handled }, { onError: () => setFailure({ id: briefing.id, message: "Could not save that, try again." }) });
+  };
   const onAdd = (briefing: BriefingView, item: BriefingItem) => {
     const key = `${briefing.id}:${item.id}`;
     if (isLocked(locks, key) || briefing.taskedItems.includes(item.id)) return;
     setFailure(null);
     setLocks((l) => lockAdding(l, key));
-    // The lock ends only on a real signal: the briefing recorded the task, or the task was never created.
-    addTask(taskFromItem(item), () => {
-      markTasked.mutate({ id: briefing.id, itemId: item.id }, {
-        onError: () => {
-          setLocks((l) => lockUnsaved(l, key));
-          setFailure({ id: briefing.id, message: "The task was added, but this briefing could not remember it." });
-        },
-        onSettled: () => setLocks((l) => unlock(l, key, "adding")),
-      });
-    }, () => setLocks((l) => unlock(l, key, "adding")));
+    const done = () => setLocks((l) => unlock(l, key, "adding"));
+    const fail = (message: string) => { setFailure({ id: briefing.id, message }); done(); };
+    // The server hands the item to one caller only, so a second tab cannot make a second task.
+    claim.mutate({ id: briefing.id, itemId: item.id }, {
+      onSuccess: (r) => {
+        if (!r.ok) return fail("Could not add that, try again.");
+        // Already added from somewhere else: the briefing now shows it as added, and no task is made here.
+        if (!r.claimed) return done();
+        addTask(taskFromItem(item), done, () => {
+          release.mutate({ id: briefing.id, itemId: item.id });
+          fail("Could not save the task, try again.");
+        });
+      },
+      onError: () => fail("Could not add that, try again."),
+    });
   };
 
   return (
@@ -293,7 +318,7 @@ export function BriefingsView() {
           </nav>
           {current && (
             <Detail
-              briefing={current} today={day ?? todayIn("UTC")} timeZone={timeZone} locks={locks} failure={failure} onAdd={onAdd} setFailure={setFailure}
+              briefing={current} today={day ?? todayIn("UTC")} timeZone={timeZone} locks={locks} failure={failure} onAdd={onAdd} onHandle={onHandle} setFailure={setFailure}
               onBack={() => setReading(false)}
               onGone={() => { setPicked(null); setReading(false); }}
             />

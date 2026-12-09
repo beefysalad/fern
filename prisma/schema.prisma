@@ -866,6 +866,8 @@ model Briefing {
   dismissedAt DateTime? @db.Timestamptz(3)
   /// Ids of items already added as tasks.
   taskedItems String[]
+  /// Ids of items the person marked handled, which then leave the Today card.
+  handledItems String[] @default([])
   createdAt   DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
 

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeUser, resetDb, testDb } from "@/test/db";
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 import { PAGE_LIMITS } from "@/lib/fern/page-doc";
-import { createPage, deletePageForever, getPage, listPageTree, listTrash, movePage, pinPage, reorderPages, restorePage, savePage, searchPages, trashPage } from "./pages";
+import { createPage, createPageUnder, deletePageForever, getPage, listPageTree, listTrash, movePage, pinPage, reorderPages, restorePage, savePage, searchPages, trashPage } from "./pages";
 
 const props = { backgroundColor: "default", textColor: "default", textAlignment: "left" };
 const doc = (text: string) => [{ id: "b1", type: "paragraph", props, content: [{ type: "text", text, styles: {} }], children: [] }];
@@ -282,5 +282,32 @@ describe("pages: text PostgreSQL cannot store", () => {
     expect(saved.title).toBe("AB");
     expect(JSON.stringify(saved.doc)).not.toContain("\\u0000");
     expect(JSON.stringify(saved.doc)).toContain("Helloworld");
+  });
+});
+
+describe("createPageUnder", () => {
+  it("creates the parent once and puts every page under it, even when two saves run at once", async () => {
+    const a = await person();
+    await Promise.all([
+      createPageUnder(a, "Briefings", { title: "Monday", doc: doc("one") }),
+      createPageUnder(a, "Briefings", { title: "Tuesday", doc: doc("two") }),
+    ]);
+    const tree = await listPageTree(a);
+    const parents = tree.filter((p) => p.parentId === null && p.title === "Briefings");
+    expect(parents).toHaveLength(1);
+    expect(tree.filter((p) => p.parentId === parents[0].id).map((p) => p.title).sort()).toEqual(["Monday", "Tuesday"]);
+  });
+  it("reuses a top-level page of that name, ignoring case, and keeps the content", async () => {
+    const a = await person();
+    const own = await createPage(a, { title: " briefings " });
+    const { id } = await createPageUnder(a, "Briefings", { title: "Wednesday", doc: doc("needle") });
+    expect((await getPage(a, id)).parentId).toBe(own.id);
+    expect((await searchPages(a, "needle")).map((h) => h.id)).toEqual([id]);
+    expect((await listPageTree(a)).filter((p) => p.title.trim().toLowerCase() === "briefings")).toHaveLength(1);
+  });
+  it("leaves nothing behind when the content is refused", async () => {
+    const a = await person();
+    await expect(createPageUnder(a, "Briefings", { title: "Bad", doc: "not a document" })).rejects.toThrow();
+    expect(await listPageTree(a)).toHaveLength(0);
   });
 });

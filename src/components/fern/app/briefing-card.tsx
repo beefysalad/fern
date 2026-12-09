@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { briefingAge, briefingApps, briefingIsQuiet, itemAge, pickBriefing, safeLink, showEmptyBriefing, todayItems, type GroupedItem } from "@/lib/fern/briefing";
+import { briefingAge, briefingApps, briefingIsQuiet, hiddenToday, itemAge, pickBriefing, safeLink, showEmptyBriefing, todayItems, type GroupedItem } from "@/lib/fern/briefing";
 import { diffDays, toDbDate } from "@/lib/fern/dates";
 import { Icon } from "../icon";
 import { useAccountDay } from "../hooks/account";
@@ -61,7 +61,7 @@ export function BriefingCard({ hello = null }: { hello?: ReactNode }) {
   }
 
   const { briefing, stale } = picked;
-  if (briefing.dismissed && revealed !== briefing.id) {
+  if (hiddenToday(briefing, today, preferences.data.timeZone) && revealed !== briefing.id) {
     return (
       <div className="bf-hidden" role="group" aria-label="Briefing hidden">
         <Icon n="spark" />
@@ -84,13 +84,17 @@ export function BriefingCard({ hello = null }: { hello?: ReactNode }) {
   };
 
   if (briefingIsQuiet(needs, -staleDays)) {
+    const when = staleDays === -1 ? "yesterday" : dayLabel;
+    // An old briefing never claims anything about today: it says what day it is from.
+    const line = !stale
+      ? "Nothing needs you today."
+      : needs === 0 ? `No action items in ${when}'s briefing. Ask Claude for today's.` : `Your last briefing is from ${when}. Ask Claude for today's.`;
     return (
       <section className="bfc-quiet" aria-label="Briefing" data-tour="today-briefing">
         <p className="bfc-quiet-t">
-          {hello}
-          {needs === 0 ? "Nothing needs you today." : `Your last briefing is from ${dayLabel}. Ask Claude for today's.`}
+          {hello}{line} <span className="bfc-quiet-by">Claude · {age}</span>
         </p>
-        <Link className="link" href="/briefings">View briefing</Link>
+        <Link className="link" href={`/briefings?b=${briefing.id}`}>View briefing</Link>
         <button type="button" className="bf-x" aria-label="Hide briefing for today" disabled={hide.isPending} onClick={onHide}><Icon n="x" /></button>
       </section>
     );
@@ -112,7 +116,7 @@ export function BriefingCard({ hello = null }: { hello?: ReactNode }) {
       )}
       {failed && <p className="bf-err" role="alert">{SAVE_ERROR}</p>}
       <div className="bfc-foot">
-        {total > shown.length ? <Link className="link" href="/briefings">View all {total}</Link> : <Link className="link" href="/briefings">All briefings</Link>}
+        {total > shown.length ? <Link className="link" href={`/briefings?b=${briefing.id}`}>View all {total}</Link> : <Link className="link" href={`/briefings?b=${briefing.id}`}>All briefings</Link>}
         <span className="bfc-note">Claude · {age}{apps.length > 0 ? ` · ${apps.join(", ")}` : ""}</span>
         <button type="button" className="link bfc-refresh" aria-expanded={hint} onClick={() => setHint((h) => !h)}>{hint ? "Hide" : "Refresh"}</button>
       </div>

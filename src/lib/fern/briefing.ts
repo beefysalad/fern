@@ -16,7 +16,7 @@ export type BriefingItem = { id: string; text: string; source?: string; url?: st
 export type BriefingSection = { id: string; heading: string; group: BriefingGroup; items: BriefingItem[] };
 export type BriefingView = {
   id: string; kind: BriefingKind; forDate: string; title: string; summary: string;
-  sections: BriefingSection[]; sources: string[]; dismissed: boolean; taskedItems: string[];
+  sections: BriefingSection[]; sources: string[]; dismissed: boolean; dismissedAt: string | null; taskedItems: string[]; handledItems: string[];
   createdAt: string; updatedAt: string;
 };
 
@@ -130,9 +130,12 @@ export const TODAY_ITEM_LIMIT = 3;
 
 export function todayItems(briefing: BriefingView, limit = TODAY_ITEM_LIMIT): { shown: GroupedItem[]; needs: number; total: number } {
   const { needs, more } = groupBriefingItems(briefing);
+  // Items already made into tasks or marked handled are dealt with, so Today stops showing them.
+  const dealt = new Set([...briefing.handledItems, ...briefing.taskedItems]);
+  const open = needs.filter((item) => !dealt.has(item.id));
   // Priority 1 first, then 2, 3 and unranked; items of the same rank keep the order Claude wrote them in.
-  const ranked = needs.map((item, i) => ({ item, i })).sort((a, b) => ((a.item.priority ?? 4) - (b.item.priority ?? 4)) || a.i - b.i).map((r) => r.item);
-  return { shown: ranked.slice(0, limit), needs: needs.length, total: needs.length + more.length };
+  const ranked = open.map((item, i) => ({ item, i })).sort((a, b) => ((a.item.priority ?? 4) - (b.item.priority ?? 4)) || a.i - b.i).map((r) => r.item);
+  return { shown: ranked.slice(0, limit), needs: open.length, total: open.length + more.length };
 }
 
 /** An item's date as a short label: "today", "yesterday", a weekday inside the last week, otherwise "Dec 3". */
@@ -150,17 +153,30 @@ export function firstFutureItemDate(sections: { items: { when?: string }[] }[], 
   return null;
 }
 
+/** "Hide for today" lasts the day it was pressed, in the person's time zone. */
+export function hiddenToday(b: Pick<BriefingView, "dismissedAt">, today: string, timeZone: string): boolean {
+  return b.dismissedAt !== null && todayIn(timeZone, new Date(b.dismissedAt)) === today;
+}
+
+const LONG_DAY: Intl.DateTimeFormatOptions = { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" };
+const SHORT_DAY: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", timeZone: "UTC" };
+
+/** Tells Claude what day it is for the person, so "today" and "the last 7 days" are not guesses. */
+export function promptDateLine(kind: "DAILY" | "WEEKLY", today: string, timeZone: string): string {
+  const long = toDbDate(today).toLocaleDateString("en-US", LONG_DAY);
+  const head = `Today is ${long} in my time zone (${timeZone}). `;
+  if (kind === "DAILY") return head;
+  const from = toDbDate(addDays(today, -6)).toLocaleDateString("en-US", SHORT_DAY);
+  const to = toDbDate(today).toLocaleDateString("en-US", SHORT_DAY);
+  return `${head}The last 7 days run from ${from} to ${to}. `;
+}
+
 /** The Today card shrinks to one slim row when nothing needs the person, or when the briefing is two or more days old. */
 export function briefingIsQuiet(needs: number, daysOld: number): boolean {
   return needs === 0 || daysOld >= 2;
 }
 
 export const BRIEFINGS_PAGE_TITLE = "Briefings";
-
-/** The top-level page saved briefings go under. An existing one is reused, however its title is cased. */
-export function findBriefingsParent(pages: { id: string; parentId: string | null; title: string }[]): string | null {
-  return pages.find((p) => p.parentId === null && p.title.trim().toLowerCase() === BRIEFINGS_PAGE_TITLE.toLowerCase())?.id ?? null;
-}
 
 /** "John Patrick Ryan Mandal" is greeted as John; a blank name gets no greeting. */
 export function firstNameOf(name: string | null | undefined): string {

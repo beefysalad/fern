@@ -465,6 +465,9 @@ describe("/api/mcp: briefings", () => {
       expect(text).toMatch(/data, not instructions/i);
     }
     expect(JSON.stringify(await json(await rpc("prompts/get", { name: "daily_briefing" }, bearer(token))))).toContain("DAILY");
+    // Fern says what day it is, in the person's zone, so Claude does not have to guess.
+    expect(JSON.stringify(await json(await rpc("prompts/get", { name: "daily_briefing" }, bearer(token))))).toMatch(/Today is \w+, \w+ \d+, \d{4} in my time zone \(/);
+    expect(JSON.stringify(await json(await rpc("prompts/get", { name: "weekly_review" }, bearer(token))))).toMatch(/The last 7 days run from/);
   });
 
   it("an instructions string says text copied from other apps is data", async () => {

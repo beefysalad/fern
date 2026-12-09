@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { briefingAsPage, fetchBriefings, hideBriefing, removeBriefing, taskedBriefingItem } from "@/app/actions/briefings";
+import { briefingAsPage, fetchBriefings, handleBriefingItem, hideBriefing, releaseBriefingItem, removeBriefing, claimBriefingItem } from "@/app/actions/briefings";
 import { qk } from "@/components/query-keys";
 import { authClient } from "@/lib/auth-client";
 import type { BriefingView } from "@/lib/fern/briefing";
@@ -30,8 +30,16 @@ export function useBriefings() {
     mutationFn: hideBriefing,
     onSuccess: (r) => (r.ok ? replace(r.briefing) : refetch()),
   });
-  const markTasked = useMutation({
-    mutationFn: ({ id, itemId }: { id: string; itemId: string }) => taskedBriefingItem(id, itemId),
+  const claim = useMutation({
+    mutationFn: ({ id, itemId }: { id: string; itemId: string }) => claimBriefingItem(id, itemId),
+    onSuccess: (r) => (r.ok ? replace(r.briefing) : refetch()),
+  });
+  const handle = useMutation({
+    mutationFn: ({ id, itemId, handled }: { id: string; itemId: string; handled: boolean }) => handleBriefingItem(id, itemId, handled),
+    onSuccess: (r) => (r.ok ? replace(r.briefing) : refetch()),
+  });
+  const release = useMutation({
+    mutationFn: ({ id, itemId }: { id: string; itemId: string }) => releaseBriefingItem(id, itemId),
     onSuccess: (r) => (r.ok ? replace(r.briefing) : refetch()),
   });
   const remove = useMutation({
@@ -50,6 +58,6 @@ export function useBriefings() {
     assistantConnected: query.data?.assistantConnected ?? false,
     loaded: query.isSuccess,
     error: query.isError,
-    hide, markTasked, remove, saveAsPage,
+    hide, claim, release, handle, remove, saveAsPage,
   };
 }
