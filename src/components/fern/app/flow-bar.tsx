@@ -40,7 +40,7 @@ export function FlowBar() {
   let view: ReactNode;
   if (ask && last && task) {
     view = (
-      <Frame key="ask" role="status" className="fl-row ask" label="Did you finish this task?">
+      <Frame key="ask" role="group" className="fl-row ask" label="Did you finish this task?">
         <FlowAsk sessionId={last.id} title={task.title} breakRemaining={phase === "break" ? remaining : null}
           onYes={() => { if (!app.tasks.find((t) => t.id === task.id)?.done) toggleTask(task.id); }}
           onAnother={() => flow.start({ taskId: task.id })} />

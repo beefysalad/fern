@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -71,12 +72,15 @@ function AskBody({ connected }: { connected: boolean }) {
 function AskSheet({ connected, onClose }: { connected: boolean; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   useModal(box, true, useOpener());
+  // Held in a ref so a re-render of the page does not re-focus the tab or re-add the listener while the sheet is open.
+  const close = useRef(onClose);
+  useEffect(() => { close.current = onClose; });
   useEffect(() => {
     box.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !inPopup(e) && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !inPopup(e) && close.current();
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, []);
   return createPortal(
     <div className="bfp-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={box} className="bfp-sheet" role="dialog" aria-modal="true" aria-label="New briefing">
@@ -132,26 +136,24 @@ function Item({ item, today, tasked, handled, unsaved, busy, onAdd, onHandle }: 
 type Failure = { id: string; message: string } | null;
 
 /** One briefing's content. `head` is the title block: the latest briefing has it, an earlier one gets its title from its own header. */
-function Detail({ briefing, today, timeZone, locks, failure, head, onAdd, onHandle, setFailure }: {
-  briefing: BriefingView; today: string; timeZone: string; locks: ItemLocks; failure: Failure; head: boolean; onAdd: (briefing: BriefingView, item: BriefingItem) => void;
+function Detail({ briefing, today, timeZone, locks, savedPageId, head, onAdd, onHandle, onSaved, setFailure }: {
+  briefing: BriefingView; today: string; timeZone: string; locks: ItemLocks; savedPageId: string | undefined; head: boolean; onSaved: (id: string, pageId: string) => void; onAdd: (briefing: BriefingView, item: BriefingItem) => void;
   onHandle: (briefing: BriefingView, item: BriefingItem, handled: boolean) => void;
   setFailure: (f: Failure) => void;
 }) {
   const { remove, saveAsPage } = useBriefings();
-  const error = failure?.id === briefing.id ? failure.message : null;
-  const [saved, setSaved] = useState<{ id: string; pageId: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
 
   const taskedIds = new Set(briefing.taskedItems);
   const handledIds = new Set(briefing.handledItems);
   const sections = [...briefing.sections].sort((a, b) => BRIEFING_GROUPS.indexOf(a.group) - BRIEFING_GROUPS.indexOf(b.group));
   const age = briefingAge(briefing.updatedAt, new Date(), timeZone);
-  const pageId = saved?.id === briefing.id ? saved.pageId : null;
+  const pageId = savedPageId ?? null;
 
   const onSave = () => {
     setFailure(null);
     saveAsPage.mutate(briefing.id, {
-      onSuccess: (r) => setSaved({ id: briefing.id, pageId: r.pageId }),
+      onSuccess: (r) => onSaved(briefing.id, r.pageId),
       onError: () => setFailure({ id: briefing.id, message: SAVE_ERROR }),
     });
   };
@@ -199,7 +201,6 @@ function Detail({ briefing, today, timeZone, locks, failure, head, onAdd, onHand
           </div>
         );
       })}
-      {error && <p className="bf-err" role="alert">{error}</p>}
       <footer className="bfp-foot">
         {pageId ? (
           <span className="bfp-saved" role="status">Saved. <Link className="link" href={`/pages/${pageId}`}>Open the page</Link></span>
@@ -231,7 +232,7 @@ function Detail({ briefing, today, timeZone, locks, failure, head, onAdd, onHand
 function Earlier({ b, open, timeZone, onToggle, children }: { b: BriefingView; open: boolean; timeZone: string; onToggle: () => void; children: React.ReactNode }) {
   const { left, text } = needsSummary(b);
   return (
-    <li className={"bfp-earl" + (open ? " open" : "")}>
+    <li id={`bf-${b.id}`} className={"bfp-earl" + (open ? " open" : "")}>
       <button type="button" className="bfp-earl-h" aria-expanded={open} onClick={onToggle}>
         <span className="bfp-row-top">
           <span className="bfp-kind">{KIND_LABEL[b.kind]}</span>
@@ -252,14 +253,27 @@ function Earlier({ b, open, timeZone, onToggle, children }: { b: BriefingView; o
   );
 }
 
+/** The Today card links here with ?b=<id>. Read in its own Suspense boundary so a later link, while this page is already open, still lands. */
+function LinkSync({ onLink }: { onLink: (id: string) => void }) {
+  const id = useSearchParams().get("b");
+  useEffect(() => { if (id) onLink(id); }, [id, onLink]);
+  return null;
+}
+
 export function BriefingsView() {
   const { briefings, assistantConnected, loaded, error, userId } = useBriefings();
   const { today, preferences } = useAccountDay();
   const [filter, setFilter] = useState<BriefingFilter>("all");
   // The Today card links here with ?b=<id>, so the briefing it showed is the one that opens. Read once, on the client.
-  const linked = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("b");
-  // The newest briefing is always open. Earlier ones open in place; a linked one starts open.
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(linked ? [linked] : []));
+  // The newest briefing is always open. Earlier ones open in place; the linked one is opened by LinkSync.
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const [savedPages, setSavedPages] = useState<Record<string, string>>({});
+  const showLinked = useCallback((id: string) => {
+    setFilter("all");
+    setOpen((o) => new Set(o).add(id));
+    // Wait for the card to render, then bring it into view.
+    requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(`bf-${id}`)?.scrollIntoView({ block: "start", behavior: "smooth" })));
+  }, []);
   const [ask, setAsk] = useState(false);
   // Held here, not in Detail, so a lock survives switching briefings, filtering the list empty and coming back.
   const [locks, setLocks] = useState<ItemLocks>({});
@@ -274,11 +288,12 @@ export function BriefingsView() {
   const timeZone = preferences.data?.timeZone ?? "UTC";
   const ready = loaded && !error && !!day;
 
+  // Awaited per call, not mutate() callbacks: one shared mutation drops the callbacks of a call that another call overtakes.
   const onHandle = (briefing: BriefingView, item: BriefingItem, handled: boolean) => {
     setFailure(null);
-    handle.mutate({ id: briefing.id, itemId: item.id, handled }, { onError: () => setFailure({ id: briefing.id, message: "Could not save that, try again." }) });
+    handle.mutateAsync({ id: briefing.id, itemId: item.id, handled }).catch(() => setFailure({ id: briefing.id, message: "Could not save that, try again." }));
   };
-  const onAdd = (briefing: BriefingView, item: BriefingItem) => {
+  const onAdd = async (briefing: BriefingView, item: BriefingItem) => {
     const key = `${briefing.id}:${item.id}`;
     if (isLocked(locks, key) || briefing.taskedItems.includes(item.id)) return;
     setFailure(null);
@@ -286,18 +301,17 @@ export function BriefingsView() {
     const done = () => setLocks((l) => unlock(l, key, "adding"));
     const fail = (message: string) => { setFailure({ id: briefing.id, message }); done(); };
     // The server hands the item to one caller only, so a second tab cannot make a second task.
-    claim.mutate({ id: briefing.id, itemId: item.id }, {
-      onSuccess: (r) => {
-        if (!r.ok) return fail("Could not add that, try again.");
-        // Already added from somewhere else: the briefing now shows it as added, and no task is made here.
-        if (!r.claimed) return done();
-        addTask(taskFromItem(item), done, () => {
-          release.mutate({ id: briefing.id, itemId: item.id });
-          fail("Could not save the task, try again.");
-        });
-      },
-      onError: () => fail("Could not add that, try again."),
-    });
+    try {
+      const r = await claim.mutateAsync({ id: briefing.id, itemId: item.id });
+      if (!r.ok) return fail("Could not add that, try again.");
+      // Already added from somewhere else: the briefing now shows it as added, and no task is made here.
+      if (!r.claimed) return done();
+      addTask(taskFromItem(item), done, () => {
+        release.mutateAsync({ id: briefing.id, itemId: item.id }).then(() => fail("Could not save the task, try again."), () => fail("Could not save the task or undo adding it. Reload the page."));
+      });
+    } catch {
+      fail("Could not add that, try again.");
+    }
   };
 
   return (
@@ -305,7 +319,7 @@ export function BriefingsView() {
       <PageIntro page="briefings" />
       <div className="bfp-head">
         <PageHeader
-          title={<>Briefings<span className="bfp-beta" title="Briefings are in beta. They may change, and Claude can get things wrong.">Beta</span></>}
+          title={<>Briefings{" "}<span className="bfp-beta" title="Briefings are in beta. They may change, and Claude can get things wrong.">Beta</span></>}
           sub="Written by Claude from your other apps. This is a beta, so check before you act."
           action={{ label: "New briefing", onClick: () => setAsk(true), tour: "briefings-new" }}
         />
@@ -316,6 +330,7 @@ export function BriefingsView() {
         </div>
       </div>
 
+      <Suspense fallback={null}><LinkSync onLink={showLinked} /></Suspense>
       {ask && <AskSheet connected={assistantConnected} onClose={() => setAsk(false)} />}
 
       {!userId || (!error && !ready) ? (
@@ -341,11 +356,13 @@ export function BriefingsView() {
         </section>
       ) : (
         <div className="bfp-cols">
+          {failure && <p className="bf-err" role="alert">{failure.message}</p>}
           <section aria-label="Latest briefing">
             <h2 className="bfp-grp">Latest</h2>
             <div className="bfp-card">
               <Detail
-                briefing={latest} today={day ?? todayIn("UTC")} timeZone={timeZone} locks={locks} failure={failure} head onAdd={onAdd} onHandle={onHandle} setFailure={setFailure}
+                key={latest.id} briefing={latest} today={day ?? todayIn("UTC")} timeZone={timeZone} locks={locks} savedPageId={savedPages[latest.id]} head
+                onAdd={(br, it) => void onAdd(br, it)} onHandle={onHandle} onSaved={(id, pageId) => setSavedPages((m) => ({ ...m, [id]: pageId }))} setFailure={setFailure}
               />
             </div>
           </section>
@@ -355,7 +372,8 @@ export function BriefingsView() {
               <ul className="bfp-rows">
                 {earlier.map((b) => (
                   <Earlier key={b.id} b={b} open={open.has(b.id)} timeZone={timeZone} onToggle={() => setOpen((o) => { const n = new Set(o); if (!n.delete(b.id)) n.add(b.id); return n; })}>
-                    <Detail briefing={b} today={day ?? todayIn("UTC")} timeZone={timeZone} locks={locks} failure={failure} head={false} onAdd={onAdd} onHandle={onHandle} setFailure={setFailure} />
+                    <Detail briefing={b} today={day ?? todayIn("UTC")} timeZone={timeZone} locks={locks} savedPageId={savedPages[b.id]} head={false}
+                      onAdd={(br, it) => void onAdd(br, it)} onHandle={onHandle} onSaved={(id, pageId) => setSavedPages((m) => ({ ...m, [id]: pageId }))} setFailure={setFailure} />
                   </Earlier>
                 ))}
               </ul>

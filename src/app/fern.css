@@ -2119,7 +2119,7 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 .bfp-dhead{display:flex;flex-direction:column;gap:8px}
 .bfp-title{margin:0;font-size:23px;font-weight:600;letter-spacing:-.02em;line-height:1.25;overflow-wrap:anywhere}
 .bfp-when{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:13px;color:var(--text-3);overflow-wrap:anywhere}
-.bfp-sum{margin:0;font-size:15.5px;line-height:1.6}
+.bfp-sum{margin:0;font-size:15.5px;line-height:1.6;overflow-wrap:anywhere}
 .bfp-sec-h{margin:6px 0 4px;font-size:12px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3)}
 .bfp-count{font-weight:400;color:var(--text-3)}
 .bfp-items{list-style:none;margin:0;padding:0}
