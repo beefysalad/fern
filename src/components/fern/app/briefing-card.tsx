@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { briefingAge, groupBriefingItems, pickBriefing, safeLink, showEmptyBriefing, taskFromItem, type GroupedItem } from "@/lib/fern/briefing";
+import { isLocked, lockAdding, lockUnsaved, unlock, type ItemLocks } from "@/lib/fern/briefing-locks";
 import { diffDays, toDbDate } from "@/lib/fern/dates";
 import { Icon } from "../icon";
 import { useFern } from "../store";
@@ -14,8 +15,8 @@ const PROMPTS = ["Brief me on today", "What needs me this morning?", "Summarise 
 const SAVE_ERROR = "Could not save, try again.";
 
 /** Everything Claude wrote is untrusted: it is only ever rendered as plain text, and a link only when safeLink allows it. */
-function Item({ item, tasked, busy, onAdd }: {
-  item: GroupedItem; tasked: boolean; busy: boolean; onAdd: (item: GroupedItem) => void;
+function Item({ item, tasked, unsaved, busy, onAdd }: {
+  item: GroupedItem; tasked: boolean; unsaved: boolean; busy: boolean; onAdd: (item: GroupedItem) => void;
 }) {
   const link = item.url ? safeLink(item.url) : null;
   return (
@@ -29,6 +30,8 @@ function Item({ item, tasked, busy, onAdd }: {
       </div>
       {tasked ? (
         <span className="bf-done"><Icon n="check" />Added to tasks</span>
+      ) : unsaved ? (
+        <span className="bf-done warn" role="status">Added, not saved</span>
       ) : (
         <button type="button" className="btn btn-s btn-sm bf-add" disabled={busy} onClick={() => onAdd(item)}>+ Task</button>
       )}
@@ -44,7 +47,7 @@ export function BriefingCard() {
   const [open, setOpen] = useState(false);
   const [hint, setHint] = useState(false);
   const [revealed, setRevealed] = useState<string | null>(null);
-  const [adding, setAdding] = useState<string[]>([]);
+  const [locks, setLocks] = useState<ItemLocks>({});
   const [failed, setFailed] = useState(false);
 
   if (!loaded || error || !today || !preferences.data) return null;
@@ -91,15 +94,17 @@ export function BriefingCard() {
     hide.mutate(briefing.id, { onError: () => setFailed(true) });
   };
   const onAdd = (item: GroupedItem) => {
-    if (adding.includes(item.id)) return;
+    const key = `${briefing.id}:${item.id}`;
+    if (isLocked(locks, key) || taskedIds.has(item.id)) return;
     setFailed(false);
-    setAdding((a) => [...a, item.id]);
-    const done = () => setAdding((a) => a.filter((x) => x !== item.id));
+    setLocks((l) => lockAdding(l, key));
+    // The lock ends only on a real signal: the briefing recorded the task, or the task was never created.
     addTask(taskFromItem(item), () => {
-      markTasked.mutate({ id: briefing.id, itemId: item.id }, { onError: () => setFailed(true), onSettled: done });
-    });
-    // addTask reports a failure itself with a toast and never calls back, so the button comes back after a moment.
-    setTimeout(done, 8000);
+      markTasked.mutate({ id: briefing.id, itemId: item.id }, {
+        onError: () => { setLocks((l) => lockUnsaved(l, key)); setFailed(true); },
+        onSettled: () => setLocks((l) => unlock(l, key, "adding")),
+      });
+    }, () => setLocks((l) => unlock(l, key, "adding")));
   };
 
   return (
@@ -117,9 +122,10 @@ export function BriefingCard() {
         <p className="bf-sum">{briefing.summary}</p>
         {shown.length > 0 && (
           <ul className="bf-list">
-            {shown.map((item) => (
-              <Item key={item.id} item={item} tasked={taskedIds.has(item.id)} busy={adding.includes(item.id)} onAdd={onAdd} />
-            ))}
+            {shown.map((item) => {
+              const lock = isLocked(locks, `${briefing.id}:${item.id}`);
+              return <Item key={item.id} item={item} tasked={taskedIds.has(item.id)} unsaved={lock === "unsaved"} busy={lock === "adding"} onAdd={onAdd} />;
+            })}
           </ul>
         )}
         {more.length > 0 && (
