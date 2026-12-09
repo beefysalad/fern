@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { clockLabel, FLOW_PRESETS } from "@/lib/fern/flow";
+import { allPresets, clockLabel, samePreset } from "@/lib/fern/flow";
 import { Icon } from "../icon";
 import { useFlowTimer } from "../hooks/flow";
 
@@ -46,10 +46,10 @@ export function FlowBar() {
         <b>Flow</b> · {s.prefs.focusMinutes} min focus, {s.prefs.breakMinutes} min break
       </span>
       <span className="fl-presets fl-row-presets">
-        {FLOW_PRESETS.map((p) => {
-          const on = s.prefs.focusMinutes === p.focus && s.prefs.breakMinutes === p.break;
+        {allPresets(s.prefs.presets).map((p) => {
+          const on = samePreset(p, { focus: s.prefs.focusMinutes, break: s.prefs.breakMinutes });
           return (
-            <button key={p.focus} type="button" className={"fl-preset" + (on ? " on" : "")} aria-pressed={on}
+            <button key={`${p.focus}/${p.break}`} type="button" className={"fl-preset" + (on ? " on" : "")} aria-pressed={on}
               onClick={() => flow.settings({ focusMinutes: p.focus, breakMinutes: p.break, dailyGoal: s.prefs.dailyGoal })}>
               {p.focus}/{p.break}
             </button>

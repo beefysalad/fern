@@ -1,9 +1,10 @@
 "use server";
 
 import { z } from "zod";
-import { USE_FOR } from "@/lib/fern/onboarding";
+import { PALETTE_KEYS } from "@/lib/fern/palettes";
+import { ACCENT_KEYS, USE_FOR } from "@/lib/fern/onboarding";
 import { HIDEABLE_PAGES } from "@/lib/fern/sidebar";
-import { saveHiddenPages, savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
+import { saveAccent, saveHiddenPages, savePalette, savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
 import { requireUser } from "@/server/session";
 
 const zoneSchema = z.string().min(1).max(64);
@@ -40,6 +41,22 @@ const useForSchema = z.array(z.enum(USE_FOR)).max(USE_FOR.length);
 export async function saveUseForAction(useFor: string[]): Promise<void> {
   const user = await requireUser();
   await saveUseFor(user.id, useForSchema.parse(useFor));
+}
+
+const paletteSchema = z.enum(PALETTE_KEYS);
+
+/** Saves the full theme (its colours for light and dark). */
+export async function savePaletteAction(palette: string): Promise<void> {
+  const user = await requireUser();
+  await savePalette(user.id, paletteSchema.parse(palette));
+}
+
+const accentSchema = z.enum(ACCENT_KEYS);
+
+/** Saves an accent over the theme's own ("violet" means the theme's accent shows). */
+export async function saveAccentAction(accent: string): Promise<void> {
+  const user = await requireUser();
+  await saveAccent(user.id, accentSchema.parse(accent));
 }
 
 const hiddenSchema = z.array(z.enum(HIDEABLE_PAGES as [string, ...string[]])).max(HIDEABLE_PAGES.length);

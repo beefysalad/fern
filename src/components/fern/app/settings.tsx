@@ -2,10 +2,15 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { saveHiddenPagesAction, saveTheme, saveTimeZone, saveUseForAction, saveWidgetOrder } from "@/app/actions/preferences";
+import { saveHiddenPagesAction, saveAccentAction, savePaletteAction, saveTheme, saveTimeZone, saveUseForAction, saveWidgetOrder } from "@/app/actions/preferences";
 import { HIDEABLE_PAGES, sidebarSections, type SidebarKey } from "@/lib/fern/sidebar";
-import { LIST_OF, USE_FOR, type UseFor } from "@/lib/fern/onboarding";
+import { ACCENT_KEYS, ACCENTS, LIST_OF, USE_FOR, type AccentKey, type UseFor } from "@/lib/fern/onboarding";
+import { PALETTE_KEYS, PALETTES, type PaletteKey } from "@/lib/fern/palettes";
+import { applyPalette } from "../palette-live";
 import { useIntros } from "../hooks/intros";
+import { useFlow } from "../hooks/flow";
+import { PresetForm } from "./flow-presets";
+import { FLOW_PRESET_LIMITS } from "@/lib/fern/flow";
 import { authClient } from "@/lib/auth-client";
 import { DEFAULT_ORDER } from "@/lib/fern/data";
 import { fetchMyFeedback } from "@/app/actions/feedback";
@@ -85,6 +90,9 @@ export function SettingsView() {
   const { data: session } = authClient.useSession();
   const prefs = preferences.data;
   const user = session?.user;
+  const flow = useFlow();
+  const flowPresets = flow.summary?.prefs.presets;
+  const savePresets = (list: NonNullable<typeof flowPresets>) => { void flow.savePresets(list).then((ok) => { if (!ok) toast("Couldn't save your presets. Please try again."); }); };
 
   const zones = useMemo(() => {
     const all = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
@@ -113,6 +121,29 @@ export function SettingsView() {
       // PreferenceSync saves light/dark when the document theme changes.
       setTheme(t === "DARK" ? "dark" : "light", originOf(e));
     }
+  };
+
+  const pickPalette = (key: PaletteKey) => {
+    if (!prefs || key === prefs.palette) return;
+    const { palette: before, accent: accentBefore } = prefs;
+    // A new theme brings its own accent: any override is cleared with it.
+    patch({ palette: key, accent: "violet" });
+    applyPalette(key, "violet");
+    savePaletteAction(key).catch(() => {
+      applyPalette(before, accentBefore);
+      rollback("Couldn't save your theme. Please try again.");
+    });
+  };
+
+  const pickAccent = (key: AccentKey) => {
+    if (!prefs || key === prefs.accent) return;
+    const before = prefs.accent;
+    patch({ accent: key });
+    applyPalette(prefs.palette, key);
+    saveAccentAction(key).catch(() => {
+      applyPalette(prefs.palette, before);
+      rollback("Couldn't save your accent. Please try again.");
+    });
   };
 
   const pickZone = (zone: string) => {
@@ -223,6 +254,71 @@ export function SettingsView() {
             </div>
           </Section>
 
+          <Section title="Theme" hint="Pick a colour theme for inside Fern. It works with light and dark, and the landing page stays as it is.">
+            <div className="set-themes" role="radiogroup" aria-label="Colour theme">
+              {PALETTE_KEYS.map((key) => {
+                const { label, vibe, light, dark } = PALETTES[key];
+                const on = prefs?.palette === key;
+                return (
+                  <button
+                    key={key}
+                    role="radio"
+                    aria-checked={on}
+                    aria-label={`${label}: ${vibe}`}
+                    className={"set-theme" + (on ? " on" : "")}
+                    disabled={!prefs}
+                    onClick={() => pickPalette(key)}
+                  >
+                    <span
+                      className="set-prev pal"
+                      aria-hidden="true"
+                      style={{
+                        "--pl-bg": light.bg, "--pl-line": light.line, "--pl-acc": light.accent,
+                        "--pd-bg": dark.bg, "--pd-line": dark.line, "--pd-acc": dark.accent,
+                      } as React.CSSProperties}
+                    >
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                    <span className="set-theme-l">
+                      {label}
+                      {on && <Icon n="check" />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </Section>
+
+          <Section title="Accent" hint="The highlight colour for buttons and links. Picking a theme resets it to that theme's own.">
+            <div className="set-accs" role="radiogroup" aria-label="Accent colour">
+              {(["violet", ...ACCENT_KEYS.filter((k) => k !== "violet")] as AccentKey[]).map((key) => {
+                const isDefault = key === "violet";
+                const colors = isDefault && prefs ? PALETTES[prefs.palette] : null;
+                const light = colors ? colors.light.accent : ACCENTS[key].light;
+                const dark = colors ? colors.dark.accent : ACCENTS[key].dark;
+                const label = isDefault ? "Theme" : ACCENTS[key].label;
+                const on = prefs?.accent === key;
+                return (
+                  <button
+                    key={key}
+                    role="radio"
+                    aria-checked={on}
+                    aria-label={isDefault ? "Theme's own accent" : `${label} accent`}
+                    className={"set-acc" + (on ? " on" : "")}
+                    disabled={!prefs}
+                    onClick={() => pickAccent(key)}
+                  >
+                    <i aria-hidden="true" style={{ "--al": light, "--ad": dark } as React.CSSProperties} />
+                    {label}
+                    {on && <Icon n="check" />}
+                  </button>
+                );
+              })}
+            </div>
+          </Section>
+
           <Section title="Time zone" hint="Decides when “today” starts for your tasks, habits and bills.">
             <div className="set-field">
               <Choice
@@ -240,6 +336,36 @@ export function SettingsView() {
         </TabsContent>
 
         <TabsContent value="workspace">
+          <Section title="Flow presets" hint="Your own session lengths. They sit next to 25/5, 50/10 and 15/3 on Flow and Today.">
+            {flowPresets === undefined ? (
+              <p className="set-hint">Loading…</p>
+            ) : (
+              <>
+                {flowPresets.length > 0 && (
+                  <ul className="fl-plist" aria-label="Your saved presets">
+                    {flowPresets.map((p, i) => (
+                      <li key={`${p.focus}/${p.break}`} className="fl-prow">
+                        <span>{p.focus} min focus, {p.break} min break</span>
+                        <button type="button" aria-label={`Remove ${p.focus} minute focus preset`} onClick={() => savePresets(flowPresets.filter((_, j) => j !== i))}>Remove</button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {flowPresets.length < FLOW_PRESET_LIMITS.max ? (
+                  <PresetForm
+                    key={flowPresets.length}
+                    idPrefix="set-flow"
+                    initial={{ focus: 40, break: 8 }}
+                    saved={flowPresets}
+                    actions={[{ label: "Add preset", primary: true, save: true, onClick: (p) => savePresets([...flowPresets, p]) }]}
+                  />
+                ) : (
+                  <p className="set-hint">You have saved {FLOW_PRESET_LIMITS.max} presets. Remove one to add another.</p>
+                )}
+              </>
+            )}
+          </Section>
+
           <Section title="Lists" hint="The lists in your sidebar. Pick none to show all four.">
             <div className="ob-chips" role="group" aria-label="Lists in the sidebar">
               {USE_FOR.map((k) => {

@@ -30,6 +30,7 @@ const loadPrefs = cache(async (userId: string) =>
     widgetOrder: [] as string[],
     timeZone: "UTC",
     accent: "violet" as const,
+    palette: "fern" as const,
     onboardedAt: new Date() as Date | null,
   })),
 );
@@ -40,7 +41,7 @@ async function Theme() {
   const user = await requireUser();
   const prefs = await loadPrefs(user.id);
   if (!prefs.onboardedAt) redirect("/welcome");
-  return <AccentStyle accent={prefs.accent} />;
+  return <AccentStyle accent={prefs.accent} palette={prefs.palette} />;
 }
 
 async function Guard() {
