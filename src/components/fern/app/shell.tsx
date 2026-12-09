@@ -24,6 +24,8 @@ import { useSleep } from "../hooks/sleep";
 import { usePageTree } from "../hooks/pages";
 import { useVault } from "../hooks/vault";
 import { useAccountDay } from "../hooks/account";
+import { useBriefings } from "../hooks/briefings";
+import { recentCount } from "@/lib/fern/briefing-page";
 import { Spotlight, TourButton } from "../intro/spotlight";
 
 const COLLAPSE_KEY = "fern.sidebar.collapsed";
@@ -68,10 +70,14 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
   // Loading or failed: show no count rather than a misleading 0.
   const vaultCount = vault.loading || vault.error ? "" : vault.items.filter((i) => i.doneAt === null).length;
   const queryClient = useQueryClient();
-  const { preferences } = useAccountDay();
+  const { today, preferences } = useAccountDay();
+  const bf = useBriefings();
+  // Loading or failed: no count rather than a misleading 0.
+  const briefingCount = !bf.loaded || bf.error || !today ? "" : recentCount(bf.briefings, today);
   const counts: Record<(typeof SIDEBAR_NAV)[number][0], string | number> = {
     today: open.filter((t) => t.due != null && t.due <= 0).length,
     pages: pageCount || "",
+    briefings: briefingCount,
     vault: vaultCount,
     tasks: open.length,
     calendar: todayEv(s).length,

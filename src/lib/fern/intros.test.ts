@@ -29,6 +29,13 @@ describe("flow intro", () => {
   });
 });
 
+describe("briefings intro", () => {
+  it("is a known page with a tour on the filter and the New briefing button", () => {
+    expect(isIntroPage("briefings")).toBe(true);
+    expect(INTROS.briefings.stops.map((s) => s.target)).toEqual(["briefings-new", "briefings-filter", "briefings-detail"]);
+  });
+});
+
 describe("parseIntroPage", () => {
   it("accepts known pages", () => {
     expect(parseIntroPage("vault")).toBe("vault");

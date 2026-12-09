@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** The pages that have a first-visit intro, in sidebar order. Also the allowlist for `Preference.introsSeen`. */
-export const INTRO_PAGES = ["today", "tasks", "calendar", "pages", "vault", "flow", "habits", "sleep", "money"] as const;
+export const INTRO_PAGES = ["today", "tasks", "calendar", "pages", "briefings", "vault", "flow", "habits", "sleep", "money"] as const;
 export type IntroPage = (typeof INTRO_PAGES)[number];
 
 /** One spotlight stop. `target` matches a `data-tour` attribute on the page; `optional` stops need data a new account lacks. */
@@ -34,6 +34,16 @@ export const INTROS: Record<IntroPage, Intro> = {
       { target: "pages-new", title: "Start a page", body: "It saves as you type. Type / for headings, to-dos and tables." },
       { target: "pages-search", title: "Find any page", body: "Search by title or by what's written inside." },
       { target: "pages-trash", title: "Deleted pages wait here", body: "Restore them, or delete them for good." },
+    ],
+  },
+  briefings: {
+    summary: "What Claude wrote about your day or week, kept for 30 days.",
+    title: "These are your Briefings",
+    body: "Claude reads your other apps, like Jira and Slack, and writes you a summary. Fern keeps each one for 30 days and lets you turn any line into a task.",
+    stops: [
+      { target: "briefings-new", title: "Ask Claude for one", body: "Fern cannot write a briefing itself. This shows you what to say to Claude." },
+      { target: "briefings-filter", title: "Daily or weekly", body: "Filter the list by the kind of briefing." },
+      { target: "briefings-detail", title: "Read it, then act", body: "Turn any line into a task, save the briefing as a page, or delete it.", optional: true },
     ],
   },
   vault: {
