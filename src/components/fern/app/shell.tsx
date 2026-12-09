@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
+import { MotionConfig } from "framer-motion";
 import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { saveOpenPages } from "@/lib/fern/open-pages";
 import { signOutAndClear } from "../../query-keys";
@@ -234,7 +235,7 @@ export function AppShell({ children, userSlot }: { children: ReactNode; userSlot
           </div>
         </div>
         <div id="view" ref={vw}>
-          {hydrated ? children : null}
+          <MotionConfig reducedMotion="user">{hydrated ? children : null}</MotionConfig>
         </div>
         {hydrated && <Spotlight />}
       </div>

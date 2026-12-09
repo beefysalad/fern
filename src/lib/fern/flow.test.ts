@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askDoneAbout, ASK_DONE_WINDOW_MS, clockLabel, focusTally, completeIfDue, elapsedMs, finishEarly, remainingMs, weekStats, type FlowTimes, allPresets, cleanPresets, FLOW_PRESET_LIMITS, FLOW_PRESETS, isFlowPreset } from "./flow";
+import { addAnswered, askDoneAbout, ASK_DONE_WINDOW_MS, clockLabel, focusTally, wasAnswered, completeIfDue, elapsedMs, finishEarly, remainingMs, weekStats, type FlowTimes, allPresets, cleanPresets, FLOW_PRESET_LIMITS, FLOW_PRESETS, isFlowPreset } from "./flow";
 
 const MIN = 60_000;
 const at = (hhmm: string) => new Date(`2026-12-08T${hhmm}:00.000Z`);
@@ -134,5 +134,27 @@ describe("focusTally", () => {
   });
   it("says nothing before the first session", () => {
     expect(focusTally(0, 0)).toBeNull();
+  });
+});
+
+describe("answered prompts", () => {
+  it("remembers an answer and finds it again", () => {
+    const stored = addAnswered(null, "s1");
+    expect(wasAnswered(stored, "s1")).toBe(true);
+    expect(wasAnswered(stored, "s2")).toBe(false);
+  });
+  it("keeps only the last 20, newest last", () => {
+    let stored: string | null = null;
+    for (let i = 0; i < 25; i++) stored = addAnswered(stored, `s${i}`);
+    expect(wasAnswered(stored, "s4")).toBe(false);
+    expect(wasAnswered(stored, "s5")).toBe(true);
+    expect(wasAnswered(stored, "s24")).toBe(true);
+  });
+  it("treats missing, empty or broken storage as nothing answered, and recovers", () => {
+    for (const bad of [null, "", "not json", "{}", '[1,2]']) expect(wasAnswered(bad, "s1")).toBe(false);
+    expect(wasAnswered(addAnswered("not json", "s1"), "s1")).toBe(true);
+  });
+  it("does not repeat an id", () => {
+    expect(JSON.parse(addAnswered(addAnswered(null, "s1"), "s1"))).toEqual(["s1"]);
   });
 });

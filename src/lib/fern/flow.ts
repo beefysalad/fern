@@ -133,3 +133,22 @@ export function askDoneAbout(
 export function focusTally(sessions: number, minutes: number): string | null {
   return sessions < 1 ? null : `${sessions} ${sessions === 1 ? "session" : "sessions"} · ${fmtDuration(minutes)}`;
 }
+
+const ANSWERED_KEEP = 20;
+const answeredList = (stored: string | null): string[] => {
+  try {
+    const v: unknown = JSON.parse(stored || "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+};
+
+/** Whether a "Did you finish it?" prompt for this session was already answered, from the stored text. Anything unreadable counts as no. */
+export const wasAnswered = (stored: string | null, sessionId: string): boolean => answeredList(stored).includes(sessionId);
+
+/** The stored text with this session added, keeping only the last 20. */
+export function addAnswered(stored: string | null, sessionId: string): string {
+  const list = answeredList(stored).filter((id) => id !== sessionId);
+  return JSON.stringify([...list, sessionId].slice(-ANSWERED_KEEP));
+}

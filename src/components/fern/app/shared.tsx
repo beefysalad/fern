@@ -9,6 +9,7 @@ import { useFern } from "../store";
 import { useMoney } from "../hooks/money";
 import { isStarterTask } from "@/lib/fern/starter";
 import { focusTally } from "@/lib/fern/flow";
+import { motion } from "framer-motion";
 import { useFocusStart, useTaskFocus } from "../hooks/flow";
 
 export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
@@ -17,9 +18,15 @@ export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
   const tally = focusTally(...(Object.values(useTaskFocus().get(t.id) ?? { sessions: 0, minutes: 0 }) as [number, number]));
   const live = focus.activeTaskId === t.id;
   return (
-    <div className={"trow" + (t.done ? " done" : "") + (live ? " focusing" : "")} data-tour={!t.done && isStarterTask(t.title) ? "tasks-example" : undefined}>
+    <motion.div layout="position" transition={{ type: "spring", stiffness: 420, damping: 36 }} className={"trow" + (t.done ? " done" : "") + (live ? " focusing" : "")} data-tour={!t.done && isStarterTask(t.title) ? "tasks-example" : undefined}>
       <button className={"chk" + (t.done ? " on" : "")} aria-label={t.done ? "Mark as not done" : "Mark as done"} onClick={() => toggleTask(t.id)}>
-        <Icon n="check" />
+        {t.done ? (
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <motion.path d="M5 12l5 5L20 7" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.25, ease: "easeOut" }} />
+          </svg>
+        ) : (
+          <Icon n="check" />
+        )}
       </button>
       <div
         className="tmain"
@@ -70,7 +77,7 @@ export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
           <Icon n="x" />
         </button>
       </div>
-    </div>
+    </motion.div>
   );
 }
 

@@ -51,6 +51,18 @@ export function flowPhase(s: FlowSummary | null, now: number): { phase: FlowPhas
   return { phase: "idle", remaining: (s?.prefs.focusMinutes ?? 25) * 60_000, total: (s?.prefs.focusMinutes ?? 25) * 60_000 };
 }
 
+const subscribeCoarse = (onTick: () => void) => {
+  const id = setInterval(onTick, 30_000);
+  return () => clearInterval(id);
+};
+const COARSE = 30_000;
+
+/** The current time in milliseconds, corrected to the server's clock, to the nearest 30 seconds. 0 until the client has one (never differs from the server render). */
+export function useCoarseNow(offsetMs: number): number {
+  const slot = useSyncExternalStore(subscribeCoarse, () => Math.floor(Date.now() / COARSE), () => 0);
+  return slot ? slot * COARSE + offsetMs : 0;
+}
+
 export type TaskFocus = { sessions: number; minutes: number };
 
 /**
