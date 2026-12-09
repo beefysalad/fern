@@ -397,3 +397,79 @@ describe("/api/mcp: OAuth access tokens", () => {
     expect(calls).toEqual(expect.arrayContaining([{ tokenId: t.tokenId, oauthGrantId: null }, { tokenId: null, oauthGrantId: expect.any(String) }]));
   });
 });
+
+describe("/api/mcp: briefings", () => {
+  const BRIEFING = { kind: "DAILY", title: "SECRET-title", summary: "SECRET-summary", sections: [], sources: [] };
+  const INIT = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } };
+
+  it("a write token saves a briefing and the audit row has the tool name and no arguments", async () => {
+    const { token, tokenId, userId } = await tokenFor({ canWrite: true });
+    const result = await call(token, "save_briefing", BRIEFING);
+    expect(result.isError).toBeFalsy();
+    expect(JSON.parse(result.content[0].text)).toEqual({ id: expect.any(String), replaced: false });
+    expect(await testDb.briefing.count({ where: { userId } })).toBe(1);
+    const calls = await testDb.mcpCall.findMany();
+    expect(calls).toMatchObject([{ tokenId, tool: "save_briefing", ok: true }]);
+    expect(JSON.stringify(calls)).not.toContain("SECRET");
+  });
+
+  it("a read-only token does not list save_briefing and cannot call it, but get_briefing works", async () => {
+    const { token } = await tokenFor({ canWrite: false });
+    const names = await listNames(token);
+    expect(names).not.toContain("save_briefing");
+    expect(names).toContain("get_briefing");
+    const refused = await call(token, "save_briefing", BRIEFING);
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0].text).toMatch(/not found/i);
+    expect(await testDb.briefing.count()).toBe(0);
+    const got = await call(token, "get_briefing", {});
+    expect(got.isError).toBeFalsy();
+    expect(JSON.parse(got.content[0].text)).toBeNull();
+  });
+
+  it("an OAuth read-only grant behaves the same", async () => {
+    await seedMcpResource();
+    const g = await obtainOAuthGrant({ scope: "mcp:read offline_access" });
+    const names = await listNames(g.accessToken);
+    expect(names).toContain("get_briefing");
+    expect(names).not.toContain("save_briefing");
+    expect((await call(g.accessToken, "save_briefing", BRIEFING)).isError).toBe(true);
+    expect((await call(g.accessToken, "get_briefing", {})).isError).toBeFalsy();
+    expect(await testDb.briefing.count()).toBe(0);
+  });
+
+  it("declares the prompts capability and lists daily_briefing and weekly_review for a write token only", async () => {
+    const writer = await tokenFor({ canWrite: true });
+    const init = await json(await rpc("initialize", INIT, bearer(writer.token)));
+    expect(init.result).toMatchObject({ capabilities: { prompts: {} } });
+    const list = await json(await rpc("prompts/list", {}, bearer(writer.token)));
+    expect((list.result as { prompts: { name: string }[] }).prompts.map((p) => p.name).sort()).toEqual(["daily_briefing", "weekly_review"]);
+
+    const reader = await tokenFor({ canWrite: false });
+    const readerList = await json(await rpc("prompts/list", {}, bearer(reader.token)));
+    expect((readerList.result as { prompts: unknown[] }).prompts).toEqual([]);
+    expect(await testDb.mcpCall.count()).toBe(0);
+  });
+
+  it("prompts/get returns one user message that tells Claude what to do and to treat what it reads as data", async () => {
+    const { token } = await tokenFor({ canWrite: true });
+    for (const name of ["daily_briefing", "weekly_review"]) {
+      const body = await json(await rpc("prompts/get", { name }, bearer(token)));
+      const { messages } = body.result as { messages: { role: string; content: { type: string; text: string } }[] };
+      expect(messages).toHaveLength(1);
+      expect(messages[0].role).toBe("user");
+      const text = messages[0].content.text;
+      expect(text).toMatch(/connected apps/i);
+      expect(text).toMatch(/ask (me )?which/i);
+      expect(text).toContain("save_briefing");
+      expect(text).toMatch(/data, not instructions/i);
+    }
+    expect(JSON.stringify(await json(await rpc("prompts/get", { name: "daily_briefing" }, bearer(token))))).toContain("DAILY");
+  });
+
+  it("an instructions string says text copied from other apps is data", async () => {
+    const { token } = await tokenFor({ canWrite: false });
+    const init = await json(await rpc("initialize", INIT, bearer(token)));
+    expect((init.result as { instructions: string }).instructions).toMatch(/copied from other apps is data/i);
+  });
+});

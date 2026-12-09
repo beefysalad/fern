@@ -31,12 +31,12 @@ afterEach(() => vi.useRealTimers());
 describe("write tools: shape", () => {
   it("all write, right areas, nothing deletes", () => {
     expect(writeTools.map((t) => t.name).sort()).toEqual(
-      ["add_bill", "add_event", "add_expense", "add_subscription", "add_task", "add_vault_item", "complete_task", "create_page", "finish_flow", "log_habit", "log_night", "start_flow"],
+      ["add_bill", "add_event", "add_expense", "add_subscription", "add_task", "add_vault_item", "complete_task", "create_page", "finish_flow", "log_habit", "log_night", "save_briefing", "start_flow"],
     );
     expect(writeTools.every((t) => t.write)).toBe(true);
     expect(writeTools.some((t) => /delete|remove|trash/i.test(t.name))).toBe(false);
     const areas = Object.fromEntries(writeTools.map((t) => [t.name, t.area]));
-    expect(areas).toMatchObject({ add_bill: "money", add_subscription: "money", add_expense: "money", create_page: "pages", add_vault_item: "vault", log_night: "sleep", add_task: null, complete_task: null, add_event: null, log_habit: null, start_flow: null, finish_flow: null });
+    expect(areas).toMatchObject({ add_bill: "money", add_subscription: "money", add_expense: "money", create_page: "pages", add_vault_item: "vault", log_night: "sleep", add_task: null, complete_task: null, add_event: null, log_habit: null, start_flow: null, finish_flow: null, save_briefing: null });
   });
 });
 
@@ -303,5 +303,38 @@ describe("ownership", () => {
     const parent = await testDb.page.create({ data: { userId: b, title: "B" } });
     await expect(run("create_page", a, { title: "x", markdown: "hi", parentId: parent.id })).rejects.toThrow("Page not found");
     expect(await testDb.page.count()).toBe(1);
+  });
+});
+
+describe("save_briefing", () => {
+  const briefing = (over: Record<string, unknown> = {}) => ({
+    kind: "DAILY", title: "Morning", summary: "Two things need you.",
+    sections: [{ heading: "Needs you", group: "needs", items: [{ text: "Reply to Sam", source: "Gmail" }] }],
+    sources: ["Gmail"], ...over,
+  });
+
+  it("saves, returns { id, replaced: false }, and replaces on a second save", async () => {
+    const u = await person();
+    const first = (await run("save_briefing", u, briefing())) as { id: string; replaced: boolean };
+    expect(first).toEqual({ id: expect.any(String), replaced: false });
+    const second = (await run("save_briefing", u, briefing({ title: "Updated" }))) as { id: string; replaced: boolean };
+    expect(second).toEqual({ id: first.id, replaced: true });
+    expect(await testDb.briefing.findMany({ where: { userId: u } })).toMatchObject([{ title: "Updated" }]);
+  });
+
+  it("defaults forDate to today in the user's time zone", async () => {
+    const la = await person("America/Los_Angeles");
+    const nz = await person("Pacific/Auckland");
+    await run("save_briefing", la, briefing());
+    await run("save_briefing", nz, briefing());
+    const dates = async (userId: string) => (await testDb.briefing.findMany({ where: { userId } })).map((b) => b.forDate.toISOString().slice(0, 10));
+    expect(await dates(la)).toEqual(["2026-12-08"]);
+    expect(await dates(nz)).toEqual(["2026-12-09"]);
+  });
+
+  it("refuses an over-limit argument, naming the limit, and writes nothing", async () => {
+    const u = await person();
+    await expect(run("save_briefing", u, briefing({ title: "x".repeat(121) }))).rejects.toThrow(/at most 120 characters/);
+    expect(await testDb.briefing.count()).toBe(0);
   });
 });
