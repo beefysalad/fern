@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  deleteFlowAction, discardFlowAction, fetchFlow, finishFlowAction, logFlowAction, pauseFlowAction, resumeFlowAction,
+  deleteFlowAction, discardFlowAction, fetchFlow, fetchTaskFocus, finishFlowAction, logFlowAction, pauseFlowAction, resumeFlowAction,
   saveFlowPresets, saveFlowSettings, skipBreakAction, startFlowAction, type FlowLogForm,
 } from "@/app/actions/flow";
 import { qk } from "@/components/query-keys";
@@ -51,19 +51,71 @@ export function flowPhase(s: FlowSummary | null, now: number): { phase: FlowPhas
   return { phase: "idle", remaining: (s?.prefs.focusMinutes ?? 25) * 60_000, total: (s?.prefs.focusMinutes ?? 25) * 60_000 };
 }
 
-export function useFlow() {
+const subscribeCoarse = (onTick: () => void) => {
+  const id = setInterval(onTick, 30_000);
+  return () => clearInterval(id);
+};
+const COARSE = 30_000;
+
+/** The current time in milliseconds, corrected to the server's clock, to the nearest 30 seconds. 0 until the client has one (never differs from the server render). */
+export function useCoarseNow(offsetMs: number): number {
+  const slot = useSyncExternalStore(subscribeCoarse, () => Math.floor(Date.now() / COARSE), () => 0);
+  return slot ? slot * COARSE + offsetMs : 0;
+}
+
+export type TaskFocus = { sessions: number; minutes: number };
+
+/**
+ * How much focus each of the person's tasks has had (this week, if `since` is given). It sits under the same key prefix as the
+ * Flow summary, so starting, finishing, logging or deleting refreshes it. It is also keyed on the last finished session, so a
+ * session that ends by itself refreshes it too. Task changes don't blank it: it asks for every task that has sessions.
+ */
+export function useTaskFocus(since?: string): Map<string, TaskFocus> {
   const { userId, today } = useAccountDay();
-  const { toast } = useFern();
-  const client = useQueryClient();
-  const key = [...qk.flow(userId), today];
+  const lastId = useQuery(flowQueryOptions(userId, today)).data?.summary.last?.id ?? "none";
   const query = useQuery({
-    queryKey: key,
+    queryKey: [...qk.flow(userId), "tasks", since ?? "all", lastId],
+    queryFn: () => fetchTaskFocus(since),
+    enabled: !!userId,
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
+  });
+  return useMemo(() => new Map((query.data ?? []).map((r) => [r.taskId, { sessions: r.sessions, minutes: r.minutes }])), [query.data]);
+}
+
+/** The one Flow summary query. Every reader (the timer, the clock, a task row) shares it, so there is a single request. */
+function flowQueryOptions(userId: string, today: string | null) {
+  return {
+    queryKey: [...qk.flow(userId), today],
     // The clock offset uses the middle of the request, so the round trip doesn't skew it.
     queryFn: async () => { const sent = Date.now(); const summary = await fetchFlow(); return { summary, fetchedAt: (sent + Date.now()) / 2 }; },
     enabled: !!userId && !!today,
     refetchInterval: 60_000,
     refetchOnWindowFocus: true,
+  };
+}
+
+/** What a task row needs to offer Focus: whether a session is already live, which task it is on, and a way to start one. */
+export function useFocusStart() {
+  const { userId, today } = useAccountDay();
+  const { toast } = useFern();
+  const client = useQueryClient();
+  const { data } = useQuery(flowQueryOptions(userId, today));
+  const begin = useMutation({
+    mutationFn: startFlowAction,
+    onSettled: () => client.invalidateQueries({ queryKey: qk.flow(userId) }),
+    onError: () => toast("Could not start a focus session. Please try again."),
   });
+  const active = data?.summary.active ?? null;
+  return { busy: !!active || begin.isPending, activeTaskId: active?.taskId ?? null, start: (taskId: string) => begin.mutate({ taskId }) };
+}
+
+export function useFlow() {
+  const { userId, today } = useAccountDay();
+  const { toast } = useFern();
+  const client = useQueryClient();
+  const key = [...qk.flow(userId), today];
+  const query = useQuery(flowQueryOptions(userId, today));
   const summary = query.data?.summary ?? null;
   // The server's clock minus ours, so every tab and device counts down to the same second.
   const offsetMs = query.data ? Date.parse(query.data.summary.now) - query.data.fetchedAt : 0;

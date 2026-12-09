@@ -61,6 +61,7 @@ export const INTROS: Record<IntroPage, Intro> = {
     title: "This is All tasks",
     body: "Every open task across your lists, in one place. Sort them by when they're due, or move them across a board.",
     stops: [
+      { target: "tasks-example", title: "A few to get you going", body: "Fern added these when you finished the welcome. Check one off, edit it, or delete the ones you don't want.", optional: true },
       { target: "tasks-tabs", title: "All, Today, Upcoming, Completed", body: "Switch what you're looking at." },
       { target: "tasks-view", title: "List or Board", body: "The same tasks, two ways to see them." },
       { target: "tasks-new", title: "New task", body: "Add a due date, a list and a reminder." },
@@ -80,19 +81,21 @@ export const INTROS: Record<IntroPage, Intro> = {
     title: "This is Habits",
     body: "Small things you want to do again and again. Tick them off each day and watch your week fill in.",
     stops: [
+      { target: "habit-example", title: "Two habits to try", body: "Fern added these to start. Tap one to mark it done, or edit and delete them.", optional: true },
       { target: "habits-add", title: "Add a habit", body: "Pick the days it's for, and a daily amount if it has one." },
       { target: "habit-card", title: "Mark done or skip today", body: "Skipping a day doesn't break your streak.", optional: true },
       { target: "habits-week", title: "Your week", body: "The share of habits done, over the last 8 weeks.", optional: true },
     ],
   },
   flow: {
-    summary: "A focus timer that keeps you in the moment.",
+    summary: "Focus on one task at a time, and see where the time went.",
     title: "This is Flow",
-    body: "Work in short, timed sessions with a break between. The countdown follows you around Fern until it's done.",
+    body: "Press Focus on any task to start a timed session on it. When time is up, Fern asks if you finished, and the task keeps its running total. This page is the history.",
     stops: [
-      { target: "flow-timer", title: "Start a session", body: "Pick a length, say what you're working on, and press play." },
+      { target: "flow-timer", title: "Or start from here", body: "Pick a length and press play. Start from a task's Focus button and the session is named after it." },
       { target: "flow-lists", title: "Or start on a list", body: "One tap starts a session tagged with that list." },
       { target: "flow-today", title: "Today's sessions", body: "Every finished session lands here and in Your day on Today." },
+      { target: "flow-tasks", title: "Time by task", body: "The tasks you gave the most focus this week, with how many sessions each took.", optional: true },
     ],
   },
   sleep: {
@@ -110,6 +113,7 @@ export const INTROS: Record<IntroPage, Intro> = {
     title: "This is Money",
     body: "Bills and subscriptions, in the order they leave your account, so nothing surprises you.",
     stops: [
+      { target: "money-example", title: "A sample subscription", body: "New accounts start with a Netflix example so this page isn't empty. Edit it or delete it, then add your own.", optional: true },
       { target: "money-add", title: "Add a bill or subscription", body: "Set when it's due and how often it repeats." },
       { target: "money-upcoming", title: "Coming up", body: "Everything due, soonest first. Mark a bill paid once it's done." },
       { target: "money-subs", title: "Subscription review", body: "Everything that renews, by yearly cost." },

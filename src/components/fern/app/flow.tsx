@@ -8,7 +8,7 @@ import { fmtDuration } from "@/lib/fern/sleep";
 import { fmt, openTasks } from "@/lib/fern/utils";
 import type { FlowSummary } from "@/server/flow";
 import { Icon } from "../icon";
-import { useFlowTimer } from "../hooks/flow";
+import { useFlowTimer, useTaskFocus } from "../hooks/flow";
 import { useModal, useOpener } from "../hooks/modal";
 import { PageHeader } from "./shared";
 import { PageIntro } from "../intro/page-intro";
@@ -20,7 +20,6 @@ import { useFern } from "../store";
 
 const localTime = (iso: string, tz: string) => fmt(utcToZoned(new Date(iso), tz).minutes);
 const weekday = (ymd: string) => toDbDate(ymd).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short" });
-const GOALS = Array.from({ length: 12 }, (_, i) => i + 1);
 
 /** The ring: progress of the session (or break) as a stroke around the countdown. */
 function Ring({ share, onBreak, children }: { share: number; onBreak: boolean; children: React.ReactNode }) {
@@ -81,12 +80,7 @@ export function FlowView() {
               <div className="mn-card" data-tour="flow-today">
                 <div className="mn-head fl-head">
                   <h3>Today</h3>
-                  <span className="fl-goal" aria-label={`${s.todaySessions.length} of ${s.prefs.dailyGoal} sessions`}>
-                    <span className="fl-dots" aria-hidden="true">
-                      {Array.from({ length: s.prefs.dailyGoal }, (_, i) => <i key={i} className={i < s.todaySessions.length ? "on" : ""} />)}
-                    </span>
-                    {s.todaySessions.length} of {s.prefs.dailyGoal}
-                  </span>
+                  <span className="fl-goal">{s.todaySessions.length} {s.todaySessions.length === 1 ? "session" : "sessions"}</span>
                 </div>
                 <ul className="fl-log">
                   {s.todaySessions.map((x) => (
@@ -142,23 +136,9 @@ export function FlowView() {
           </div>
 
           <WeekCard s={s} />
+          <TaskTimeCard s={s} />
 
-          <div className="mn-card sl-settings">
-            <div className="mn-head"><h3>Your goal</h3></div>
-            <div className="sl-set-row">
-              <label>
-                <span>Sessions a day</span>
-                <Choice
-                  ariaLabel="Sessions a day"
-                  value={s.prefs.dailyGoal}
-                  disabled={!!s.active}
-                  onChange={(g) => flow.settings({ focusMinutes: s.prefs.focusMinutes, breakMinutes: s.prefs.breakMinutes, dailyGoal: g })}
-                  options={GOALS.map((g) => ({ value: g, label: String(g) }))}
-                />
-              </label>
-            </div>
-            <p className="sl-note">The chime and notification come while Fern is open in a tab or as the app.</p>
-          </div>
+          <p className="sl-note">The chime and notification come while Fern is open in a tab or as the app.</p>
         </>
       )}
 
@@ -275,6 +255,35 @@ function TimerCard(props: {
       )}
       <Controls s={s} flow={flow} onBegin={onBegin} />
       <p className="fl-hint">{s.prefs.focusMinutes} min focus, then a {s.prefs.breakMinutes} min break.</p>
+    </div>
+  );
+}
+
+/** Where this week's focus time went, task by task: the five with the most minutes. */
+function TaskTimeCard({ s }: { s: FlowSummary }) {
+  const { s: app } = useFern();
+  const since = zonedTimeToUtc(s.week.days[0].ymd, 0, s.prefs.timeZone).toISOString();
+  const focus = useTaskFocus(since);
+  const rows = app.tasks
+    .flatMap((t) => { const f = focus.get(t.id); return f ? [{ t, ...f }] : []; })
+    .sort((a, b) => b.minutes - a.minutes)
+    .slice(0, 5);
+  return (
+    <div className="mn-card fl-tasks" data-tour="flow-tasks">
+      <div className="mn-head"><h3>By task</h3><p>Focus time this week.</p></div>
+      {rows.length === 0 ? (
+        <div className="fl-empty">Press Focus on a task and it shows up here.</div>
+      ) : (
+        <ul className="fl-split">
+          {rows.map(({ t, sessions, minutes }) => (
+            <li key={t.id}>
+              <i style={{ background: t.done ? "var(--good)" : "var(--accent)" }} aria-hidden="true" />
+              <span>{t.title}</span>
+              <b>{fmtDuration(minutes)}<small> · {sessions} {sessions === 1 ? "session" : "sessions"}</small></b>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

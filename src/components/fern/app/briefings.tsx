@@ -1,30 +1,32 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { createPortal } from "react-dom";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BRIEFING_GROUPS, briefingAge, itemAge, safeLink, taskFromItem, type BriefingItem, type BriefingKind, type BriefingView } from "@/lib/fern/briefing";
 import { isLocked, lockAdding, unlock, type ItemLocks } from "@/lib/fern/briefing-locks";
 import { todayIn } from "@/lib/fern/dates";
-import { briefingDayLabel, filterBriefings, groupByRecency, type BriefingFilter } from "@/lib/fern/briefing-page";
+import { ASK_TABS, type AskTab } from "@/lib/fern/briefing-ask";
+import { briefingDayLabel, filterBriefings, needsSummary, sinkDealtWith, type BriefingFilter } from "@/lib/fern/briefing-page";
 import { Icon } from "../icon";
 import { useFern } from "../store";
 import { useAccountDay } from "../hooks/account";
+import { useModal, useOpener } from "../hooks/modal";
 import { useBriefings } from "../hooks/briefings";
 import { PageIntro } from "../intro/page-intro";
+import { PageHeader } from "./shared";
+import { inPopup } from "@/lib/fern/fields";
 
 const KIND_LABEL: Record<BriefingKind, string> = { DAILY: "Daily", WEEKLY: "Weekly", CUSTOM: "Custom" };
 const FILTERS: [BriefingFilter, string][] = [["all", "All"], ["DAILY", "Daily"], ["WEEKLY", "Weekly"]];
-const GROUP_LABEL = { needs: "Needs you", waiting: "Waiting on others", done: "Done", other: "Other" } as const;
-const COMMANDS = ["/mcp__fern__daily_briefing", "/mcp__fern__weekly_review"];
-const SENTENCE = "Summarise my day from Jira and Slack and save it to Fern";
-const SCHEDULES = ["Every weekday at 8:00, run /mcp__fern__daily_briefing", "Every Friday at 17:00, run /mcp__fern__weekly_review"];
 const SAVE_ERROR = "Could not save, try again.";
 
-function Copy({ text, label }: { text: string; label: string }) {
+function CopyButton({ text, label }: { text: string; label: string }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
@@ -39,31 +41,58 @@ function Copy({ text, label }: { text: string; label: string }) {
     timer.current = setTimeout(() => setState("idle"), 2000);
   };
   return (
-    <span className="bfp-copy-row">
-      <code className="bfp-code">{text}</code>
-      <button type="button" className="btn btn-s btn-sm bfp-copy" aria-label={`Copy ${label}`} onClick={() => void copy()}>
-        {state === "copied" && <Icon n="check" />}{state === "copied" ? "Copied" : state === "failed" ? "Press Ctrl C" : "Copy"}
-      </button>
-    </span>
+    <button type="button" className="btn btn-a bfp-copy" aria-label={`Copy ${label}`} onClick={() => void copy()}>
+      {state === "copied" && <Icon n="check" />}{state === "copied" ? "Copied" : state === "failed" ? "Press Ctrl C" : "Copy prompt"}
+    </button>
   );
 }
 
-/** What to say to Claude. Fern cannot write a briefing itself. */
-function AskClaude({ connected }: { connected: boolean }) {
+/** What to say to Claude. Fern cannot write a briefing itself. One prompt at a time, in tabs. */
+function AskBody({ connected }: { connected: boolean }) {
+  const [tab, setTab] = useState<AskTab["id"]>("daily");
+  const cur = ASK_TABS.find((t) => t.id === tab) ?? ASK_TABS[0];
   return (
     <div className="bfp-ask">
-      <p className="bfp-ask-t">Fern does not write briefings itself. Ask Claude, in Claude Code or the Claude app.</p>
+      <p className="bfp-ask-s">Fern does not write briefings. Claude does, from your other apps. Copy a prompt and give it to Claude.</p>
       {!connected && <p className="bfp-ask-s">Claude is not connected to Fern yet. Connect it in Settings first.</p>}
-      <ul className="bfp-ask-list">
-        <li><span>Run a ready-made prompt</span><Copy text={COMMANDS[0]} label="the daily briefing command" /></li>
-        <li><span>Or the weekly one</span><Copy text={COMMANDS[1]} label="the weekly review command" /></li>
-        <li><span>Or say it in your own words</span><Copy text={SENTENCE} label="the sentence" /></li>
-        <li><span>Run it on a schedule: say this to Claude and it sets up the recurring task</span><Copy text={SCHEDULES[0]} label="the daily schedule" /></li>
-        <li><span>Or every week</span><Copy text={SCHEDULES[1]} label="the weekly schedule" /></li>
-      </ul>
-      <p className="bfp-ask-s">A briefing that runs on its own is not read by anyone first. Look at the &ldquo;Written by Claude&rdquo; label and the source before you act on a line.</p>
-      <p className="bfp-ask-s">It appears here a moment after Claude saves it.</p>
+      <div className="seg bfp-tabs" role="tablist" aria-label="Which briefing">
+        {ASK_TABS.map((t) => (
+          <button key={t.id} type="button" role="tab" aria-selected={t.id === tab} className={t.id === tab ? "on" : ""} onClick={() => setTab(t.id)}>{t.label}</button>
+        ))}
+      </div>
+      <code className="bfp-code" role="tabpanel">{cur.text}</code>
+      <CopyButton key={cur.id} text={cur.text} label={`the ${cur.label.toLowerCase()} prompt`} />
+      <p className="bfp-ask-s">{cur.hint}</p>
+      <p className="bfp-ask-s">It appears here a moment after Claude saves it. Fern keeps briefings for 30 days.</p>
     </div>
+  );
+}
+
+/** The New briefing prompts in a sheet: from the bottom on a phone, centered on a desktop. */
+function AskSheet({ connected, onClose }: { connected: boolean; onClose: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useModal(box, true, useOpener());
+  // Held in a ref so a re-render of the page does not re-focus the tab or re-add the listener while the sheet is open.
+  const close = useRef(onClose);
+  useEffect(() => { close.current = onClose; });
+  useEffect(() => {
+    box.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !inPopup(e) && close.current();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+  return createPortal(
+    <div className="bfp-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={box} className="bfp-sheet" role="dialog" aria-modal="true" aria-label="New briefing">
+        <span className="bfp-grab" aria-hidden="true" />
+        <div className="bfp-sheet-h">
+          <h2>New briefing</h2>
+          <button type="button" className="bfp-x" aria-label="Close" onClick={onClose}><Icon n="x" /></button>
+        </div>
+        <AskBody connected={connected} />
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -73,110 +102,103 @@ function Item({ item, today, tasked, handled, unsaved, busy, onAdd, onHandle }: 
   onAdd: (item: BriefingItem) => void; onHandle: (item: BriefingItem, handled: boolean) => void;
 }) {
   const link = item.url ? safeLink(item.url) : null;
+  const dealt = handled || tasked;
   return (
-    <li className={"bf-item" + (handled ? " is-handled" : "")}>
-      <div className="bf-item-body">
-        <span className="bf-item-text">{item.text}</span>
-        <span className="bf-item-meta">
+    <li className={"bfp-item" + (dealt ? " is-dealt" : "")}>
+      <button
+        type="button" className={"bfp-circle" + (handled ? " on" : "")} aria-pressed={handled} disabled={tasked || unsaved}
+        aria-label={`${handled ? "Mark not handled" : "Mark handled"}: ${item.text}`} onClick={() => onHandle(item, !handled)}
+      >
+        <span>{handled && <Icon n="check" />}</span>
+      </button>
+      <div className="bfp-item-body">
+        <span className="bfp-item-text">{item.text}</span>
+        <span className="bfp-item-meta">
+          {item.priority === 1 && !dealt && <span className="bfp-dot" role="img" aria-label="Top priority" title="Top priority" />}
           {item.when && <span>{itemAge(item.when, today)}</span>}
-          {item.source && <span className="bf-src">{item.source}</span>}
+          {item.source && <span>{item.source}</span>}
           {link && <a className="bf-link" href={link.href} target="_blank" rel="noopener noreferrer">{link.host}</a>}
         </span>
       </div>
-      <div className="bf-acts">
-        {tasked ? (
-          <span className="bf-done"><Icon n="check" />Added to tasks</span>
-        ) : unsaved ? (
-          <span className="bf-done warn" role="status">Added, not saved</span>
-        ) : handled ? (
-          <button type="button" className="btn btn-s btn-sm" aria-label={`Undo handled: ${item.text}`} onClick={() => onHandle(item, false)}>Handled · Undo</button>
-        ) : (
-          <>
-            <button type="button" className="btn btn-s btn-sm bf-add" disabled={busy} aria-label={`Add to tasks: ${item.text}`} onClick={() => onAdd(item)}>
-              {busy ? "Adding" : "+ Task"}
-            </button>
-            <button type="button" className="btn btn-sm bf-hd" aria-label={`Mark handled: ${item.text}`} onClick={() => onHandle(item, true)}>Handled</button>
-          </>
-        )}
-      </div>
+      {tasked ? (
+        <span className="bfp-tasked" role="img" aria-label="Added to tasks"><Icon n="check" /></span>
+      ) : unsaved ? (
+        <span className="bfp-unsaved" role="status">Added, not saved</span>
+      ) : (
+        <button type="button" className="bfp-add" disabled={busy || handled} aria-busy={busy} aria-label={`Add to tasks: ${item.text}`} onClick={() => onAdd(item)}>
+          {busy ? <span className="bfp-spin" aria-hidden="true" /> : <Icon n="plus" />}
+        </button>
+      )}
     </li>
   );
 }
 
-type Failure = { id: string; message: string } | null;
-
-function Detail({ briefing, today, timeZone, locks, failure, onAdd, onHandle, onBack, onGone, setFailure }: {
-  briefing: BriefingView; today: string; timeZone: string; locks: ItemLocks; failure: Failure; onAdd: (briefing: BriefingView, item: BriefingItem) => void;
+/** One briefing's content. `head` is the title block: the latest briefing has it, an earlier one gets its title from its own header. */
+function Detail({ briefing, today, timeZone, locks, savedPageId, head, saving, deleting, onAdd, onHandle, onSave, onDelete }: {
+  briefing: BriefingView; today: string; timeZone: string; locks: ItemLocks; savedPageId: string | undefined; head: boolean; saving: boolean; deleting: boolean; onSave: (briefing: BriefingView) => void; onDelete: (briefing: BriefingView) => void; onAdd: (briefing: BriefingView, item: BriefingItem) => void;
   onHandle: (briefing: BriefingView, item: BriefingItem, handled: boolean) => void;
-  onBack: () => void; onGone: () => void; setFailure: (f: Failure) => void;
 }) {
-  const { remove, saveAsPage } = useBriefings();
-  const error = failure?.id === briefing.id ? failure.message : null;
-  const [saved, setSaved] = useState<{ id: string; pageId: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
 
   const taskedIds = new Set(briefing.taskedItems);
   const handledIds = new Set(briefing.handledItems);
   const sections = [...briefing.sections].sort((a, b) => BRIEFING_GROUPS.indexOf(a.group) - BRIEFING_GROUPS.indexOf(b.group));
   const age = briefingAge(briefing.updatedAt, new Date(), timeZone);
-  const pageId = saved?.id === briefing.id ? saved.pageId : null;
+  const pageId = savedPageId ?? null;
 
-  const onSave = () => {
-    setFailure(null);
-    saveAsPage.mutate(briefing.id, {
-      onSuccess: (r) => setSaved({ id: briefing.id, pageId: r.pageId }),
-      onError: () => setFailure({ id: briefing.id, message: SAVE_ERROR }),
-    });
-  };
-  const onDelete = () => {
+  const confirmDelete = () => {
     setConfirming(false);
-    setFailure(null);
-    remove.mutate(briefing.id, { onSuccess: onGone, onError: () => setFailure({ id: briefing.id, message: "Could not delete, try again." }) });
+    onDelete(briefing);
   };
 
   return (
-    <section className="td-card bf bfp-detail" aria-label={briefing.title} data-tour="briefings-detail">
-      <button type="button" className="link bfp-back" onClick={onBack}><Icon n="chevl" />All briefings</button>
-      <header className="bf-head">
-        <Icon n="spark" />
-        <h2 className="bfp-title">{briefing.title}</h2>
-        <span className="bfp-kind">{KIND_LABEL[briefing.kind]}</span>
-        <span className="bf-chip">Written by Claude · {age}</span>
-        <span className="bfp-when">
-          {briefingDayLabel(briefing.forDate)}
-          {briefing.sources.length > 0 && <> · from {briefing.sources.join(", ")}</>}
-        </span>
-      </header>
-      <div className="bf-body">
-        <p className="bf-sum bfp-sum">{briefing.summary}</p>
-        {sections.map((section) => (
-          <div className="bfp-sec" key={section.id}>
-            <h3 className="bfp-sec-h">
-              {section.heading}
-              {section.heading.toLowerCase() !== GROUP_LABEL[section.group].toLowerCase() && <span className="bfp-sec-g">{GROUP_LABEL[section.group]}</span>}
-            </h3>
-            {section.items.length > 0 && (
-              <ul className="bf-list">
-                {section.items.map((item) => {
-                  const lock = isLocked(locks, `${briefing.id}:${item.id}`);
-                  return <Item key={item.id} item={item} today={today} tasked={taskedIds.has(item.id)} handled={handledIds.has(item.id)} unsaved={lock === "unsaved"} busy={lock === "adding"} onAdd={(it) => onAdd(briefing, it)} onHandle={(it, h) => onHandle(briefing, it, h)} />;
-                })}
-              </ul>
-            )}
+    <section className="bfp-detail" aria-label={briefing.title} data-tour={head ? "briefings-detail" : undefined}>
+      {head && (
+        <header className="bfp-dhead">
+          <h2 className="bfp-title">{briefing.title}</h2>
+          <div className="bfp-when">
+            <span className="bfp-kind">{KIND_LABEL[briefing.kind]}</span>
+            <span>Written by Claude · {age}</span>
+            <span>{briefingDayLabel(briefing.forDate)}{briefing.sources.length > 0 && <> · from {briefing.sources.join(", ")}</>}</span>
           </div>
-        ))}
-        {error && <p className="bf-err" role="alert">{error}</p>}
-      </div>
-      <footer className="bf-foot bfp-foot">
+        </header>
+      )}
+      <p className="bfp-sum">{briefing.summary}</p>
+      {sections.map((section) => {
+        const folded = section.group === "waiting" || section.group === "done";
+        const dealt = new Set([...briefing.handledItems, ...briefing.taskedItems]);
+        const items = section.group === "needs" ? sinkDealtWith(section.items, dealt) : section.items;
+        const open = section.items.filter((i) => !dealt.has(i.id)).length;
+        const list = items.length > 0 && (
+          <ul className="bfp-items">
+            {items.map((item) => {
+              const lock = isLocked(locks, `${briefing.id}:${item.id}`);
+              return <Item key={item.id} item={item} today={today} tasked={taskedIds.has(item.id)} handled={handledIds.has(item.id)} unsaved={lock === "unsaved"} busy={lock === "adding"} onAdd={(it) => onAdd(briefing, it)} onHandle={(it, h) => onHandle(briefing, it, h)} />;
+            })}
+          </ul>
+        );
+        return folded ? (
+          <details className="bfp-fold" key={section.id}>
+            <summary><span>{section.heading}</span><span className="bfp-count">{section.items.length}</span><Icon n="chevr" /></summary>
+            {list}
+          </details>
+        ) : (
+          <div className="bfp-sec" key={section.id}>
+            <h3 className="bfp-sec-h">{section.heading}{section.group === "needs" && <span className="bfp-count"> · {open}</span>}</h3>
+            {list}
+          </div>
+        );
+      })}
+      <footer className="bfp-foot">
         {pageId ? (
           <span className="bfp-saved" role="status">Saved. <Link className="link" href={`/pages/${pageId}`}>Open the page</Link></span>
         ) : (
-          <button type="button" className="btn btn-s btn-sm" disabled={saveAsPage.isPending} onClick={onSave}>
-            {saveAsPage.isPending ? "Saving" : "Save as a page"}
+          <button type="button" className="btn btn-s btn-sm" disabled={saving} onClick={() => onSave(briefing)}>
+            {saving ? "Saving" : "Save as a page"}
           </button>
         )}
+        <button type="button" className="btn btn-sm bfp-del" disabled={deleting} onClick={() => setConfirming(true)}>Delete</button>
         <span className="bfp-note">Claude wrote this from your apps. Fern cannot check it, so look at the source before you act.</span>
-        <button type="button" className="btn btn-sm bfp-del" disabled={remove.isPending} onClick={() => setConfirming(true)}>Delete</button>
       </footer>
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent>
@@ -186,7 +208,7 @@ function Detail({ briefing, today, timeZone, locks, failure, onAdd, onHandle, on
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={onDelete}>Delete</AlertDialogAction>
+            <AlertDialogAction variant="destructive" onClick={confirmDelete}>Delete</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -194,19 +216,36 @@ function Detail({ briefing, today, timeZone, locks, failure, onAdd, onHandle, on
   );
 }
 
-function Row({ b, on, onPick }: { b: BriefingView; on: boolean; onPick: () => void }) {
+/** An earlier briefing: a card that opens in place, so the page stays one column. */
+function Earlier({ b, open, timeZone, onToggle, children }: { b: BriefingView; open: boolean; timeZone: string; onToggle: () => void; children: React.ReactNode }) {
+  const { left, text } = needsSummary(b);
   return (
-    <li>
-      <button type="button" className={"bfp-row" + (on ? " on" : "")} aria-pressed={on} onClick={onPick}>
+    <li id={`bf-${b.id}`} className={"bfp-earl" + (open ? " open" : "")}>
+      <button type="button" className="bfp-earl-h" aria-expanded={open} onClick={onToggle}>
         <span className="bfp-row-top">
-          <b className="bfp-row-t">{b.title}</b>
           <span className="bfp-kind">{KIND_LABEL[b.kind]}</span>
+          <span className="bfp-row-m">{briefingAge(b.updatedAt, new Date(), timeZone)}</span>
         </span>
-        <span className="bfp-row-p">{b.summary}</span>
-        <span className="bfp-row-m">{briefingDayLabel(b.forDate)}</span>
+        <b className="bfp-row-t">{b.title}</b>
+        <span className={"bfp-row-c" + (left > 0 ? " open" : "")}>{text}</span>
+        <Icon n="chevr" />
       </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div className="bfp-earl-b" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.24, ease: [0.2, 0.7, 0.2, 1] }}>
+            {children}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </li>
   );
+}
+
+/** The Today card links here with ?b=<id>. Read in its own Suspense boundary so a later link, while this page is already open, still lands. */
+function LinkSync({ onLink }: { onLink: (id: string) => void }) {
+  const id = useSearchParams().get("b");
+  useEffect(() => { if (id) onLink(id); }, [id, onLink]);
+  return null;
 }
 
 export function BriefingsView() {
@@ -214,74 +253,89 @@ export function BriefingsView() {
   const { today, preferences } = useAccountDay();
   const [filter, setFilter] = useState<BriefingFilter>("all");
   // The Today card links here with ?b=<id>, so the briefing it showed is the one that opens. Read once, on the client.
-  const linked = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("b");
-  const [picked, setPicked] = useState<string | null>(linked);
-  // On a phone the list and the detail take turns; on a desktop both show and this is ignored.
-  const [reading, setReading] = useState(linked !== null);
+  // The newest briefing is always open. Earlier ones open in place; the linked one is opened by LinkSync.
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const [savedPages, setSavedPages] = useState<Record<string, string>>({});
+  // The linked briefing to bring into view once its card exists (the data may still be loading on a deep link).
+  const scrollTo = useRef<string | null>(null);
+  const [, nudge] = useState(0);
+  const showLinked = useCallback((id: string) => {
+    scrollTo.current = id;
+    setFilter("all");
+    setOpen((o) => new Set(o).add(id));
+    nudge((n) => n + 1);
+  }, []);
   const [ask, setAsk] = useState(false);
   // Held here, not in Detail, so a lock survives switching briefings, filtering the list empty and coming back.
   const [locks, setLocks] = useState<ItemLocks>({});
-  const [failure, setFailure] = useState<Failure>(null);
-  const { addTask } = useFern();
-  const { claim, release, handle } = useBriefings();
+  const { addTask, toast } = useFern();
+  const { claim, release, handle, remove, saveAsPage } = useBriefings();
 
   const day = today ?? (preferences.isError ? todayIn("UTC") : null);
   const shown = useMemo(() => filterBriefings(briefings, filter), [briefings, filter]);
-  const groups = useMemo(() => (day ? groupByRecency(shown, day) : []), [shown, day]);
-  const ordered = groups.flatMap((g) => g.items);
-  // The newest briefing is open by default; a pick that is gone (deleted, filtered out) falls back to it.
-  const current = ordered.find((b) => b.id === picked) ?? ordered[0] ?? null;
+  const [latest, ...earlier] = shown;
   // If the saved zone cannot be read, the page still works on UTC rather than staying blank.
   const timeZone = preferences.data?.timeZone ?? "UTC";
   const ready = loaded && !error && !!day;
 
-  const onHandle = (briefing: BriefingView, item: BriefingItem, handled: boolean) => {
-    setFailure(null);
-    handle.mutate({ id: briefing.id, itemId: item.id, handled }, { onError: () => setFailure({ id: briefing.id, message: "Could not save that, try again." }) });
+  // Save and delete are owned here, not by the card: a card that collapses mid-request would drop a per-call callback.
+  const onSave = (briefing: BriefingView) => {
+    saveAsPage.mutateAsync(briefing.id).then((r) => setSavedPages((m) => ({ ...m, [briefing.id]: r.pageId })), () => toast(SAVE_ERROR));
   };
-  const onAdd = (briefing: BriefingView, item: BriefingItem) => {
+  const onDelete = (briefing: BriefingView) => {
+    remove.mutateAsync(briefing.id).catch(() => toast("Could not delete, try again."));
+  };
+  // Awaited per call, not mutate() callbacks: one shared mutation drops the callbacks of a call that another call overtakes.
+  const onHandle = (briefing: BriefingView, item: BriefingItem, handled: boolean) => {
+    handle.mutateAsync({ id: briefing.id, itemId: item.id, handled }).catch(() => toast("Could not save that, try again."));
+  };
+  const onAdd = async (briefing: BriefingView, item: BriefingItem) => {
     const key = `${briefing.id}:${item.id}`;
     if (isLocked(locks, key) || briefing.taskedItems.includes(item.id)) return;
-    setFailure(null);
     setLocks((l) => lockAdding(l, key));
     const done = () => setLocks((l) => unlock(l, key, "adding"));
-    const fail = (message: string) => { setFailure({ id: briefing.id, message }); done(); };
+    const fail = (message: string) => { toast(message); done(); };
     // The server hands the item to one caller only, so a second tab cannot make a second task.
-    claim.mutate({ id: briefing.id, itemId: item.id }, {
-      onSuccess: (r) => {
-        if (!r.ok) return fail("Could not add that, try again.");
-        // Already added from somewhere else: the briefing now shows it as added, and no task is made here.
-        if (!r.claimed) return done();
-        addTask(taskFromItem(item), done, () => {
-          release.mutate({ id: briefing.id, itemId: item.id });
-          fail("Could not save the task, try again.");
-        });
-      },
-      onError: () => fail("Could not add that, try again."),
-    });
+    try {
+      const r = await claim.mutateAsync({ id: briefing.id, itemId: item.id });
+      if (!r.ok) return fail("Could not add that, try again.");
+      // Already added from somewhere else: the briefing now shows it as added, and no task is made here.
+      if (!r.claimed) return done();
+      addTask(taskFromItem(item), done, () => {
+        release.mutateAsync({ id: briefing.id, itemId: item.id }).then(() => fail("Could not save the task, try again."), () => fail("Could not save the task or undo adding it. Reload the page."));
+      });
+    } catch {
+      fail("Could not add that, try again.");
+    }
   };
+
+  useEffect(() => {
+    const id = scrollTo.current;
+    if (!id || !ready) return;
+    const el = document.getElementById(`bf-${id}`);
+    if (!el) return;
+    scrollTo.current = null;
+    el.scrollIntoView({ block: "start", behavior: "smooth" });
+  });
 
   return (
     <div className="page bfp">
       <PageIntro page="briefings" />
-      <header className="bfp-head">
-        <div>
-          <h1>Briefings</h1>
-          <p className="date">Written by Claude from your other apps. Fern keeps them for 30 days.</p>
+      <div className="bfp-head">
+        <PageHeader
+          title={<>Briefings{" "}<span className="bfp-beta" title="Briefings are in beta. They may change, and Claude can get things wrong.">Beta</span></>}
+          sub="Written by Claude from your other apps. This is a beta, so check before you act."
+          action={{ label: "New briefing", onClick: () => setAsk(true), tour: "briefings-new" }}
+        />
+        <div className="seg bfp-filter" role="group" aria-label="Kind" data-tour="briefings-filter">
+          {FILTERS.map(([k, label]) => (
+            <button key={k} type="button" className={filter === k ? "on" : ""} aria-pressed={filter === k} onClick={() => setFilter(k)}>{label}</button>
+          ))}
         </div>
-        <div className="bfp-tools">
-          <Tabs value={filter} onValueChange={(v) => { setFilter(v as BriefingFilter); setReading(false); }}>
-            <TabsList className="bfp-seg" aria-label="Kind" data-tour="briefings-filter">
-              {FILTERS.map(([k, label]) => <TabsTrigger key={k} value={k} className="bfp-seg-b">{label}</TabsTrigger>)}
-            </TabsList>
-          </Tabs>
-          <button type="button" className="btn btn-a btn-sm bfp-new" aria-expanded={ask} data-tour="briefings-new" onClick={() => setAsk((a) => !a)}>
-            New briefing
-          </button>
-        </div>
-      </header>
+      </div>
 
-      {ask && <AskClaude connected={assistantConnected} />}
+      <Suspense fallback={null}><LinkSync onLink={showLinked} /></Suspense>
+      {ask && <AskSheet connected={assistantConnected} onClose={() => setAsk(false)} />}
 
       {!userId || (!error && !ready) ? (
         <div className="bfp-skel" aria-busy="true" aria-label="Loading your briefings">
@@ -297,7 +351,7 @@ export function BriefingsView() {
           <span className="bfp-empty-ic" aria-hidden="true"><Icon n="spark" /></span>
           <p className="vault-empty-t">No briefings yet</p>
           <p className="vault-empty-s">Claude writes them from your other apps. Tell it what you need and it saves the summary here.</p>
-          {!ask && <AskClaude connected={assistantConnected} />}
+          <AskBody connected={assistantConnected} />
         </section>
       ) : shown.length === 0 ? (
         <section className="bfp-empty">
@@ -305,23 +359,28 @@ export function BriefingsView() {
           <p className="vault-empty-s">Pick All to see the others.</p>
         </section>
       ) : (
-        <div className={"bfp-cols" + (reading ? " is-reading" : "")}>
-          <nav className="bfp-list" aria-label="Briefings">
-            {groups.map((g) => (
-              <section key={g.title} aria-label={g.title}>
-                <h2 className="bfp-grp">{g.title}</h2>
-                <ul className="bfp-rows">
-                  {g.items.map((b) => <Row key={b.id} b={b} on={current?.id === b.id} onPick={() => { setPicked(b.id); setReading(true); }} />)}
-                </ul>
-              </section>
-            ))}
-          </nav>
-          {current && (
-            <Detail
-              briefing={current} today={day ?? todayIn("UTC")} timeZone={timeZone} locks={locks} failure={failure} onAdd={onAdd} onHandle={onHandle} setFailure={setFailure}
-              onBack={() => setReading(false)}
-              onGone={() => { setPicked(null); setReading(false); }}
-            />
+        <div className="bfp-cols">
+          <section aria-label="Latest briefing" id={`bf-${latest.id}`}>
+            <h2 className="bfp-grp">Latest</h2>
+            <div className="bfp-card">
+              <Detail
+                key={latest.id} briefing={latest} today={day ?? todayIn("UTC")} timeZone={timeZone} locks={locks} savedPageId={savedPages[latest.id]} head
+                saving={saveAsPage.isPending && saveAsPage.variables === latest.id} deleting={remove.isPending && remove.variables === latest.id} onAdd={(br, it) => void onAdd(br, it)} onHandle={onHandle} onSave={onSave} onDelete={onDelete}
+              />
+            </div>
+          </section>
+          {earlier.length > 0 && (
+            <section aria-label="Earlier briefings">
+              <h2 className="bfp-grp">Earlier</h2>
+              <ul className="bfp-rows">
+                {earlier.map((b) => (
+                  <Earlier key={b.id} b={b} open={open.has(b.id)} timeZone={timeZone} onToggle={() => setOpen((o) => { const n = new Set(o); if (!n.delete(b.id)) n.add(b.id); return n; })}>
+                    <Detail briefing={b} today={day ?? todayIn("UTC")} timeZone={timeZone} locks={locks} savedPageId={savedPages[b.id]} head={false}
+                      saving={saveAsPage.isPending && saveAsPage.variables === b.id} deleting={remove.isPending && remove.variables === b.id} onAdd={(br, it) => void onAdd(br, it)} onHandle={onHandle} onSave={onSave} onDelete={onDelete} />
+                  </Earlier>
+                ))}
+              </ul>
+            </section>
           )}
         </div>
       )}

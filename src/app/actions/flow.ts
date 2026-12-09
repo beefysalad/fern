@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { requireUser } from "@/server/session";
 import {
-  deleteFlow, discardFlow, finishFlow, getFlowSummary, logFlow, pauseFlow, resumeFlow, skipBreak, startFlow, updateFlowPresets, updateFlowSettings,
+  deleteFlow, discardFlow, finishFlow, getFlowSummary, logFlow, pauseFlow, resumeFlow, skipBreak, startFlow, taskFocus, updateFlowPresets, updateFlowSettings,
   type FlowSettingsInput, type FlowStartInput,
 } from "@/server/flow";
 
@@ -19,6 +19,11 @@ export type FlowLogForm = z.infer<typeof logSchema>;
 export async function fetchFlow() {
   const user = await requireUser();
   return getFlowSummary(user.id);
+}
+/** Finished focus sessions per task, for the signed-in person's own tasks. */
+export async function fetchTaskFocus(since?: string) {
+  const user = await requireUser();
+  return taskFocus(user.id, undefined, since ? new Date(z.iso.datetime().parse(since)) : undefined);
 }
 export async function startFlowAction(input: FlowStartInput) {
   const user = await requireUser();

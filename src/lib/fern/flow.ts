@@ -1,5 +1,6 @@
 import { addDays, diffDays, utcToZoned } from "./dates";
 import { mondayOf } from "./habit-rules";
+import { fmtDuration } from "./sleep";
 
 /** The three session lengths (focus and break, minutes). */
 export const FLOW_PRESETS: readonly { focus: number; break: number }[] = [
@@ -109,4 +110,50 @@ export function weekStats(done: FlowDone[], today: string, tz: string): FlowWeek
     streak,
     byList: [...lists].map(([listId, minutes]) => ({ listId, minutes })).sort((a, b) => b.minutes - a.minutes),
   };
+}
+
+/** How long after a session ends Fern still asks whether its task is finished. */
+export const ASK_DONE_WINDOW_MS = 30 * MIN;
+
+/**
+ * Whether to ask "Did you finish it?" about the session that just ended: it was on a task, it ended less than 30 minutes
+ * ago, the task still exists and is not done, and the person has not already answered.
+ */
+export function askDoneAbout(
+  last: { id: string; taskId: string | null; endedAt: string | null } | null,
+  task: { id: string; done: boolean } | null,
+  answered: boolean,
+  now: number,
+): boolean {
+  if (!last?.taskId || !last.endedAt || !task || task.id !== last.taskId || task.done || answered) return false;
+  return now - Date.parse(last.endedAt) < ASK_DONE_WINDOW_MS;
+}
+
+/** "3 sessions · 1h 15m" for a task's meta line; null before its first session. */
+export function focusTally(sessions: number, minutes: number): string | null {
+  return sessions < 1 ? null : `${sessions} ${sessions === 1 ? "session" : "sessions"} · ${fmtDuration(minutes)}`;
+}
+
+const ANSWERED_KEEP = 20;
+const answeredList = (stored: string | null): string[] => {
+  try {
+    const v: unknown = JSON.parse(stored || "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+};
+
+/** Whether a "Did you finish it?" prompt for this session was already answered, from the stored text. Anything unreadable counts as no. */
+export const wasAnswered = (stored: string | null, sessionId: string): boolean => answeredList(stored).includes(sessionId);
+
+/** Answers from storage and from memory together, as stored text. Lets an answer survive a storage write that was refused. */
+export function mergeAnswered(stored: string | null, memory: string | null): string {
+  return JSON.stringify([...new Set([...answeredList(stored), ...answeredList(memory)])].slice(-ANSWERED_KEEP));
+}
+
+/** The stored text with this session added, keeping only the last 20. */
+export function addAnswered(stored: string | null, sessionId: string): string {
+  const list = answeredList(stored).filter((id) => id !== sessionId);
+  return JSON.stringify([...list, sessionId].slice(-ANSWERED_KEEP));
 }

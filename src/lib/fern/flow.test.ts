@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clockLabel, completeIfDue, elapsedMs, finishEarly, remainingMs, weekStats, type FlowTimes, allPresets, cleanPresets, FLOW_PRESET_LIMITS, FLOW_PRESETS, isFlowPreset } from "./flow";
+import { addAnswered, askDoneAbout, mergeAnswered, ASK_DONE_WINDOW_MS, clockLabel, focusTally, wasAnswered, completeIfDue, elapsedMs, finishEarly, remainingMs, weekStats, type FlowTimes, allPresets, cleanPresets, FLOW_PRESET_LIMITS, FLOW_PRESETS, isFlowPreset } from "./flow";
 
 const MIN = 60_000;
 const at = (hhmm: string) => new Date(`2026-12-08T${hhmm}:00.000Z`);
@@ -97,5 +97,76 @@ describe("saved presets", () => {
 
   it("lists the built-ins first, then the saved ones", () => {
     expect(allPresets([{ focus: 40, break: 8 }])).toEqual([...FLOW_PRESETS, { focus: 40, break: 8 }]);
+  });
+});
+
+describe("askDoneAbout", () => {
+  const NOW = at("12:00").getTime();
+  const ended = (minutesAgo: number) => new Date(NOW - minutesAgo * MIN).toISOString();
+  const last = (over: Partial<{ id: string; taskId: string | null; endedAt: string | null }> = {}) => ({ id: "s1", taskId: "t1", endedAt: ended(5), ...over });
+  const open = { id: "t1", done: false };
+
+  it("asks about an open task whose session just ended", () => {
+    expect(askDoneAbout(last(), open, false, NOW)).toBe(true);
+  });
+  it.each([
+    ["there was no session", null, open, false],
+    ["the session had no task", last({ taskId: null }), open, false],
+    ["the session is still open", last({ endedAt: null }), open, false],
+    ["the task was deleted", last(), null, false],
+    ["the task is already done", last(), { id: "t1", done: true }, false],
+    ["it was already answered", last(), open, true],
+    ["the session ended 31 minutes ago", last({ endedAt: ended(31) }), open, false],
+  ])("does not ask when %s", (_why, l, task, answered) => {
+    expect(askDoneAbout(l, task, answered, NOW)).toBe(false);
+  });
+  it("asks right up to the 30 minute window", () => {
+    expect(ASK_DONE_WINDOW_MS).toBe(30 * MIN);
+    expect(askDoneAbout(last({ endedAt: new Date(NOW - ASK_DONE_WINDOW_MS + 1000).toISOString() }), open, false, NOW)).toBe(true);
+    expect(askDoneAbout(last({ endedAt: new Date(NOW - ASK_DONE_WINDOW_MS).toISOString() }), open, false, NOW)).toBe(false);
+  });
+});
+
+describe("focusTally", () => {
+  it("says how many sessions and how long, singular for one", () => {
+    expect(focusTally(1, 25)).toBe("1 session · 25m");
+    expect(focusTally(3, 75)).toBe("3 sessions · 1h 15m");
+  });
+  it("says nothing before the first session", () => {
+    expect(focusTally(0, 0)).toBeNull();
+  });
+});
+
+describe("answered prompts", () => {
+  it("remembers an answer and finds it again", () => {
+    const stored = addAnswered(null, "s1");
+    expect(wasAnswered(stored, "s1")).toBe(true);
+    expect(wasAnswered(stored, "s2")).toBe(false);
+  });
+  it("keeps only the last 20, newest last", () => {
+    let stored: string | null = null;
+    for (let i = 0; i < 25; i++) stored = addAnswered(stored, `s${i}`);
+    expect(wasAnswered(stored, "s4")).toBe(false);
+    expect(wasAnswered(stored, "s5")).toBe(true);
+    expect(wasAnswered(stored, "s24")).toBe(true);
+  });
+  it("treats missing, empty or broken storage as nothing answered, and recovers", () => {
+    for (const bad of [null, "", "not json", "{}", '[1,2]']) expect(wasAnswered(bad, "s1")).toBe(false);
+    expect(wasAnswered(addAnswered("not json", "s1"), "s1")).toBe(true);
+  });
+  it("does not repeat an id", () => {
+    expect(JSON.parse(addAnswered(addAnswered(null, "s1"), "s1"))).toEqual(["s1"]);
+  });
+});
+
+describe("mergeAnswered", () => {
+  it("keeps answers from storage and from memory, so a refused write does not undo one", () => {
+    const merged = mergeAnswered(JSON.stringify(["old"]), JSON.stringify(["new"]));
+    expect(wasAnswered(merged, "old")).toBe(true);
+    expect(wasAnswered(merged, "new")).toBe(true);
+  });
+  it("returns the same text for the same answers, so subscribers see no change", () => {
+    expect(mergeAnswered('["a"]', '["a"]')).toBe(mergeAnswered('["a"]', '["a"]'));
+    expect(mergeAnswered(null, "")).toBe("[]");
   });
 });

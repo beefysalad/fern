@@ -7,14 +7,23 @@ import { useFern } from "../store";
 import { PageIntro } from "../intro/page-intro";
 import { PageHeader } from "./shared";
 
+/** The grid runs midnight to midnight, one hour is PX pixels tall. */
+const H0 = 0, H1 = 24, PX = 48;
+
 export function CalendarView() {
   const { s, setWk, openEvent, newEvent } = useFern();
   const cal = useRef<HTMLDivElement>(null);
+  // The whole day is on the grid, so a night shift or a 2 AM flight shows up. It opens near the current time
+  // (two hours earlier, so a little of the morning is in view), or at 6 AM when looking at another week.
   useEffect(() => {
-    if (cal.current) cal.current.scrollTop = 48;
+    if (!cal.current) return;
+    const hour = s.wk === 0 ? Math.min(Math.max(Math.floor(nowMin() / 60) - 2, 0), H1 - 8) : 6;
+    cal.current.scrollTop = hour * PX;
+    // Only on arrival: scrolling again whenever the week changes would fight the person's own scrolling.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const H0 = 7, H1 = 21, PX = 48, n = nowMin();
+  const n = nowMin();
   const mon = -((new Date().getDay() + 6) % 7) + s.wk * 7;
   const days = [...Array(7)].map((_, i) => mon + i);
   const a = dateOf(days[0]);
@@ -63,7 +72,7 @@ export function CalendarView() {
             <div className="cal-ad">
               <div>due</div>
               {days.map((o) => {
-                // Untimed tasks, plus reminders outside the visible hours (before 7 AM or after 9 PM).
+                // Tasks with no time of day. Timed reminders sit on the grid.
                 const ts = s.tasks.filter((t) => t.due === o && !t.done && (t.time == null || t.time < H0 * 60 || t.time >= H1 * 60));
                 return (
                   <div key={o}>
@@ -99,7 +108,7 @@ export function CalendarView() {
                   const r = e.currentTarget.getBoundingClientRect();
                   openEvent({
                     day: o,
-                    start: clamp(Math.floor((e.clientY - r.top) / 24) * 30 + 420, 360, 1230),
+                    start: clamp(Math.floor((e.clientY - r.top) / (PX / 2)) * 30 + H0 * 60, H0 * 60, H1 * 60 - 30),
                     dur: 60,
                     kind: "meeting",
                     title: "",

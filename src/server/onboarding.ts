@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { addDays, toDbDate, todayIn } from "@/lib/fern/dates";
 import { habitInputSchema } from "@/lib/fern/habit-input";
 import type { OnboardingInput } from "@/lib/fern/onboarding";
-import { starterHabits, starterTasks } from "@/lib/fern/starter";
+import { SAMPLE_SUBSCRIPTION, starterHabits, starterTasks } from "@/lib/fern/starter";
 
 /**
  * Saves the first-run answers and the person's chosen name in one transaction.
@@ -39,7 +39,6 @@ type Tx = Parameters<Parameters<typeof db.$transaction>[0]>[0];
 const LIST_COLOR: Record<string, string> = { Work: "#2383e2", Personal: "#9065b0", Health: "#0f7b6c", Home: "#d9730d" };
 
 /** A sample so the Money page is not blank: one subscription, and a monthly budget if none is set. Both are theirs to change. */
-const SAMPLE_SUBSCRIPTION = { name: "Netflix", amountCents: 1549, daysUntilRenewal: 5 } as const;
 const SAMPLE_BUDGET_CENTS = 200000;
 
 async function seedStarter(tx: Tx, userId: string, input: OnboardingInput, timeZone: string): Promise<void> {

@@ -4,9 +4,9 @@ import { useMemo, useState, useSyncExternalStore, type Dispatch, type KeyboardEv
 import { motion, useReducedMotion } from "framer-motion";
 import { FernLogo } from "../logo";
 import { Icon } from "../icon";
-import { ACCENT_KEYS, ACCENTS, AVATAR_KEYS, SLEEP_CHOICES, USE_FOR, WAKE_CHOICES, type OnboardingInput } from "@/lib/fern/onboarding";
+import { ACCENT_KEYS, ACCENTS, AVATAR_KEYS, USE_FOR, type OnboardingInput } from "@/lib/fern/onboarding";
 import { mcpOAuthCommand } from "@/lib/fern/mcp-command";
-import { Choice } from "../fields";
+import { Choice, TimeChoice } from "../fields";
 import { SIDEBAR_NAV } from "@/lib/fern/data";
 import { INTROS } from "@/lib/fern/intros";
 import { AVATARS, AvatarGlyph, MemberCard } from "./card";
@@ -146,11 +146,12 @@ function WorldStep({ draft, dispatch, dir }: Props) {
   );
 }
 
-const clock = (minutes: number) => {
+/** 6 to 10 hours in 15-minute steps, the same list the Sleep page offers. */
+const SLEEP_OPTIONS = Array.from({ length: 17 }, (_, i) => {
+  const minutes = 360 + i * 15;
   const h = Math.floor(minutes / 60), m = minutes % 60;
-  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
-};
-const hours = (minutes: number) => `${minutes / 60} hours`;
+  return { value: minutes, label: m === 0 ? `${h} hours` : `${h} h ${m} min` };
+});
 const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** The three settings that make Today and Sleep correct from the first day. */
@@ -165,8 +166,8 @@ function RhythmStep({ draft, dispatch, dir }: Props) {
   return (
     <Slide dir={dir} narrow>
       <span className="ob-pill good">Your rhythm</span>
-      <h1>When does your day start?</h1>
-      <p className="ob-sub">Fern uses these to know when &ldquo;today&rdquo; begins, and to suggest a bedtime. Change any of it later in Settings.</p>
+      <h1>When do you wake up?</h1>
+      <p className="ob-sub">Whatever your hours, even night shifts. Fern uses your wake time and sleep goal to suggest a bedtime, and your time zone to know what day it is. Change any of it later in Settings.</p>
       <div className="ob-group">
         <span className="ob-group-l" id="ob-zone-l">Time zone</span>
         <Choice
@@ -175,27 +176,13 @@ function RhythmStep({ draft, dispatch, dir }: Props) {
           options={zones.map((z) => ({ value: z, label: z.replace(/_/g, " ") }))}
         />
       </div>
-      <div className="ob-group" role="group" aria-label="Wake time">
+      <div className="ob-group">
         <span className="ob-group-l">I usually wake up around</span>
-        <div className="ob-chips">
-          {WAKE_CHOICES.map((m) => (
-            <button key={m} type="button" className={"ob-chip" + (draft.wakeMinutes === m ? " on" : "")} aria-pressed={draft.wakeMinutes === m}
-              onClick={() => dispatch({ type: "set", patch: { wakeMinutes: m } })}>
-              {clock(m)}
-            </button>
-          ))}
-        </div>
+        <TimeChoice ariaLabel="Wake time" value={draft.wakeMinutes} onChange={(m) => dispatch({ type: "set", patch: { wakeMinutes: m } })} className="ob-time" />
       </div>
-      <div className="ob-group" role="group" aria-label="Sleep goal">
+      <div className="ob-group">
         <span className="ob-group-l">I want to sleep about</span>
-        <div className="ob-chips">
-          {SLEEP_CHOICES.map((m) => (
-            <button key={m} type="button" className={"ob-chip" + (draft.sleepNeedMinutes === m ? " on" : "")} aria-pressed={draft.sleepNeedMinutes === m}
-              onClick={() => dispatch({ type: "set", patch: { sleepNeedMinutes: m } })}>
-              {hours(m)}
-            </button>
-          ))}
-        </div>
+        <Choice ariaLabel="Sleep goal" className="w-full max-w-[200px]" value={draft.sleepNeedMinutes} onChange={(m) => dispatch({ type: "set", patch: { sleepNeedMinutes: m } })} options={SLEEP_OPTIONS} />
       </div>
     </Slide>
   );

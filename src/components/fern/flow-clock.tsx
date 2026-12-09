@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { shouldAnnounce, titleFor } from "@/lib/fern/flow-clock";
 import { fmt } from "@/lib/fern/utils";
 import { utcToZoned } from "@/lib/fern/dates";
+import { markAnswered } from "./hooks/answered";
 import { useFlowTimer } from "./hooks/flow";
 import { showNotification } from "./reminder-bell";
 
@@ -47,6 +48,8 @@ export function FlowClock() {
   // changes between summaries (the session that was open is now finished; the break that was coming has passed).
   useEffect(() => {
     if (!s) return;
+    // Starting another session, from anywhere, answers "did you finish?" for the one before, so a short second session cannot bring the old question back.
+    if (s.active && s.last) markAnswered(s.last.id);
     const was = prevActive.current;
     prevActive.current = s.active ? { id: s.active.id, breakMinutes: s.active.breakMinutes } : null;
     if (was && !s.active && s.last?.id === was.id && s.last.minutes === s.last.focusMinutes && shouldAnnounce("end", was.id, localStorage)) {

@@ -9,6 +9,7 @@ import { MoneyDialog } from "./money-dialog";
 import { useMoney } from "../hooks/money";
 import { PageHeader } from "./shared";
 import { PageIntro } from "../intro/page-intro";
+import { SAMPLE_SUBSCRIPTION } from "@/lib/fern/starter";
 
 /** Eases a number toward its target so totals glide instead of snapping. */
 function useCountUp(target: number) {
@@ -148,7 +149,7 @@ export function MoneyView() {
             </div>
             {subs.length === 0 && <div className="mn-none">No subscriptions yet.</div>}
             {subs.map((s, i) => (
-              <div className="mn-sub" key={s.id} style={stagger(i)}>
+              <div className="mn-sub" key={s.id} style={stagger(i)} data-tour={s.name === SAMPLE_SUBSCRIPTION.name ? "money-example" : undefined}>
                 <BrandMark name={s.name} />
                 <div className="mn-nm">
                   {s.name}

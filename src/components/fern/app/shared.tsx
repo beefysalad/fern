@@ -3,17 +3,33 @@
 import type { Bill, Task } from "@/lib/fern/types";
 import { LISTS } from "@/lib/fern/data";
 import { dueLabel, fmt, usd } from "@/lib/fern/utils";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Icon } from "../icon";
 import { useFern } from "../store";
 import { useMoney } from "../hooks/money";
+import { isStarterTask } from "@/lib/fern/starter";
+import { focusTally } from "@/lib/fern/flow";
+import { motion } from "framer-motion";
+import { useFocusStart, useTaskFocus } from "../hooks/flow";
 
 export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
   const { toggleTask, blockTask, delTask, openTaskEdit } = useFern();
+  const focus = useFocusStart();
+  const found = useTaskFocus().get(t.id);
+  const tally = focusTally(found?.sessions ?? 0, found?.minutes ?? 0);
+  // Draw the check only when you tick this row yourself, not each time an already finished row appears.
+  const [ticked, setTicked] = useState(false);
+  const live = focus.activeTaskId === t.id;
   return (
-    <div className={"trow" + (t.done ? " done" : "")}>
-      <button className={"chk" + (t.done ? " on" : "")} aria-label={t.done ? "Mark as not done" : "Mark as done"} onClick={() => toggleTask(t.id)}>
-        <Icon n="check" />
+    <motion.div layout="position" transition={{ type: "spring", stiffness: 420, damping: 36 }} className={"trow" + (t.done ? " done" : "") + (live ? " focusing" : "")} data-tour={!t.done && isStarterTask(t.title) ? "tasks-example" : undefined}>
+      <button className={"chk" + (t.done ? " on" : "")} aria-label={t.done ? "Mark as not done" : "Mark as done"} onClick={() => { setTicked(!t.done); toggleTask(t.id); }}>
+        {t.done ? (
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <motion.path d="M5 12l5 5L20 7" initial={ticked ? { pathLength: 0 } : false} animate={{ pathLength: 1 }} transition={{ duration: 0.25, ease: "easeOut" }} />
+          </svg>
+        ) : (
+          <Icon n="check" />
+        )}
       </button>
       <div
         className="tmain"
@@ -39,6 +55,7 @@ export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
           )}
           {t.status === "IN_PROGRESS" && <span className="tg prog">In progress</span>}
           {t.due != null && !t.done && <span className={"tg" + (t.due < 0 ? " bad" : "")}>{dueLabel(t.due)}</span>}
+          {tally && <span className="tg acc">{tally}</span>}
           {t.time != null && (
             <span className="tg warn">
               <Icon n="bell" />
@@ -47,6 +64,12 @@ export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
           )}
         </div>
       </div>
+      {!t.done && (
+        <button className="tfocus" disabled={focus.busy} aria-label={(live ? "Focusing on " : "Focus on ") + t.title} title={focus.busy && !live ? "A session is already running" : undefined} onClick={() => focus.start(t.id)}>
+          <Icon n="play" />
+          <span>{live ? "Focusing" : "Focus"}</span>
+        </button>
+      )}
       <div className="tact">
         {block && !t.done && (
           <button aria-label="Block time on calendar" title="Block time" onClick={() => blockTask(t.id)}>
@@ -57,7 +80,7 @@ export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
           <Icon n="x" />
         </button>
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -83,7 +106,7 @@ export function BillRow({ b }: { b: Bill }) {
 
 /** The header every page shares: title, one quiet line under it, and the create button at the top right. Extra controls (like week arrows) go in `tools`, before the button. */
 export function PageHeader({ title, sub, action, tools }: {
-  title: string;
+  title: ReactNode;
   sub?: ReactNode;
   action?: { label: string; onClick: () => void; disabled?: boolean; tour?: string; id?: string };
   tools?: ReactNode;

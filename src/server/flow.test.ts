@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeUser, resetDb, testDb } from "@/test/db";
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
-import { deleteFlow, discardFlow, finishFlow, getFlowSummary, logFlow, pauseFlow, resumeFlow, skipBreak, startFlow, updateFlowPresets, updateFlowSettings } from "./flow";
+import { deleteFlow, discardFlow, finishFlow, getFlowSummary, logFlow, pauseFlow, resumeFlow, skipBreak, startFlow, taskFocus, updateFlowPresets, updateFlowSettings } from "./flow";
 
 const MIN = 60_000;
 const NOW = new Date("2026-12-08T18:00:00.000Z"); // 10:00 AM on Dec 8 in Los Angeles
@@ -89,6 +89,51 @@ describe("flow (server)", () => {
     const other = await person();
     await discardFlow(u);
     await expect(startFlow(other, { taskId: task.id }, NOW)).rejects.toThrow(/not found/i);
+  });
+
+  it("names a session after its task unless a label was given", async () => {
+    const u = await person();
+    const task = await testDb.task.create({ data: { userId: u, title: "Review Q1 roadmap" } });
+    expect(await startFlow(u, { taskId: task.id }, NOW)).toMatchObject({ label: "Review Q1 roadmap" });
+    await discardFlow(u);
+    expect(await startFlow(u, { taskId: task.id, label: "Just the intro" }, NOW)).toMatchObject({ label: "Just the intro" });
+  });
+
+  it("sums finished sessions per task, ignoring open ones, other people and sessions with no task", async () => {
+    const u = await person(), other = await person();
+    const a = await testDb.task.create({ data: { userId: u, title: "A" } });
+    const b = await testDb.task.create({ data: { userId: u, title: "B" } });
+    const done = (userId: string, taskId: string | null, minutes: number, at = NOW) =>
+      testDb.flowSession.create({ data: { userId, taskId, focusMinutes: 25, breakMinutes: 5, startedAt: at, endedAt: new Date(at.getTime() + minutes * MIN), minutes } });
+    await done(u, a.id, 25);
+    await done(u, a.id, 50, later(60));
+    await done(u, null, 25, later(120));
+    await testDb.flowSession.create({ data: { userId: u, taskId: a.id, focusMinutes: 25, breakMinutes: 5, startedAt: later(200) } });
+    await done(other, a.id, 25, later(300));
+    expect(await taskFocus(u, [a.id, b.id])).toEqual([{ taskId: a.id, sessions: 2, minutes: 75 }]);
+    expect(await taskFocus(u, [])).toEqual([]);
+  });
+
+  it("with no list of tasks, returns every task that has sessions, however many tasks there are", async () => {
+    const u = await person();
+    const tasks = await Promise.all(Array.from({ length: 3 }, (_, i) => testDb.task.create({ data: { userId: u, title: `T${i}` } })));
+    for (const [i, t] of tasks.entries()) {
+      await testDb.flowSession.create({ data: { userId: u, taskId: t.id, focusMinutes: 25, breakMinutes: 5, startedAt: later(i * 60), endedAt: later(i * 60 + 25), minutes: 25 } });
+    }
+    const all = await taskFocus(u);
+    expect(all.map((r) => r.taskId).sort()).toEqual(tasks.map((t) => t.id).sort());
+    expect(all.every((r) => r.sessions === 1 && r.minutes === 25)).toBe(true);
+  });
+
+  it("counts only sessions that started on or after `since`", async () => {
+    const u = await person();
+    const a = await testDb.task.create({ data: { userId: u, title: "A" } });
+    const done = (at: Date, minutes: number) =>
+      testDb.flowSession.create({ data: { userId: u, taskId: a.id, focusMinutes: 25, breakMinutes: 5, startedAt: at, endedAt: new Date(at.getTime() + minutes * MIN), minutes } });
+    await done(later(-60 * 24 * 3), 25);
+    await done(later(10), 50);
+    expect(await taskFocus(u, [a.id], later(-60))).toEqual([{ taskId: a.id, sessions: 1, minutes: 50 }]);
+    expect(await taskFocus(u, [a.id])).toEqual([{ taskId: a.id, sessions: 2, minutes: 75 }]);
   });
 
   it("starts from a Block time event, and only a FOCUS one", async () => {
