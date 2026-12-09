@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import { allPresets, askDoneAbout, clockLabel, samePreset, wasAnswered } from "@/lib/fern/flow";
 import { Icon } from "../icon";
-import { markAnswered, readAnswered, subscribeAnswered } from "../hooks/answered";
+import { readAnswered, subscribeAnswered } from "../hooks/answered";
 import { useCoarseNow, useFlowTimer } from "../hooks/flow";
 import { useFern } from "../store";
 import { FlowAsk } from "./flow-ask";
@@ -29,16 +29,11 @@ export function FlowBar() {
   const answered = useSyncExternalStore(subscribeAnswered, readAnswered, () => "");
   const now = useCoarseNow(flow.offsetMs);
   const { summary: s, phase, remaining, total } = flow;
-  // Starting another session (from this prompt or anywhere) answers the one that ended, so it does not come back after a short session.
-  const last = s?.last;
-  const running = phase === "running" || phase === "paused";
-  useEffect(() => {
-    if (running && last && !wasAnswered(answered, last.id)) markAnswered(last.id);
-  });
   if (!s) return null;
   const share = phase === "idle" ? 0 : Math.min(1, Math.max(0, 1 - remaining / total));
 
   // Ask about the task the session that just ended was on. Not before the client clock exists, so it never differs from the server render.
+  const last = s.last;
   const task = last?.taskId ? app.tasks.find((t) => t.id === last.taskId) ?? null : null;
   const ask = !!last && now > 0 && (phase === "break" || phase === "idle") && askDoneAbout(last, task, wasAnswered(answered, last.id), now);
 

@@ -365,7 +365,7 @@ export function BriefingsView() {
             <div className="bfp-card">
               <Detail
                 key={latest.id} briefing={latest} today={day ?? todayIn("UTC")} timeZone={timeZone} locks={locks} savedPageId={savedPages[latest.id]} head
-                saving={saveAsPage.isPending} deleting={remove.isPending} onAdd={(br, it) => void onAdd(br, it)} onHandle={onHandle} onSave={onSave} onDelete={onDelete}
+                saving={saveAsPage.isPending && saveAsPage.variables === latest.id} deleting={remove.isPending && remove.variables === latest.id} onAdd={(br, it) => void onAdd(br, it)} onHandle={onHandle} onSave={onSave} onDelete={onDelete}
               />
             </div>
           </section>
@@ -376,7 +376,7 @@ export function BriefingsView() {
                 {earlier.map((b) => (
                   <Earlier key={b.id} b={b} open={open.has(b.id)} timeZone={timeZone} onToggle={() => setOpen((o) => { const n = new Set(o); if (!n.delete(b.id)) n.add(b.id); return n; })}>
                     <Detail briefing={b} today={day ?? todayIn("UTC")} timeZone={timeZone} locks={locks} savedPageId={savedPages[b.id]} head={false}
-                      saving={saveAsPage.isPending} deleting={remove.isPending} onAdd={(br, it) => void onAdd(br, it)} onHandle={onHandle} onSave={onSave} onDelete={onDelete} />
+                      saving={saveAsPage.isPending && saveAsPage.variables === b.id} deleting={remove.isPending && remove.variables === b.id} onAdd={(br, it) => void onAdd(br, it)} onHandle={onHandle} onSave={onSave} onDelete={onDelete} />
                   </Earlier>
                 ))}
               </ul>
