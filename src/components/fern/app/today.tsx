@@ -24,6 +24,7 @@ import { useSleep } from "../hooks/sleep";
 import { fmtDuration } from "@/lib/fern/sleep";
 import { SleepToday } from "./sleep-today";
 import { FlowBar } from "./flow-bar";
+import { BriefingCard } from "./briefing-card";
 import { useFlow } from "../hooks/flow";
 
 const EVENING_FROM = 19 * 60;
@@ -328,6 +329,7 @@ export function TodayView() {
 
       <div className="td-grid">
         <div className="td-main">
+          <BriefingCard />
           <FlowBar />
           {evening ? (
             <WrapUp today={today} onTimeline={() => setTimeline(true)} />
