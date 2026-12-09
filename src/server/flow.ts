@@ -177,9 +177,10 @@ export async function startFlow(userId: string, input: FlowStartInput, now: Date
         taskId ??= ev.taskId;
       }
       if (taskId) {
-        const task = await tx.task.findFirst({ where: { id: taskId, userId }, select: { listId: true } });
+        const task = await tx.task.findFirst({ where: { id: taskId, userId }, select: { listId: true, title: true } });
         if (!task) throw new Error("Not found");
         listId ??= task.listId;
+        label ??= task.title.slice(0, 120);
       }
       if (listId && !(await tx.list.findFirst({ where: { id: listId, userId }, select: { id: true } }))) throw new Error("Not found");
       const row = await tx.flowSession.create({
@@ -191,6 +192,19 @@ export async function startFlow(userId: string, input: FlowStartInput, now: Date
     if (isUniqueViolation(e)) throw new Error("A Flow session is already running");
     throw e;
   }
+}
+
+/** Finished sessions per task, for the given tasks of this person: how many, and how many minutes. Tasks with none are left out. */
+export async function taskFocus(userId: string, taskIds: string[]): Promise<{ taskId: string; sessions: number; minutes: number }[]> {
+  const ids = [...new Set(taskIds)].slice(0, 500);
+  if (!ids.length) return [];
+  const rows = await db.flowSession.groupBy({
+    by: ["taskId"],
+    where: { userId, taskId: { in: ids }, endedAt: { not: null } },
+    _count: { _all: true },
+    _sum: { minutes: true },
+  });
+  return rows.flatMap((r) => (r.taskId ? [{ taskId: r.taskId, sessions: r._count._all, minutes: r._sum.minutes ?? 0 }] : []));
 }
 
 export async function pauseFlow(userId: string, now: Date = new Date()): Promise<void> {
