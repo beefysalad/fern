@@ -66,7 +66,7 @@ export async function loadConsentRequest(oauthQuery: string): Promise<ConsentPag
   };
 }
 
-type AuthorizeCtx ={ path: string; method?: string; query?: Record<string, unknown>; body?: unknown };
+type AuthorizeCtx = { path: string; method?: string; query?: Record<string, unknown>; body?: unknown; authorizeSettings?: unknown };
 
 /**
  * Fern's consent page is never skipped. The provider would otherwise issue a code straight away when the user already
@@ -75,9 +75,16 @@ type AuthorizeCtx ={ path: string; method?: string; query?: Record<string, unkno
  * completes. A request for no interaction at all (`prompt=none`) is refused. Forced re-login (`prompt=login`) and
  * `max_age` are dropped: the consent page already needs a signed-in user to click Allow, and the provider would
  * otherwise send them in a loop between sign-in and consent.
+ *
+ * This hook runs for HTTP requests and also when the provider calls its own authorize endpoint in-process (after
+ * Allow on the consent endpoint, and after the Google callback). That re-entry goes through the same dispatcher, so
+ * the hook sees it with the first request's method and body (the consent body, for Allow). The provider marks it
+ * with `authorizeSettings`, which an HTTP request never carries; it is skipped, so the consent body is not edited and
+ * the endpoint's own decision stands. The first, external request was already forced to ask.
  */
 export function forceConsentPrompt(ctx: AuthorizeCtx): void {
   if (ctx.path !== "/oauth2/authorize") return;
+  if ("authorizeSettings" in ctx) return;
   // The endpoint reads the form body for POST and the query for GET; change the one it reads, in place.
   const source = (ctx.method === "POST" ? ctx.body : ctx.query) as Record<string, unknown> | undefined;
   if (!source || typeof source !== "object") return;

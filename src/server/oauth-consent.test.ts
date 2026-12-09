@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
-import { approveConsent, searchToQuery } from "./oauth-consent";
+import { approveConsent, forceConsentPrompt, searchToQuery } from "./oauth-consent";
 
 const ALL = ["mcp:read", "mcp:write", "area:sleep", "area:money", "area:vault", "area:pages", "offline_access"];
 const everything = { canWrite: true, areas: ["sleep", "money", "vault", "pages"] as ("sleep" | "money" | "vault" | "pages")[] };
@@ -56,5 +56,30 @@ describe("searchToQuery", () => {
     expect(back.getAll("ba_param")).toEqual(["x", "y"]);
     expect(back.has("gone")).toBe(false);
     expect(back.get("sig")).toBe("p+q/r=");
+  });
+});
+
+describe("forceConsentPrompt", () => {
+  it("forces prompt=consent on an external authorize request and drops max_age", () => {
+    const query: Record<string, unknown> = { prompt: "login", max_age: "0", client_id: "c" };
+    forceConsentPrompt({ path: "/oauth2/authorize", method: "GET", query });
+    expect(query).toEqual({ prompt: "consent", client_id: "c" });
+    const body: Record<string, unknown> = { client_id: "c" };
+    forceConsentPrompt({ path: "/oauth2/authorize", method: "POST", body });
+    expect(body.prompt).toBe("consent");
+  });
+
+  it("refuses prompt=none from an external request", () => {
+    expect(() => forceConsentPrompt({ path: "/oauth2/authorize", method: "GET", query: { prompt: "none" } })).toThrow();
+  });
+
+  it("leaves the plugin's internal re-entry alone: the consent POST body is not edited", () => {
+    // The consent endpoint calls the authorize endpoint again inside the process, inheriting POST and the consent body.
+    const body: Record<string, unknown> = { accept: true, scope: "mcp:read", oauth_query: "q" };
+    const query: Record<string, unknown> = { prompt: "login" };
+    forceConsentPrompt({ path: "/oauth2/authorize", method: "POST", body, query, authorizeSettings: { isAuthorize: false } } as never);
+    forceConsentPrompt({ path: "/oauth2/authorize", method: "GET", body, query, authorizeSettings: {} } as never);
+    expect(body).toEqual({ accept: true, scope: "mcp:read", oauth_query: "q" });
+    expect(query).toEqual({ prompt: "login" });
   });
 });
