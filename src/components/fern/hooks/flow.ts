@@ -69,13 +69,13 @@ export type TaskFocus = { sessions: number; minutes: number };
  * How much focus each of the person's tasks has had. One query for every task in the store. It sits under the same key
  * prefix as the Flow summary, so whatever refreshes Flow (starting, finishing, logging, deleting) refreshes this too.
  */
-export function useTaskFocus(): Map<string, TaskFocus> {
+export function useTaskFocus(since?: string): Map<string, TaskFocus> {
   const { userId } = useAccountDay();
   const { s } = useFern();
   const ids = useMemo(() => s.tasks.map((t) => t.id).sort(), [s.tasks]);
   const query = useQuery({
-    queryKey: [...qk.flow(userId), "tasks", ids.join(",")],
-    queryFn: () => fetchTaskFocus(ids),
+    queryKey: [...qk.flow(userId), "tasks", since ?? "all", ids.join(",")],
+    queryFn: () => fetchTaskFocus(ids, since),
     enabled: !!userId && ids.length > 0,
     staleTime: 30_000,
   });

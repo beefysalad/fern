@@ -194,13 +194,13 @@ export async function startFlow(userId: string, input: FlowStartInput, now: Date
   }
 }
 
-/** Finished sessions per task, for the given tasks of this person: how many, and how many minutes. Tasks with none are left out. */
-export async function taskFocus(userId: string, taskIds: string[]): Promise<{ taskId: string; sessions: number; minutes: number }[]> {
+/** Finished sessions per task, for the given tasks of this person (only those started on or after `since`, if given): how many, and how many minutes. Tasks with none are left out. */
+export async function taskFocus(userId: string, taskIds: string[], since?: Date): Promise<{ taskId: string; sessions: number; minutes: number }[]> {
   const ids = [...new Set(taskIds)].slice(0, 500);
   if (!ids.length) return [];
   const rows = await db.flowSession.groupBy({
     by: ["taskId"],
-    where: { userId, taskId: { in: ids }, endedAt: { not: null } },
+    where: { userId, taskId: { in: ids }, endedAt: { not: null }, ...(since ? { startedAt: { gte: since } } : {}) },
     _count: { _all: true },
     _sum: { minutes: true },
   });

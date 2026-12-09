@@ -114,6 +114,17 @@ describe("flow (server)", () => {
     expect(await taskFocus(u, [])).toEqual([]);
   });
 
+  it("counts only sessions that started on or after `since`", async () => {
+    const u = await person();
+    const a = await testDb.task.create({ data: { userId: u, title: "A" } });
+    const done = (at: Date, minutes: number) =>
+      testDb.flowSession.create({ data: { userId: u, taskId: a.id, focusMinutes: 25, breakMinutes: 5, startedAt: at, endedAt: new Date(at.getTime() + minutes * MIN), minutes } });
+    await done(later(-60 * 24 * 3), 25);
+    await done(later(10), 50);
+    expect(await taskFocus(u, [a.id], later(-60))).toEqual([{ taskId: a.id, sessions: 1, minutes: 50 }]);
+    expect(await taskFocus(u, [a.id])).toEqual([{ taskId: a.id, sessions: 2, minutes: 75 }]);
+  });
+
   it("starts from a Block time event, and only a FOCUS one", async () => {
     const u = await person();
     const task = await testDb.task.create({ data: { userId: u, title: "Write" } });
