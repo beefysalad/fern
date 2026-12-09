@@ -9,6 +9,7 @@ import { useHabits } from "../hooks/habits";
 import { HabitDialog } from "./habit-dialog";
 import { PageHeader } from "./shared";
 import { PageIntro } from "../intro/page-intro";
+import { isStarterHabit } from "@/lib/fern/starter";
 
 const stagger = (i: number) => ({ "--i": Math.min(i, 12) }) as CSSProperties;
 const dayLabel = (ymd: string) => toDbDate(ymd).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
@@ -37,7 +38,7 @@ function HabitRow({ h, today, i, onEdit }: { h: HabitSummary; today: string; i: 
 
   return (
     <div className="hb-card" style={{ ...stagger(i), "--c": h.color } as CSSProperties} data-tour={i === 0 ? "habit-card" : undefined}>
-      <div className="hb-row">
+      <div className="hb-row" data-tour={isStarterHabit(h.name) ? "habit-example" : undefined}>
         <span className="hb-ic" aria-hidden="true"><Icon n={h.icon as never} /></span>
         <div className="hb-nm">
           <button className="hb-name" onClick={() => setOpen((v) => !v)} aria-expanded={open}>

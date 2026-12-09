@@ -8,17 +8,25 @@ describe("intro registry", () => {
     expect(SIDEBAR_NAV.map(([k]) => k)).toEqual([...INTRO_PAGES]);
   });
 
-  it("gives every page a title, a body and one to three stops with unique targets", () => {
+  it("gives every page a title, a body and one to four stops with unique targets", () => {
     const targets = new Set<string>();
     for (const page of INTRO_PAGES) {
       const intro = INTROS[page];
       expect(intro.title && intro.body && intro.summary).toBeTruthy();
       expect(intro.stops.length).toBeGreaterThan(0);
-      expect(intro.stops.length).toBeLessThanOrEqual(3);
+      expect(intro.stops.length).toBeLessThanOrEqual(4);
       for (const s of intro.stops) {
         expect(targets.has(s.target)).toBe(false);
         targets.add(s.target);
       }
+    }
+  });
+});
+
+describe("example stops", () => {
+  it("point at the starter content, are optional so they vanish once it is gone, and come first", () => {
+    for (const [page, target] of [["tasks", "tasks-example"], ["habits", "habit-example"], ["money", "money-example"]] as const) {
+      expect(INTROS[page].stops[0]).toMatchObject({ target, optional: true });
     }
   });
 });

@@ -2,6 +2,11 @@ import { defaultHabit, type HabitInput } from "./habit-input";
 import { LIST_OF, USE_FOR, type UseFor } from "./onboarding";
 import type { ListName } from "./types";
 
+export const WELCOME_TASK_TITLE = "Try Fern: check this off, then add a task of your own";
+
+/** The sample subscription new accounts start with, so the Money page is not blank. */
+export const SAMPLE_SUBSCRIPTION = { name: "Netflix", amountCents: 1549, daysUntilRenewal: 5 } as const;
+
 export type StarterTask = { title: string; list: ListName; dueOffset: number };
 
 /** One small, real thing to do per area of life, so the first Today is not empty. Each is easy to delete. */
@@ -18,7 +23,7 @@ export function starterTasks(useFor: readonly string[]): StarterTask[] {
   const picked = areas.length ? areas : [...USE_FOR];
   const first = LIST_OF[picked[0]];
   return [
-    { title: "Try Fern: check this off, then add a task of your own", list: first, dueOffset: 0 },
+    { title: WELCOME_TASK_TITLE, list: first, dueOffset: 0 },
     ...picked.map((k, i) => ({ title: TASK_FOR[k], list: LIST_OF[k], dueOffset: i + 1 })),
   ].slice(0, 5);
 }
@@ -33,3 +38,10 @@ export function starterHabits(useFor: readonly string[]): HabitInput[] {
       : { ...defaultHabit("Read for 10 minutes"), timeMinutes: 1290, color: "#7a2fc2", icon: "book" },
   ];
 }
+
+const STARTER_TASK_TITLES: ReadonlySet<string> = new Set([WELCOME_TASK_TITLE, ...Object.values(TASK_FOR)]);
+const STARTER_HABIT_NAMES: ReadonlySet<string> = new Set(["Water, 2 litres", "Move for 20 minutes", "Read for 10 minutes"]);
+
+/** Whether a task or habit is one of the examples onboarding adds, by its exact title. Renaming it makes it the person's own. */
+export const isStarterTask = (title: string) => STARTER_TASK_TITLES.has(title);
+export const isStarterHabit = (name: string) => STARTER_HABIT_NAMES.has(name);

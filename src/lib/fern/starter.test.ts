@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { habitInputSchema } from "./habit-input";
-import { starterHabits, starterTasks } from "./starter";
+import { isStarterHabit, isStarterTask, starterHabits, starterTasks } from "./starter";
 
 describe("starterTasks", () => {
   it("gives a welcome task on the first picked list, then one per picked area", () => {
@@ -28,5 +28,16 @@ describe("starterHabits", () => {
   });
   it("only ever gives habits the real schema accepts", () => {
     for (const set of [[], ["health"], ["work", "home"]]) for (const h of starterHabits(set)) expect(() => habitInputSchema.parse(h)).not.toThrow();
+  });
+});
+
+describe("starter markers", () => {
+  it("recognise every starter task and habit by title, and nothing else", () => {
+    for (const set of [[], ["work"], ["health", "home"]]) {
+      for (const t of starterTasks(set)) expect(isStarterTask(t.title)).toBe(true);
+      for (const h of starterHabits(set)) expect(isStarterHabit(h.name)).toBe(true);
+    }
+    expect(isStarterTask("Call mom")).toBe(false);
+    expect(isStarterHabit("Meditate")).toBe(false);
   });
 });

@@ -22,9 +22,6 @@ export type OnboardingInput = {
   sleepNeedMinutes: number;
 };
 
-/** The wake times and sleep goals onboarding offers. Sleep takes any value in its range; these are the common ones. */
-export const WAKE_CHOICES = [360, 390, 420, 450, 480, 540] as const;
-export const SLEEP_CHOICES = [420, 450, 480, 540] as const;
 export const DEFAULT_WAKE_MINUTES = 420;
 export const DEFAULT_SLEEP_NEED_MINUTES = 480;
 

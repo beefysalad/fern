@@ -7,11 +7,12 @@ import type { ReactNode } from "react";
 import { Icon } from "../icon";
 import { useFern } from "../store";
 import { useMoney } from "../hooks/money";
+import { isStarterTask } from "@/lib/fern/starter";
 
 export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
   const { toggleTask, blockTask, delTask, openTaskEdit } = useFern();
   return (
-    <div className={"trow" + (t.done ? " done" : "")}>
+    <div className={"trow" + (t.done ? " done" : "")} data-tour={!t.done && isStarterTask(t.title) ? "tasks-example" : undefined}>
       <button className={"chk" + (t.done ? " on" : "")} aria-label={t.done ? "Mark as not done" : "Mark as done"} onClick={() => toggleTask(t.id)}>
         <Icon n="check" />
       </button>
