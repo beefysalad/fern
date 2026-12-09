@@ -1474,6 +1474,18 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
   background:rgba(22,20,26,.94);color:#fff;font-size:12px;font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums;
   box-shadow:0 1px 3px rgba(0,0,0,.35),0 0 0 1px rgba(255,255,255,.08)}
 .vault-body{padding:12px 14px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.vault-head{display:flex;align-items:flex-start;gap:4px}
+.vault-head .vault-title{flex:1;min-width:0}
+.vault-tools{display:flex;flex:none;gap:2px;margin:-4px -6px 0 0}
+.vault-tool{width:36px;height:36px;display:grid;place-items:center;border-radius:10px;color:var(--text-3);transition:background .18s,color .18s,transform .18s}
+.vault-tool:hover{background:var(--bg-hover);color:var(--text)}
+.vault-tool.del:hover{background:var(--bad-soft);color:var(--bad)}
+.vault-tool:active{transform:scale(.94)}
+.vault-tool svg.i{width:16px;height:16px}
+.vault-done-row .vault-tools{margin:0 0 0 -4px}
+@media (pointer:coarse){.vault-tool{width:44px;height:44px}}
+@media (hover:hover){.vault-card .vault-tools{opacity:.6;transition:opacity .18s}.vault-card:hover .vault-tools,.vault-card .vault-tools:focus-within{opacity:1}}
+@media (prefers-reduced-motion:reduce){.vault-tool{transition:none}.vault-tool:active{transform:none}}
 .vault-title{font-size:15.5px;line-height:1.35;font-weight:600;letter-spacing:-.01em;overflow-wrap:anywhere}
 .vault-title-btn{display:block;width:100%;min-height:44px;margin:-10px 0;padding:10px 0;text-align:left;font:inherit;letter-spacing:inherit;color:inherit;border-radius:8px;transition:color .18s}
 .vault-title-btn:hover{color:var(--accent)}

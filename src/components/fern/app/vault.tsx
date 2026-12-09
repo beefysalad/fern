@@ -206,7 +206,7 @@ export function VaultView() {
           {shown.length > 0 ? (
             <ul className="vault-grid" aria-label="Saved">
               {shown.map((item) => (
-                <VaultCard key={item.id} item={item} now={now} onEdit={() => setEditing(item)}
+                <VaultCard key={item.id} item={item} now={now} onEdit={() => setEditing(item)} onDelete={() => void onDelete(item)}
                   onDone={(e) => { focusNeighbour(e, ".vault-watched"); toggle(item, true); }} />
               ))}
             </ul>
@@ -218,7 +218,7 @@ export function VaultView() {
           )}
 
           {finished.length > 0 && (
-            <FinishedList items={finished} onEdit={setEditing}
+            <FinishedList items={finished} onEdit={setEditing} onDelete={(item) => void onDelete(item)}
               onUndo={(item, e) => { focusNeighbour(e, ".vault-undo"); toggle(item, false); }} />
           )}
         </>
@@ -270,18 +270,21 @@ function UndoToast({ item, onUndo, onExpire }: { item: VaultItemView; onUndo: (i
   );
 }
 
-function VaultCard({ item, now, onDone, onEdit }: { item: VaultItemView; now: number; onDone: (e: MouseEvent<HTMLButtonElement>) => void; onEdit: () => void }) {
+function VaultCard({ item, now, onDone, onEdit, onDelete }: { item: VaultItemView; now: number; onDone: (e: MouseEvent<HTMLButtonElement>) => void; onEdit: () => void; onDelete: () => void }) {
   const k = KIND[item.kind];
   const href = openHref(item);
   return (
     <li className={"vault-card vault-k-" + k.css}>
       <Cover item={item} />
       <div className="vault-body">
-        <h3 className="vault-title">
-          <button type="button" className="vault-title-btn" onClick={onEdit} aria-label={`Edit ${item.title}`}>
-            <span className="vault-title-t">{item.title}</span>
-          </button>
-        </h3>
+        <div className="vault-head">
+          <h3 className="vault-title">
+            <button type="button" className="vault-title-btn" onClick={onEdit} aria-label={`Edit ${item.title}`}>
+              <span className="vault-title-t">{item.title}</span>
+            </button>
+          </h3>
+          <ItemTools title={item.title} onEdit={onEdit} onDelete={onDelete} />
+        </div>
         <p className="vault-meta">{sourceLabel(item)} · {ageLabel(item.createdAt, now)}</p>
         <p className="vault-kind-m">{k.label}</p>
       </div>
@@ -297,6 +300,16 @@ function VaultCard({ item, now, onDone, onEdit }: { item: VaultItemView; now: nu
         </button>
       </div>
     </li>
+  );
+}
+
+/** Edit and Delete on the item itself, so neither hides behind the title. Delete shows the Undo toast, so it needs no confirm. */
+function ItemTools({ title, onEdit, onDelete }: { title: string; onEdit: () => void; onDelete: () => void }) {
+  return (
+    <div className="vault-tools">
+      <button type="button" className="vault-tool" onClick={onEdit} aria-label={`Edit ${title}`} title="Edit"><Icon n="pen" /></button>
+      <button type="button" className="vault-tool del" onClick={onDelete} aria-label={`Delete ${title}`} title="Delete"><Icon n="trash" /></button>
+    </div>
   );
 }
 
@@ -327,8 +340,8 @@ function Cover({ item }: { item: VaultItemView }) {
   );
 }
 
-function FinishedList({ items, onUndo, onEdit }: {
-  items: VaultItemView[]; onUndo: (item: VaultItemView, e: MouseEvent<HTMLButtonElement>) => void; onEdit: (item: VaultItemView) => void;
+function FinishedList({ items, onUndo, onEdit, onDelete }: {
+  items: VaultItemView[]; onUndo: (item: VaultItemView, e: MouseEvent<HTMLButtonElement>) => void; onEdit: (item: VaultItemView) => void; onDelete: (item: VaultItemView) => void;
 }) {
   const [all, setAll] = useState(false);
   const visible = all ? items : items.slice(0, FINISHED_PREVIEW);
@@ -342,6 +355,7 @@ function FinishedList({ items, onUndo, onEdit }: {
             <button type="button" className="vault-done-title" onClick={() => onEdit(item)} aria-label={`Edit ${item.title}`}>{item.title}</button>
             <span className="vault-done-kind">{KIND[item.kind].label}</span>
             <button type="button" className="vault-undo" onClick={(e) => onUndo(item, e)} aria-label={`Undo: move ${item.title} back to your Vault`}>Undo</button>
+            <ItemTools title={item.title} onEdit={() => onEdit(item)} onDelete={() => onDelete(item)} />
           </li>
         ))}
       </ul>
