@@ -1844,10 +1844,24 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 .mn.fl .fl-lists,.mn.fl .fl-week,.mn.fl .sl-settings{margin-top:16px}
 .fl-timer{display:flex;flex-direction:column;align-items:center;gap:14px;padding:16px 20px 18px}
 .fl-timer-top{align-self:stretch;display:flex;justify-content:space-between;align-items:center}
-.fl-presets{display:inline-flex;gap:4px;padding:3px;border-radius:10px;background:var(--bg-soft)}
+.fl-presets{display:inline-flex;flex-wrap:wrap;gap:4px;padding:3px;border-radius:10px;background:var(--bg-soft)}
 .fl-preset{border:0;background:none;color:var(--text-2);font:inherit;font-size:13px;padding:5px 10px;border-radius:8px;cursor:pointer}
 .fl-preset.on{background:var(--bg);color:var(--text);box-shadow:var(--shadow)}
 .fl-preset:disabled{cursor:default;opacity:.6}
+.fl-pform{align-self:stretch;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg-soft)}
+.fl-pfield{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-2)}
+.fl-pinput{width:64px;height:36px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--text);font:inherit;font-size:14px;font-variant-numeric:tabular-nums;text-align:center;outline:0;transition:border-color .2s,box-shadow .2s}
+.fl-pinput:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.fl-pinput[aria-invalid="true"]{border-color:var(--bad)}
+.fl-punit{color:var(--text-3)}
+.fl-pactions{display:flex;gap:8px;margin-left:auto}
+.fl-perr{flex-basis:100%;margin:0;font-size:13px;color:var(--bad)}
+.set-hint{color:var(--text-2);font-size:13.5px;line-height:1.5}
+.fl-plist{list-style:none;display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
+.fl-prow{display:flex;align-items:center;gap:12px;min-height:44px;padding:4px 6px 4px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);font-size:14px}
+.fl-prow span{flex:1;min-width:0}
+.fl-prow button{height:36px;padding:0 12px;border-radius:9px;font-size:13.5px;color:var(--bad);transition:background .18s}
+.fl-prow button:hover{background:var(--bad-soft)}
 .fl-preset.on:disabled{opacity:1}
 .fl-ring{--fl:var(--accent);position:relative;width:min(240px,70vw);aspect-ratio:1}
 .fl-ring.brk{--fl:var(--good)}

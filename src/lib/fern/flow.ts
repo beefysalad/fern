@@ -8,6 +8,39 @@ export const FLOW_PRESETS: readonly { focus: number; break: number }[] = [
   { focus: 15, break: 3 },
 ];
 
+export type FlowPreset = { focus: number; break: number };
+
+/** The most saved presets a person can keep, and the length limits for a session (the server enforces the same). */
+export const FLOW_PRESET_LIMITS = { max: 6, focusMin: 1, focusMax: 180, breakMin: 0, breakMax: 60 } as const;
+
+const isMinutes = (v: unknown, min: number, max: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
+
+/** A focus and break length a session can have. */
+export function isFlowPreset(v: unknown): v is FlowPreset {
+  if (typeof v !== "object" || v === null) return false;
+  const p = v as Record<string, unknown>;
+  return isMinutes(p.focus, FLOW_PRESET_LIMITS.focusMin, FLOW_PRESET_LIMITS.focusMax) && isMinutes(p.break, FLOW_PRESET_LIMITS.breakMin, FLOW_PRESET_LIMITS.breakMax);
+}
+
+export const samePreset = (a: FlowPreset, b: FlowPreset) => a.focus === b.focus && a.break === b.break;
+
+/** A stored list of presets, made safe: valid entries only, none repeating a built-in or an earlier one, at most the limit. */
+export function cleanPresets(stored: unknown): FlowPreset[] {
+  if (!Array.isArray(stored)) return [];
+  const out: FlowPreset[] = [];
+  for (const raw of stored) {
+    if (!isFlowPreset(raw)) continue;
+    const p = { focus: raw.focus, break: raw.break };
+    if (FLOW_PRESETS.some((b) => samePreset(b, p)) || out.some((o) => samePreset(o, p))) continue;
+    out.push(p);
+    if (out.length === FLOW_PRESET_LIMITS.max) break;
+  }
+  return out;
+}
+
+/** What the chips show: the three built-ins, then the person's own. */
+export const allPresets = (custom: readonly FlowPreset[]): FlowPreset[] => [...FLOW_PRESETS, ...custom];
+
 export type FlowTimes = { startedAt: Date; pausedAt: Date | null; pausedMs: number; focusMinutes: number; breakMinutes: number };
 export type FlowEnd = { endedAt: Date; minutes: number; breakEndsAt: Date };
 

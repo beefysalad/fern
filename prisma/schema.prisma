@@ -425,6 +425,8 @@ model Preference {
   accent             String          @default("violet")
   /// The full theme (colours for light and dark), a key from src/lib/fern/palettes.ts; unknown values read as "fern".
   palette            String          @default("fern")
+  /// The person's own Flow session lengths, as [{focus, break}] in minutes; cleaned on read (src/lib/fern/flow.ts).
+  flowPresets        Json            @default("[]")
   avatar             String          @default("leaf")
   comingFrom         String?
   useFor             String[]        @default([])

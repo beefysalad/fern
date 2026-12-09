@@ -8,6 +8,9 @@ import { ACCENT_KEYS, ACCENTS, LIST_OF, USE_FOR, type AccentKey, type UseFor } f
 import { PALETTE_KEYS, PALETTES, type PaletteKey } from "@/lib/fern/palettes";
 import { applyPalette } from "../palette-live";
 import { useIntros } from "../hooks/intros";
+import { useFlow } from "../hooks/flow";
+import { PresetForm } from "./flow-presets";
+import { FLOW_PRESET_LIMITS } from "@/lib/fern/flow";
 import { authClient } from "@/lib/auth-client";
 import { DEFAULT_ORDER } from "@/lib/fern/data";
 import { fetchMyFeedback } from "@/app/actions/feedback";
@@ -87,6 +90,9 @@ export function SettingsView() {
   const { data: session } = authClient.useSession();
   const prefs = preferences.data;
   const user = session?.user;
+  const flow = useFlow();
+  const flowPresets = flow.summary?.prefs.presets;
+  const savePresets = (list: NonNullable<typeof flowPresets>) => { void flow.savePresets(list).then((ok) => { if (!ok) toast("Couldn't save your presets. Please try again."); }); };
 
   const zones = useMemo(() => {
     const all = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
@@ -330,6 +336,36 @@ export function SettingsView() {
         </TabsContent>
 
         <TabsContent value="workspace">
+          <Section title="Flow presets" hint="Your own session lengths. They sit next to 25/5, 50/10 and 15/3 on Flow and Today.">
+            {flowPresets === undefined ? (
+              <p className="set-hint">Loading…</p>
+            ) : (
+              <>
+                {flowPresets.length > 0 && (
+                  <ul className="fl-plist" aria-label="Your saved presets">
+                    {flowPresets.map((p, i) => (
+                      <li key={`${p.focus}/${p.break}`} className="fl-prow">
+                        <span>{p.focus} min focus, {p.break} min break</span>
+                        <button type="button" aria-label={`Remove ${p.focus} minute focus preset`} onClick={() => savePresets(flowPresets.filter((_, j) => j !== i))}>Remove</button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {flowPresets.length < FLOW_PRESET_LIMITS.max ? (
+                  <PresetForm
+                    key={flowPresets.length}
+                    idPrefix="set-flow"
+                    initial={{ focus: 40, break: 8 }}
+                    saved={flowPresets}
+                    actions={[{ label: "Add preset", primary: true, save: true, onClick: (p) => savePresets([...flowPresets, p]) }]}
+                  />
+                ) : (
+                  <p className="set-hint">You have saved {FLOW_PRESET_LIMITS.max} presets. Remove one to add another.</p>
+                )}
+              </>
+            )}
+          </Section>
+
           <Section title="Lists" hint="The lists in your sidebar. Pick none to show all four.">
             <div className="ob-chips" role="group" aria-label="Lists in the sidebar">
               {USE_FOR.map((k) => {

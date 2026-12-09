@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { toDbDate, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
-import { clockLabel, FLOW_PRESETS } from "@/lib/fern/flow";
+import { allPresets, clockLabel, FLOW_PRESET_LIMITS, samePreset } from "@/lib/fern/flow";
 import { fmtDuration } from "@/lib/fern/sleep";
 import { fmt, openTasks } from "@/lib/fern/utils";
 import type { FlowSummary } from "@/server/flow";
@@ -15,6 +15,7 @@ import { PageIntro } from "../intro/page-intro";
 import { inPopup } from "@/lib/fern/fields";
 import { Input } from "@/components/ui/input";
 import { Choice, TimeChoice } from "../fields";
+import { PresetForm } from "./flow-presets";
 import { useFern } from "../store";
 
 const localTime = (iso: string, tz: string) => fmt(utcToZoned(new Date(iso), tz).minutes);
@@ -220,23 +221,48 @@ function TimerCard(props: {
   const { s, flow, label, setLabel, taskId, setTaskId, tasks, onBegin, onFull } = props;
   const { phase, remaining, total } = flow;
   const open = phase === "running" || phase === "paused";
+  const [customOpen, setCustomOpen] = useState(false);
+  const presets = allPresets(s.prefs.presets);
+  const current = { focus: s.prefs.focusMinutes, break: s.prefs.breakMinutes };
+  const onPreset = presets.some((p) => samePreset(p, current));
+  const choose = (p: { focus: number; break: number }) => flow.settings({ focusMinutes: p.focus, breakMinutes: p.break, dailyGoal: s.prefs.dailyGoal });
   const what = phase === "break" ? "Break" : s.active ? s.active.label || "Flow session" : "Ready when you are";
   return (
     <div className={"mn-card fl-timer" + (phase === "break" ? " brk" : "")} data-tour="flow-timer">
       <div className="fl-timer-top">
         <div className="fl-presets" role="group" aria-label="Session length">
-          {FLOW_PRESETS.map((p) => {
-            const on = s.prefs.focusMinutes === p.focus && s.prefs.breakMinutes === p.break;
+          {presets.map((p) => {
+            const on = samePreset(p, current);
             return (
-              <button key={p.focus} type="button" className={"fl-preset" + (on ? " on" : "")} aria-pressed={on} disabled={!!s.active}
-                onClick={() => flow.settings({ focusMinutes: p.focus, breakMinutes: p.break, dailyGoal: s.prefs.dailyGoal })}>
+              <button key={`${p.focus}/${p.break}`} type="button" className={"fl-preset" + (on ? " on" : "")} aria-pressed={on} disabled={!!s.active}
+                onClick={() => { choose(p); setCustomOpen(false); }}>
                 {p.focus} / {p.break}
               </button>
             );
           })}
+          <button type="button" className={"fl-preset" + (!onPreset ? " on" : "")} aria-pressed={!onPreset} aria-expanded={customOpen} disabled={!!s.active}
+            onClick={() => setCustomOpen(!customOpen)}>
+            {onPreset ? "Custom" : `Custom ${current.focus} / ${current.break}`}
+          </button>
         </div>
         <button type="button" className="icon-btn" aria-label="Full screen" title="Full screen" onClick={onFull}><Icon n="expand" /></button>
       </div>
+      {customOpen && !s.active && (
+        <PresetForm
+          idPrefix="flow-custom"
+          initial={current}
+          saved={s.prefs.presets}
+          actions={[
+            { label: "Use", primary: true, onClick: (p) => { choose(p); setCustomOpen(false); } },
+            ...(s.prefs.presets.length < FLOW_PRESET_LIMITS.max
+              ? [{ label: "Save preset", save: true, onClick: (p: { focus: number; break: number }) => { void flow.savePresets([...s.prefs.presets, p]).then((ok) => { if (ok) { choose(p); setCustomOpen(false); } }); } }]
+              : []),
+          ]}
+        />
+      )}
+      {customOpen && !s.active && s.prefs.presets.length >= FLOW_PRESET_LIMITS.max && (
+        <p className="fl-hint">You have saved {FLOW_PRESET_LIMITS.max} presets. Remove one in Settings to save another.</p>
+      )}
       <Ring share={phase === "idle" ? 0 : 1 - remaining / total} onBreak={phase === "break"}>
         <div className="fl-big" aria-live="off">{clockLabel(remaining)}</div>
         <div className="fl-what">{what}{phase === "paused" ? " · paused" : ""}</div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clockLabel, completeIfDue, elapsedMs, finishEarly, remainingMs, weekStats, type FlowTimes } from "./flow";
+import { clockLabel, completeIfDue, elapsedMs, finishEarly, remainingMs, weekStats, type FlowTimes, allPresets, cleanPresets, FLOW_PRESET_LIMITS, FLOW_PRESETS, isFlowPreset } from "./flow";
 
 const MIN = 60_000;
 const at = (hhmm: string) => new Date(`2026-12-08T${hhmm}:00.000Z`);
@@ -59,5 +59,43 @@ describe("flow rules", () => {
     expect(w.byList).toEqual([{ listId: "b", minutes: 50 }, { listId: "a", minutes: 40 }, { listId: null, minutes: 10 }]);
     expect(w.total).toBe(100);
     expect(w.sessions).toBe(4);
+  });
+});
+
+describe("saved presets", () => {
+  it("accepts whole minutes within the limits, a zero break included", () => {
+    expect(isFlowPreset({ focus: 40, break: 8 })).toBe(true);
+    expect(isFlowPreset({ focus: 1, break: 0 })).toBe(true);
+    expect(isFlowPreset({ focus: 180, break: 60 })).toBe(true);
+  });
+
+  it.each([
+    ["no focus", { focus: 0, break: 5 }],
+    ["focus past 180", { focus: 181, break: 5 }],
+    ["a negative break", { focus: 25, break: -1 }],
+    ["break past 60", { focus: 25, break: 61 }],
+    ["a fractional length", { focus: 25.5, break: 5 }],
+    ["text lengths", { focus: "25", break: "5" }],
+    ["a missing break", { focus: 25 }],
+    ["null", null],
+  ])("rejects %s", (_label, value) => {
+    expect(isFlowPreset(value)).toBe(false);
+  });
+
+  it("cleans a stored list: invalid, built-in and repeated entries go, order stays", () => {
+    const stored = [{ focus: 40, break: 8 }, { focus: 25, break: 5 }, { focus: 0, break: 1 }, { focus: 40, break: 8 }, "x", { focus: 90, break: 15, extra: true }];
+    expect(cleanPresets(stored)).toEqual([{ focus: 40, break: 8 }, { focus: 90, break: 15 }]);
+  });
+
+  it("reads anything that is not a list as none, and keeps at most the limit", () => {
+    expect(cleanPresets(null)).toEqual([]);
+    expect(cleanPresets({ focus: 40, break: 8 })).toEqual([]);
+    const many = Array.from({ length: 12 }, (_, i) => ({ focus: 30 + i, break: 5 }));
+    expect(cleanPresets(many)).toHaveLength(FLOW_PRESET_LIMITS.max);
+    expect(cleanPresets(many)[0]).toEqual({ focus: 30, break: 5 });
+  });
+
+  it("lists the built-ins first, then the saved ones", () => {
+    expect(allPresets([{ focus: 40, break: 8 }])).toEqual([...FLOW_PRESETS, { focus: 40, break: 8 }]);
   });
 });

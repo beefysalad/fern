@@ -4,10 +4,10 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   deleteFlowAction, discardFlowAction, fetchFlow, finishFlowAction, logFlowAction, pauseFlowAction, resumeFlowAction,
-  saveFlowSettings, skipBreakAction, startFlowAction, type FlowLogForm,
+  saveFlowPresets, saveFlowSettings, skipBreakAction, startFlowAction, type FlowLogForm,
 } from "@/app/actions/flow";
 import { qk } from "@/components/query-keys";
-import { remainingMs } from "@/lib/fern/flow";
+import { remainingMs, type FlowPreset } from "@/lib/fern/flow";
 import type { FlowSettingsInput, FlowStartInput, FlowSummary } from "@/server/flow";
 import { useFern } from "../store";
 import { useAccountDay } from "./account";
@@ -109,6 +109,7 @@ export function useFlow() {
   const log = useMutation({ mutationFn: logFlowAction, onSuccess: refresh });
   const remove = useMutation({ mutationFn: deleteFlowAction, onSuccess: refresh, onError });
   const settings = useMutation({ mutationFn: saveFlowSettings, onSuccess: refresh, onError });
+  const presets = useMutation({ mutationFn: saveFlowPresets, onSettled: refresh, onError });
 
   return {
     summary,
@@ -123,6 +124,8 @@ export function useFlow() {
     log: (input: FlowLogForm) => log.mutateAsync(input).then(() => true, () => false),
     remove: (id: string) => remove.mutate(id),
     settings: (input: FlowSettingsInput) => settings.mutate(input),
+    /** Replaces the saved presets; resolves true when saved. */
+    savePresets: (list: FlowPreset[]) => presets.mutateAsync(list).then(() => true, () => false),
   };
 }
 

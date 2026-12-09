@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { requireUser } from "@/server/session";
 import {
-  deleteFlow, discardFlow, finishFlow, getFlowSummary, logFlow, pauseFlow, resumeFlow, skipBreak, startFlow, updateFlowSettings,
+  deleteFlow, discardFlow, finishFlow, getFlowSummary, logFlow, pauseFlow, resumeFlow, skipBreak, startFlow, updateFlowPresets, updateFlowSettings,
   type FlowSettingsInput, type FlowStartInput,
 } from "@/server/flow";
 
@@ -52,6 +52,10 @@ export async function logFlowAction(input: FlowLogForm) {
 export async function deleteFlowAction(id: string) {
   const user = await requireUser();
   await deleteFlow(user.id, z.string().min(1).max(128).parse(id));
+}
+export async function saveFlowPresets(presets: unknown) {
+  const user = await requireUser();
+  await updateFlowPresets(user.id, presets);
 }
 export async function saveFlowSettings(input: FlowSettingsInput) {
   const user = await requireUser();

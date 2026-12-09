@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { addDays, dayRangeUtc, todayIn } from "@/lib/fern/dates";
-import { completeIfDue, finishEarly, weekStats, type FlowWeek } from "@/lib/fern/flow";
+import { cleanPresets, completeIfDue, FLOW_PRESET_LIMITS, finishEarly, isFlowPreset, samePreset, weekStats, FLOW_PRESETS, type FlowPreset, type FlowWeek } from "@/lib/fern/flow";
 import { expandOccurrences } from "@/lib/fern/recurrence";
 import { listEvents } from "./events";
 
@@ -28,7 +28,7 @@ export type FlowSummary = {
   /** The server's clock, so a client can correct for its own. */
   now: string;
   today: string;
-  prefs: { focusMinutes: number; breakMinutes: number; dailyGoal: number; timeZone: string };
+  prefs: { focusMinutes: number; breakMinutes: number; dailyGoal: number; timeZone: string; presets: FlowPreset[] };
   active: FlowSessionView | null;
   /** The end of the break after the latest session, while it is still to come. */
   breakEndsAt: string | null;
@@ -98,8 +98,8 @@ async function peekOpen(tx: Tx, userId: string, now: Date): Promise<{ open: Row 
 const lockPerson = (tx: Tx, userId: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"flow:" + userId}))`;
 
 async function flowPrefs(tx: Tx, userId: string) {
-  const row = await tx.preference.findUnique({ where: { userId }, select: { timeZone: true, flowFocusMinutes: true, flowBreakMinutes: true, flowDailyGoal: true } });
-  return { timeZone: row?.timeZone ?? "UTC", focusMinutes: row?.flowFocusMinutes ?? 25, breakMinutes: row?.flowBreakMinutes ?? 5, dailyGoal: row?.flowDailyGoal ?? 4 };
+  const row = await tx.preference.findUnique({ where: { userId }, select: { timeZone: true, flowFocusMinutes: true, flowBreakMinutes: true, flowDailyGoal: true, flowPresets: true } });
+  return { timeZone: row?.timeZone ?? "UTC", focusMinutes: row?.flowFocusMinutes ?? 25, breakMinutes: row?.flowBreakMinutes ?? 5, dailyGoal: row?.flowDailyGoal ?? 4, presets: cleanPresets(row?.flowPresets) };
 }
 
 /**
@@ -141,7 +141,7 @@ export async function getFlowSummary(userId: string, now: Date = new Date(), opt
   return {
     now: now.toISOString(),
     today,
-    prefs: { focusMinutes: prefs.focusMinutes, breakMinutes: prefs.breakMinutes, dailyGoal: prefs.dailyGoal, timeZone: tz },
+    prefs: { focusMinutes: prefs.focusMinutes, breakMinutes: prefs.breakMinutes, dailyGoal: prefs.dailyGoal, timeZone: tz, presets: prefs.presets },
     active: active && toView(active),
     breakEndsAt: !active && last?.breakEndsAt && last.breakEndsAt > now ? last.breakEndsAt.toISOString() : null,
     last: last && toView(last),
@@ -277,6 +277,21 @@ const settingsSchema = z.object({
   dailyGoal: z.number().int().min(1).max(12),
 });
 export type FlowSettingsInput = z.infer<typeof settingsSchema>;
+
+const presetsSchema = z.array(z.object({ focus: z.number(), break: z.number() }).strict()).max(FLOW_PRESET_LIMITS.max);
+
+/**
+ * Replaces the person's saved presets. Every entry must be a valid length and none may repeat a built-in or another entry;
+ * nothing is saved otherwise. Allowed while a session runs: it only changes the list of choices.
+ */
+export async function updateFlowPresets(userId: string, input: unknown): Promise<FlowPreset[]> {
+  const list = presetsSchema.parse(input);
+  if (!list.every(isFlowPreset)) throw new Error("Invalid preset");
+  if (list.some((p, i) => FLOW_PRESETS.some((b) => samePreset(b, p)) || list.findIndex((o) => samePreset(o, p)) !== i)) throw new Error("Duplicate preset");
+  const data = { flowPresets: list as Prisma.InputJsonValue };
+  await db.preference.upsert({ where: { userId }, update: data, create: { userId, ...data } });
+  return list;
+}
 
 export async function updateFlowSettings(userId: string, input: FlowSettingsInput): Promise<void> {
   const { focusMinutes, breakMinutes, dailyGoal } = settingsSchema.parse(input);

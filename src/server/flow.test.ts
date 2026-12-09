@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeUser, resetDb, testDb } from "@/test/db";
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
-import { deleteFlow, discardFlow, finishFlow, getFlowSummary, logFlow, pauseFlow, resumeFlow, skipBreak, startFlow, updateFlowSettings } from "./flow";
+import { deleteFlow, discardFlow, finishFlow, getFlowSummary, logFlow, pauseFlow, resumeFlow, skipBreak, startFlow, updateFlowPresets, updateFlowSettings } from "./flow";
 
 const MIN = 60_000;
 const NOW = new Date("2026-12-08T18:00:00.000Z"); // 10:00 AM on Dec 8 in Los Angeles
@@ -173,5 +173,62 @@ describe("flow (server)", () => {
     const user = await makeUser();
     await updateFlowSettings(user.id, { focusMinutes: 50, breakMinutes: 10, dailyGoal: 6 });
     expect(await testDb.preference.findUnique({ where: { userId: user.id } })).toMatchObject({ flowFocusMinutes: 50 });
+  });
+});
+
+describe("saved presets (server)", () => {
+  it("starts empty and keeps the list in order", async () => {
+    const u = await person();
+    expect((await getFlowSummary(u, NOW)).prefs.presets).toEqual([]);
+    await updateFlowPresets(u, [{ focus: 40, break: 8 }, { focus: 90, break: 15 }]);
+    expect((await getFlowSummary(u, NOW)).prefs.presets).toEqual([{ focus: 40, break: 8 }, { focus: 90, break: 15 }]);
+  });
+
+  it("replaces the whole list, so removing one is saving the rest", async () => {
+    const u = await person();
+    await updateFlowPresets(u, [{ focus: 40, break: 8 }, { focus: 90, break: 15 }]);
+    await updateFlowPresets(u, [{ focus: 90, break: 15 }]);
+    expect((await getFlowSummary(u, NOW)).prefs.presets).toEqual([{ focus: 90, break: 15 }]);
+    await updateFlowPresets(u, []);
+    expect((await getFlowSummary(u, NOW)).prefs.presets).toEqual([]);
+  });
+
+  it.each([
+    ["a focus under a minute", [{ focus: 0, break: 5 }]],
+    ["a focus past three hours", [{ focus: 181, break: 5 }]],
+    ["a break past an hour", [{ focus: 25, break: 61 }]],
+    ["a fractional length", [{ focus: 25.5, break: 5 }]],
+    ["a built-in length", [{ focus: 25, break: 5 }]],
+    ["the same length twice", [{ focus: 40, break: 8 }, { focus: 40, break: 8 }]],
+    ["more than six", Array.from({ length: 7 }, (_, i) => ({ focus: 30 + i, break: 5 }))],
+    ["extra fields", [{ focus: 40, break: 8, name: "x" }]],
+    ["something that is not a list", { focus: 40, break: 8 }],
+  ])("rejects %s and keeps what was saved", async (_label, bad) => {
+    const u = await person();
+    await updateFlowPresets(u, [{ focus: 45, break: 9 }]);
+    await expect(updateFlowPresets(u, bad)).rejects.toThrow();
+    expect((await getFlowSummary(u, NOW)).prefs.presets).toEqual([{ focus: 45, break: 9 }]);
+  });
+
+  it("works while a session runs, and leaves that session alone", async () => {
+    const u = await person();
+    await startFlow(u, { label: "Report" }, NOW);
+    await updateFlowPresets(u, [{ focus: 40, break: 8 }]);
+    const s = await getFlowSummary(u, later(1));
+    expect(s.active).toMatchObject({ label: "Report", focusMinutes: 25 });
+    expect(s.prefs.presets).toEqual([{ focus: 40, break: 8 }]);
+  });
+
+  it("never touches another person's presets", async () => {
+    const a = await person();
+    const b = await person();
+    await updateFlowPresets(a, [{ focus: 40, break: 8 }]);
+    expect((await getFlowSummary(b, NOW)).prefs.presets).toEqual([]);
+  });
+
+  it("reads a damaged stored list as the valid entries only", async () => {
+    const u = await person();
+    await testDb.$executeRaw`UPDATE "Preference" SET "flowPresets" = '[{"focus":40,"break":8},{"focus":-3,"break":1},"x"]'::jsonb WHERE "userId" = ${u}`;
+    expect((await getFlowSummary(u, NOW)).prefs.presets).toEqual([{ focus: 40, break: 8 }]);
   });
 });
