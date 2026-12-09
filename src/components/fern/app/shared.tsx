@@ -106,7 +106,7 @@ export function BillRow({ b }: { b: Bill }) {
 
 /** The header every page shares: title, one quiet line under it, and the create button at the top right. Extra controls (like week arrows) go in `tools`, before the button. */
 export function PageHeader({ title, sub, action, tools }: {
-  title: string;
+  title: ReactNode;
   sub?: ReactNode;
   action?: { label: string; onClick: () => void; disabled?: boolean; tour?: string; id?: string };
   tools?: ReactNode;

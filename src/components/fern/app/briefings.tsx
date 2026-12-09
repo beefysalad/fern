@@ -6,7 +6,6 @@ import { createPortal } from "react-dom";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BRIEFING_GROUPS, briefingAge, itemAge, safeLink, taskFromItem, type BriefingItem, type BriefingKind, type BriefingView } from "@/lib/fern/briefing";
 import { isLocked, lockAdding, unlock, type ItemLocks } from "@/lib/fern/briefing-locks";
 import { todayIn } from "@/lib/fern/dates";
@@ -18,6 +17,7 @@ import { useAccountDay } from "../hooks/account";
 import { useModal, useOpener } from "../hooks/modal";
 import { useBriefings } from "../hooks/briefings";
 import { PageIntro } from "../intro/page-intro";
+import { PageHeader } from "./shared";
 import { inPopup } from "@/lib/fern/fields";
 
 const KIND_LABEL: Record<BriefingKind, string> = { DAILY: "Daily", WEEKLY: "Weekly", CUSTOM: "Custom" };
@@ -53,9 +53,9 @@ function AskBody({ connected }: { connected: boolean }) {
     <div className="bfp-ask">
       <p className="bfp-ask-s">Fern does not write briefings. Claude does, from your other apps. Copy a prompt and give it to Claude.</p>
       {!connected && <p className="bfp-ask-s">Claude is not connected to Fern yet. Connect it in Settings first.</p>}
-      <div className="bfp-seg" role="tablist" aria-label="Which briefing">
+      <div className="seg bfp-tabs" role="tablist" aria-label="Which briefing">
         {ASK_TABS.map((t) => (
-          <button key={t.id} type="button" role="tab" aria-selected={t.id === tab} className={"bfp-seg-b" + (t.id === tab ? " on" : "")} onClick={() => setTab(t.id)}>{t.label}</button>
+          <button key={t.id} type="button" role="tab" aria-selected={t.id === tab} className={t.id === tab ? "on" : ""} onClick={() => setTab(t.id)}>{t.label}</button>
         ))}
       </div>
       <code className="bfp-code" role="tabpanel">{cur.text}</code>
@@ -299,23 +299,18 @@ export function BriefingsView() {
   return (
     <div className={"page bfp" + (reading ? " is-reading" : "")}>
       <PageIntro page="briefings" />
-      <header className="bfp-head">
-        <div className="bfp-title-row">
-          <h1>
-            Briefings
-            <span className="bfp-beta" title="Briefings are in beta. They may change, and Claude can get things wrong.">Beta</span>
-          </h1>
-          <button type="button" className="btn btn-a bfp-new" aria-label="New briefing" aria-haspopup="dialog" aria-expanded={ask} data-tour="briefings-new" onClick={() => setAsk(true)}>
-            <Icon n="plus" />New
-          </button>
+      <div className="bfp-head">
+        <PageHeader
+          title={<>Briefings<span className="bfp-beta" title="Briefings are in beta. They may change, and Claude can get things wrong.">Beta</span></>}
+          sub="Written by Claude from your other apps. This is a beta, so check before you act."
+          action={{ label: "New briefing", onClick: () => setAsk(true), tour: "briefings-new" }}
+        />
+        <div className="seg bfp-filter" role="group" aria-label="Kind" data-tour="briefings-filter">
+          {FILTERS.map(([k, label]) => (
+            <button key={k} type="button" className={filter === k ? "on" : ""} aria-pressed={filter === k} onClick={() => { setFilter(k); setReading(false); }}>{label}</button>
+          ))}
         </div>
-        <p className="date bfp-sub">Written by Claude from your other apps. This is a beta, so check before you act.</p>
-        <Tabs value={filter} onValueChange={(v) => { setFilter(v as BriefingFilter); setReading(false); }}>
-          <TabsList className="bfp-seg" aria-label="Kind" data-tour="briefings-filter">
-            {FILTERS.map(([k, label]) => <TabsTrigger key={k} value={k} className="bfp-seg-b">{label}</TabsTrigger>)}
-          </TabsList>
-        </Tabs>
-      </header>
+      </div>
 
       {ask && <AskSheet connected={assistantConnected} onClose={() => setAsk(false)} />}
 
