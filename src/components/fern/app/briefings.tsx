@@ -133,15 +133,11 @@ function Item({ item, today, tasked, handled, unsaved, busy, onAdd, onHandle }: 
   );
 }
 
-type Failure = { id: string; message: string } | null;
-
 /** One briefing's content. `head` is the title block: the latest briefing has it, an earlier one gets its title from its own header. */
-function Detail({ briefing, today, timeZone, locks, savedPageId, head, onAdd, onHandle, onSaved, setFailure }: {
-  briefing: BriefingView; today: string; timeZone: string; locks: ItemLocks; savedPageId: string | undefined; head: boolean; onSaved: (id: string, pageId: string) => void; onAdd: (briefing: BriefingView, item: BriefingItem) => void;
+function Detail({ briefing, today, timeZone, locks, savedPageId, head, saving, deleting, onAdd, onHandle, onSave, onDelete }: {
+  briefing: BriefingView; today: string; timeZone: string; locks: ItemLocks; savedPageId: string | undefined; head: boolean; saving: boolean; deleting: boolean; onSave: (briefing: BriefingView) => void; onDelete: (briefing: BriefingView) => void; onAdd: (briefing: BriefingView, item: BriefingItem) => void;
   onHandle: (briefing: BriefingView, item: BriefingItem, handled: boolean) => void;
-  setFailure: (f: Failure) => void;
 }) {
-  const { remove, saveAsPage } = useBriefings();
   const [confirming, setConfirming] = useState(false);
 
   const taskedIds = new Set(briefing.taskedItems);
@@ -150,17 +146,9 @@ function Detail({ briefing, today, timeZone, locks, savedPageId, head, onAdd, on
   const age = briefingAge(briefing.updatedAt, new Date(), timeZone);
   const pageId = savedPageId ?? null;
 
-  const onSave = () => {
-    setFailure(null);
-    saveAsPage.mutate(briefing.id, {
-      onSuccess: (r) => onSaved(briefing.id, r.pageId),
-      onError: () => setFailure({ id: briefing.id, message: SAVE_ERROR }),
-    });
-  };
-  const onDelete = () => {
+  const confirmDelete = () => {
     setConfirming(false);
-    setFailure(null);
-    remove.mutate(briefing.id, { onError: () => setFailure({ id: briefing.id, message: "Could not delete, try again." }) });
+    onDelete(briefing);
   };
 
   return (
@@ -205,11 +193,11 @@ function Detail({ briefing, today, timeZone, locks, savedPageId, head, onAdd, on
         {pageId ? (
           <span className="bfp-saved" role="status">Saved. <Link className="link" href={`/pages/${pageId}`}>Open the page</Link></span>
         ) : (
-          <button type="button" className="btn btn-s btn-sm" disabled={saveAsPage.isPending} onClick={onSave}>
-            {saveAsPage.isPending ? "Saving" : "Save as a page"}
+          <button type="button" className="btn btn-s btn-sm" disabled={saving} onClick={() => onSave(briefing)}>
+            {saving ? "Saving" : "Save as a page"}
           </button>
         )}
-        <button type="button" className="btn btn-sm bfp-del" disabled={remove.isPending} onClick={() => setConfirming(true)}>Delete</button>
+        <button type="button" className="btn btn-sm bfp-del" disabled={deleting} onClick={() => setConfirming(true)}>Delete</button>
         <span className="bfp-note">Claude wrote this from your apps. Fern cannot check it, so look at the source before you act.</span>
       </footer>
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
@@ -220,7 +208,7 @@ function Detail({ briefing, today, timeZone, locks, savedPageId, head, onAdd, on
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={onDelete}>Delete</AlertDialogAction>
+            <AlertDialogAction variant="destructive" onClick={confirmDelete}>Delete</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -268,18 +256,20 @@ export function BriefingsView() {
   // The newest briefing is always open. Earlier ones open in place; the linked one is opened by LinkSync.
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const [savedPages, setSavedPages] = useState<Record<string, string>>({});
+  // The linked briefing to bring into view once its card exists (the data may still be loading on a deep link).
+  const scrollTo = useRef<string | null>(null);
+  const [, nudge] = useState(0);
   const showLinked = useCallback((id: string) => {
+    scrollTo.current = id;
     setFilter("all");
     setOpen((o) => new Set(o).add(id));
-    // Wait for the card to render, then bring it into view.
-    requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(`bf-${id}`)?.scrollIntoView({ block: "start", behavior: "smooth" })));
+    nudge((n) => n + 1);
   }, []);
   const [ask, setAsk] = useState(false);
   // Held here, not in Detail, so a lock survives switching briefings, filtering the list empty and coming back.
   const [locks, setLocks] = useState<ItemLocks>({});
-  const [failure, setFailure] = useState<Failure>(null);
-  const { addTask } = useFern();
-  const { claim, release, handle } = useBriefings();
+  const { addTask, toast } = useFern();
+  const { claim, release, handle, remove, saveAsPage } = useBriefings();
 
   const day = today ?? (preferences.isError ? todayIn("UTC") : null);
   const shown = useMemo(() => filterBriefings(briefings, filter), [briefings, filter]);
@@ -288,18 +278,23 @@ export function BriefingsView() {
   const timeZone = preferences.data?.timeZone ?? "UTC";
   const ready = loaded && !error && !!day;
 
+  // Save and delete are owned here, not by the card: a card that collapses mid-request would drop a per-call callback.
+  const onSave = (briefing: BriefingView) => {
+    saveAsPage.mutateAsync(briefing.id).then((r) => setSavedPages((m) => ({ ...m, [briefing.id]: r.pageId })), () => toast(SAVE_ERROR));
+  };
+  const onDelete = (briefing: BriefingView) => {
+    remove.mutateAsync(briefing.id).catch(() => toast("Could not delete, try again."));
+  };
   // Awaited per call, not mutate() callbacks: one shared mutation drops the callbacks of a call that another call overtakes.
   const onHandle = (briefing: BriefingView, item: BriefingItem, handled: boolean) => {
-    setFailure(null);
-    handle.mutateAsync({ id: briefing.id, itemId: item.id, handled }).catch(() => setFailure({ id: briefing.id, message: "Could not save that, try again." }));
+    handle.mutateAsync({ id: briefing.id, itemId: item.id, handled }).catch(() => toast("Could not save that, try again."));
   };
   const onAdd = async (briefing: BriefingView, item: BriefingItem) => {
     const key = `${briefing.id}:${item.id}`;
     if (isLocked(locks, key) || briefing.taskedItems.includes(item.id)) return;
-    setFailure(null);
     setLocks((l) => lockAdding(l, key));
     const done = () => setLocks((l) => unlock(l, key, "adding"));
-    const fail = (message: string) => { setFailure({ id: briefing.id, message }); done(); };
+    const fail = (message: string) => { toast(message); done(); };
     // The server hands the item to one caller only, so a second tab cannot make a second task.
     try {
       const r = await claim.mutateAsync({ id: briefing.id, itemId: item.id });
@@ -313,6 +308,15 @@ export function BriefingsView() {
       fail("Could not add that, try again.");
     }
   };
+
+  useEffect(() => {
+    const id = scrollTo.current;
+    if (!id || !ready) return;
+    const el = document.getElementById(`bf-${id}`);
+    if (!el) return;
+    scrollTo.current = null;
+    el.scrollIntoView({ block: "start", behavior: "smooth" });
+  });
 
   return (
     <div className="page bfp">
@@ -356,13 +360,12 @@ export function BriefingsView() {
         </section>
       ) : (
         <div className="bfp-cols">
-          {failure && <p className="bf-err" role="alert">{failure.message}</p>}
-          <section aria-label="Latest briefing">
+          <section aria-label="Latest briefing" id={`bf-${latest.id}`}>
             <h2 className="bfp-grp">Latest</h2>
             <div className="bfp-card">
               <Detail
                 key={latest.id} briefing={latest} today={day ?? todayIn("UTC")} timeZone={timeZone} locks={locks} savedPageId={savedPages[latest.id]} head
-                onAdd={(br, it) => void onAdd(br, it)} onHandle={onHandle} onSaved={(id, pageId) => setSavedPages((m) => ({ ...m, [id]: pageId }))} setFailure={setFailure}
+                saving={saveAsPage.isPending} deleting={remove.isPending} onAdd={(br, it) => void onAdd(br, it)} onHandle={onHandle} onSave={onSave} onDelete={onDelete}
               />
             </div>
           </section>
@@ -373,7 +376,7 @@ export function BriefingsView() {
                 {earlier.map((b) => (
                   <Earlier key={b.id} b={b} open={open.has(b.id)} timeZone={timeZone} onToggle={() => setOpen((o) => { const n = new Set(o); if (!n.delete(b.id)) n.add(b.id); return n; })}>
                     <Detail briefing={b} today={day ?? todayIn("UTC")} timeZone={timeZone} locks={locks} savedPageId={savedPages[b.id]} head={false}
-                      onAdd={(br, it) => void onAdd(br, it)} onHandle={onHandle} onSaved={(id, pageId) => setSavedPages((m) => ({ ...m, [id]: pageId }))} setFailure={setFailure} />
+                      saving={saveAsPage.isPending} deleting={remove.isPending} onAdd={(br, it) => void onAdd(br, it)} onHandle={onHandle} onSave={onSave} onDelete={onDelete} />
                   </Earlier>
                 ))}
               </ul>
