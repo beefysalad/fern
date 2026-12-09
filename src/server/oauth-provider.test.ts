@@ -189,6 +189,18 @@ describe("OAuth dynamic client registration", () => {
   });
 });
 
+describe("OAuth registration refused for its redirect address", () => {
+  it("uses up no registration slot", async () => {
+    const from = "203.0.113.50";
+    for (let i = 0; i < REGISTRATIONS_PER_HOUR + 2; i++) expect((await register(claudeCode(["https://evil.example/cb"]), from)).status).toBe(400);
+    expect(await testDb.mcpClientRegistration.count()).toBe(0);
+    expect(await testDb.oauthClient.count()).toBe(0);
+    // The full allowance is still there for good registrations from the same address.
+    for (let i = 0; i < REGISTRATIONS_PER_HOUR; i++) expect((await register(claudeCode([LOOPBACK]), from)).status).toBe(201);
+    expect((await register(claudeCode([LOOPBACK]), from)).status).toBe(429);
+  });
+});
+
 describe("OAuth authorization code flow", () => {
   it("issues an opaque, resource-bound access token and a refresh token only after consent, with PKCE", async () => {
     const signUp = await auth.api.signUpEmail({

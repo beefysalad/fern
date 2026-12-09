@@ -80,6 +80,8 @@ function addressOf(headers: Headers | undefined): string {
 export async function guardClientRegistration(ctx: { path: string; body?: unknown; headers?: Headers }): Promise<void> {
   const body = (ctx.body ?? {}) as { redirect_uris?: unknown; update?: { redirect_uris?: unknown } };
   if (ctx.path === "/oauth2/register") {
+    // Checked first: a registration refused for its redirect address must not use up a slot of the budget.
+    assertRedirectUris(body.redirect_uris, true);
     const address = addressOf(ctx.headers);
     // Visitors with no known address share one allowance, so a missing header never switches the limit off.
     if (!(await claimRegistration(address === UNKNOWN_ADDRESS ? UNKNOWN_ADDRESS : hashAddress(address)))) {
@@ -89,7 +91,6 @@ export async function guardClientRegistration(ctx: { path: string; body?: unknow
         { "Retry-After": String(WINDOW_MS / 1000) },
       );
     }
-    assertRedirectUris(body.redirect_uris, true);
   } else if (ctx.path === "/oauth2/create-client") {
     assertRedirectUris(body.redirect_uris, false);
   } else if (ctx.path === "/oauth2/update-client") {
