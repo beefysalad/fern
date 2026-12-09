@@ -1134,6 +1134,7 @@ button.lp:disabled{opacity:.5;cursor:not-allowed}
 .bf-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;padding:14px 18px 6px}
 .bf-head svg{width:17px;height:17px;color:var(--accent);flex:none}
 .bf-head h3{font-size:15px;font-weight:600;letter-spacing:-.01em;margin:0}
+.bfp-beta{display:inline-flex;align-items:center;vertical-align:middle;margin-left:10px;height:22px;padding:0 9px;border-radius:999px;border:1px solid var(--line);color:var(--text-2);font-size:11.5px;font-weight:500;letter-spacing:.02em;text-transform:uppercase}
 .bf-chip{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:999px;background:var(--accent-soft);color:var(--text);font-size:12px;font-weight:500;white-space:nowrap}
 .bf-chip.warn{background:var(--warn-soft);color:var(--warn)}
 .bf-from{font-size:12.5px;color:var(--text-2)}

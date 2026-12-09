@@ -266,8 +266,11 @@ export function BriefingsView() {
       <PageIntro page="briefings" />
       <header className="bfp-head">
         <div>
-          <h1>Briefings</h1>
-          <p className="date">Written by Claude from your other apps. Fern keeps them for 30 days.</p>
+          <h1>
+            Briefings
+            <span className="bfp-beta" title="Briefings are in beta. They may change, and Claude can get things wrong.">Beta</span>
+          </h1>
+          <p className="date">Written by Claude from your other apps. Fern keeps them for 30 days. This is a beta feature, so it may change and Claude can get things wrong.</p>
         </div>
         <div className="bfp-tools">
           <Tabs value={filter} onValueChange={(v) => { setFilter(v as BriefingFilter); setReading(false); }}>
