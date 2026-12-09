@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mcpCommand } from "./mcp-command";
+import { mcpCommand, mcpOAuthCommand } from "./mcp-command";
 
 describe("mcpCommand", () => {
   it("builds the exact claude mcp add line", () => {
@@ -9,5 +9,14 @@ describe("mcpCommand", () => {
   });
   it("ignores a trailing slash on the origin", () => {
     expect(mcpCommand("http://localhost:3000/", "fern_x")).toContain("http://localhost:3000/api/mcp ");
+  });
+});
+
+describe("mcpOAuthCommand", () => {
+  it("builds the exact claude mcp add line with no secret", () => {
+    expect(mcpOAuthCommand("https://fern.app")).toBe("claude mcp add --transport http fern https://fern.app/api/mcp");
+  });
+  it("ignores trailing slashes on the origin", () => {
+    expect(mcpOAuthCommand("http://localhost:3000//")).toBe("claude mcp add --transport http fern http://localhost:3000/api/mcp");
   });
 });

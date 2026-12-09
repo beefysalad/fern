@@ -18,6 +18,7 @@ export const qk = {
   vault: (userId: string) => ["vault", userId] as const,
   preferences: (userId: string) => ["preferences", userId] as const,
   tokens: (userId: string) => ["tokens", userId] as const,
+  grants: (userId: string) => ["grants", userId] as const,
 };
 
 /**

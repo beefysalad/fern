@@ -133,7 +133,7 @@ export function OAuthConsent({ clientName, redirectHost, email, requested, oauth
       </div>
 
       <p style={{ ...muted, fontSize: 13, background: "var(--bg-soft)", borderRadius: 12, padding: "10px 12px" }}>
-        Only allow this if you just started connecting {clientName}. Fern cannot check an app&apos;s name. You can disconnect it later in Settings.
+        Only allow this if you just started connecting {clientName}. Fern cannot check an app&apos;s name. You can disconnect it later in Settings, under Connections.
       </p>
 
       {error && (

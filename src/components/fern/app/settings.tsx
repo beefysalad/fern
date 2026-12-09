@@ -16,6 +16,7 @@ import { FeedbackForm } from "../feedback-form";
 import { useFern, setTheme, originOf } from "../store";
 import { CalendarSettings } from "../calendar-sync";
 import { McpTokens } from "./mcp-tokens";
+import { McpApps, McpConnect } from "./mcp-apps";
 import { useAccountDay } from "../hooks/account";
 import { Choice } from "../fields";
 import { qk } from "../../query-keys";
@@ -34,6 +35,21 @@ function subscribeTab(onChange: () => void) {
   window.addEventListener("popstate", onChange);
   window.addEventListener(TAB_EVENT, onChange);
   return () => { window.removeEventListener("popstate", onChange); window.removeEventListener(TAB_EVENT, onChange); };
+}
+
+/** The token UI for assistants that cannot use the sign-in flow. Collapsed, so the OAuth steps lead. */
+function AdvancedTokens() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div>
+        <button className="btn btn-s btn-sm" aria-expanded={open} aria-controls="mcp-token-panel" onClick={() => setOpen(!open)}>
+          Use a token instead (advanced)
+        </button>
+      </div>
+      {open && <div id="mcp-token-panel"><McpTokens /></div>}
+    </div>
+  );
 }
 
 function Section({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
@@ -277,8 +293,12 @@ export function SettingsView() {
             <CalendarSettings />
           </Section>
 
-          <Section title="Connect an assistant" hint="Let Claude Code or another MCP assistant read, and optionally change, parts of your Fern with a token you control.">
-            <McpTokens />
+          <Section title="Connect an assistant" hint="Let Claude Code or another MCP assistant read, and optionally change, parts of your Fern. You approve it on a Fern page and can disconnect it here any time.">
+            <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+              <McpConnect />
+              <McpApps />
+              <AdvancedTokens />
+            </div>
           </Section>
 
         </TabsContent>
