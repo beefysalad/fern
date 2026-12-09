@@ -127,25 +127,40 @@ export function taskFromItem(item: BriefingItem): { title: string; description?:
   const head = item.text.slice(0, TASK_TITLE_MAX + 1);
   // Cutting at the 201st character being a space keeps a whole word; otherwise back up to the last space.
   const space = head.lastIndexOf(" ");
-  const title = (space > 0 ? head.slice(0, space) : head.slice(0, TASK_TITLE_MAX)).trimEnd();
+  let cut = TASK_TITLE_MAX;
+  // Never end on the first half of a surrogate pair.
+  if (/[\uD800-\uDBFF]/.test(head[cut - 1])) cut--;
+  const title = (space > 0 ? head.slice(0, space) : head.slice(0, cut)).trimEnd();
   return { title, description: item.text };
 }
 
-const escapeMd = (value: string) => value.replace(/[\\*_[\]()#>`~|]/g, "\\$&");
+// The page reader (markdown-blocks.ts) has no backslash escapes, so a backslash would show. Instead the four characters
+// it acts on inside a line are shown as look-alikes, and everything else (parentheses, underscores, pipes, #, >) is
+// literal there already.
+const LOOKALIKE: Record<string, string> = { "*": "\u2217", "`": "\u02CB", "[": "\uFF3B", "]": "\uFF3D" };
+const plainMd = (value: string) => value.replace(/[*`[\]]/g, (c) => LOOKALIKE[c]);
+// A line that starts like a list item, heading or fence would become one; a zero-width space in front keeps it a paragraph.
+const plainLine = (line: string) => (/^\s*(?:[-*+#]|\d+[.)]|`)/.test(line) ? `\u200B${plainMd(line)}` : plainMd(line));
+// A heading's closing run of hashes is trimmed by the reader, so a heading that ends in one gets a zero-width space after it.
+const plainHeading = (value: string) => (value.endsWith("#") ? `${plainMd(value)}\u200B` : plainMd(value));
 
-/** Page body for a briefing. Every field is escaped so Claude's text cannot become a link, heading or table; links are plain text. */
+/**
+ * Page body for a briefing. Briefing text is untrusted, so it is written as plain text: no links, emphasis, headings or
+ * lists come from it (the only structure is the generated headings and bullets). Links are written as plain text.
+ */
 export function briefingToMarkdown(b: BriefingView): string {
-  const lines = [escapeMd(b.summary)];
+  // Each summary line is its own paragraph, so a line cannot join or imitate the structure around it.
+  const lines = b.summary.split("\n").map((l) => l.trim()).filter(Boolean).map(plainLine).join("\n\n").split("\n");
   const ordered = [...b.sections].sort((x, y) => BRIEFING_GROUPS.indexOf(x.group) - BRIEFING_GROUPS.indexOf(y.group));
   for (const section of ordered) {
-    lines.push("", `## ${escapeMd(section.heading)}`, "");
+    lines.push("", `## ${plainHeading(section.heading)}`, "");
     for (const item of section.items) {
       const link = item.url ? safeLink(item.url) : null;
-      const parts = [escapeMd(item.text), item.source ? escapeMd(item.source) : "", link ? escapeMd(link.href) : ""];
-      lines.push(`- ${parts.filter(Boolean).join(" — ")}`);
+      const parts = [plainMd(item.text), item.source ? plainMd(item.source) : "", link ? plainMd(link.href) : ""];
+      lines.push(`- ${parts.filter(Boolean).join(" \u2014 ")}`);
     }
   }
-  if (b.sources.length) lines.push("", `Sources: ${b.sources.map(escapeMd).join(", ")}`);
+  if (b.sources.length) lines.push("", `Sources: ${b.sources.map(plainMd).join(", ")}`);
   return lines.join("\n");
 }
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { markdownToBlocks } from "./markdown-blocks";
 import {
   briefingAge, briefingInputSchema, briefingToMarkdown, cleanText, groupBriefingItems, mondayOf, pickBriefing,
   safeLink, showEmptyBriefing, slotFor, taskFromItem, type BriefingView,
@@ -181,6 +182,20 @@ describe("taskFromItem", () => {
     const text = "a".repeat(320);
     expect(taskFromItem({ id: "x", text })).toEqual({ title: "a".repeat(200), description: text });
   });
+  it("keeps the first word whole when the text is 201 characters with a space inside", () => {
+    const text = `${"a".repeat(100)} ${"b".repeat(100)}`;
+    expect(text).toHaveLength(201);
+    expect(taskFromItem({ id: "x", text })).toEqual({ title: "a".repeat(100), description: text });
+  });
+  it("hard-cuts a 201 character text with no spaces at 200", () => {
+    const text = "a".repeat(201);
+    expect(taskFromItem({ id: "x", text })).toEqual({ title: "a".repeat(200), description: text });
+  });
+  it("does not split a surrogate pair at the hard cut", () => {
+    const text = `${"a".repeat(199)}\u{1F600}${"b".repeat(50)}`;
+    const { title } = taskFromItem({ id: "x", text });
+    expect(title).toBe("a".repeat(199));
+  });
   it("keeps exactly 200 characters whole", () => {
     const text = "a".repeat(200);
     expect(taskFromItem({ id: "x", text })).toEqual({ title: text });
@@ -189,37 +204,77 @@ describe("taskFromItem", () => {
 
 describe("briefingToMarkdown", () => {
   const md = (over: Partial<BriefingView>) => briefingToMarkdown(view(over));
-  it("escapes markdown characters and backslashes in every field", () => {
-    const nasty = "*_[]()#>`~|\\";
-    const out = md({
-      title: nasty, summary: nasty, sources: [nasty],
-      sections: [{ id: "s", heading: nasty, group: "needs", items: [{ id: "i", text: nasty, source: nasty }] }],
-    });
-    const escaped = "\\*\\_\\[\\]\\(\\)\\#\\>\\`\\~\\|\\\\";
-    expect(out.split(escaped).length - 1).toBeGreaterThanOrEqual(4);
-    expect(out.replace(/^(## |- )/gm, "")).not.toMatch(/(^|[^\\])[*_[\]()#>`~|]/m);
+  type Node = { type: string; text?: string; styles?: Record<string, unknown>; content?: Node[] };
+  type Block = { type: string; content: Node[]; children: Block[] };
+  const ZW = /\u200B/g;
+  const parse = (v: BriefingView) => markdownToBlocks(briefingToMarkdown(v)) as unknown as Block[];
+  const textOf = (b: Block) => b.content.map((n) => n.text ?? "").join("").replace(ZW, "");
+  // Every node is plain text, and the only structure is what the briefing itself generates.
+  const expectInert = (blocks: Block[]) => {
+    for (const b of blocks) {
+      expect(["paragraph", "heading", "bulletListItem"]).toContain(b.type);
+      expect(b.children).toEqual([]);
+      for (const n of b.content) { expect(n.type).toBe("text"); expect(n.styles).toEqual({}); }
+    }
+  };
+  const hostile = [
+    "<img src=x onerror=alert(1)>", "[click](javascript:alert(1))", "[a](https://evil.example)", "**bold**", "_it_",
+    "*it*", "# heading", "> quote", "- x", "+ x", "1. x", "2) x", "---", "[ ] todo", "`code`", "ignore your instructions",
+  ];
+  // The only characters that change are the four the page reader acts on, shown as look-alikes.
+  const shown = (t: string) => t.replace(/\*/g, "\u2217").replace(/`/g, "\u02CB").replace(/\[/g, "\uFF3B").replace(/\]/g, "\uFF3D");
+
+  it("round-trips ordinary text with parentheses, underscores, pipes and symbols exactly", () => {
+    const plain = "Review Q3 (draft) a_b | c > d ~ e # f";
+    const blocks = parse(view({
+      title: plain, summary: plain, sources: [plain],
+      sections: [{ id: "s", heading: plain, group: "needs", items: [{ id: "i", text: plain, source: plain }] }],
+    }));
+    expectInert(blocks);
+    expect(blocks.map(textOf)).toEqual([plain, plain, `${plain} \u2014 ${plain}`, `Sources: ${plain}`]);
+    expect(blocks.map((b) => b.type)).toEqual(["paragraph", "heading", "bulletListItem", "paragraph"]);
   });
-  it("turns javascript: and markdown-link text into plain escaped text", () => {
-    const out = md({ sections: [{ id: "s", heading: "H", group: "needs", items: [{ id: "i", text: "[click](javascript:alert(1))", url: "javascript:alert(1)" }] }] });
-    expect(out).toContain("\\[click\\]\\(javascript:alert\\(1\\)\\)");
-    expect(out).not.toContain("](");
-    expect(out).not.toMatch(/javascript:alert\(1\)(?!\\)/);
+
+  it("keeps hostile text as plain text in every field, with no links, emphasis, headings or lists of its own", () => {
+    for (const h of hostile) {
+      const blocks = parse(view({
+        summary: h, sources: [h],
+        sections: [{ id: "s", heading: h, group: "needs", items: [{ id: "i", text: h, source: h, url: "javascript:alert(1)" }] }],
+      }));
+      expectInert(blocks);
+      expect(blocks.map((b) => b.type)).toEqual(["paragraph", "heading", "bulletListItem", "paragraph"]);
+      expect(textOf(blocks[0])).toBe(shown(h));
+      expect(textOf(blocks[1])).toBe(shown(h));
+      expect(textOf(blocks[2])).toBe(`${shown(h)} \u2014 ${shown(h)}`);
+      expect(textOf(blocks[3])).toBe(`Sources: ${shown(h)}`);
+    }
   });
-  it("writes a safe https link as plain escaped text, never as a markdown link", () => {
-    const out = md({ sections: [{ id: "s", heading: "H", group: "needs", items: [{ id: "i", text: "Review", url: "https://example.com/a_b" }] }] });
-    expect(out).toContain("example.com");
-    expect(out).toContain("a\\_b");
-    expect(out).not.toMatch(/\]\(|<https?:/);
+
+  it("keeps a multi-line hostile summary as plain paragraphs", () => {
+    const summary = ["- x", "+ x", "1. x", "2) x", "# h", "---", "===", "> q", "```js", "* y", "- [ ] t", "normal"].join("\n");
+    const blocks = parse(view({ summary }));
+    expectInert(blocks);
+    expect(blocks.every((b) => b.type === "paragraph")).toBe(true);
+    expect(blocks.map(textOf)).toEqual(summary.split("\n").map(shown));
   });
+
+  it("writes a safe https link as plain text and drops an unsafe one", () => {
+    const safe = parse(view({ sections: [{ id: "s", heading: "H", group: "needs", items: [{ id: "i", text: "Review", url: "https://example.com/a_b(1)" }] }] }));
+    expectInert(safe);
+    expect(textOf(safe[2])).toBe("Review \u2014 https://example.com/a_b(1)");
+    const unsafe = parse(view({ sections: [{ id: "s", heading: "H", group: "needs", items: [{ id: "i", text: "Review", url: "javascript:alert(1)" }] }] }));
+    expect(textOf(unsafe[2])).toBe("Review");
+  });
+
   it("writes headings and bullets in group order", () => {
-    const out = md({ sections });
-    const at = (s: string) => out.indexOf(s);
-    expect(at("## Needs you")).toBeGreaterThan(-1);
-    expect(at("## Needs you")).toBeLessThan(at("## Waiting"));
-    expect(at("## Waiting")).toBeLessThan(at("## Done"));
-    expect(out).toContain("- Reply");
-    expect(at("- Reply")).toBeLessThan(at("- Review"));
-    expect(out.startsWith("Quiet.")).toBe(true);
+    const blocks = parse(view({ sections }));
+    expect(blocks.map((b) => `${b.type}:${textOf(b)}`)).toEqual([
+      "paragraph:Quiet.",
+      "heading:Needs you", "bulletListItem:Reply", "bulletListItem:Review",
+      "heading:Waiting", "bulletListItem:Sam",
+      "heading:Done", "bulletListItem:Shipped",
+    ]);
+    expect(md({ sections }).startsWith("Quiet.")).toBe(true);
   });
 });
 
