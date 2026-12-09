@@ -1,8 +1,11 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { hashToken, MCP_AREAS, newToken, TOKEN_PREFIX, type McpArea } from "@/lib/fern/api-token";
+import type { McpCallKey } from "@/server/mcp-audit";
+import { resolveOAuthAccess } from "@/server/oauth-grants";
 
-export type TokenAuth = { tokenId: string; userId: string; canWrite: boolean; areas: McpArea[] };
+/** Who an MCP request acts for and what it may do; the same whether it came with a fern_ token or an OAuth token. */
+export type McpAuth = { userId: string; canWrite: boolean; areas: McpArea[]; key: McpCallKey };
 export type ApiTokenView = {
   id: string;
   name: string;
@@ -59,9 +62,17 @@ export async function revokeApiToken(userId: string, id: string, now: Date = new
   await db.apiToken.updateMany({ where: { id, userId, revokedAt: null }, data: { revokedAt: now } });
 }
 
-/** Resolve a bearer token to who it acts for; null for anything missing, unknown, revoked or expired. */
-export async function authenticateToken(bearer: string | null, now: Date = new Date()): Promise<TokenAuth | null> {
-  if (!bearer || !bearer.startsWith(TOKEN_PREFIX)) return null;
+/**
+ * Resolve an /api/mcp bearer to who it acts for; null for anything missing, unknown, revoked or expired.
+ * fern_ tokens are API tokens; anything else is tried as an OAuth access token.
+ */
+export async function authenticateBearer(bearer: string | null, now: Date = new Date()): Promise<McpAuth | null> {
+  if (!bearer) return null;
+  if (bearer.startsWith(TOKEN_PREFIX)) return authenticateApiToken(bearer, now);
+  return resolveOAuthAccess(bearer, now);
+}
+
+async function authenticateApiToken(bearer: string, now: Date): Promise<McpAuth | null> {
   const row = await db.apiToken.findUnique({ where: { tokenHash: hashToken(bearer) } });
   if (!row || row.revokedAt || (row.expiresAt && row.expiresAt <= now)) return null;
   if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() >= TOUCH_MS) {
@@ -69,5 +80,5 @@ export async function authenticateToken(bearer: string | null, now: Date = new D
     const { count } = await db.apiToken.updateMany({ where: { id: row.id, revokedAt: null }, data: { lastUsedAt: now } });
     if (count === 0) return null;
   }
-  return { tokenId: row.id, userId: row.userId, canWrite: row.canWrite, areas: toAreas(row.areas) };
+  return { userId: row.userId, canWrite: row.canWrite, areas: toAreas(row.areas), key: { tokenId: row.id } };
 }

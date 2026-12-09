@@ -31,5 +31,5 @@ export async function revokeTokenAction(id: string): Promise<void> {
 }
 export async function tokenActivityAction(id: string) {
   const user = await requireUser();
-  return recentCalls(user.id, idSchema.parse(id), 20);
+  return recentCalls(user.id, { tokenId: idSchema.parse(id) }, 20);
 }

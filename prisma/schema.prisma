@@ -642,16 +642,20 @@ model ApiToken {
   @@index([userId])
 }
 
-/// One tool call made with a token (the row is written before the tool runs, so ok starts false).
+/// One MCP tool call (the row is written before the tool runs, so ok starts false), made with either an API token or
+/// an OAuth grant (CHECK "McpCall_one_owner": exactly one is set).
+/// oauthGrantId is an oauthConsent id with no foreign key, so a revoked grant's history stays until the 30 day prune.
 model McpCall {
-  id      String   @id @default(uuid())
-  tokenId String
-  token   ApiToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
-  tool    String
-  ok      Boolean  @default(false)
-  at      DateTime @default(now()) @db.Timestamptz(3)
+  id           String    @id @default(uuid())
+  tokenId      String?
+  token        ApiToken? @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+  oauthGrantId String?
+  tool         String
+  ok           Boolean   @default(false)
+  at           DateTime  @default(now()) @db.Timestamptz(3)
 
   @@index([tokenId, at])
+  @@index([oauthGrantId, at])
 }
 
 // OAuth sign-in for MCP clients (@better-auth/oauth-provider). Table and column names are the plugin's; ids are

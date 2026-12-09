@@ -2,14 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeUser, resetDb, testDb } from "@/test/db";
 import { toDbDate } from "@/lib/fern/dates";
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
-import type { TokenAuth } from "@/server/api-tokens";
+import type { McpAuth } from "@/server/api-tokens";
 import { createPage, savePage } from "@/server/pages";
 import { clamp, readTools } from "./read-tools";
 import { markdownToBlocks } from "@/lib/fern/markdown-blocks";
 
 const NOW = new Date("2026-12-08T23:30:00.000Z"); // Dec 9, 12:30 PM in Auckland; Dec 8 in Los Angeles
 const tool = (name: string) => readTools.find((t) => t.name === name)!;
-const authFor = (userId: string): TokenAuth => ({ tokenId: "t", userId, canWrite: false, areas: ["sleep", "money", "vault", "pages"] });
+const authFor = (userId: string): McpAuth => ({ userId, canWrite: false, areas: ["sleep", "money", "vault", "pages"], key: { tokenId: "t" } });
 const run = (name: string, userId: string, args: unknown = {}) => tool(name).run(authFor(userId), args);
 
 async function person(timeZone = "America/Los_Angeles") {

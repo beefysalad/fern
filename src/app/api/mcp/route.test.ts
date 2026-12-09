@@ -1,5 +1,9 @@
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.hoisted(() => {
+  process.env.TURNSTILE_SECRET_KEY = "";
+  process.env.RESEND_API_KEY = "";
+});
 import { makeUser, resetDb, testDb } from "@/test/db";
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 import type { McpArea } from "@/lib/fern/api-token";
@@ -10,6 +14,8 @@ import { writeTools } from "@/mcp/write-tools";
 import { buildMcpServer, GENERIC_TOOL_ERROR } from "@/mcp/server";
 import { Prisma } from "@/generated/prisma/client";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { obtainOAuthGrant, seedMcpResource } from "@/test/oauth";
+import { revokeOAuthGrant } from "@/server/oauth-grants";
 import { DELETE, GET, POST } from "./route";
 
 const URL_ = "http://localhost:3000/api/mcp";
@@ -288,7 +294,7 @@ describe("/api/mcp: request bodies", () => {
 
 describe("buildMcpServer with no allowed tools", () => {
   it("lists nothing and refuses calls without throwing", async () => {
-    const server = buildMcpServer({ tokenId: "t", userId: "u", canWrite: false, areas: [] }, []);
+    const server = buildMcpServer({ userId: "u", canWrite: false, areas: [], key: { tokenId: "t" } }, []);
     const send = async (msg: unknown) => {
       const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       await server.connect(transport);
@@ -313,5 +319,81 @@ describe("/api/mcp: get_flow is read-only", () => {
     const res = await rpc("tools/call", { name: "get_flow", arguments: {} }, bearer(token));
     expect(res.status).toBe(200);
     expect(await testDb.flowSession.findMany({ where: { userId } })).toEqual([row]);
+  });
+});
+
+describe("/api/mcp: OAuth access tokens", () => {
+  beforeEach(seedMcpResource);
+  const CHALLENGE = 'Bearer resource_metadata="http://localhost:3000/.well-known/oauth-protected-resource/api/mcp"';
+  const AREA_TOOLS = [...readTools, ...writeTools].filter((t) => t.area !== null).map((t) => t.name);
+
+  it("serves tools/list and a tool call to a token from the real register, authorize, consent and token flow", async () => {
+    const g = await obtainOAuthGrant({ scope: "mcp:read mcp:write area:sleep offline_access" });
+    const grant = await testDb.oauthConsent.findFirstOrThrow({ where: { clientId: g.clientId } });
+    const names = await listNames(g.accessToken);
+    expect(names).toEqual([...readTools, ...writeTools].filter((t) => t.area === null || t.area === "sleep").map((t) => t.name).sort());
+
+    const result = await call(g.accessToken, "add_task", { title: "SECRET-from-oauth" });
+    expect(result.isError).toBeFalsy();
+    expect(await testDb.task.findFirstOrThrow()).toMatchObject({ userId: g.userId, title: "SECRET-from-oauth" });
+    const today = await call(g.accessToken, "get_today", {});
+    expect(today.isError).toBeFalsy();
+    const calls = await testDb.mcpCall.findMany({ orderBy: { at: "asc" } });
+    expect(calls).toMatchObject([
+      { tokenId: null, oauthGrantId: grant.id, tool: "add_task", ok: true },
+      { tokenId: null, oauthGrantId: grant.id, tool: "get_today", ok: true },
+    ]);
+    expect(JSON.stringify(calls)).not.toContain("SECRET");
+  });
+
+  it("gives a grant with no area scopes the tasks, habits, calendar and flow tools but no area tools", async () => {
+    const g = await obtainOAuthGrant({ scope: "mcp:read offline_access" });
+    const names = await listNames(g.accessToken);
+    expect(names).toContain("get_today");
+    expect(names).toContain("list_tasks");
+    expect(names).toEqual(readTools.filter((t) => t.area === null).map((t) => t.name).sort());
+    for (const n of AREA_TOOLS) expect(names).not.toContain(n);
+    // Read-only: a write tool does not exist for it.
+    const refused = await call(g.accessToken, "add_task", { title: "Nope" });
+    expect(refused).toMatchObject({ isError: true });
+    expect(await testDb.task.count()).toBe(0);
+  });
+
+  it("401s with the challenge once the grant is revoked, and the refresh token no longer works", async () => {
+    const g = await obtainOAuthGrant({ scope: "mcp:read offline_access" });
+    expect(await listNames(g.accessToken)).toContain("get_today");
+    const grant = await testDb.oauthConsent.findFirstOrThrow({ where: { clientId: g.clientId } });
+    await revokeOAuthGrant(g.userId, grant.id);
+    const res = await rpc("tools/list", {}, bearer(g.accessToken));
+    expect(res.status).toBe(401);
+    expect(res.headers.get("WWW-Authenticate")).toBe(CHALLENGE);
+    expect(await res.json()).toEqual({ error: "unauthorized" });
+    expect((await g.refresh(g.refreshToken!)).status).toBe(400);
+  });
+
+  it("answers an expired, revoked or wrong-resource OAuth token exactly like a bad fern_ token", async () => {
+    const expired = await obtainOAuthGrant({ scope: "mcp:read offline_access" });
+    await testDb.oauthAccessToken.updateMany({ where: { clientId: expired.clientId }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    const revoked = await obtainOAuthGrant({ scope: "mcp:read offline_access" });
+    await testDb.oauthAccessToken.updateMany({ where: { clientId: revoked.clientId }, data: { revoked: new Date() } });
+    const elsewhere = await obtainOAuthGrant({ scope: "mcp:read offline_access" });
+    await testDb.oauthAccessToken.updateMany({ where: { clientId: elsewhere.clientId }, data: { resources: ["https://other.example/api/mcp"] } });
+    for (const token of [expired.accessToken, revoked.accessToken, elsewhere.accessToken, "garbage", "fern_" + "A".repeat(43)]) {
+      const res = await rpc("tools/call", { name: "get_today", arguments: {} }, bearer(token));
+      expect(res.status, token).toBe(401);
+      expect(res.headers.get("WWW-Authenticate")).toBe(CHALLENGE);
+      expect(await res.json()).toEqual({ error: "unauthorized" });
+    }
+    expect(await testDb.mcpCall.count()).toBe(0);
+  });
+
+  it("still serves fern_ tokens beside OAuth ones, each audited under its own key", async () => {
+    const g = await obtainOAuthGrant({ scope: "mcp:read offline_access" });
+    const t = await tokenFor();
+    await call(g.accessToken, "list_tasks", {});
+    await call(t.token, "list_tasks", {});
+    const calls = await testDb.mcpCall.findMany({ select: { tokenId: true, oauthGrantId: true } });
+    expect(calls).toHaveLength(2);
+    expect(calls).toEqual(expect.arrayContaining([{ tokenId: t.tokenId, oauthGrantId: null }, { tokenId: null, oauthGrantId: expect.any(String) }]));
   });
 });

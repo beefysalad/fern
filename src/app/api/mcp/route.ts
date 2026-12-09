@@ -1,9 +1,10 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { buildMcpServer } from "@/mcp/server";
-import { authenticateToken } from "@/server/api-tokens";
+import { authenticateBearer } from "@/server/api-tokens";
 import { mcpChallenge } from "@/server/mcp-oauth";
 
-// Not in proxy.ts's matcher: this route authenticates with a bearer token, never the session cookie.
+// Not in proxy.ts's matcher: this route authenticates with a bearer (a fern_ API token or an OAuth access token),
+// never the session cookie.
 
 function bearerToken(request: Request): string | null {
   const match = /^Bearer\s+(\S+)\s*$/i.exec(request.headers.get("authorization") ?? "");
@@ -17,8 +18,9 @@ const rpcError = (status: number, code: number, message: string) =>
   Response.json({ jsonrpc: "2.0", error: { code, message }, id: null }, { status });
 
 export async function POST(request: Request): Promise<Response> {
-  const auth = await authenticateToken(bearerToken(request));
-  // resource_metadata tells an MCP client where to start OAuth sign-in (RFC 9728).
+  const auth = await authenticateBearer(bearerToken(request));
+  // resource_metadata tells an MCP client where to start OAuth sign-in (RFC 9728). Unknown, expired and revoked
+  // credentials of either kind get the same answer.
   if (!auth) return Response.json({ error: "unauthorized" }, { status: 401, headers: { "WWW-Authenticate": mcpChallenge() } });
 
   let body: unknown;

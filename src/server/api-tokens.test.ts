@@ -1,7 +1,10 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeUser, resetDb, testDb } from "@/test/db";
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
-import { authenticateToken, createApiToken, listApiTokens, revokeApiToken } from "./api-tokens";
+// The OAuth path has its own tests (oauth-grants.test.ts); here it only shows which bearers reach it.
+const oauth = vi.hoisted(() => ({ resolveOAuthAccess: vi.fn(async (): Promise<unknown> => null) }));
+vi.mock("./oauth-grants", () => oauth);
+import { authenticateBearer, createApiToken, listApiTokens, revokeApiToken } from "./api-tokens";
 
 const NOW = new Date("2026-12-09T12:00:00.000Z");
 beforeEach(resetDb);
@@ -24,34 +27,54 @@ describe("api tokens (server)", () => {
 
   it("authenticates a valid token", async () => {
     const { userId, id, token } = await make({ canWrite: true });
-    expect(await authenticateToken(token, NOW)).toEqual({ tokenId: id, userId, canWrite: true, areas: ["sleep", "money"] });
+    expect(await authenticateBearer(token, NOW)).toEqual({ userId, canWrite: true, areas: ["sleep", "money"], key: { tokenId: id } });
+  });
+
+  it("sends fern_ bearers only to the token path and everything else only to the OAuth path", async () => {
+    const { userId, id, token } = await make();
+    const oauthAuth = { userId, canWrite: false, areas: [], key: { grantId: "g" } };
+    oauth.resolveOAuthAccess.mockResolvedValue(oauthAuth);
+    try {
+      expect(await authenticateBearer(token, NOW)).toMatchObject({ key: { tokenId: id } });
+      expect(await authenticateBearer("fern_nope", NOW)).toBeNull();
+      expect(oauth.resolveOAuthAccess).not.toHaveBeenCalled();
+      expect(await authenticateBearer("abcdefghijklmnopqrstuvwxyzABCDEF", NOW)).toBe(oauthAuth);
+      expect(oauth.resolveOAuthAccess).toHaveBeenCalledWith("abcdefghijklmnopqrstuvwxyzABCDEF", NOW);
+      oauth.resolveOAuthAccess.mockClear();
+      expect(await authenticateBearer(null, NOW)).toBeNull();
+      expect(await authenticateBearer("", NOW)).toBeNull();
+      expect(oauth.resolveOAuthAccess).not.toHaveBeenCalled();
+    } finally {
+      oauth.resolveOAuthAccess.mockReset();
+      oauth.resolveOAuthAccess.mockResolvedValue(null);
+    }
   });
 
   it("rejects garbage, unknown, revoked and expired tokens", async () => {
     const { userId, id, token } = await make();
-    for (const bad of [null, "", "Bearer x", "fern_nope", "x".repeat(60)]) expect(await authenticateToken(bad, NOW)).toBeNull();
+    for (const bad of [null, "", "Bearer x", "fern_nope", "x".repeat(60)]) expect(await authenticateBearer(bad, NOW)).toBeNull();
     await revokeApiToken(userId, id);
-    expect(await authenticateToken(token, NOW)).toBeNull();
+    expect(await authenticateBearer(token, NOW)).toBeNull();
     const short = await make({ expiresInDays: 30 });
-    expect(await authenticateToken(short.token, NOW)).not.toBeNull();
-    expect(await authenticateToken(short.token, new Date("2027-01-09T12:00:01.000Z"))).toBeNull();
+    expect(await authenticateBearer(short.token, NOW)).not.toBeNull();
+    expect(await authenticateBearer(short.token, new Date("2027-01-09T12:00:01.000Z"))).toBeNull();
   });
 
   it("does not let another user revoke a token", async () => {
     const { id, token } = await make();
     const other = await makeUser();
     await revokeApiToken(other.id, id);
-    expect(await authenticateToken(token, NOW)).not.toBeNull();
+    expect(await authenticateBearer(token, NOW)).not.toBeNull();
   });
 
   it("sets lastUsedAt, at most once a minute", async () => {
     const { id, token } = await make();
-    await authenticateToken(token, NOW);
+    await authenticateBearer(token, NOW);
     expect((await testDb.apiToken.findUniqueOrThrow({ where: { id } })).lastUsedAt).toEqual(NOW);
-    await authenticateToken(token, new Date(NOW.getTime() + 30_000));
+    await authenticateBearer(token, new Date(NOW.getTime() + 30_000));
     expect((await testDb.apiToken.findUniqueOrThrow({ where: { id } })).lastUsedAt).toEqual(NOW);
     const later = new Date(NOW.getTime() + 61_000);
-    await authenticateToken(token, later);
+    await authenticateBearer(token, later);
     expect((await testDb.apiToken.findUniqueOrThrow({ where: { id } })).lastUsedAt).toEqual(later);
   });
 
@@ -61,7 +84,7 @@ describe("api tokens (server)", () => {
     await testDb.apiToken.delete({ where: { id } });
     const spy = vi.spyOn(testDb.apiToken, "findUnique").mockResolvedValueOnce(row as never);
     try {
-      await expect(authenticateToken(token, NOW)).resolves.toBeNull();
+      await expect(authenticateBearer(token, NOW)).resolves.toBeNull();
     } finally {
       spy.mockRestore();
     }
