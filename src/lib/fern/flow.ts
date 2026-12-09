@@ -110,3 +110,20 @@ export function weekStats(done: FlowDone[], today: string, tz: string): FlowWeek
     byList: [...lists].map(([listId, minutes]) => ({ listId, minutes })).sort((a, b) => b.minutes - a.minutes),
   };
 }
+
+/** How long after a session ends Fern still asks whether its task is finished. */
+export const ASK_DONE_WINDOW_MS = 30 * MIN;
+
+/**
+ * Whether to ask "Did you finish it?" about the session that just ended: it was on a task, it ended less than 30 minutes
+ * ago, the task still exists and is not done, and the person has not already answered.
+ */
+export function askDoneAbout(
+  last: { id: string; taskId: string | null; endedAt: string | null } | null,
+  task: { id: string; done: boolean } | null,
+  answered: boolean,
+  now: number,
+): boolean {
+  if (!last?.taskId || !last.endedAt || !task || task.id !== last.taskId || task.done || answered) return false;
+  return now - Date.parse(last.endedAt) < ASK_DONE_WINDOW_MS;
+}

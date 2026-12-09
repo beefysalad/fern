@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clockLabel, completeIfDue, elapsedMs, finishEarly, remainingMs, weekStats, type FlowTimes, allPresets, cleanPresets, FLOW_PRESET_LIMITS, FLOW_PRESETS, isFlowPreset } from "./flow";
+import { askDoneAbout, ASK_DONE_WINDOW_MS, clockLabel, completeIfDue, elapsedMs, finishEarly, remainingMs, weekStats, type FlowTimes, allPresets, cleanPresets, FLOW_PRESET_LIMITS, FLOW_PRESETS, isFlowPreset } from "./flow";
 
 const MIN = 60_000;
 const at = (hhmm: string) => new Date(`2026-12-08T${hhmm}:00.000Z`);
@@ -97,5 +97,32 @@ describe("saved presets", () => {
 
   it("lists the built-ins first, then the saved ones", () => {
     expect(allPresets([{ focus: 40, break: 8 }])).toEqual([...FLOW_PRESETS, { focus: 40, break: 8 }]);
+  });
+});
+
+describe("askDoneAbout", () => {
+  const NOW = at("12:00").getTime();
+  const ended = (minutesAgo: number) => new Date(NOW - minutesAgo * MIN).toISOString();
+  const last = (over: Partial<{ id: string; taskId: string | null; endedAt: string | null }> = {}) => ({ id: "s1", taskId: "t1", endedAt: ended(5), ...over });
+  const open = { id: "t1", done: false };
+
+  it("asks about an open task whose session just ended", () => {
+    expect(askDoneAbout(last(), open, false, NOW)).toBe(true);
+  });
+  it.each([
+    ["there was no session", null, open, false],
+    ["the session had no task", last({ taskId: null }), open, false],
+    ["the session is still open", last({ endedAt: null }), open, false],
+    ["the task was deleted", last(), null, false],
+    ["the task is already done", last(), { id: "t1", done: true }, false],
+    ["it was already answered", last(), open, true],
+    ["the session ended 31 minutes ago", last({ endedAt: ended(31) }), open, false],
+  ])("does not ask when %s", (_why, l, task, answered) => {
+    expect(askDoneAbout(l, task, answered, NOW)).toBe(false);
+  });
+  it("asks right up to the 30 minute window", () => {
+    expect(ASK_DONE_WINDOW_MS).toBe(30 * MIN);
+    expect(askDoneAbout(last({ endedAt: new Date(NOW - ASK_DONE_WINDOW_MS + 1000).toISOString() }), open, false, NOW)).toBe(true);
+    expect(askDoneAbout(last({ endedAt: new Date(NOW - ASK_DONE_WINDOW_MS).toISOString() }), open, false, NOW)).toBe(false);
   });
 });
