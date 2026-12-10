@@ -2594,7 +2594,7 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 .ab-pj{display:flex;flex-wrap:wrap;gap:8px}
 .ab-pj span{padding:8px 16px;border-radius:999px;font-weight:500;font-size:15px;background:var(--bg-hover);color:var(--text)}
 .ab-pj .on{background:var(--accent);color:var(--accent-ink)}
-.ab-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px;margin-top:40px;border-top:1px solid var(--line)}
+.ab-steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px;margin-top:40px;border-top:1px solid var(--line)}
 .ab-step{padding-top:28px;display:flex;flex-direction:column;gap:10px;transition-delay:calc(var(--i)*110ms)}
 .ab-num{display:block;font-size:56px;line-height:1;letter-spacing:-.05em;font-weight:600;color:var(--accent)}
 .ab-step h3{font-size:21px;line-height:1.25;letter-spacing:-.025em;margin:0}
