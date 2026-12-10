@@ -11,6 +11,7 @@ import { TourVideo } from "./tour-video";
 import { VaultDemo } from "./vault-demo";
 import { McpDemo } from "./mcp-demo";
 import { LogoLink } from "./site-nav";
+import { MobileMenu } from "./mobile-menu";
 import { SiteFooter } from "./site-footer";
 
 const HEAT = (() => {
@@ -202,12 +203,13 @@ export function Landing() {
           </div>
           <div className="nav-r">
             <ThemeToggle />
-            <Link className="btn btn-s btn-sm" href="/auth">
+            <Link className="btn btn-s btn-sm nav-app" href="/auth">
               Sign in
             </Link>
-            <Link className="btn btn-p btn-sm" href="/today">
+            <Link className="btn btn-p btn-sm nav-app" href="/today">
               Open app
             </Link>
+            <MobileMenu jumps={[["story", "How it works"], ["features", "Features"]]} onJump={jump} />
           </div>
         </div>
       </nav>

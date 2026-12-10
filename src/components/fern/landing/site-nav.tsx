@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { FernLogo } from "../logo";
 import { ThemeToggle } from "../theme";
+import { MobileMenu, type MenuPage } from "./mobile-menu";
 
 export function LogoLink() {
   return (
@@ -10,7 +11,7 @@ export function LogoLink() {
   );
 }
 
-type NavPage = "about" | "developer" | "review" | "changelog";
+type NavPage = Extract<MenuPage, "about" | "developer" | "review" | "changelog" | "privacy" | "terms">;
 
 const TABS: [Exclude<NavPage, "changelog">, string, string][] = [["about", "/about", "About"], ["developer", "/developer", "Developer"], ["review", "/review", "Reviews"]];
 
@@ -33,9 +34,10 @@ export function AboutNav({ current = "about", tabs = false }: { current?: NavPag
         </div>
         <div className="nav-r">
           <ThemeToggle />
-          <Link className="btn btn-p btn-sm" href="/today">
+          <Link className="btn btn-p btn-sm nav-app" href="/today">
             Open app
           </Link>
+          <MobileMenu current={current} />
         </div>
       </div>
       {tabs && (
