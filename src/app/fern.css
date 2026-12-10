@@ -2246,8 +2246,14 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 /* Phone: the page's New button becomes a floating button within thumb reach, and dialogs rise from the bottom like sheets. */
 @media (max-width:640px){
   #view{padding-bottom:96px}
+  /* The page's slide-in leaves an identity transform behind, which makes a fixed child (the floating button) position against the page instead of the screen. A fade has no transform. */
+  .page{animation-name:pg-fade}
   .mn-top-l{display:inline}
-  .mn-top-r .btn-a{position:fixed;right:16px;bottom:calc(var(--mnav-h) + 16px);z-index:30;width:auto;height:52px;padding:0 22px 0 16px;border-radius:26px;font-size:15px;box-shadow:0 8px 24px color-mix(in srgb,var(--accent) 38%,transparent)}
+  .mn-top-r .btn-a{position:fixed;right:16px;bottom:calc(var(--mnav-h) + 16px);z-index:30;width:auto;height:52px;padding:0 22px 0 16px;border-radius:26px;font-size:15px;box-shadow:0 8px 24px color-mix(in srgb,var(--accent) 38%,transparent);transition:transform .22s cubic-bezier(.2,.8,.2,1),opacity .18s}
+  /* Scrolling down hides it so rows and their buttons are free to tap; scrolling up brings it back as a small round button. */
+  #app[data-fab=down] .mn-top-r .btn-a{transform:translateY(calc(100% + var(--mnav-h) + 24px));opacity:0;pointer-events:none}
+  #app[data-fab=up] .mn-top-r .btn-a{width:52px;padding:0;justify-content:center}
+  #app[data-fab=up] .mn-top-r .btn-a .mn-top-l{display:none}
   .mn-top-r .btn-a:hover{transform:none}
   .scrim.open:not(#scrim),.scrim:has(.mn-dlg){align-items:flex-end;padding:0}
   .scrim .dlg,.scrim .dlg.ntask,.scrim .dlg.mn-dlg{box-sizing:border-box;width:100%;max-width:none;max-height:92dvh;overflow-y:auto;overscroll-behavior:contain;border-radius:22px 22px 0 0;border-width:1px 0 0;padding-bottom:calc(20px + env(safe-area-inset-bottom));animation:bfp-up .25s cubic-bezier(.2,.8,.2,1)}
@@ -2255,7 +2261,7 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
   .pal li{min-height:48px;padding:0 12px}
   .pal .foot2{display:none}
 }
-@media (max-width:640px) and (prefers-reduced-motion:reduce){.scrim .dlg{animation:none}}
+@media (max-width:640px) and (prefers-reduced-motion:reduce){.scrim .dlg{animation:none}.mn-top-r .btn-a{transition:none}}
 
 /* ======================= PHONE PAGES ======================= */
 /* Same rule as the shell: every override sits inside a phone query, so desktop layouts are not touched. */
@@ -2344,3 +2350,5 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 .tsh-a.danger .tsh-i,.tsh-a.danger b{color:var(--bad)}
 @media (min-width:640px){.tsh-scrim{align-items:center}.tsh{border-bottom:1px solid var(--line);border-radius:20px;max-width:420px}}
 @media (prefers-reduced-motion:reduce){.tsh,.tsh-scrim{animation:none}}
+
+@keyframes pg-fade{from{opacity:0}to{opacity:1}}

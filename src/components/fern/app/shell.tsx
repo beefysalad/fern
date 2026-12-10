@@ -119,6 +119,7 @@ export function AppShell({ children, userSlot }: { children: ReactNode; userSlot
     setCollapsed(!readCollapsed());
   }, [setCollapsed]);
   const vw = useRef<HTMLDivElement>(null);
+  const app = useRef<HTMLDivElement>(null);
   const nm = NAVMETA[view as ViewKey] ?? NAVMETA.tasks;
 
   // Ctrl or Cmd + \ collapses and expands the sidebar, like Notion.
@@ -136,10 +137,33 @@ export function AppShell({ children, userSlot }: { children: ReactNode; userSlot
   // a new route always starts at the top
   useEffect(() => {
     if (vw.current) vw.current.scrollTop = 0;
+    if (app.current) app.current.dataset.fab = "top";
   }, [pathname]);
 
+  // The phone's floating New button follows the scroll: labelled at the top, out of the way while reading down,
+  // and back as a small round button when scrolling up. CSS reads data-fab; nothing re-renders.
+  useEffect(() => {
+    const v = vw.current;
+    const a = app.current;
+    if (!v || !a) return;
+    let last = v.scrollTop;
+    const set = (m: string) => {
+      if (a.dataset.fab !== m) a.dataset.fab = m;
+    };
+    const onScroll = () => {
+      const t = v.scrollTop;
+      const d = t - last;
+      if (t < 48) set("top");
+      else if (d > 8) set("down");
+      else if (d < -8) set("up");
+      if (Math.abs(d) > 8 || t < 48) last = t;
+    };
+    v.addEventListener("scroll", onScroll, { passive: true });
+    return () => v.removeEventListener("scroll", onScroll);
+  }, []);
+
   return (
-    <div id="app" className={(collapsed ? "collapsed" : "") + (animate ? " animate" : "")}>
+    <div id="app" ref={app} data-fab="top" className={(collapsed ? "collapsed" : "") + (animate ? " animate" : "")}>
       <Sidebar view={view} userSlot={userSlot} />
       <div className="main">
         <div className="topbar">
