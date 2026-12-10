@@ -1098,8 +1098,9 @@ button.lp:disabled{opacity:.5;cursor:not-allowed}
 .dlg .managed{font-size:13px;color:var(--text-2);background:var(--bg-soft);border-radius:8px;padding:8px 10px;margin:0 0 12px}
 
 /* Privacy and Terms pages */
-.legal{max-width:760px;margin:0 auto;padding-bottom:96px}
-@media (max-width:640px){.legal{padding-bottom:64px}}
+/* An <article>, so it misses the section.sec side padding: without its own, the text ran edge to edge on phones. */
+.legal{max-width:800px;margin:0 auto;padding-left:20px;padding-right:20px;padding-bottom:96px}
+@media (max-width:640px){.legal{padding-left:20px;padding-right:20px;padding-bottom:64px}}
 .legal h1{font-size:clamp(30px,5vw,44px);margin:0 0 6px}
 .legal-date{color:var(--text-3);font-size:13px;margin:0 0 28px}
 .legal h2{font-size:19px;margin:30px 0 8px}
@@ -1358,13 +1359,22 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
 .rv-set .rv-in{background:var(--bg)}
 @media (max-width:640px){.rvw{padding:104px 16px 64px}.rv-grid{gap:28px}.rv-lead{font-size:16.5px}.rv-card{margin-top:24px;padding:20px 18px;border-radius:14px}.rv-side{max-width:none}.rv-chk{align-items:flex-start;line-height:1.45}.rv-chk input{margin-top:3px;flex:none}.rv-act .btn{flex:1 1 auto;justify-content:center}.rv-act span{flex:1 1 100%;text-align:center}.rv-avg b{font-size:48px}}
 
-/* Marketing pages: a cool slate ground in light mode (purple stays the lead colour) plus a few neon accents. */
+/* Marketing pages: a cool slate ground in light mode (purple stays the lead colour) plus a few neon accents.
+   "Light" means an explicit light choice, or no choice with a light system setting. A bare :not([data-theme="dark"]) also
+   matched "no choice on a dark system", which put white dark-mode text on the slate ground until the toggle was used. */
 #landing,#aboutPage{--neon-mint:#17d6a3;--neon-pink:#ff5fa2;--neon-cyan:#2bb8ff;--neon-amber:#ffb020}
-:root:not([data-theme="dark"]) :is(#landing,#aboutPage){
+:root[data-theme="light"] :is(#landing,#aboutPage){
   --bg:#f4f6f9;--bg-soft:#e8ebf0;--bg-hover:#dde2ea;--line:#d2d8e1;
   --text:#1e2330;--text-2:#566075;--text-3:#737d91;--accent-soft:#e6dcf3;
   background:var(--bg-soft)}
-:root:not([data-theme="dark"]) #landing .mrow span{background:var(--bg)}
+@media (prefers-color-scheme:light){
+  :root:not([data-theme]) :is(#landing,#aboutPage){
+    --bg:#f4f6f9;--bg-soft:#e8ebf0;--bg-hover:#dde2ea;--line:#d2d8e1;
+    --text:#1e2330;--text-2:#566075;--text-3:#737d91;--accent-soft:#e6dcf3;
+    background:var(--bg-soft)}
+  :root:not([data-theme]) #landing .mrow span{background:var(--bg)}
+}
+:root[data-theme="light"] #landing .mrow span{background:var(--bg)}
 #landing .tile::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--tc,var(--accent))}
 #landing .bento .tile:nth-child(2){--tc:var(--neon-mint)}
 #landing .bento .tile:nth-child(3){--tc:var(--neon-cyan)}
