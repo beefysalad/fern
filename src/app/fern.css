@@ -2385,7 +2385,7 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
   .hb-amount input{height:48px;width:110px;border-radius:12px;padding:0 14px}
   .hb-amount .hb-u{width:100px}
 
-  .dact{flex-wrap:wrap;gap:10px;margin-top:4px}
+  .dact{position:sticky;bottom:calc(-20px - env(safe-area-inset-bottom));z-index:2;flex-wrap:wrap;gap:10px;margin:4px 0 calc(-20px - env(safe-area-inset-bottom));padding:12px 0 calc(20px + env(safe-area-inset-bottom));background:var(--bg);box-shadow:0 -10px 10px -10px rgba(0,0,0,.25)}
   .dact .btn{flex:1 1 0;min-width:0;height:48px;border-radius:12px;font-size:15px}
   .dact .del{flex:1 1 100%;order:3;margin:0;border-color:transparent;background:none}
   .dact .mn-err{flex:1 1 100%;order:-1;margin:0}
