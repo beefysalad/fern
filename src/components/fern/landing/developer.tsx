@@ -11,7 +11,6 @@ const SITE = "https://patr1ck.dev";
 const FACTS: [string, string][] = [
   ["Role", "Software engineer"],
   ["Studied", "Computer engineering"],
-  ["Believes", "Software should be free"],
   ["Fuel", "Strong coffee or a white Monster"],
 ];
 
@@ -55,7 +54,7 @@ export function DeveloperPage() {
           <div>
             <Rv className="ab-eye" always>About the developer</Rv>
             <Rv as="h1" always>Hi, I&apos;m Patrick.</Rv>
-            <Rv as="p" className="ab-tag-line" always>Software should be free, and a little delightful.</Rv>
+            <Rv as="p" className="ab-tag-line" always>Small, useful software with a little delight in it.</Rv>
             <Rv as="p" className="ab-lead" always>
               I build small tools that make an ordinary Tuesday a bit lighter, then I give them away. Fern is the biggest one so far.
             </Rv>

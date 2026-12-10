@@ -25,7 +25,7 @@ const PROMISES: [string, string, string][] = [
 
 const FAQ: [string, string][] = [
   ["What is Fern?", "Fern is a calm life dashboard in your browser. It pulls tasks, reminders, your calendar, habits and money into a single Today view."],
-  ["Is Fern free?", "Yes. Fern is free to use. The person who builds it believes software should be free, and that is the whole idea."],
+  ["Is Fern free?", "Yes. Fern is free to use."],
   ["Do I need an account?", "Yes. You sign up with your email and a password, or with Google. It takes a few seconds, and your page is yours alone."],
   ["Is my data private?", "Your account lives in a Postgres database and every account is kept separate from every other. Nobody else sees your page."],
   ["Does it connect to Google Calendar?", "Google Calendar, yes: connect it in Settings and events sync both ways. Gmail is not connected."],
