@@ -2249,9 +2249,9 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
   /* The page's slide-in leaves an identity transform behind, which makes a fixed child (the floating button) position against the page instead of the screen. A fade has no transform. */
   .page{animation-name:pg-fade}
   .mn-top-l{display:inline}
-  .mn-top-r .btn-a{position:fixed;right:16px;bottom:calc(var(--mnav-h) + 16px);z-index:30;width:auto;height:52px;padding:0 22px 0 16px;border-radius:26px;font-size:15px;box-shadow:0 8px 24px color-mix(in srgb,var(--accent) 38%,transparent);transition:transform .22s cubic-bezier(.2,.8,.2,1),opacity .18s}
+  .mn-top-r .btn-a{position:fixed;right:16px;bottom:calc(var(--mnav-h) + 16px);z-index:30;width:auto;height:52px;padding:0 22px 0 16px;border-radius:26px;font-size:15px;box-shadow:0 8px 24px color-mix(in srgb,var(--accent) 38%,transparent);transition:transform .22s cubic-bezier(.2,.8,.2,1),opacity .18s,visibility 0s}
   /* Scrolling down hides it so rows and their buttons are free to tap; scrolling up brings it back as a small round button. */
-  #app[data-fab=down] .mn-top-r .btn-a{transform:translateY(calc(100% + var(--mnav-h) + 24px));opacity:0;pointer-events:none}
+  #app[data-fab=down] .mn-top-r .btn-a{transform:translateY(calc(100% + var(--mnav-h) + 24px));opacity:0;pointer-events:none;visibility:hidden;transition-delay:0s,0s,.22s}
   #app[data-fab=up] .mn-top-r .btn-a{width:52px;padding:0;justify-content:center}
   #app[data-fab=up] .mn-top-r .btn-a .mn-top-l{display:none}
   .mn-top-r .btn-a:hover{transform:none}
@@ -2340,7 +2340,9 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 .tsh-scrim{position:fixed;inset:0;z-index:110;display:flex;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.5);animation:fade .2s}
 .tsh{box-sizing:border-box;width:100%;max-width:520px;max-height:90dvh;overflow-y:auto;outline:0;padding:10px 16px calc(16px + env(safe-area-inset-bottom));background:var(--bg);border:1px solid var(--line);border-bottom:0;border-radius:22px 22px 0 0;animation:bfp-up .25s cubic-bezier(.2,.8,.2,1)}
 .tsh-grab{width:36px;height:4px;margin:0 auto 12px;border-radius:2px;background:var(--line)}
-.tsh-t{margin:0 4px 8px;font-size:15.5px;font-weight:600;line-height:1.35;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.tsh-h{display:flex;align-items:flex-start;gap:8px;margin-bottom:8px}
+.tsh-x{flex:none;width:44px;height:44px;margin:-6px -8px 0 0;border-radius:12px}
+.tsh-t{flex:1;min-width:0;margin:0 4px;font-size:15.5px;font-weight:600;line-height:1.35;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .tsh-a{display:flex;align-items:center;gap:14px;width:100%;min-height:60px;padding:6px 8px;border-top:1px solid var(--line);text-align:left;border-radius:0}
 .tsh-a:disabled{opacity:.5}
 .tsh-a:active:not(:disabled){background:var(--bg-soft)}
@@ -2374,8 +2376,8 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
   .nt-v.lp-row{gap:8px}
   .lp{height:40px;padding:0 14px;border-radius:10px;font-size:14.5px}
   .mn-dlg .mn-pick button{min-height:48px}
-  .hb-days{justify-content:space-between;width:100%}
-  .hb-days button{flex:none;width:40px;height:40px}
+  .hb-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;width:100%}
+  .hb-days button{width:100%;height:44px;border-radius:12px}
   .hb-swatches{gap:12px}
   .hb-swatches button{width:36px;height:36px}
   .hb-icons{max-width:none}

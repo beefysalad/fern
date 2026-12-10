@@ -38,7 +38,12 @@ export function TaskActions({ t, block, live, onClose }: { t: Task; block: boole
     <div className="tsh-scrim" onClick={onClose}>
       <div ref={sheet} className="tsh" role="dialog" aria-modal="true" aria-label="Task actions" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
         <div className="tsh-grab" aria-hidden="true" />
-        <p className="tsh-t">{t.title}</p>
+        <div className="tsh-h">
+          <p className="tsh-t">{t.title}</p>
+          <button type="button" className="icon-btn tsh-x" aria-label="Close" onClick={onClose}>
+            <Icon n="x" />
+          </button>
+        </div>
         {items.map((it) => (
           <button key={it.label} type="button" className={"tsh-a" + (it.danger ? " danger" : "")} disabled={it.off} onClick={run(it.fn)}>
             <span className="tsh-i">
