@@ -38,3 +38,16 @@ describe("linkifyDoc", () => {
     expect(() => parsePageDoc(linkifyDoc([p("go to https://example.com/x?y=1.")]))).not.toThrow();
   });
 });
+
+describe("linkifyDoc limits and lone addresses", () => {
+  it("turns a paragraph that is only an address into a link", () => {
+    const [b] = linkifyDoc([p("https://example.com")]);
+    expect((b.content as { type: string }[])[0].type).toBe("link");
+  });
+  it("leaves an address longer than the server accepts as plain text, so the page stays savable", () => {
+    const doc = [p("see https://example.com/" + "a".repeat(2100))];
+    const out = linkifyDoc(doc);
+    expect(out).toBe(doc);
+    expect(() => parsePageDoc(out as never)).not.toThrow();
+  });
+});

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BlockNoteEditor } from "@blocknote/core";
-import { PAGE_LIMITS, PageDocError, docToPlainText, dropMarksOnCode, pageTitleSchema, parsePageDoc, previewOf } from "./page-doc";
+import { PAGE_LIMITS, PageDocError, docToPlainText, dropMarksOnCode, dropUnknownColors, pageTitleSchema, parsePageDoc, previewOf } from "./page-doc";
 
 const props = { backgroundColor: "default", textColor: "default", textAlignment: "left" };
 const para = (id: string, text: string, children: unknown[] = []) => ({ id, type: "paragraph", props, content: [{ type: "text", text, styles: {} }], children });
@@ -136,5 +136,37 @@ describe("dropMarksOnCode", () => {
   it("returns the same object when nothing needs changing", () => {
     const doc = [{ id: "a", type: "paragraph", content: [t("x", { bold: true }), t("y", { code: true })], children: [] }] as never;
     expect(dropMarksOnCode(doc)).toBe(doc);
+  });
+});
+
+describe("tables the editor can open", () => {
+  const cellOf = (extra = {}) => ({ type: "tableCell", props: extra, content: [] });
+  const table = (rows: unknown[][]) => ({ id: "t", type: "table", props: {}, content: { type: "tableContent", columnWidths: [], rows: rows.map((cells) => ({ cells })) }, children: [] });
+
+  it("refuses a table with no rows, and spans that run off the table or overlap", () => {
+    bad([{ id: "t", type: "table", props: {} }]);
+    bad([table([[cellOf({ rowspan: 2 })]])]); // one row, but the cell wants two
+    bad([table([[cellOf({ rowspan: 1 }), cellOf()], [cellOf()]])]); // an explicit span of 1 no longer skips the width check
+    bad([table([[cellOf({ rowspan: 2 }), cellOf()], [cellOf(), cellOf()]])]); // the second row has one cell too many
+  });
+
+  it("accepts merged cells that fill the grid, and the real editor opens them", () => {
+    const merged = [table([[cellOf({ rowspan: 2 }), cellOf({ colspan: 2 })], [cellOf(), cellOf()]])];
+    expect(() => parsePageDoc(merged)).not.toThrow();
+    expect(() => BlockNoteEditor.create({ initialContent: merged as never })).not.toThrow();
+  });
+});
+
+describe("dropUnknownColors", () => {
+  it("turns a colour Fern does not hold into the default, in block props and text styles, and leaves known ones", () => {
+    const doc = [{ id: "a", type: "paragraph", props: { textColor: "rgb(255, 0, 0)", backgroundColor: "blue" }, content: [{ type: "text", text: "x", styles: { textColor: "#f00", bold: true } }, { type: "text", text: "y", styles: { textColor: "green" } }], children: [] }] as never;
+    const out = dropUnknownColors(doc) as never as { props: Record<string, string>; content: { styles: Record<string, unknown> }[] }[];
+    expect(out[0].props).toEqual({ textColor: "default", backgroundColor: "blue" });
+    expect(out[0].content[0].styles).toEqual({ bold: true });
+    expect(out[0].content[1].styles).toEqual({ textColor: "green" });
+  });
+  it("returns the same object when every colour is known", () => {
+    const doc = [{ id: "a", type: "paragraph", props: { textColor: "default" }, content: [], children: [] }] as never;
+    expect(dropUnknownColors(doc)).toBe(doc);
   });
 });

@@ -13,7 +13,7 @@ export const PAGE_LIMITS = {
   treeDepth: 6,
 } as const;
 
-const COLORS = ["default", "gray", "brown", "red", "orange", "yellow", "green", "blue", "purple", "pink"] as const;
+export const COLORS = ["default", "gray", "brown", "red", "orange", "yellow", "green", "blue", "purple", "pink"] as const;
 const color = z.enum(COLORS);
 const align = z.enum(["left", "center", "right", "justify"]);
 
@@ -90,13 +90,40 @@ function walk(nodes: unknown, depth: number, state: Walk): PageBlock[] {
 }
 
 function countTable(content: z.infer<typeof tableContent> | undefined, state: Walk) {
-  if (!content) return;
-  const spans = content.rows.some((row) => row.cells.some((c) => !Array.isArray(c) && (c.props.colspan || c.props.rowspan)));
-  for (const row of content.rows) {
-    state.cells += row.cells.length;
-    if (!spans && row.cells.length !== content.rows[0].cells.length) throw new PageDocError("Table rows must have the same number of cells");
-  }
+  // The editor cannot open a table without rows, so a missing body is refused rather than stored.
+  if (!content) throw new PageDocError("A table needs rows");
+  for (const row of content.rows) state.cells += row.cells.length;
   if (state.cells > PAGE_LIMITS.cells) throw new PageDocError("Too many table cells");
+  checkGrid(content);
+}
+
+/**
+ * Lays the cells out the way the editor does: each cell takes the next free column, and a row or column span also
+ * takes the squares below or beside it. Every row must come out the same width and no span may run past the last
+ * row, or the editor cannot open the table.
+ */
+function checkGrid(content: z.infer<typeof tableContent>) {
+  const taken: Set<number>[] = content.rows.map(() => new Set());
+  let width = -1;
+  content.rows.forEach((row, r) => {
+    let col = 0;
+    for (const c of row.cells) {
+      const props = Array.isArray(c) ? {} : c.props;
+      const colspan = props.colspan ?? 1, rowspan = props.rowspan ?? 1;
+      while (taken[r].has(col)) col++;
+      if (r + rowspan > content.rows.length) throw new PageDocError("A table cell runs past the last row");
+      for (let dr = 0; dr < rowspan; dr++) for (let dc = 0; dc < colspan; dc++) {
+        if (taken[r + dr].has(col + dc)) throw new PageDocError("Table cells overlap");
+        taken[r + dr].add(col + dc);
+      }
+      col += colspan;
+    }
+  });
+  for (const t of taken) {
+    const w = t.size ? Math.max(...t) + 1 : 0;
+    if (width === -1) width = w;
+    if (w !== width || t.size !== w) throw new PageDocError("Table rows must have the same number of cells");
+  }
 }
 
 /** Checks a document from the editor and returns it. Throws PageDocError with a short reason if anything is off. */
@@ -178,6 +205,42 @@ export function dropMarksOnCode<T>(value: T): T {
     let changed = false;
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(o)) { const n = dropMarksOnCode(v); if (n !== v) changed = true; out[k] = n; }
+    return changed ? (out as T) : value;
+  }
+  return value;
+}
+
+const isColorKey = (k: string) => k === "textColor" || k === "backgroundColor";
+const known = (v: unknown) => typeof v === "string" && (COLORS as readonly string[]).includes(v);
+
+/**
+ * Text pasted from another page can carry a colour like rgb(255, 0, 0), which Fern's colour list does not hold and the
+ * server refuses, leaving the whole page unsavable. Turns those into the default colour (a style is dropped);
+ * returns the same blocks when there is nothing to change.
+ */
+export function dropUnknownColors<T>(value: T): T {
+  if (Array.isArray(value)) {
+    const next = value.map(dropUnknownColors);
+    return next.some((v, i) => v !== value[i]) ? (next as T) : value;
+  }
+  if (value && typeof value === "object") {
+    const o = value as Record<string, unknown>;
+    let changed = false;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(o)) {
+      let n: unknown;
+      if (k === "props" && v && typeof v === "object") {
+        const props = v as Record<string, unknown>;
+        const bad = Object.keys(props).filter((p) => isColorKey(p) && !known(props[p]));
+        n = bad.length ? { ...props, ...Object.fromEntries(bad.map((p) => [p, "default"])) } : v;
+      } else if (k === "styles" && v && typeof v === "object") {
+        const styles = v as Record<string, unknown>;
+        const bad = Object.keys(styles).filter((p) => isColorKey(p) && !known(styles[p]));
+        n = bad.length ? Object.fromEntries(Object.entries(styles).filter(([p]) => !bad.includes(p))) : v;
+      } else n = dropUnknownColors(v);
+      if (n !== v) changed = true;
+      out[k] = n;
+    }
     return changed ? (out as T) : value;
   }
   return value;
