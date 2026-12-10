@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type CSSProperties } from "react";
+import { useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { fetchComments } from "@/app/actions/feedback";
 import type { CommentFilter, MyFeedback, PublicComment, ReviewSummary } from "@/server/feedback";
 import { Icon } from "../icon";
@@ -11,12 +11,21 @@ import { ScrollFx } from "./scroll-fx";
 import { FeedbackForm, Stars } from "../feedback-form";
 import Link from "next/link";
 
-const ago = (iso: string) => {
-  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
+/** Month and year in UTC so the server render and the browser agree on the label. */
+const monthYear = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+
+const noSubscribe = () => () => {};
+const clientNow = () => Math.floor(Date.now() / 3_600_000) * 3_600_000;
+const serverNow = () => null;
+
+/** Relative labels need the current time, so they are only used after hydration (see `now`). */
+const ago = (iso: string, now: number | null) => {
+  if (now === null) return monthYear(iso);
+  const days = Math.floor((now - new Date(iso).getTime()) / 86_400_000);
   if (days < 1) return "today";
   if (days < 14) return days === 1 ? "yesterday" : `${days} days ago`;
   if (days < 60) return `${Math.floor(days / 7)} weeks ago`;
-  return new Date(iso).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+  return monthYear(iso);
 };
 
 const FILTERS: [CommentFilter, string][] = [["all", "All"], ["5", "5 stars"], ["4", "4 stars"], ["low", "3 and below"]];
@@ -28,6 +37,7 @@ export function ReviewPage({ summary, signedIn, initial, firstComments }: { summ
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const req = useRef(0);
+  const now = useSyncExternalStore(noSubscribe, clientNow, serverNow);
   const peak = Math.max(...summary.stars, 1);
 
   /** Loads a page for the given filter; a slower answer for a filter the reader has already left is dropped. */
@@ -119,7 +129,7 @@ export function ReviewPage({ summary, signedIn, initial, firstComments }: { summ
                       <div className="ab-c-by">
                         <span className="ab-av" aria-hidden="true">{c.name.charAt(0).toUpperCase()}</span>
                         <b>{c.name}</b>
-                        <span className="ab-when">{ago(c.createdAt)}</span>
+                        <span className="ab-when">{ago(c.createdAt, now)}</span>
                       </div>
                     </article>
                   </Rv>
