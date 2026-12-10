@@ -34,12 +34,12 @@ afterEach(() => vi.useRealTimers());
 describe("write tools: shape", () => {
   it("all write, right areas, nothing deletes", () => {
     expect(writeTools.map((t) => t.name).sort()).toEqual(
-      ["add_bill", "add_event", "add_expense", "add_subscription", "add_task", "add_vault_item", "complete_task", "create_page", "finish_flow", "going_to_bed", "log_habit", "log_night", "pause_flow", "resume_flow", "save_briefing", "skip_break", "start_flow", "update_event", "update_task"],
+      ["add_bill", "add_event", "add_expense", "add_subscription", "add_task", "add_vault_item", "complete_task", "create_page", "finish_flow", "going_to_bed", "log_habit", "log_night", "pause_flow", "pay_bill", "resume_flow", "save_briefing", "set_vault_done", "skip_break", "start_flow", "update_event", "update_task"],
     );
     expect(writeTools.every((t) => t.write)).toBe(true);
     expect(writeTools.some((t) => /delete|remove|trash/i.test(t.name))).toBe(false);
     const areas = Object.fromEntries(writeTools.map((t) => [t.name, t.area]));
-    expect(areas).toMatchObject({ add_bill: "money", add_subscription: "money", add_expense: "money", create_page: "pages", add_vault_item: "vault", log_night: "sleep", going_to_bed: "sleep", add_task: null, complete_task: null, update_task: null, add_event: null, update_event: null, log_habit: null, start_flow: null, finish_flow: null, save_briefing: null });
+    expect(areas).toMatchObject({ add_bill: "money", add_subscription: "money", add_expense: "money", create_page: "pages", add_vault_item: "vault", log_night: "sleep", going_to_bed: "sleep", pay_bill: "money", set_vault_done: "vault", add_task: null, complete_task: null, update_task: null, add_event: null, update_event: null, log_habit: null, start_flow: null, finish_flow: null, save_briefing: null });
   });
 });
 
@@ -656,5 +656,64 @@ describe("events", () => {
     vi.mocked(afterEventSaved).mockRejectedValue(new Error("boom"));
     await expect(run("add_event", u, { title: "A", date: "2026-12-10", start: "09:00", end: "10:00" })).resolves.toMatchObject({ id: expect.any(String) });
     vi.mocked(afterEventSaved).mockImplementation(async () => {});
+  });
+});
+
+describe("pay_bill and set_vault_done", () => {
+  const mkBill = async (userId: string, taskId?: string) =>
+    testDb.bill.create({ data: { userId, name: "Rent", category: "HOUSING", amountCents: 120000, dueDate: new Date("2026-12-31T00:00:00.000Z"), taskId } });
+
+  it("pay_bill pays an unpaid bill, records an expense and completes a linked task", async () => {
+    const u = await person();
+    const task = await testDb.task.create({ data: { userId: u, title: "Pay rent" } });
+    const bill = await mkBill(u, task.id);
+    expect(await run("pay_bill", u, { id: bill.id })).toEqual({ id: bill.id, status: "paid" });
+    expect((await testDb.bill.findUniqueOrThrow({ where: { id: bill.id } })).paidAt).not.toBeNull();
+    const txs = await testDb.transaction.findMany({ where: { userId: u } });
+    expect(txs).toHaveLength(1);
+    expect(txs[0]).toMatchObject({ billId: bill.id, amountCents: 120000 });
+    expect((await testDb.task.findUniqueOrThrow({ where: { id: task.id } })).status).toBe("DONE");
+  });
+
+  it("pay_bill on a paid bill says already_paid and records nothing new", async () => {
+    const u = await person();
+    const bill = await mkBill(u);
+    await run("pay_bill", u, { id: bill.id });
+    expect(await run("pay_bill", u, { id: bill.id })).toEqual({ id: bill.id, status: "already_paid" });
+    expect(await testDb.transaction.count()).toBe(1);
+  });
+
+  it("pay_bill with a missing id says Bill not found", async () => {
+    const u = await person();
+    await expect(run("pay_bill", u, { id: "nope" })).rejects.toThrow("Bill not found");
+    expect(await testDb.transaction.count()).toBe(0);
+  });
+
+  it("pay_bill with another user's bill says Bill not found and changes nothing", async () => {
+    const u = await person();
+    const other = await person();
+    const task = await testDb.task.create({ data: { userId: other, title: "Pay rent" } });
+    const bill = await mkBill(other, task.id);
+    await expect(run("pay_bill", u, { id: bill.id })).rejects.toThrow("Bill not found");
+    expect((await testDb.bill.findUniqueOrThrow({ where: { id: bill.id } })).paidAt).toBeNull();
+    expect(await testDb.transaction.count()).toBe(0);
+    expect((await testDb.task.findUniqueOrThrow({ where: { id: task.id } })).status).not.toBe("DONE");
+  });
+
+  it("set_vault_done marks done and reopens", async () => {
+    const u = await person();
+    const item = await testDb.vaultItem.create({ data: { userId: u, kind: "ARTICLE", title: "Read me" } });
+    expect(await run("set_vault_done", u, { id: item.id, done: true })).toEqual({ id: item.id, title: "Read me", done: true });
+    expect((await testDb.vaultItem.findUniqueOrThrow({ where: { id: item.id } })).doneAt).not.toBeNull();
+    expect(await run("set_vault_done", u, { id: item.id, done: false })).toEqual({ id: item.id, title: "Read me", done: false });
+    expect((await testDb.vaultItem.findUniqueOrThrow({ where: { id: item.id } })).doneAt).toBeNull();
+  });
+
+  it("set_vault_done refuses another user's item", async () => {
+    const u = await person();
+    const other = await person();
+    const item = await testDb.vaultItem.create({ data: { userId: other, kind: "ARTICLE", title: "Theirs" } });
+    await expect(run("set_vault_done", u, { id: item.id, done: true })).rejects.toThrow("Vault item not found");
+    expect((await testDb.vaultItem.findUniqueOrThrow({ where: { id: item.id } })).doneAt).toBeNull();
   });
 });

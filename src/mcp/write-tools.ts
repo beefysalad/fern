@@ -14,12 +14,12 @@ import { saveBriefing } from "@/server/briefings";
 import { logHabit } from "@/server/habits";
 import type { HabitAction } from "@/lib/fern/habit-input";
 import { habitDayReadback, taskReadback } from "./readbacks";
-import { addBill, addExpense, addSubscription } from "@/server/money";
+import { addBill, addExpense, addSubscription, payBill } from "@/server/money";
 import { createPage, savePage } from "@/server/pages";
 import { getPreferences } from "@/server/preferences";
 import { recordSignal, saveNight } from "@/server/sleep";
 import { createTask, setTaskDone, updateTask } from "@/server/tasks";
-import { createVaultItem } from "@/server/vault";
+import { createVaultItem, setVaultDone } from "@/server/vault";
 import type { ToolDef } from "./context";
 
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD").refine((v) => {
@@ -387,6 +387,30 @@ export const writeTools: ToolDef[] = [
       await recordSignal(auth.userId, "BED_TAP");
       const row = await db.sleepSignal.findFirstOrThrow({ where: { userId: auth.userId, kind: "BED_TAP" }, orderBy: { at: "desc" }, select: { at: true } });
       return { recorded: true, at: row.at.toISOString() };
+    },
+  }),
+  write({
+    name: "pay_bill",
+    description: "Mark a bill paid. This records an expense for the bill and completes the task linked to it, if any. Says already_paid if it was paid before. Get ids from get_money.",
+    area: "money",
+    input: { id },
+    run: async (auth, args) => {
+      const a = parse({ id }, args);
+      const bill = await db.bill.findFirst({ where: { id: a.id, userId: auth.userId }, select: { id: true } });
+      if (!bill) throw new Error("Bill not found");
+      const { status } = await payBill(auth.userId, bill.id);
+      return { id: bill.id, status };
+    },
+  }),
+  write({
+    name: "set_vault_done",
+    description: "Mark a Vault item finished (done true) or move it back to the list (done false). Get ids from list_vault.",
+    area: "vault",
+    input: { id, done: z.boolean() },
+    run: async (auth, args) => {
+      const a = parse({ id, done: z.boolean() }, args);
+      const item = await setVaultDone(auth.userId, a.id, a.done);
+      return { id: item.id, title: item.title, done: item.doneAt !== null };
     },
   }),
 ];
