@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { Icon, type IconName } from "../icon";
+import { LikeButton } from "./like-button";
 import { Frond, Unfurl } from "./frond";
 import { Rv } from "./reveal";
 import { ScrollFx } from "./scroll-fx";
@@ -228,6 +229,7 @@ export function AboutPage() {
               <Link className="btn ab-btn ab-btn-w" href="/auth">Get started <Icon n="arrow" /></Link>
               <Link className="btn ab-btn ab-btn-g" href="/review">Read the reviews</Link>
             </div>
+            <div className="ab-row ab-center ab-like-row"><LikeButton /></div>
           </Rv>
         </div>
       </section>

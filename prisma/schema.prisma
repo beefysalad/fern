@@ -874,3 +874,10 @@ model Briefing {
   @@unique([userId, slot])
   @@index([userId, forDate])
 }
+
+/// One like for Fern per visitor. Keyed by a salted hash of the address, so no one can like twice and nothing identifying is kept.
+model SiteLike {
+  id        String   @id @default(uuid())
+  ipHash    String   @unique
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}

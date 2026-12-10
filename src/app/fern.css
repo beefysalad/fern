@@ -2565,6 +2565,16 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 .ab-cta-bg::before,.ab-cta-bg::after{content:"";position:absolute;left:50%;top:50%;border-radius:50%;border:1px solid color-mix(in srgb,var(--accent-ink) 20%,transparent)}
 .ab-cta-bg::before{width:520px;height:520px;margin:-260px 0 0 -260px}
 .ab-cta-bg::after{width:860px;height:860px;margin:-430px 0 0 -430px}
+.ab-like-row{margin-top:18px}
+.ab-like{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px;border-radius:999px;border:1px solid color-mix(in srgb,var(--accent-ink) 35%,transparent);background:transparent;color:var(--accent-ink);font:inherit;font-size:14px;font-weight:600;cursor:pointer;transition:background .2s,transform .2s}
+.ab-like:hover{background:color-mix(in srgb,var(--accent-ink) 12%,transparent)}
+.ab-like:active{transform:scale(.96)}
+.ab-like:focus-visible{outline:2px solid var(--accent-ink);outline-offset:3px}
+.ab-like svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;transition:fill .2s}
+.ab-like.on svg{fill:currentColor;animation:abLike .45s cubic-bezier(.3,1.6,.5,1)}
+.ab-like b{font-weight:600;font-variant-numeric:tabular-nums;opacity:.8;padding-left:8px;border-left:1px solid color-mix(in srgb,var(--accent-ink) 30%,transparent)}
+@keyframes abLike{0%{transform:scale(.6)}60%{transform:scale(1.35)}100%{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.ab-like.on svg{animation:none}}
 .ab-cta-soft{background:var(--accent-soft);color:var(--text);border:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:24px;padding:56px 64px;text-align:left}
 .ab-cta-soft h2{margin:0;max-width:560px;font-size:clamp(28px,4vw,40px)}
 .ab-cta-soft p{margin:14px 0 0;max-width:520px;color:var(--text-2);opacity:1}
