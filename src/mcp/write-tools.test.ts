@@ -5,6 +5,11 @@ vi.mock("@/server/calendar-sync-runner", () => ({ afterEventSaved: vi.fn(async (
 import { afterEventSaved } from "@/server/calendar-sync-runner";
 import type { McpAuth } from "@/server/api-tokens";
 import { PAGE_LIMITS } from "@/lib/fern/page-doc";
+vi.mock("@/server/pages", async () => {
+  const actual = await vi.importActual<typeof import("@/server/pages")>("@/server/pages");
+  return { ...actual, savePage: vi.fn(actual.savePage) };
+});
+import * as pagesServer from "@/server/pages";
 import { writeTools } from "./write-tools";
 
 const NOW = new Date("2026-12-08T23:30:00.000Z"); // Dec 8 in Los Angeles, Dec 9 in Auckland
@@ -34,12 +39,13 @@ afterEach(() => vi.useRealTimers());
 describe("write tools: shape", () => {
   it("all write, right areas, nothing deletes", () => {
     expect(writeTools.map((t) => t.name).sort()).toEqual(
-      ["add_bill", "add_event", "add_expense", "add_subscription", "add_task", "add_vault_item", "complete_task", "create_page", "finish_flow", "going_to_bed", "log_habit", "log_night", "pause_flow", "pay_bill", "resume_flow", "save_briefing", "set_vault_done", "skip_break", "start_flow", "update_event", "update_task"],
+      ["add_bill", "add_event", "add_expense", "add_subscription", "add_task", "add_vault_item", "append_to_page", "complete_task", "create_page", "finish_flow", "going_to_bed", "log_habit", "log_night", "move_page", "pause_flow", "pay_bill", "rename_page", "restore_page", "resume_flow", "save_briefing", "set_vault_done", "skip_break", "start_flow", "trash_page", "update_event", "update_task"],
     );
     expect(writeTools.every((t) => t.write)).toBe(true);
-    expect(writeTools.some((t) => /delete|remove|trash/i.test(t.name))).toBe(false);
+    expect(writeTools.some((t) => /delete|remove/i.test(t.name))).toBe(false);
+    expect(writeTools.filter((t) => /trash/i.test(t.name)).map((t) => t.name)).toEqual(["trash_page"]);
     const areas = Object.fromEntries(writeTools.map((t) => [t.name, t.area]));
-    expect(areas).toMatchObject({ add_bill: "money", add_subscription: "money", add_expense: "money", create_page: "pages", add_vault_item: "vault", log_night: "sleep", going_to_bed: "sleep", pay_bill: "money", set_vault_done: "vault", add_task: null, complete_task: null, update_task: null, add_event: null, update_event: null, log_habit: null, start_flow: null, finish_flow: null, save_briefing: null });
+    expect(areas).toMatchObject({ add_bill: "money", add_subscription: "money", add_expense: "money", create_page: "pages", add_vault_item: "vault", log_night: "sleep", going_to_bed: "sleep", pay_bill: "money", set_vault_done: "vault", append_to_page: "pages", rename_page: "pages", move_page: "pages", trash_page: "pages", restore_page: "pages", add_task: null, complete_task: null, update_task: null, add_event: null, update_event: null, log_habit: null, start_flow: null, finish_flow: null, save_briefing: null });
   });
 });
 
@@ -715,5 +721,127 @@ describe("pay_bill and set_vault_done", () => {
     const item = await testDb.vaultItem.create({ data: { userId: other, kind: "ARTICLE", title: "Theirs" } });
     await expect(run("set_vault_done", u, { id: item.id, done: true })).rejects.toThrow("Vault item not found");
     expect((await testDb.vaultItem.findUniqueOrThrow({ where: { id: item.id } })).doneAt).toBeNull();
+  });
+});
+
+describe("page tools", () => {
+  const mk = async (u: string, title: string, parentId?: string) =>
+    ((await run("create_page", u, { title, markdown: `body of ${title}`, parentId })) as { id: string }).id;
+  const row = (id: string) => testDb.page.findUniqueOrThrow({ where: { id } });
+
+  it("append_to_page adds blocks after the existing ones and bumps the revision", async () => {
+    const u = await person();
+    const id = await mk(u, "Notes");
+    const before = await row(id);
+    const out = await run("append_to_page", u, { id, markdown: "second para" });
+    const after = await row(id);
+    expect(out).toEqual({ id, title: "Notes", revision: before.revision + 1 });
+    expect(after.revision).toBe(before.revision + 1);
+    const docs = after.doc as { type: string }[];
+    expect(docs.length).toBe((before.doc as unknown[]).length + 1);
+    expect(JSON.stringify(docs.slice(0, (before.doc as unknown[]).length))).toBe(JSON.stringify(before.doc));
+    expect(after.plainText).toContain("second para");
+    expect(after.plainText).toContain("body of Notes");
+  });
+
+  it("append_to_page retries once on a revision conflict", async () => {
+    const u = await person();
+    const id = await mk(u, "Notes");
+    const actual = await vi.importActual<typeof import("@/server/pages")>("@/server/pages");
+    vi.mocked(pagesServer.savePage).mockImplementationOnce(async (...args) => {
+      await testDb.page.update({ where: { id }, data: { revision: { increment: 1 } } });
+      return actual.savePage(...args);
+    });
+    await run("append_to_page", u, { id, markdown: "late" });
+    expect((await row(id)).plainText).toContain("late");
+  });
+
+  it("append_to_page fails clearly after the retry also conflicts", async () => {
+    const u = await person();
+    const id = await mk(u, "Notes");
+    const before = await row(id);
+    const conflict = { ok: false as const, conflict: true as const, latest: { title: "Notes", doc: [], revision: 9 } };
+    vi.mocked(pagesServer.savePage).mockResolvedValueOnce(conflict).mockResolvedValueOnce(conflict);
+    await expect(run("append_to_page", u, { id, markdown: "x" })).rejects.toThrow("The page changed while saving; try again");
+    expect((await row(id)).revision).toBe(before.revision);
+  });
+
+  it("append_to_page rejects markdown over the page limit", async () => {
+    const u = await person();
+    const id = await mk(u, "Notes");
+    await expect(run("append_to_page", u, { id, markdown: "x".repeat(PAGE_LIMITS.bytes + 1) })).rejects.toThrow();
+  });
+
+  it("rename_page changes only the title and keeps the doc", async () => {
+    const u = await person();
+    const id = await mk(u, "Old");
+    const before = await row(id);
+    const out = await run("rename_page", u, { id, title: " New " });
+    const after = await row(id);
+    expect(out).toEqual({ id, title: "New", revision: before.revision + 1 });
+    expect(after.title).toBe("New");
+    expect(after.doc).toEqual(before.doc);
+  });
+
+  it("move_page with only parentId puts the page last under it", async () => {
+    const u = await person();
+    const p = await mk(u, "P");
+    await mk(u, "C1", p);
+    const c2 = await mk(u, "C2", p);
+    const x = await mk(u, "X");
+    await run("move_page", u, { id: x, parentId: p });
+    const x2 = await row(x);
+    expect(x2.parentId).toBe(p);
+    expect(x2.position).toBe((await row(c2)).position + 1);
+  });
+
+  it("move_page with only position keeps the parent", async () => {
+    const u = await person();
+    const p = await mk(u, "P");
+    const a = await mk(u, "A", p);
+    const b = await mk(u, "B", p);
+    await run("move_page", u, { id: b, position: 0 });
+    expect((await row(b)).parentId).toBe(p);
+    expect((await row(b)).position).toBeLessThan((await row(a)).position);
+  });
+
+  it("move_page with neither is rejected, and parentId null moves to the top level", async () => {
+    const u = await person();
+    const p = await mk(u, "P");
+    const c = await mk(u, "C", p);
+    await expect(run("move_page", u, { id: c })).rejects.toThrow("Give a parentId, a position or both");
+    expect((await row(c)).parentId).toBe(p);
+    await run("move_page", u, { id: c, parentId: null });
+    expect((await row(c)).parentId).toBeNull();
+  });
+
+  it("trash_page trashes the branch, list_trash-shaped data shows the root, restore_page brings it back", async () => {
+    const u = await person();
+    const p = await mk(u, "P");
+    const c = await mk(u, "C", p);
+    expect(await run("trash_page", u, { id: p })).toEqual({ id: p });
+    expect((await row(p)).deletedAt).not.toBeNull();
+    expect((await row(c)).deletedAt).not.toBeNull();
+    expect((await row(c)).trashRootId).toBe(p);
+    await expect(run("restore_page", u, { id: c })).rejects.toThrow("Page not found");
+    expect((await row(c)).deletedAt).not.toBeNull();
+    expect(await run("restore_page", u, { id: p })).toEqual({ id: p });
+    expect((await row(p)).deletedAt).toBeNull();
+    const kid = await row(c);
+    expect(kid.deletedAt).toBeNull();
+    expect(kid.parentId).toBe(p);
+  });
+
+  it("trash_page of another user's page is refused", async () => {
+    const a = await person();
+    const b = await person();
+    const id = await mk(b, "Theirs");
+    await expect(run("trash_page", a, { id })).rejects.toThrow("Page not found");
+    expect((await row(id)).deletedAt).toBeNull();
+  });
+
+  it("descriptions explain the branch and list_trash", () => {
+    for (const n of ["trash_page", "restore_page"]) expect(tool(n).description).toMatch(/whole branch/i);
+    expect(tool("restore_page").description).toMatch(/list_trash/);
   });
 });

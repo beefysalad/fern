@@ -3,7 +3,8 @@ import { makeUser, resetDb, testDb } from "@/test/db";
 import { toDbDate } from "@/lib/fern/dates";
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 import type { McpAuth } from "@/server/api-tokens";
-import { createPage, savePage } from "@/server/pages";
+import { createPage, savePage, trashPage } from "@/server/pages";
+import { allowedTools } from "./server";
 import { clamp, readTools } from "./read-tools";
 import { markdownToBlocks } from "@/lib/fern/markdown-blocks";
 
@@ -61,11 +62,11 @@ describe("get_flow is read-only", () => {
 describe("read tools: shape", () => {
   it("has exactly the read tools, all read-only, with the right areas", () => {
     expect(readTools.map((t) => t.name).sort()).toEqual(
-      ["get_briefing", "get_flow", "get_money", "get_page", "get_sleep", "get_today", "list_events", "list_habits", "list_lists", "list_pages", "list_tasks", "list_vault", "search_pages"],
+      ["get_briefing", "get_flow", "get_money", "get_page", "get_sleep", "get_today", "list_events", "list_habits", "list_lists", "list_pages", "list_tasks", "list_trash", "list_vault", "search_pages"],
     );
     expect(readTools.some((t) => t.write)).toBe(false);
     const areas = Object.fromEntries(readTools.map((t) => [t.name, t.area]));
-    expect(areas).toMatchObject({ get_sleep: "sleep", get_money: "money", list_vault: "vault", list_pages: "pages", search_pages: "pages", get_page: "pages", get_today: null, list_tasks: null });
+    expect(areas).toMatchObject({ get_sleep: "sleep", get_money: "money", list_vault: "vault", list_pages: "pages", search_pages: "pages", list_trash: "pages", get_page: "pages", get_today: null, list_tasks: null });
   });
 
   it("marks tools that return stored text", () => {
@@ -261,5 +262,24 @@ describe("get_briefing", () => {
     const other = await person();
     await testDb.briefing.create({ data: { userId: owner, slot: "daily:2026-12-08", kind: "DAILY", forDate: toDbDate("2026-12-08"), title: "Mine", summary: "s", sections: [], sources: [] } });
     expect(await run("get_briefing", other)).toBeNull();
+  });
+});
+
+describe("list_trash", () => {
+  it("returns trashed roots with a page count", async () => {
+    const u = await person();
+    const { id: p } = await createPage(u, { title: "P" });
+    await createPage(u, { title: "C", parentId: p });
+    await trashPage(u, p);
+    const out = (await run("list_trash", u)) as { id: string; title: string; deletedAt: Date; pageCount: number }[];
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ id: p, title: "P", pageCount: 2 });
+    expect(await run("list_trash", await person())).toEqual([]);
+  });
+
+  it("is visible to a read-only token with pages, hidden without", () => {
+    const names = (areas: McpAuth["areas"]) => allowedTools({ userId: "u", canWrite: false, areas, key: { tokenId: "t" } }).map((t) => t.name);
+    expect(names(["pages"])).toContain("list_trash");
+    expect(names([])).not.toContain("list_trash");
   });
 });

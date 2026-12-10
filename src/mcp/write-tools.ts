@@ -15,11 +15,12 @@ import { logHabit } from "@/server/habits";
 import type { HabitAction } from "@/lib/fern/habit-input";
 import { habitDayReadback, taskReadback } from "./readbacks";
 import { addBill, addExpense, addSubscription, payBill } from "@/server/money";
-import { createPage, savePage } from "@/server/pages";
+import { createPage, getPage, listPageTree, movePage, restorePage, savePage, trashPage } from "@/server/pages";
 import { getPreferences } from "@/server/preferences";
 import { recordSignal, saveNight } from "@/server/sleep";
 import { createTask, setTaskDone, updateTask } from "@/server/tasks";
 import { createVaultItem, setVaultDone } from "@/server/vault";
+import type { PageBlock } from "@/lib/fern/page-doc";
 import type { ToolDef } from "./context";
 
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD").refine((v) => {
@@ -93,6 +94,7 @@ const billInput = { name: title(200), amount: amount.describe("In currency units
 const subInput = { name: title(200), amount: amount.describe("In currency units, e.g. 9.99"), renewsOn: ymd, interval: z.enum(["MONTHLY", "YEARLY"]) };
 const expenseInput = { name: title(200), amount: amount.describe("In currency units, e.g. 15.49"), date: ymd, category: category.optional() };
 const pageInput = { title: title(PAGE_LIMITS.title), markdown: z.string().max(PAGE_LIMITS.bytes), parentId: id.optional() };
+const movePageInput = { id, parentId: id.nullable().optional().describe("null moves it to the top level"), position: z.number().int().min(0).max(1_000_000).optional() };
 const vaultInput = { kind: z.enum(["MOVIE", "SERIES", "VIDEO", "ARTICLE"]), title: title(VAULT_LIMITS.title), url: z.string().max(VAULT_LIMITS.url).optional() };
 const habitInput = {
   habitId: id,
@@ -113,6 +115,16 @@ const nightInput = {
   bed: hhmm.describe("Bed time; 12:00 or later means the evening before wakeOn"),
   wake: hhmm.describe("Wake time on wakeOn"),
 };
+
+/** Saves against the current revision; on a conflict re-reads once and retries once. */
+async function saveCurrent(userId: string, id: string, change: (page: Awaited<ReturnType<typeof getPage>>) => { title?: string; doc?: PageBlock[] }) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const page = await getPage(userId, id);
+    const saved = await savePage(userId, id, { ...change(page), baseRevision: page.revision, saveId: crypto.randomUUID() });
+    if (saved.ok) return { id, title: change(page).title ?? page.title, revision: saved.revision };
+  }
+  throw new Error("The page changed while saving; try again");
+}
 
 export const writeTools: ToolDef[] = [
   write({
@@ -265,6 +277,68 @@ export const writeTools: ToolDef[] = [
         throw new Error(`The page was created but its content could not be saved (${why}). An empty page titled "${a.title}" remains (id ${pageId}).`);
       }
       return { id: pageId };
+    },
+  }),
+  write({
+    name: "append_to_page",
+    description: "Add Markdown to the end of an existing page, keeping what is already there. Get ids from list_pages.",
+    area: "pages",
+    input: { id, markdown: z.string().min(1).max(PAGE_LIMITS.bytes) },
+    run: async (auth, args) => {
+      const a = parse({ id, markdown: z.string().min(1).max(PAGE_LIMITS.bytes) }, args);
+      // The converter numbers blocks from m0, which would clash with the page's own ids.
+      const fresh = (list: PageBlock[]): PageBlock[] => list.map((b) => ({ ...b, id: `a${crypto.randomUUID()}`, ...(b.children ? { children: fresh(b.children) } : {}) }));
+      const blocks = fresh(markdownToBlocks(a.markdown) as PageBlock[]);
+      return saveCurrent(auth.userId, a.id, (page) => ({ doc: [...page.doc, ...blocks] }));
+    },
+  }),
+  write({
+    name: "rename_page",
+    description: "Change a page's title. Its content stays as it is.",
+    area: "pages",
+    input: { id, title: title(PAGE_LIMITS.title) },
+    run: async (auth, args) => {
+      const a = parse({ id, title: title(PAGE_LIMITS.title) }, args);
+      return saveCurrent(auth.userId, a.id, () => ({ title: a.title }));
+    },
+  }),
+  write({
+    name: "move_page",
+    description: "Move a page under another page (parentId; null for the top level) and/or to a place among its siblings (position, 0 is first). Give at least one. Without parentId the parent stays; without position the page goes last.",
+    area: "pages",
+    input: movePageInput,
+    run: async (auth, args) => {
+      const a = parse(movePageInput, args);
+      if (a.parentId === undefined && a.position === undefined) throw new Error("Give a parentId, a position or both");
+      const tree = await listPageTree(auth.userId);
+      const page = tree.find((p) => p.id === a.id);
+      if (!page) throw new Error("Page not found");
+      const parentId = a.parentId === undefined ? page.parentId : a.parentId;
+      const position = a.position ?? tree.filter((p) => p.parentId === parentId && p.id !== a.id).length;
+      await movePage(auth.userId, a.id, { parentId, position });
+      return { id: a.id };
+    },
+  }),
+  write({
+    name: "trash_page",
+    description: "Move a page to the trash. This acts on the whole branch: the page and every page inside it. It can be undone with restore_page.",
+    area: "pages",
+    input: { id },
+    run: async (auth, args) => {
+      const a = parse({ id }, args);
+      await trashPage(auth.userId, a.id);
+      return { id: a.id };
+    },
+  }),
+  write({
+    name: "restore_page",
+    description: "Bring a trashed page back. This acts on the whole branch: the page and every page that was trashed with it. Takes the id shown by list_trash.",
+    area: "pages",
+    input: { id },
+    run: async (auth, args) => {
+      const a = parse({ id }, args);
+      await restorePage(auth.userId, a.id);
+      return { id: a.id };
     },
   }),
   write({

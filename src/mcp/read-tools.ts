@@ -7,7 +7,7 @@ import { listEvents } from "@/server/events";
 import { getFlowSummary } from "@/server/flow";
 import { listHabits } from "@/server/habits";
 import { listMoney } from "@/server/money";
-import { getPage, listPageTree, searchPages } from "@/server/pages";
+import { getPage, listPageTree, listTrash, searchPages } from "@/server/pages";
 import { getPreferences } from "@/server/preferences";
 import { getSleepSummary } from "@/server/sleep";
 import { listLists, listTasks, TASK_STATUSES } from "@/server/tasks";
@@ -126,6 +126,13 @@ export const readTools: ToolDef[] = [
     area: "pages",
     input: { query: z.string().min(1).max(100) },
     run: (auth, args: { query: string }) => searchPages(auth.userId, args.query),
+  }),
+  read({
+    name: "list_trash",
+    description: "Trashed pages (the top page of each trashed branch) with how many pages each holds. Pass the id to restore_page." + STORED,
+    area: "pages",
+    input: {},
+    run: async (auth) => (await listTrash(auth.userId)).map((t) => ({ id: t.id, title: t.title, deletedAt: t.deletedAt.toISOString(), pageCount: t.pageCount })),
   }),
   read({
     name: "get_page",
