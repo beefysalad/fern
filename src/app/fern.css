@@ -2352,3 +2352,45 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 @media (prefers-reduced-motion:reduce){.tsh,.tsh-scrim{animation:none}}
 
 @keyframes pg-fade{from{opacity:0}to{opacity:1}}
+
+/* ======================= PHONE DIALOGS ======================= */
+/* One layout for every dialog on a phone (task, event, habit, bill, night, session log, vault): a bottom sheet with a grab bar,
+   each field's label above a full-width control, and Cancel and Save side by side, 48px tall. Desktop dialogs are unchanged. */
+@media (max-width:640px){
+  .scrim .dlg,.scrim .dlg.ntask,.scrim .dlg.mn-dlg{padding:10px 20px calc(20px + env(safe-area-inset-bottom))}
+  .scrim .dlg::before{content:"";display:block;width:36px;height:4px;margin:0 auto 16px;border-radius:2px;background:var(--line)}
+  .dlg h3{font-size:19px}
+  .dlg.ntask .nt-title{font-size:22px;padding-bottom:6px}
+  .nt-desc{min-height:88px}
+  .mn-titlebox{padding-bottom:16px}
+  .nt-props{gap:14px;margin-bottom:20px}
+  .nt-row{grid-template-columns:minmax(0,1fr);gap:6px;min-height:0}
+  .nt-k{font-size:13px;font-weight:500;color:var(--text-2)}
+  .nt-v{min-width:0}
+  .nt-v .fd-trigger,.nt-v input[type=date],.nt-v input[type=time]{height:48px;width:100%;justify-content:flex-start;padding:0 14px;border-radius:12px;font-size:16px}
+  .nt-v input.mn-amtin{height:48px;width:100%;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg-soft)}
+  .nt-in{height:48px;max-width:none;padding:0 14px;border-radius:12px}
+  .nt-x{width:44px;height:44px;border-radius:12px;flex:none}
+  .nt-v.lp-row{gap:8px}
+  .lp{height:40px;padding:0 14px;border-radius:10px;font-size:14.5px}
+  .mn-dlg .mn-pick button{min-height:48px}
+  .hb-days{justify-content:space-between;width:100%}
+  .hb-days button{flex:none;width:40px;height:40px}
+  .hb-swatches{gap:12px}
+  .hb-swatches button{width:36px;height:36px}
+  .hb-icons{max-width:none}
+  .hb-icons button{width:44px;height:44px}
+  .hb-amount input{height:48px;width:110px;border-radius:12px;padding:0 14px}
+  .hb-amount .hb-u{width:100px}
+
+  .dact{flex-wrap:wrap;gap:10px;margin-top:4px}
+  .dact .btn{flex:1 1 0;min-width:0;height:48px;border-radius:12px;font-size:15px}
+  .dact .del{flex:1 1 100%;order:3;margin:0;border-color:transparent;background:none}
+  .dact .mn-err{flex:1 1 100%;order:-1;margin:0}
+  .dact .mn-err:empty{display:none}
+
+  .vault-sheet{padding:10px 20px calc(20px + env(safe-area-inset-bottom));gap:14px}
+  .vault-sheet-act{flex-wrap:wrap;gap:10px}
+  .vault-sheet-act .vault-ghost,.vault-sheet-act .vault-primary{flex:1 1 0;min-width:0}
+  .vault-sheet-act .vault-del{order:3;flex:1 1 100%;margin:0}
+}
