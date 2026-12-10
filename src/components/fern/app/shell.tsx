@@ -2,31 +2,18 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
 import { MotionConfig } from "framer-motion";
 import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { saveOpenPages } from "@/lib/fern/open-pages";
-import { signOutAndClear } from "../../query-keys";
-import { LISTS, NAVMETA, SIDEBAR_NAV } from "@/lib/fern/data";
-import { fmtDuration } from "@/lib/fern/sleep";
+import { NAVMETA } from "@/lib/fern/data";
 import { isIntroPage } from "@/lib/fern/intros";
-import { sidebarLists } from "@/lib/fern/onboarding";
-import { sidebarSections } from "@/lib/fern/sidebar";
 import type { ViewKey } from "@/lib/fern/types";
-import { openTasks, todayEv } from "@/lib/fern/utils";
 import { Icon, type IconName } from "../icon";
 import { ThemeToggle } from "../theme";
 import { ReminderBell } from "../reminder-bell";
 import { FlowCount, FlowPill } from "./flow-status";
 import { useFern, useHydrated } from "../store";
-import { useHabits } from "../hooks/habits";
-import { useMoney } from "../hooks/money";
-import { useSleep } from "../hooks/sleep";
-import { usePageTree } from "../hooks/pages";
-import { useVault } from "../hooks/vault";
-import { useAccountDay } from "../hooks/account";
-import { useBriefings } from "../hooks/briefings";
-import { recentCount } from "@/lib/fern/briefing-page";
+import { MobileNav } from "./mobile-nav";
+import { useNavData, useSignOut } from "./nav-data";
 import { Spotlight, TourButton } from "../intro/spotlight";
 
 const COLLAPSE_KEY = "fern.sidebar.collapsed";
@@ -60,39 +47,11 @@ function useSidebarCollapsed() {
 }
 
 function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
-  const { s, sideOpen, leaveForView, goList, toast } = useFern();
-  const [signingOut, setSigningOut] = useState(false);
-  const open = openTasks(s);
-  const { due, doneCount } = useHabits();
-  const { money } = useMoney();
-  const sleep = useSleep();
-  const pageCount = usePageTree().rows.length;
-  const vault = useVault();
-  // Loading or failed: show no count rather than a misleading 0.
-  const vaultCount = vault.loading || vault.error ? "" : vault.items.filter((i) => i.doneAt === null).length;
-  const queryClient = useQueryClient();
-  const { today, preferences } = useAccountDay();
-  const bf = useBriefings();
-  // Loading or failed: no count rather than a misleading 0.
-  const briefingCount = !bf.loaded || bf.error || !today ? "" : recentCount(bf.briefings, today);
-  const counts: Record<(typeof SIDEBAR_NAV)[number][0], string | number> = {
-    today: open.filter((t) => t.due != null && t.due <= 0).length,
-    pages: pageCount || "",
-    briefings: briefingCount,
-    vault: vaultCount,
-    tasks: open.length,
-    calendar: todayEv(s).length,
-    flow: "",
-    habits: doneCount + "/" + due.length,
-    sleep: sleep.summary?.lastNight ? fmtDuration(sleep.summary.lastNight.minutes) : "",
-    money: money.bills.filter((b) => !b.paid).length,
-  };
-  // Today on its own, then Plan and Track, minus the pages switched off in Settings.
-  const sections = sidebarSections(preferences.data?.hiddenPages ?? []);
-  // The lists picked in onboarding or Settings; all four until preferences load or when none were picked.
-  const lists = sidebarLists(preferences.data?.useFor ?? []);
+  const { s, leaveForView, goList } = useFern();
+  const { signingOut, signOut } = useSignOut();
+  const { counts, sections, lists } = useNavData();
   return (
-    <aside className={"side" + (sideOpen ? " open" : "")} id="side" data-tour="sidebar">
+    <aside className="side" id="side" data-tour="sidebar">
       <div className="ws">{userSlot}</div>
       <div className="sgap" />
       {sections.map(({ title, pages }) => (
@@ -121,11 +80,11 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
       ))}
       <div className="sgap" />
       <div className="sh">Lists</div>
-      {lists.map((n) => [n, LISTS[n]] as const).map(([n, c]) => (
-        <button key={n} className={"sbtn" + (view === "tasks" && s.list === n ? " on" : "")} onClick={() => goList(n)} title={n}>
-          <span className="dot" style={{ background: c, margin: "0 4px" }} />
-          <span className="lbl">{n}</span>
-          <span className="cnt">{open.filter((t) => t.list === n).length}</span>
+      {lists.map(({ name, color, open }) => (
+        <button key={name} className={"sbtn" + (view === "tasks" && s.list === name ? " on" : "")} onClick={() => goList(name)} title={name}>
+          <span className="dot" style={{ background: color, margin: "0 4px" }} />
+          <span className="lbl">{name}</span>
+          <span className="cnt">{open}</span>
         </button>
       ))}
       <div className="spacer" />
@@ -138,29 +97,7 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
         title="Sign out"
         disabled={signingOut}
         aria-busy={signingOut}
-        onClick={() => {
-          void (async () => {
-            if (signingOut) return;
-            setSigningOut(true);
-            // Signing out removes this browser's page drafts, so every page with pending changes must reach the server first.
-            const unsaved = await saveOpenPages();
-            if (unsaved.length) {
-              setSigningOut(false);
-              toast(`"${unsaved[0]}" has changes that are not saved yet. Open it and check, then sign out.`);
-              return;
-            }
-            try {
-              await signOutAndClear(queryClient);
-            } catch {
-              // Still signed in: stay here and say so, instead of leaving for a page that would bounce back.
-              setSigningOut(false);
-              toast("Could not sign you out. Check your connection and try again.");
-              return;
-            }
-            // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Full reload resets the root FernProvider's private in-memory state.
-            window.location.assign("/");
-          })();
-        }}
+        onClick={signOut}
       >
         <Icon n="arrow" />
         <span className="lbl">Sign out</span>
@@ -173,7 +110,7 @@ export function AppShell({ children, userSlot }: { children: ReactNode; userSlot
   const pathname = usePathname();
   const view = pathname.split("/")[1] || "today";
   const hydrated = useHydrated();
-  const { s, setSideOpen, sideOpen, openPal } = useFern();
+  const { s, openPal } = useFern();
   const [collapsed, setCollapsed] = useSidebarCollapsed();
   // Animate the width only after the person toggles it, so a remembered collapsed state does not slide in on page load.
   const [animate, setAnimate] = useState(false);
@@ -182,6 +119,7 @@ export function AppShell({ children, userSlot }: { children: ReactNode; userSlot
     setCollapsed(!readCollapsed());
   }, [setCollapsed]);
   const vw = useRef<HTMLDivElement>(null);
+  const app = useRef<HTMLDivElement>(null);
   const nm = NAVMETA[view as ViewKey] ?? NAVMETA.tasks;
 
   // Ctrl or Cmd + \ collapses and expands the sidebar, like Notion.
@@ -199,16 +137,36 @@ export function AppShell({ children, userSlot }: { children: ReactNode; userSlot
   // a new route always starts at the top
   useEffect(() => {
     if (vw.current) vw.current.scrollTop = 0;
+    if (app.current) app.current.dataset.fab = "top";
   }, [pathname]);
 
+  // The phone's floating New button follows the scroll: labelled at the top, out of the way while reading down,
+  // and back as a small round button when scrolling up. CSS reads data-fab; nothing re-renders.
+  useEffect(() => {
+    const v = vw.current;
+    const a = app.current;
+    if (!v || !a) return;
+    let last = v.scrollTop;
+    const set = (m: string) => {
+      if (a.dataset.fab !== m) a.dataset.fab = m;
+    };
+    const onScroll = () => {
+      const t = v.scrollTop;
+      const d = t - last;
+      if (t < 48) set("top");
+      else if (d > 8) set("down");
+      else if (d < -8) set("up");
+      if (Math.abs(d) > 8 || t < 48) last = t;
+    };
+    v.addEventListener("scroll", onScroll, { passive: true });
+    return () => v.removeEventListener("scroll", onScroll);
+  }, []);
+
   return (
-    <div id="app" className={(collapsed ? "collapsed" : "") + (animate ? " animate" : "")}>
+    <div id="app" ref={app} data-fab="top" className={(collapsed ? "collapsed" : "") + (animate ? " animate" : "")}>
       <Sidebar view={view} userSlot={userSlot} />
       <div className="main">
         <div className="topbar">
-          <button className="icon-btn menu-btn" id="menuBtn" aria-label="Open menu" onClick={() => setSideOpen(!sideOpen)}>
-            <Icon n="menu" />
-          </button>
           <button
             className="icon-btn collapse-btn"
             id="collapseBtn"
@@ -237,6 +195,7 @@ export function AppShell({ children, userSlot }: { children: ReactNode; userSlot
         <div id="view" ref={vw}>
           <MotionConfig reducedMotion="user">{hydrated ? children : null}</MotionConfig>
         </div>
+        <MobileNav view={view} userSlot={userSlot} />
         {hydrated && <Spotlight />}
       </div>
     </div>

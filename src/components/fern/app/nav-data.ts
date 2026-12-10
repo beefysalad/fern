@@ -1,0 +1,90 @@
+"use client";
+
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { saveOpenPages } from "@/lib/fern/open-pages";
+import { signOutAndClear } from "../../query-keys";
+import { LISTS, SIDEBAR_NAV } from "@/lib/fern/data";
+import { fmtDuration } from "@/lib/fern/sleep";
+import { sidebarLists } from "@/lib/fern/onboarding";
+import { sidebarSections } from "@/lib/fern/sidebar";
+import { openTasks, todayEv } from "@/lib/fern/utils";
+import { recentCount } from "@/lib/fern/briefing-page";
+import { useFern } from "../store";
+import { useHabits } from "../hooks/habits";
+import { useMoney } from "../hooks/money";
+import { useSleep } from "../hooks/sleep";
+import { usePageTree } from "../hooks/pages";
+import { useVault } from "../hooks/vault";
+import { useAccountDay } from "../hooks/account";
+import { useBriefings } from "../hooks/briefings";
+
+export type NavKey = (typeof SIDEBAR_NAV)[number][0];
+
+/**
+ * What the sidebar (desktop) and the More sheet (phone) both show: the count beside each page,
+ * the pages grouped and filtered by what the person switched off, and their lists.
+ */
+export function useNavData() {
+  const { s } = useFern();
+  const open = openTasks(s);
+  const { due, doneCount } = useHabits();
+  const { money } = useMoney();
+  const sleep = useSleep();
+  const pageCount = usePageTree().rows.length;
+  const vault = useVault();
+  // Loading or failed: show no count rather than a misleading 0.
+  const vaultCount = vault.loading || vault.error ? "" : vault.items.filter((i) => i.doneAt === null).length;
+  const { today, preferences } = useAccountDay();
+  const bf = useBriefings();
+  // Loading or failed: no count rather than a misleading 0.
+  const briefingCount = !bf.loaded || bf.error || !today ? "" : recentCount(bf.briefings, today);
+  const counts: Record<NavKey, string | number> = {
+    today: open.filter((t) => t.due != null && t.due <= 0).length,
+    pages: pageCount || "",
+    briefings: briefingCount,
+    vault: vaultCount,
+    tasks: open.length,
+    calendar: todayEv(s).length,
+    flow: "",
+    habits: doneCount + "/" + due.length,
+    sleep: sleep.summary?.lastNight ? fmtDuration(sleep.summary.lastNight.minutes) : "",
+    money: money.bills.filter((b) => !b.paid).length,
+  };
+  // Today on its own, then Plan and Track, minus the pages switched off in Settings.
+  const sections = sidebarSections(preferences.data?.hiddenPages ?? []);
+  // The lists picked in onboarding or Settings; all four until preferences load or when none were picked.
+  const lists = sidebarLists(preferences.data?.useFor ?? []).map((n) => ({ name: n, color: LISTS[n], open: open.filter((t) => t.list === n).length }));
+  return { counts, sections, lists };
+}
+
+/** Signs out after every open page has saved. Stays put, with a message, when a page has unsaved changes or the request fails. */
+export function useSignOut() {
+  const { toast } = useFern();
+  const queryClient = useQueryClient();
+  const [signingOut, setSigningOut] = useState(false);
+  const signOut = () => {
+    void (async () => {
+      if (signingOut) return;
+      setSigningOut(true);
+      // Signing out removes this browser's page drafts, so every page with pending changes must reach the server first.
+      const unsaved = await saveOpenPages();
+      if (unsaved.length) {
+        setSigningOut(false);
+        toast(`"${unsaved[0]}" has changes that are not saved yet. Open it and check, then sign out.`);
+        return;
+      }
+      try {
+        await signOutAndClear(queryClient);
+      } catch {
+        // Still signed in: stay here and say so, instead of leaving for a page that would bounce back.
+        setSigningOut(false);
+        toast("Could not sign you out. Check your connection and try again.");
+        return;
+      }
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Full reload resets the root FernProvider's private in-memory state.
+      window.location.assign("/");
+    })();
+  };
+  return { signingOut, signOut };
+}
