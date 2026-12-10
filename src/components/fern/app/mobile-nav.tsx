@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { NAVMETA } from "@/lib/fern/data";
 import type { ViewKey } from "@/lib/fern/types";
 import { Icon, type IconName } from "../icon";
@@ -10,11 +10,10 @@ import { ThemeToggle } from "../theme";
 import { useFern } from "../store";
 import { FlowCount } from "./flow-status";
 import { useNavData, useSignOut, type NavKey } from "./nav-data";
+import { useSheetFocus } from "./sheet-focus";
 
 /** The pages that get a tab on a phone, in order. Everything else lives in the More sheet. */
 const TABS: NavKey[] = ["today", "tasks", "calendar", "pages"];
-
-const FOCUSABLE = 'a[href],button:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 /** The phone's way around: four tabs and More. Replaces the sidebar below 901px; the sidebar itself is untouched above it. */
 export function MobileNav({ view, userSlot }: { view: string; userSlot: ReactNode }) {
@@ -57,7 +56,7 @@ function MoreSheet({ view, userSlot }: { view: string; userSlot: ReactNode }) {
   const { signingOut, signOut } = useSignOut();
   const pathname = usePathname();
   const sheet = useRef<HTMLDivElement>(null);
-  const close = () => setSideOpen(false);
+  const close = useCallback(() => setSideOpen(false), [setSideOpen]);
   const rest = sections.flatMap((x) => x.pages).filter(([k]) => !TABS.includes(k));
 
   // Moving to another page, or growing past the phone layout, closes the sheet.
@@ -72,35 +71,7 @@ function MoreSheet({ view, userSlot }: { view: string; userSlot: ReactNode }) {
     return () => mq.removeEventListener("change", h);
   }, [setSideOpen]);
 
-  // A dialog: focus moves in, Tab stays inside, Esc closes, and focus goes back to what opened it.
-  useEffect(() => {
-    const back = document.activeElement as HTMLElement | null;
-    sheet.current?.focus();
-    const h = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setSideOpen(false);
-        return;
-      }
-      if (e.key !== "Tab" || !sheet.current) return;
-      const els = [...sheet.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
-      if (!els.length) return;
-      const a = els[0];
-      const z = els[els.length - 1];
-      if (e.shiftKey && (document.activeElement === a || document.activeElement === sheet.current)) {
-        e.preventDefault();
-        z.focus();
-      } else if (!e.shiftKey && document.activeElement === z) {
-        e.preventDefault();
-        a.focus();
-      }
-    };
-    document.addEventListener("keydown", h);
-    return () => {
-      document.removeEventListener("keydown", h);
-      back?.focus?.();
-    };
-  }, [setSideOpen]);
+  useSheetFocus(sheet, close);
 
   return (
     <div className="mre-scrim" onClick={close}>

@@ -11,6 +11,7 @@ import { isStarterTask } from "@/lib/fern/starter";
 import { focusTally } from "@/lib/fern/flow";
 import { motion } from "framer-motion";
 import { useFocusStart, useTaskFocus } from "../hooks/flow";
+import { TaskActions } from "./task-actions";
 
 export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
   const { toggleTask, blockTask, delTask, openTaskEdit } = useFern();
@@ -19,6 +20,7 @@ export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
   const tally = focusTally(found?.sessions ?? 0, found?.minutes ?? 0);
   // Draw the check only when you tick this row yourself, not each time an already finished row appears.
   const [ticked, setTicked] = useState(false);
+  const [menu, setMenu] = useState(false);
   const live = focus.activeTaskId === t.id;
   return (
     <motion.div layout="position" transition={{ type: "spring", stiffness: 420, damping: 36 }} className={"trow" + (t.done ? " done" : "") + (live ? " focusing" : "")} data-tour={!t.done && isStarterTask(t.title) ? "tasks-example" : undefined}>
@@ -70,6 +72,10 @@ export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
           <span>{live ? "Focusing" : "Focus"}</span>
         </button>
       )}
+      <button type="button" className="tmore" aria-label={"Actions for " + t.title} aria-haspopup="dialog" onClick={() => setMenu(true)}>
+        <Icon n="dots" />
+      </button>
+      {menu && <TaskActions t={t} block={block} live={live} onClose={() => setMenu(false)} />}
       <div className="tact">
         {block && !t.done && (
           <button aria-label="Block time on calendar" title="Block time" onClick={() => blockTask(t.id)}>

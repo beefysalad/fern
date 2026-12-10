@@ -2259,21 +2259,19 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 
 /* ======================= PHONE PAGES ======================= */
 /* Same rule as the shell: every override sits inside a phone query, so desktop layouts are not touched. */
-.cal-strip{display:none}
+.cal-strip,.tmore{display:none}
 @media (max-width:640px){
   /* touch targets: the toolbar buttons next to page titles */
   .mn-top-r .btn-sm{min-height:44px;min-width:44px;justify-content:center}
 
-  /* Tasks: a bigger tick, an icon-only Focus, and Block time stays one tap away. Delete moved into the task dialog. */
+  /* Tasks: a bigger tick, and one labelled actions menu instead of icon-only buttons on every row */
   .trow .chk{position:relative}
   .trow .chk::after{content:"";position:absolute;inset:-14px}
-  .tfocus{width:44px;padding:0;justify-content:center}
-  .tfocus span{display:none}
-  .tfocus svg{width:18px;height:18px}
-  .tact{opacity:1;min-width:0}
-  .tact button{width:44px;height:44px;border-radius:12px}
-  .tact button[aria-label="Delete task"]{display:none}
-  .tasks-page .tact{min-width:0}
+  .tfocus,.tact{display:none}
+  .tmore{display:grid;place-items:center;flex:none;align-self:center;width:44px;height:44px;margin-right:-6px;border-radius:12px;color:var(--text-2)}
+  .tmore:active{background:var(--bg-hover)}
+  .tmore svg{width:20px;height:20px}
+  .trow.focusing .tmore{color:var(--accent)}
   .tasks-page .trow{padding:2px 6px}
   .tasks-page .grp h4{height:36px;padding-top:6px}
   .tk-right{flex:1 1 100%;justify-content:flex-start}
@@ -2331,3 +2329,18 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 }
 @media (max-width:640px){header.vault-head{flex-direction:column;gap:0}}
 @media (max-width:900px){.mre-x{width:44px;height:44px;border-radius:12px;background:var(--bg-soft)}}
+
+/* The task actions sheet (opened from a row's more button on a phone). */
+.tsh-scrim{position:fixed;inset:0;z-index:110;display:flex;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.5);animation:fade .2s}
+.tsh{box-sizing:border-box;width:100%;max-width:520px;max-height:90dvh;overflow-y:auto;outline:0;padding:10px 16px calc(16px + env(safe-area-inset-bottom));background:var(--bg);border:1px solid var(--line);border-bottom:0;border-radius:22px 22px 0 0;animation:bfp-up .25s cubic-bezier(.2,.8,.2,1)}
+.tsh-grab{width:36px;height:4px;margin:0 auto 12px;border-radius:2px;background:var(--line)}
+.tsh-t{margin:0 4px 8px;font-size:15.5px;font-weight:600;line-height:1.35;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.tsh-a{display:flex;align-items:center;gap:14px;width:100%;min-height:60px;padding:6px 8px;border-top:1px solid var(--line);text-align:left;border-radius:0}
+.tsh-a:disabled{opacity:.5}
+.tsh-a:active:not(:disabled){background:var(--bg-soft)}
+.tsh-i{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:12px;background:var(--bg-soft);color:var(--accent)}
+.tsh-a b{display:block;font-size:15.5px;font-weight:500}
+.tsh-a small{display:block;margin-top:1px;font-size:12.5px;color:var(--text-2)}
+.tsh-a.danger .tsh-i,.tsh-a.danger b{color:var(--bad)}
+@media (min-width:640px){.tsh-scrim{align-items:center}.tsh{border-bottom:1px solid var(--line);border-radius:20px;max-width:420px}}
+@media (prefers-reduced-motion:reduce){.tsh,.tsh-scrim{animation:none}}
