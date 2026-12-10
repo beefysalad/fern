@@ -109,6 +109,9 @@ function MoreSheet({ view, userSlot }: { view: string; userSlot: ReactNode }) {
         <div className="mre-top">
           <div className="ws">{userSlot}</div>
           <ThemeToggle />
+          <button type="button" className="icon-btn mre-x" aria-label="Close" onClick={close}>
+            <Icon n="x" />
+          </button>
         </div>
         <div className="mre-grid">
           {rest.map(([k, l, i]) => (

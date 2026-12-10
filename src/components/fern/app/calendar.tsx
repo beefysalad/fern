@@ -47,7 +47,7 @@ export function CalendarView() {
             <button className="btn btn-s btn-sm" aria-label="Previous week" onClick={() => setWk(-1)}>
               <Icon n="chevl" />
             </button>
-            <button className="btn btn-s btn-sm" onClick={() => setWk(0)} data-tour="cal-week">
+            <button className="btn btn-s btn-sm" onClick={() => { setWk(0); setPick((new Date().getDay() + 6) % 7); }} data-tour="cal-week">
               Today
             </button>
             <button className="btn btn-s btn-sm" aria-label="Next week" onClick={() => setWk(1)}>

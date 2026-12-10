@@ -2330,3 +2330,4 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
   #view input:not([type=checkbox]):not([type=radio]):not([type=range]),#view textarea,#view select,.dlg input:not([type=checkbox]):not([type=radio]),.dlg textarea,.dlg select{font-size:16px}
 }
 @media (max-width:640px){header.vault-head{flex-direction:column;gap:0}}
+@media (max-width:900px){.mre-x{width:44px;height:44px;border-radius:12px;background:var(--bg-soft)}}
