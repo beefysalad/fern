@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeUser, resetDb, testDb } from "@/test/db";
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
+vi.mock("@/server/calendar-sync-runner", () => ({ afterEventSaved: vi.fn(async () => {}) }));
+import { afterEventSaved } from "@/server/calendar-sync-runner";
 import type { McpAuth } from "@/server/api-tokens";
 import { PAGE_LIMITS } from "@/lib/fern/page-doc";
 import { writeTools } from "./write-tools";
@@ -22,6 +24,7 @@ const counts = async () => ({
 });
 
 beforeEach(async () => {
+  vi.mocked(afterEventSaved).mockClear();
   await resetDb();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
@@ -31,12 +34,12 @@ afterEach(() => vi.useRealTimers());
 describe("write tools: shape", () => {
   it("all write, right areas, nothing deletes", () => {
     expect(writeTools.map((t) => t.name).sort()).toEqual(
-      ["add_bill", "add_event", "add_expense", "add_subscription", "add_task", "add_vault_item", "complete_task", "create_page", "finish_flow", "going_to_bed", "log_habit", "log_night", "pause_flow", "resume_flow", "save_briefing", "skip_break", "start_flow", "update_task"],
+      ["add_bill", "add_event", "add_expense", "add_subscription", "add_task", "add_vault_item", "complete_task", "create_page", "finish_flow", "going_to_bed", "log_habit", "log_night", "pause_flow", "resume_flow", "save_briefing", "skip_break", "start_flow", "update_event", "update_task"],
     );
     expect(writeTools.every((t) => t.write)).toBe(true);
     expect(writeTools.some((t) => /delete|remove|trash/i.test(t.name))).toBe(false);
     const areas = Object.fromEntries(writeTools.map((t) => [t.name, t.area]));
-    expect(areas).toMatchObject({ add_bill: "money", add_subscription: "money", add_expense: "money", create_page: "pages", add_vault_item: "vault", log_night: "sleep", going_to_bed: "sleep", add_task: null, complete_task: null, update_task: null, add_event: null, log_habit: null, start_flow: null, finish_flow: null, save_briefing: null });
+    expect(areas).toMatchObject({ add_bill: "money", add_subscription: "money", add_expense: "money", create_page: "pages", add_vault_item: "vault", log_night: "sleep", going_to_bed: "sleep", add_task: null, complete_task: null, update_task: null, add_event: null, update_event: null, log_habit: null, start_flow: null, finish_flow: null, save_briefing: null });
   });
 });
 
@@ -567,5 +570,91 @@ describe("update_task", () => {
     const mine = await mk(a);
     await expect(run("update_task", a, { id: mine.id, listId: theirList.id })).rejects.toThrow(/not found/i);
     expect((await row(mine.id)).listId).toBeNull();
+  });
+});
+
+describe("events", () => {
+  const seed = async (u: string, extra: Record<string, unknown> = {}) =>
+    testDb.event.create({ data: { userId: u, title: "Gym", startsAt: new Date("2026-12-10T17:00:00.000Z"), endsAt: new Date("2026-12-10T18:00:00.000Z"), kind: "PERSONAL", ...extra } });
+
+  it("update_event keeps taskId, url, repeat and repeatUntil it was not given", async () => {
+    const u = await person();
+    const task = await testDb.task.create({ data: { userId: u, title: "T" } });
+    const e = await seed(u, { taskId: task.id, url: "https://x.example/a", repeat: "WEEKLY", repeatUntil: new Date("2027-01-31T00:00:00.000Z") });
+    const r = await run("update_event", u, { id: e.id, title: "Gym 2" });
+    expect(r).toMatchObject({ id: e.id, title: "Gym 2", kind: "PERSONAL", repeat: "WEEKLY", repeatUntil: "2027-01-31", url: "https://x.example/a", taskId: task.id });
+    const row = await testDb.event.findUniqueOrThrow({ where: { id: e.id } });
+    expect(row).toMatchObject({ taskId: task.id, url: "https://x.example/a", repeat: "WEEKLY" });
+    expect(row.repeatUntil?.toISOString()).toBe("2027-01-31T00:00:00.000Z");
+  });
+
+  it("update_event null clears url, repeatUntil and taskId", async () => {
+    const u = await person();
+    const task = await testDb.task.create({ data: { userId: u, title: "T" } });
+    const e = await seed(u, { taskId: task.id, url: "https://x.example/a", repeat: "WEEKLY", repeatUntil: new Date("2027-01-31T00:00:00.000Z") });
+    const r = await run("update_event", u, { id: e.id, url: null, repeatUntil: null, taskId: null });
+    expect(r).toMatchObject({ url: null, repeatUntil: null, taskId: null, repeat: "WEEKLY" });
+  });
+
+  it("update_event changes the time of day of a repeating event but refuses to change its date", async () => {
+    const u = await person();
+    const e = await seed(u, { repeat: "DAILY" });
+    await run("update_event", u, { id: e.id, start: "10:00", end: "11:30" });
+    const row = await testDb.event.findUniqueOrThrow({ where: { id: e.id } });
+    expect(row.startsAt.toISOString()).toBe("2026-12-10T18:00:00.000Z");
+    expect(row.endsAt.toISOString()).toBe("2026-12-10T19:30:00.000Z");
+    await expect(run("update_event", u, { id: e.id, date: "2026-12-11" })).rejects.toThrow(/Fern app/);
+  });
+
+  it("update_event on a one-off event can change the date", async () => {
+    const u = await person();
+    const e = await seed(u);
+    await run("update_event", u, { id: e.id, date: "2026-12-12" });
+    const row = await testDb.event.findUniqueOrThrow({ where: { id: e.id } });
+    expect(row.startsAt.toISOString()).toBe("2026-12-12T17:00:00.000Z");
+    expect(row.endsAt.toISOString()).toBe("2026-12-12T18:00:00.000Z");
+  });
+
+  it("update_event refuses a readOnly event and an event with a stored timeZone", async () => {
+    const u = await person();
+    const a = await seed(u, { readOnly: true });
+    const b = await seed(u, { timeZone: "Europe/Paris" });
+    await expect(run("update_event", u, { id: a.id, title: "x" })).rejects.toThrow(/source calendar/);
+    await expect(run("update_event", u, { id: b.id, title: "x" })).rejects.toThrow(/source calendar/);
+  });
+
+  it("update_event rejects an empty patch, an end before start, and another user's event", async () => {
+    const u = await person();
+    const other = await person();
+    const e = await seed(u);
+    const theirs = await seed(other);
+    await expect(run("update_event", u, { id: e.id })).rejects.toThrow("Nothing to update");
+    await expect(run("update_event", u, { id: e.id, end: "09:00" })).rejects.toThrow(/end after/);
+    await expect(run("update_event", u, { id: theirs.id, title: "x" })).rejects.toThrow("Event not found");
+    expect((await testDb.event.findUniqueOrThrow({ where: { id: theirs.id } })).title).toBe("Gym");
+  });
+
+  it("add_event with repeat and url stores them", async () => {
+    const u = await person();
+    await run("add_event", u, { title: "Sync", date: "2026-12-10", start: "09:00", end: "09:30", repeat: "WEEKDAYS", repeatUntil: "2027-03-01", url: "https://meet.example/x" });
+    const row = await testDb.event.findFirstOrThrow({ where: { userId: u } });
+    expect(row).toMatchObject({ repeat: "WEEKDAYS", url: "https://meet.example/x" });
+    expect(row.repeatUntil?.toISOString()).toBe("2027-03-01T00:00:00.000Z");
+  });
+
+  it("add_event and update_event schedule the outside-calendar push", async () => {
+    const u = await person();
+    const added = (await run("add_event", u, { title: "A", date: "2026-12-10", start: "09:00", end: "10:00" })) as { id: string };
+    await vi.waitFor(() => expect(afterEventSaved).toHaveBeenCalledWith(u, added.id));
+    await run("update_event", u, { id: added.id, title: "B" });
+    await vi.waitFor(() => expect(afterEventSaved).toHaveBeenCalledTimes(2));
+    expect(afterEventSaved).toHaveBeenLastCalledWith(u, added.id);
+  });
+
+  it("a failing push does not fail the tool", async () => {
+    const u = await person();
+    vi.mocked(afterEventSaved).mockRejectedValue(new Error("boom"));
+    await expect(run("add_event", u, { title: "A", date: "2026-12-10", start: "09:00", end: "10:00" })).resolves.toMatchObject({ id: expect.any(String) });
+    vi.mocked(afterEventSaved).mockImplementation(async () => {});
   });
 });

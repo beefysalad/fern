@@ -1,10 +1,12 @@
+import { after } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { addDays, fromDbDate, todayIn, toDbDate, zonedTimeToUtc } from "@/lib/fern/dates";
+import { addDays, fromDbDate, todayIn, toDbDate, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
 import { expenseCategories } from "@/lib/fern/money-input";
 import { markdownToBlocks } from "@/lib/fern/markdown-blocks";
 import { PAGE_LIMITS } from "@/lib/fern/page-doc";
 import { VAULT_LIMITS } from "@/lib/fern/vault";
+import { afterEventSaved } from "@/server/calendar-sync-runner";
 import { saveEvent } from "@/server/events";
 import { finishFlow, getFlowSummary, pauseFlow, resumeFlow, skipBreak, startFlow } from "@/server/flow";
 import { briefingInputSchema } from "@/lib/fern/briefing";
@@ -61,7 +63,32 @@ const eventInput = {
   start: hhmm.describe("HH:MM in the user's time zone"),
   end: hhmm.describe("HH:MM, after start, same day"),
   kind: z.enum(["MEETING", "FOCUS", "PERSONAL"]).optional(),
+  url: z.string().trim().max(2000).optional().describe("A link, e.g. a meeting URL"),
+  repeat: z.enum(["NONE", "DAILY", "WEEKDAYS", "WEEKLY", "MONTHLY"]).optional(),
+  repeatUntil: ymd.optional().describe("Last day of a repeating event, YYYY-MM-DD"),
 };
+const updateEventInput = {
+  id,
+  title: title(200).optional(),
+  date: ymd.optional().describe("YYYY-MM-DD in the user's time zone; not allowed on a repeating event"),
+  start: hhmm.optional().describe("HH:MM in the user's time zone"),
+  end: hhmm.optional().describe("HH:MM, after start"),
+  kind: z.enum(["MEETING", "FOCUS", "PERSONAL"]).optional(),
+  url: z.string().trim().max(2000).nullable().optional().describe("null clears it"),
+  repeat: z.enum(["NONE", "DAILY", "WEEKDAYS", "WEEKLY", "MONTHLY"]).optional(),
+  repeatUntil: ymd.nullable().optional().describe("null makes a repeating event run forever"),
+  taskId: id.nullable().optional().describe("null unlinks the task"),
+};
+
+/** Sends a saved event to the outside calendar once the response is out; a failed push never fails the tool. */
+function scheduleEventPush(userId: string, eventId: string): void {
+  const push = () => afterEventSaved(userId, eventId).catch(() => {});
+  try {
+    after(push);
+  } catch {
+    void push(); // no request scope to hang the push on
+  }
+}
 const billInput = { name: title(200), amount: amount.describe("In currency units, e.g. 15.49"), dueDate: ymd, category: category.optional() };
 const subInput = { name: title(200), amount: amount.describe("In currency units, e.g. 9.99"), renewsOn: ymd, interval: z.enum(["MONTHLY", "YEARLY"]) };
 const expenseInput = { name: title(200), amount: amount.describe("In currency units, e.g. 15.49"), date: ymd, category: category.optional() };
@@ -146,8 +173,47 @@ export const writeTools: ToolDef[] = [
       const event = await saveEvent(auth.userId, {
         title: a.title, kind: a.kind ?? "MEETING",
         startsAt: zonedTimeToUtc(a.date, start, timeZone), endsAt: zonedTimeToUtc(a.date, end, timeZone),
+        url: a.url || null, repeat: a.repeat, repeatUntil: a.repeatUntil,
       });
+      scheduleEventPush(auth.userId, event.id);
       return { id: event.id, startsAt: event.startsAt, endsAt: event.endsAt };
+    },
+  }),
+  write({
+    name: "update_event",
+    description: "Change a calendar event. Only the fields you give change; null clears url, repeatUntil or taskId. A repeating event changes as a whole series and its date cannot be changed here. Imported events are edited in their source calendar.",
+    input: updateEventInput,
+    run: async (auth, args) => {
+      const a = parse(updateEventInput, args);
+      const { id: eventId, ...patch } = a;
+      if (Object.values(patch).every((v) => v === undefined)) throw new Error("Nothing to update");
+      const e = await db.event.findFirst({ where: { id: eventId, userId: auth.userId } });
+      if (!e) throw new Error("Event not found");
+      if (e.readOnly || e.timeZone) throw new Error("This event comes from an outside calendar, so change it in its source calendar");
+      if (e.repeat !== "NONE" && patch.date !== undefined) throw new Error("Change a repeating event's day in the Fern app");
+      let { startsAt, endsAt } = e;
+      if (patch.date !== undefined || patch.start !== undefined || patch.end !== undefined) {
+        const { timeZone } = await getPreferences(auth.userId);
+        const from = utcToZoned(e.startsAt, timeZone), to = utcToZoned(e.endsAt, timeZone);
+        const day = patch.date ?? from.ymd;
+        const start = patch.start === undefined ? from.minutes : minutesOf(patch.start);
+        const end = patch.end === undefined ? to.minutes : minutesOf(patch.end);
+        if (end <= start) throw new Error("An event must end after it starts");
+        startsAt = zonedTimeToUtc(day, start, timeZone);
+        endsAt = zonedTimeToUtc(day, end, timeZone);
+      }
+      const saved = await saveEvent(auth.userId, {
+        id: eventId,
+        title: patch.title ?? e.title,
+        startsAt, endsAt,
+        kind: patch.kind ?? e.kind,
+        taskId: patch.taskId === undefined ? e.taskId : patch.taskId,
+        url: patch.url === undefined ? e.url : patch.url || null,
+        repeat: patch.repeat ?? e.repeat,
+        repeatUntil: patch.repeatUntil === undefined ? (e.repeatUntil ? fromDbDate(e.repeatUntil) : null) : patch.repeatUntil,
+      });
+      scheduleEventPush(auth.userId, saved.id);
+      return { id: saved.id, title: saved.title, startsAt: saved.startsAt, endsAt: saved.endsAt, kind: saved.kind, repeat: saved.repeat, repeatUntil: saved.repeatUntil, url: saved.url, taskId: saved.taskId };
     },
   }),
   write({
