@@ -45,10 +45,12 @@ describe("happy paths", () => {
     const u = await person();
     const list = await testDb.list.create({ data: { userId: u, name: "L", color: "#ffffff" } });
     const t = (await run("add_task", u, { title: " Buy milk ", description: "2%", dueDate: "2026-12-10", dueTime: "09:30", listId: list.id })) as { id: string };
+    expect(t).toEqual({ id: t.id, title: "Buy milk", status: "NOT_STARTED", dueDate: "2026-12-10", dueTime: "09:30", listId: list.id });
     const row = await testDb.task.findUniqueOrThrow({ where: { id: t.id } });
     expect(row).toMatchObject({ title: "Buy milk", description: "2%", listId: list.id, dueTime: 570, userId: u });
     expect(row.dueDate?.toISOString()).toBe("2026-12-10T00:00:00.000Z");
-    await run("complete_task", u, { id: t.id });
+    const done = await run("complete_task", u, { id: t.id });
+    expect(done).toMatchObject({ id: t.id, done: true, title: "Buy milk", status: "DONE", dueDate: "2026-12-10", dueTime: "09:30", listId: list.id });
     expect((await testDb.task.findUniqueOrThrow({ where: { id: t.id } })).status).toBe("DONE");
     await run("complete_task", u, { id: t.id });
     expect((await testDb.task.findUniqueOrThrow({ where: { id: t.id } })).status).toBe("DONE");

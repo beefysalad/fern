@@ -11,7 +11,7 @@ import { briefingInputSchema } from "@/lib/fern/briefing";
 import { saveBriefing } from "@/server/briefings";
 import { logHabit } from "@/server/habits";
 import type { HabitAction } from "@/lib/fern/habit-input";
-import { habitDayReadback } from "./readbacks";
+import { habitDayReadback, taskReadback } from "./readbacks";
 import { addBill, addExpense, addSubscription } from "@/server/money";
 import { createPage, savePage } from "@/server/pages";
 import { getPreferences } from "@/server/preferences";
@@ -84,7 +84,7 @@ export const writeTools: ToolDef[] = [
         title: a.title, description: a.description, listId: a.listId, dueDate: a.dueDate,
         dueTime: a.dueTime === undefined ? undefined : minutesOf(a.dueTime),
       });
-      return { id: task.id };
+      return taskReadback(auth.userId, task.id);
     },
   }),
   write({
@@ -94,7 +94,7 @@ export const writeTools: ToolDef[] = [
     run: async (auth, args) => {
       const a = parse({ id }, args);
       await setTaskDone(auth.userId, a.id, true);
-      return { id: a.id, done: true };
+      return { done: true, ...(await taskReadback(auth.userId, a.id)) };
     },
   }),
   write({
