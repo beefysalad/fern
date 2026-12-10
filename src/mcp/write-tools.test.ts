@@ -101,13 +101,83 @@ describe("happy paths", () => {
     expect(logs[0].status).toBe("DONE");
   });
 
-  it("log_habit done:false is refused and leaves the log untouched", async () => {
+  const T = new Date("2026-12-08T00:00:00.000Z");
+  const water = (u: string) => testDb.habit.create({ data: { userId: u, name: "Water", position: 0, target: 5, step: 1, unit: "liters" } });
+
+  it("log_habit amount adds to the day", async () => {
+    const u = await person();
+    const h = await water(u);
+    await run("log_habit", u, { habitId: h.id, amount: 1 });
+    const r = await run("log_habit", u, { habitId: h.id, amount: 1 });
+    expect(r).toMatchObject({ habitId: h.id, date: "2026-12-08", name: "Water", amount: 2, target: 5, unit: "liters", done: false, skipped: false });
+    expect(await testDb.habitLog.findFirstOrThrow({ where: { habitId: h.id } })).toMatchObject({ amount: 2, status: "DONE" });
+  });
+
+  it("log_habit amount reaching the target is done", async () => {
+    const u = await person();
+    const h = await water(u);
+    const r = await run("log_habit", u, { habitId: h.id, amount: 5 });
+    expect(r).toMatchObject({ amount: 5, done: true });
+  });
+
+  it("log_habit negative amount corrects, and 0 removes the log", async () => {
+    const u = await person();
+    const h = await water(u);
+    await run("log_habit", u, { habitId: h.id, amount: 3 });
+    expect(await run("log_habit", u, { habitId: h.id, amount: -1 })).toMatchObject({ amount: 2 });
+    const r = await run("log_habit", u, { habitId: h.id, amount: -5 });
+    expect(r).toMatchObject({ amount: null, done: false, skipped: false });
+    expect(await testDb.habitLog.count()).toBe(0);
+  });
+
+  it("log_habit amount on a habit with no target is rejected", async () => {
+    const u = await person();
+    const h = await testDb.habit.create({ data: { userId: u, name: "Run", position: 0 } });
+    await expect(run("log_habit", u, { habitId: h.id, amount: 1 })).rejects.toThrow("This habit has no amount to add to");
+    expect(await testDb.habitLog.count()).toBe(0);
+  });
+
+  it("log_habit done:true still sets the whole target", async () => {
+    const u = await person();
+    const h = await water(u);
+    const r = await run("log_habit", u, { habitId: h.id, done: true });
+    expect(r).toMatchObject({ amount: 5, target: 5, done: true });
+  });
+
+  it("log_habit done:false reopens a done day; done:false on an empty day is fine", async () => {
     const u = await person();
     const h = await testDb.habit.create({ data: { userId: u, name: "Run", position: 0 } });
     await run("log_habit", u, { habitId: h.id, done: true });
-    const before = await testDb.habitLog.findMany({ where: { userId: u } });
-    await expect(run("log_habit", u, { habitId: h.id, done: false })).rejects.toThrow("Un-logging is done in the Fern app.");
-    expect(await testDb.habitLog.findMany({ where: { userId: u } })).toEqual(before);
+    expect(await run("log_habit", u, { habitId: h.id, done: false })).toMatchObject({ done: false, skipped: false, amount: null });
+    expect(await testDb.habitLog.count()).toBe(0);
+    expect(await run("log_habit", u, { habitId: h.id, done: false })).toMatchObject({ done: false });
+  });
+
+  it("log_habit skip:true is idempotent", async () => {
+    const u = await person();
+    const h = await water(u);
+    await testDb.habitLog.create({ data: { userId: u, habitId: h.id, date: T, status: "DONE", amount: 2 } });
+    const r1 = await run("log_habit", u, { habitId: h.id, skip: true });
+    const r2 = await run("log_habit", u, { habitId: h.id, skip: true });
+    expect(r1).toMatchObject({ skipped: true, done: false, amount: null });
+    expect(r2).toEqual(r1);
+    expect(await testDb.habitLog.findMany({ where: { habitId: h.id } })).toHaveLength(1);
+  });
+
+  it("log_habit rejects zero actions, and rejects two", async () => {
+    const u = await person();
+    const h = await water(u);
+    await expect(run("log_habit", u, { habitId: h.id })).rejects.toThrow("Give exactly one of done, amount or skip");
+    await expect(run("log_habit", u, { habitId: h.id, done: true, amount: 1 })).rejects.toThrow("Give exactly one of done, amount or skip");
+    expect(await testDb.habitLog.count()).toBe(0);
+  });
+
+  it("log_habit amount 0 and non-integer are rejected", async () => {
+    const u = await person();
+    const h = await water(u);
+    await expect(run("log_habit", u, { habitId: h.id, amount: 0 })).rejects.toThrow("Amount cannot be 0");
+    await expect(run("log_habit", u, { habitId: h.id, amount: 1.5 })).rejects.toThrow();
+    expect(await testDb.habitLog.count()).toBe(0);
   });
 
   it("log_habit done:true on a habit with a target meets the target, and stays put when repeated", async () => {

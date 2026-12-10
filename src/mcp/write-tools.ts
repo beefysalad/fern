@@ -10,6 +10,8 @@ import { finishFlow, startFlow } from "@/server/flow";
 import { briefingInputSchema } from "@/lib/fern/briefing";
 import { saveBriefing } from "@/server/briefings";
 import { logHabit } from "@/server/habits";
+import type { HabitAction } from "@/lib/fern/habit-input";
+import { habitDayReadback } from "./readbacks";
 import { addBill, addExpense, addSubscription } from "@/server/money";
 import { createPage, savePage } from "@/server/pages";
 import { getPreferences } from "@/server/preferences";
@@ -56,7 +58,13 @@ const subInput = { name: title(200), amount: amount.describe("In currency units,
 const expenseInput = { name: title(200), amount: amount.describe("In currency units, e.g. 15.49"), date: ymd, category: category.optional() };
 const pageInput = { title: title(PAGE_LIMITS.title), markdown: z.string().max(PAGE_LIMITS.bytes), parentId: id.optional() };
 const vaultInput = { kind: z.enum(["MOVIE", "SERIES", "VIDEO", "ARTICLE"]), title: title(VAULT_LIMITS.title), url: z.string().max(VAULT_LIMITS.url).optional() };
-const habitInput = { habitId: id, date: ymd.optional().describe("YYYY-MM-DD, default today; not in the future"), done: z.boolean().describe("Must be true; un-logging is done in the Fern app") };
+const habitInput = {
+  habitId: id,
+  date: ymd.optional().describe("YYYY-MM-DD, default today; not in the future"),
+  done: z.boolean().optional().describe("true sets the whole day to its target; false reopens the day by clearing its log"),
+  amount: z.number().int().refine((n) => n !== 0, "Amount cannot be 0").optional().describe("Whole number to add to the day, negative to correct"),
+  skip: z.literal(true).optional().describe("true skips the day"),
+};
 const briefingInput = briefingInputSchema.shape;
 const flowInput = { label: z.string().max(120).optional() };
 const nightInput = {
@@ -170,18 +178,19 @@ export const writeTools: ToolDef[] = [
   }),
   write({
     name: "log_habit",
-    description: "Log a habit as done for a day (default today). Doing it twice has the same result. Only logs done: done:false is refused, un-log in the Fern app.",
+    description: "Log a habit for a day (default today). done: true sets the whole day to its target; use amount to add part of it (negative to correct); done: false reopens the day by clearing its log; skip: true skips the day. Give exactly one of done, amount or skip.",
     input: habitInput,
     run: async (auth, args) => {
       const a = parse(habitInput, args);
-      if (!a.done) throw new Error("Un-logging is done in the Fern app.");
+      if ([a.done, a.amount, a.skip].filter((v) => v !== undefined).length !== 1) throw new Error("Give exactly one of done, amount or skip");
       const { timeZone } = await getPreferences(auth.userId);
       const date = a.date ?? todayIn(timeZone);
       const habit = await db.habit.findFirst({ where: { id: a.habitId, userId: auth.userId, archivedAt: null } });
       if (!habit) throw new Error("Habit not found");
-      // The set-done action runs under the habit's row lock, so repeated or concurrent calls leave the day done once.
-      await logHabit(auth.userId, habit.id, date, { type: "done" });
-      return { habitId: habit.id, date, done: true };
+      // Each action runs under the habit's row lock, so repeated or concurrent calls settle on one result.
+      const action: HabitAction = a.amount !== undefined ? { type: "add", amount: a.amount } : a.skip ? { type: "skip-set" } : a.done ? { type: "done" } : { type: "open" };
+      await logHabit(auth.userId, habit.id, date, action);
+      return habitDayReadback(auth.userId, habit.id, date);
     },
   }),
   write({
