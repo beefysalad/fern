@@ -77,4 +77,8 @@ export function isOnScreen(el: Element | null): el is HTMLElement {
   return getComputedStyle(el).visibility !== "hidden";
 }
 
-export const tourTarget = (target: string) => document.querySelector(`[data-tour="${target}"]`);
+/** The control a tour stop points at. When two share a name (the sidebar and the phone's tab bar), the one showing wins. */
+export const tourTarget = (target: string) => {
+  const all = [...document.querySelectorAll(`[data-tour="${target}"]`)];
+  return all.find((el) => isOnScreen(el)) ?? all[0] ?? null;
+};

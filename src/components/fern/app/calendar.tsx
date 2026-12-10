@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { clamp, dateOf, DAYS, evCls, fmt, nowMin } from "@/lib/fern/utils";
 import { Icon } from "../icon";
 import { useFern } from "../store";
@@ -13,6 +13,8 @@ const H0 = 0, H1 = 24, PX = 48;
 export function CalendarView() {
   const { s, setWk, openEvent, newEvent } = useFern();
   const cal = useRef<HTMLDivElement>(null);
+  // On a phone the grid shows one day at a time; this is which of the week's seven. Wide screens ignore it.
+  const [pick, setPick] = useState(() => (new Date().getDay() + 6) % 7);
   // The whole day is on the grid, so a night shift or a 2 AM flight shows up. It opens near the current time
   // (two hours earlier, so a little of the morning is in view), or at 6 AM when looking at another week.
   useEffect(() => {
@@ -26,6 +28,7 @@ export function CalendarView() {
   const n = nowMin();
   const mon = -((new Date().getDay() + 6) % 7) + s.wk * 7;
   const days = [...Array(7)].map((_, i) => mon + i);
+  const sel = (i: number) => (i === pick ? " sel" : "");
   const a = dateOf(days[0]);
   const b = dateOf(days[6]);
   const ttl =
@@ -54,15 +57,26 @@ export function CalendarView() {
         }
         action={{ label: "New event", onClick: newEvent, tour: "cal-new" }}
       />
+      <div className="cal-strip" role="group" aria-label="Day of the week">
+        {days.map((o, i) => {
+          const d = dateOf(o);
+          return (
+            <button key={o} type="button" className={"cal-sd" + sel(i) + (o === 0 ? " tdy" : "")} aria-pressed={i === pick} aria-label={d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })} onClick={() => setPick(i)}>
+              <small>{DAYS[d.getDay()]}</small>
+              <b>{d.getDate()}</b>
+            </button>
+          );
+        })}
+      </div>
       <div className="cal" ref={cal}>
         <div className="cal-in">
           <div className="cal-top">
             <div className="cal-h">
               <div />
-              {days.map((o) => {
+              {days.map((o, i) => {
                 const d = dateOf(o);
                 return (
-                  <div key={o} className={o === 0 ? "tdy" : ""}>
+                  <div key={o} className={(o === 0 ? "tdy" : "") + sel(i)}>
                     {DAYS[d.getDay()]}
                     <b>{d.getDate()}</b>
                   </div>
@@ -71,11 +85,11 @@ export function CalendarView() {
             </div>
             <div className="cal-ad">
               <div>due</div>
-              {days.map((o) => {
+              {days.map((o, i) => {
                 // Tasks with no time of day. Timed reminders sit on the grid.
                 const ts = s.tasks.filter((t) => t.due === o && !t.done && (t.time == null || t.time < H0 * 60 || t.time >= H1 * 60));
                 return (
-                  <div key={o}>
+                  <div key={o} className={sel(i).trim()}>
                     {ts.slice(0, 2).map((t) => (
                       <span className="adchip" key={t.id} title={t.title}>
                         {t.time != null ? fmt(t.time) + " " : ""}
@@ -99,10 +113,10 @@ export function CalendarView() {
                 );
               })}
             </div>
-            {days.map((o) => (
+            {days.map((o, i) => (
               <div
                 key={o}
-                className={"cal-col" + (o === 0 ? " tdy" : "")}
+                className={"cal-col" + (o === 0 ? " tdy" : "") + sel(i)}
                 style={{ height: (H1 - H0) * PX }}
                 onClick={(e) => {
                   const r = e.currentTarget.getBoundingClientRect();
@@ -168,7 +182,7 @@ export function CalendarView() {
         </div>
       </div>
       <div className="hint" style={{ margin: "10px 0 0" }}>
-        Click an empty slot to add an event, or click an event to edit it. Dashed items are task reminders.
+        Click or tap an empty slot to add an event, or an event to edit it. Dashed items are task reminders.
       </div>
     </div>
   );

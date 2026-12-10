@@ -2187,3 +2187,146 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 .bfp-earl-b .bfp-detail{padding:0 16px 10px}
 @media (min-width:860px){.bfp-card{padding:28px 32px}.bfp-title{font-size:24px}.bfp-earl-b .bfp-detail{padding:0 20px 12px}}
 @media (prefers-reduced-motion:reduce){.bfp-sheet,.bfp-scrim{animation:none}.bfp-spin{animation-duration:2s}}
+
+/* ======================= PHONE SHELL ======================= */
+/* Below 901px the sidebar steps aside for a bottom tab bar and a More sheet; the desktop sidebar and its collapse are untouched.
+   Every rule in this block sits inside a max-width query, so nothing here reaches 901px and up. */
+:root{--mnav-h:calc(66px + env(safe-area-inset-bottom))}
+.mnav,.mre-scrim{display:none}
+@media (max-width:900px){
+  .side{display:none}
+  .topbar{height:56px;gap:4px;padding:0 6px 0 16px}
+  .topbar .crumb{flex:1;min-width:0;gap:8px;font-size:17px;letter-spacing:-.02em;color:var(--accent)}
+  .topbar .crumb b{font-size:17px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .topbar .crumb>svg{width:20px;height:20px;flex:none}
+  .topbar .crumb .spot-btn{width:44px;height:44px;margin:0 0 0 -4px}
+  .topbar .r{margin-left:0;gap:0;flex:none}
+  .topbar .icon-btn,.tb-search{width:44px;height:44px;border-radius:12px}
+  .topbar .theme-btn{display:none}
+  .tb-search{min-width:0;padding:0;justify-content:center;gap:0;border:0;background:none;font-size:0;color:var(--text-2)}
+  .tb-search svg{width:20px;height:20px}
+  .tb-search kbd{display:none}
+  #view{padding-top:20px}
+  #toast{bottom:calc(var(--mnav-h) + 16px)}
+
+  .mnav{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);flex:none;position:relative;z-index:20;border-top:1px solid var(--line);background:var(--bg);padding:4px 4px calc(6px + env(safe-area-inset-bottom))}
+  .mnav-t{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:56px;border-radius:12px;font-size:11px;font-weight:500;color:var(--text-2);-webkit-tap-highlight-color:transparent}
+  .mnav-i{position:relative;width:56px;height:30px;border-radius:15px;display:grid;place-items:center;transition:background .2s,color .2s}
+  .mnav-i svg{width:22px;height:22px}
+  .mnav-t:active .mnav-i{background:var(--bg-hover)}
+  .mnav-t.on{color:var(--accent)}
+  .mnav-t.on .mnav-i{background:var(--accent-soft)}
+  .mnav-badge{position:absolute;top:-3px;right:6px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--bad);color:var(--bg);font-size:10.5px;font-weight:700;line-height:1;display:grid;place-items:center}
+
+  .mre-scrim{position:fixed;inset:0 0 var(--mnav-h) 0;z-index:100;display:flex;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.45);animation:fade .2s}
+  .mre{box-sizing:border-box;width:100%;max-width:520px;max-height:100%;overflow-y:auto;overscroll-behavior:contain;outline:0;padding:10px 16px 16px;background:var(--bg);border:1px solid var(--line);border-bottom:0;border-radius:22px 22px 0 0;animation:bfp-up .25s cubic-bezier(.2,.8,.2,1)}
+  .mre-grab{width:36px;height:4px;margin:0 auto 12px;border-radius:2px;background:var(--line)}
+  .mre-top{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+  .mre-top .ws{flex:1;min-width:0;padding:4px}
+  .mre-top .ws:hover{background:none}
+  .mre-top .ws .av{width:36px;height:36px;border-radius:10px;font-size:15px}
+  .mre-top .theme-btn{width:44px;height:44px;border-radius:12px;background:var(--bg-soft)}
+  .mre-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+  .mre-t{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:0;min-height:84px;padding:10px 4px;border:1px solid var(--line);border-radius:14px;background:var(--bg-soft);color:var(--text);text-align:center;font:inherit;transition:background .15s}
+  .mre-t:active{background:var(--bg-hover)}
+  .mre-t.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+  .mre-t:disabled{opacity:.5}
+  .mre-t svg{width:22px;height:22px}
+  .mre-t b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;font-weight:500}
+  .mre-t .cnt{min-height:14px;font-family:var(--mono);font-size:11px;color:var(--text-2)}
+  .mre-lh{margin:16px 0 8px;font-size:12px;font-weight:500;color:var(--text-2)}
+  .mre-lists{display:flex;flex-wrap:wrap;gap:8px}
+  .mre-l{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 16px;border:1px solid var(--line);border-radius:22px;background:var(--bg);font-size:14px;font-weight:500}
+  .mre-l.on{border-color:var(--accent);background:var(--accent-soft)}
+  .mre-l small{font-size:12px;font-weight:400;color:var(--text-2)}
+}
+@media (max-width:360px){.mre-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (prefers-reduced-motion:reduce){.mre,.mre-scrim{animation:none}}
+
+/* Phone: the page's New button becomes a floating button within thumb reach, and dialogs rise from the bottom like sheets. */
+@media (max-width:640px){
+  #view{padding-bottom:96px}
+  .mn-top-l{display:inline}
+  .mn-top-r .btn-a{position:fixed;right:16px;bottom:calc(var(--mnav-h) + 16px);z-index:30;width:auto;height:52px;padding:0 22px 0 16px;border-radius:26px;font-size:15px;box-shadow:0 8px 24px color-mix(in srgb,var(--accent) 38%,transparent)}
+  .mn-top-r .btn-a:hover{transform:none}
+  .scrim.open:not(#scrim),.scrim:has(.mn-dlg){align-items:flex-end;padding:0}
+  .scrim .dlg,.scrim .dlg.ntask,.scrim .dlg.mn-dlg{box-sizing:border-box;width:100%;max-width:none;max-height:92dvh;overflow-y:auto;overscroll-behavior:contain;border-radius:22px 22px 0 0;border-width:1px 0 0;padding-bottom:calc(20px + env(safe-area-inset-bottom));animation:bfp-up .25s cubic-bezier(.2,.8,.2,1)}
+  #scrim.open{padding-top:max(12px,env(safe-area-inset-top))}
+  .pal li{min-height:48px;padding:0 12px}
+  .pal .foot2{display:none}
+}
+@media (max-width:640px) and (prefers-reduced-motion:reduce){.scrim .dlg{animation:none}}
+
+/* ======================= PHONE PAGES ======================= */
+/* Same rule as the shell: every override sits inside a phone query, so desktop layouts are not touched. */
+.cal-strip{display:none}
+@media (max-width:640px){
+  /* touch targets: the toolbar buttons next to page titles */
+  .mn-top-r .btn-sm{min-height:44px;min-width:44px;justify-content:center}
+
+  /* Tasks: a bigger tick, an icon-only Focus, and Block time stays one tap away. Delete moved into the task dialog. */
+  .trow .chk{position:relative}
+  .trow .chk::after{content:"";position:absolute;inset:-14px}
+  .tfocus{width:44px;padding:0;justify-content:center}
+  .tfocus span{display:none}
+  .tfocus svg{width:18px;height:18px}
+  .tact{opacity:1;min-width:0}
+  .tact button{width:44px;height:44px;border-radius:12px}
+  .tact button[aria-label="Delete task"]{display:none}
+  .tasks-page .tact{min-width:0}
+  .tasks-page .trow{padding:2px 6px}
+  .tasks-page .grp h4{height:36px;padding-top:6px}
+  .tk-right{flex:1 1 100%;justify-content:flex-start}
+  .tasks-page .tabs button{height:40px;padding:0 14px;font-size:14px;border-radius:20px}
+  .seg button{height:36px;padding:0 14px}
+
+  /* Calendar: a week strip, and the grid shows the picked day only */
+  .cal-strip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:0 0 12px}
+  .cal-sd{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:60px;border-radius:14px;color:var(--text-2)}
+  .cal-sd small{font-size:11px}
+  .cal-sd b{font-size:16px;font-weight:600;color:var(--text)}
+  .cal-sd.tdy b{color:var(--accent)}
+  .cal-sd.sel{background:var(--text);color:var(--bg)}
+  .cal-sd.sel b{color:var(--bg)}
+  .cal{max-height:calc(100dvh - 350px);min-height:300px}
+  .cal-in{min-width:0}
+  .cal-h{display:none}
+  .cal-ad,.cal-b{grid-template-columns:44px minmax(0,1fr)}
+  .cal-ad>div:not(:first-child):not(.sel),.cal-col:not(.sel){display:none}
+  .cal-ad>div:first-child{padding:8px 4px}
+  .cal-gut span{right:6px}
+  .cev{min-height:28px}
+}
+
+/* Phone: touch-sized controls on Habits, Sleep, Money, Pages and Settings (Briefings and Flow keep their own sizing). */
+@media (max-width:640px){
+  .intro-x{width:44px;height:44px}
+  .mn .btn-sm{min-height:44px}
+  .hb-link{display:inline-flex;align-items:center;min-height:44px;padding:0 8px}
+  .hb-name{min-height:44px}
+  .hb-edit{opacity:1;width:44px;height:44px}
+  .mn-pay{height:44px;padding:0 16px}
+  .mn-x{opacity:1;width:44px;height:44px}
+  .rm-sw::after{content:"";position:absolute;inset:-10px -4px}
+  .set-acc{min-height:44px}
+  .set-tabs{max-width:100%;overflow-x:auto;scrollbar-width:none}
+  .set-tabs::-webkit-scrollbar{display:none}
+  .set-tabs [data-slot="tabs-trigger"]{min-height:44px;flex:none}
+  .set-themes{gap:8px}
+}
+@media (max-width:900px){
+  .pg-row{min-height:48px}
+  .pg-chev,.pg-ico{width:44px;height:44px;border-radius:10px}
+  .pg-ico{opacity:1}
+  .pg-name{min-height:44px;font-size:15px}
+  .pg-search{height:44px}
+  .pg-search input{font-size:16px}
+  .pg-trash-link{min-height:44px}
+  .pg-tree-head .icon-btn,.pg-sheet-btn{min-width:44px;min-height:44px}
+  .pg-menu button{min-height:44px}
+}
+/* Phone: 16px in text fields so iOS doesn't zoom the page when one is focused. */
+@media (max-width:640px){
+  #view input:not([type=checkbox]):not([type=radio]):not([type=range]),#view textarea,#view select,.dlg input:not([type=checkbox]):not([type=radio]),.dlg textarea,.dlg select{font-size:16px}
+}
+@media (max-width:640px){header.vault-head{flex-direction:column;gap:0}}

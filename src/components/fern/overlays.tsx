@@ -272,7 +272,7 @@ const STATUS_OPTIONS: [TaskStatus, string][] = [
 const LIST_NAMES = Object.keys(LIST_COLORS) as ListName[];
 
 function TaskDialog() {
-  const { taskDraft, closeTaskDialog, saveTaskDialog, s } = useFern();
+  const { taskDraft, closeTaskDialog, saveTaskDialog, delTask, s } = useFern();
   const open = !!taskDraft;
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -440,6 +440,18 @@ function TaskDialog() {
           </div>
         </div>
         <div className="dact">
+          {taskDraft?.id && (
+            <button
+              className="btn btn-s btn-sm del"
+              type="button"
+              onClick={() => {
+                delTask(taskDraft.id!);
+                closeTaskDialog();
+              }}
+            >
+              Delete
+            </button>
+          )}
           <button className="btn btn-s btn-sm" id="taskCancel" onClick={closeTaskDialog}>
             Cancel
           </button>
