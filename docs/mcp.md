@@ -52,7 +52,7 @@ Treat the command as a password: do not paste it into a chat or share a screensh
 
 ## Tools
 
-A connected app or token sees only the tools it is allowed to use. Read-only access has no write tools. Without an area there are none of that area's tools. With no areas at all it still gets every tool that is not tied to an area. Those are `get_today`, `list_tasks`, `list_lists`, `list_events`, `list_habits`, `get_flow`, `get_briefing` and, with read and write access, `add_task`, `complete_task`, `add_event`, `log_habit`, `start_flow`, `finish_flow` and `save_briefing`.
+A connected app or token sees only the tools it is allowed to use. Read-only access has no write tools. Without an area there are none of that area's tools. With no areas at all it still gets every tool that is not tied to an area. Those are `get_today`, `list_tasks`, `list_lists`, `list_events`, `list_habits`, `get_flow`, `get_briefing` and, with read and write access, `add_task`, `complete_task`, `update_task`, `add_event`, `update_event`, `log_habit`, `start_flow`, `finish_flow`, `pause_flow`, `resume_flow`, `skip_break` and `save_briefing`.
 
 Read tools:
 
@@ -69,22 +69,36 @@ Read tools:
 - `list_pages` (Pages): page ids, parents and titles.
 - `search_pages` (Pages): search pages by title or text, up to 20 hits.
 - `get_page` (Pages): one page as Markdown.
+- `list_trash` (Pages): trashed pages (the top page of each trashed branch) with how many pages each holds. Pass the id to `restore_page`.
 
-Write tools (read and write access only):
+Write tools (read and write access only). Each result reports the new state (the saved task, event, habit day, page or flow state), not just an id.
 
 - `add_task`: add a task, optionally with due date, time and list.
 - `complete_task`: mark a task done. Marking a task that is already done leaves it done.
-- `add_event`: add a calendar event on one day, in your time zone.
+- `update_task`: change a task. Only the fields you give change; `null` clears description, dueDate, dueTime or listId. Clearing dueDate clears dueTime, and a time needs a date. Setting status `NOT_STARTED` or `IN_PROGRESS` reopens a done task.
+- `add_event`: add a calendar event on one day, in your time zone, optionally with a `url`, a `repeat` (`NONE`, `DAILY`, `WEEKDAYS`, `WEEKLY`, `MONTHLY`) and a `repeatUntil` day. Like events made in the app, it is sent on to your outside calendar when one is connected; a failed send never fails the tool.
+- `update_event`: change a calendar event. Only the fields you give change; `null` clears url, repeatUntil or taskId. A repeating event changes as a whole series and its date cannot be changed here. An event imported from an outside calendar is refused: edit it in its source calendar. Changes are sent on to the outside calendar like `add_event`.
 - `add_bill` (Money): add an unpaid bill.
 - `add_subscription` (Money): add a monthly or yearly subscription.
 - `add_expense` (Money): record money spent.
+- `pay_bill` (Money): mark a bill paid. It records an expense for the bill and completes the task linked to it, if any. A bill that was paid before answers `already_paid`. Get ids from `get_money`.
 - `create_page` (Pages): create a page from Markdown, optionally under a parent page.
+- `append_to_page` (Pages): add Markdown to the end of an existing page, keeping what is there.
+- `rename_page` (Pages): change a page's title; its content stays.
+- `move_page` (Pages): move a page under another page (`parentId`, `null` for the top level) and/or to a place among its siblings (`position`, 0 is first). Give at least one.
+- `trash_page` (Pages): move a page to the trash. It acts on the whole branch: the page and every page inside it.
+- `restore_page` (Pages): bring a trashed page back, with the pages trashed with it. Take the id from `list_trash`.
 - `add_vault_item` (Vault): save a link, movie, series, video or article.
-- `log_habit`: log a habit as done for a day (default today). It only logs done: `done: false` is refused with "Un-logging is done in the Fern app." and changes nothing. Logging done twice leaves one done entry, and a habit with a daily amount target is set to its target.
-- `start_flow`: start a focus session, optionally with a label. Refused (nothing changes) while a session paused for over 12 hours with under a minute of focus is waiting; open Fern to clear it.
+- `set_vault_done` (Vault): mark a Vault item finished (`done: true`) or move it back to the list (`done: false`). Get ids from `list_vault`.
+- `log_habit`: log a habit for a day (default today, not in the future). Give exactly one of `done`, `amount` or `skip`. `done: true` sets the whole day to its target (logging it twice leaves one done entry). `amount` adds a whole number to the day, negative to correct. `done: false` reopens the day by clearing its log. `skip: true` skips the day. The result shows the day's state.
+- `start_flow`: start a focus session, optionally with a label and a `taskId` to work on. Refused (nothing changes) while a session paused for over 12 hours with under a minute of focus is waiting; open Fern to clear it.
 - `finish_flow`: finish the running focus session.
+- `pause_flow` and `resume_flow`: pause the running session or resume the paused one. They do nothing if there is no such session, and are refused (nothing changes) while a session paused for over 12 hours with under a minute of focus is waiting, because Fern would discard it; open Fern to clear it. The result is the flow state.
+- `skip_break`: skip the break after the last focus session. Does nothing if there is no break.
 - `save_briefing`: save a briefing the assistant wrote for you, or replace the earlier one for the same day (see "Briefings"). It needs write access but no area.
 - `log_night` (Sleep): log a night of sleep.
+- `update_night` (Sleep): replace the times of a night already logged for that wake day. Refused if none is logged (use `log_night`).
+- `going_to_bed` (Sleep): records the same tap as the app's Going to bed button, which Fern uses to guess last night's sleep the next morning. It does not log a night.
 
 ## Briefings
 
@@ -156,8 +170,8 @@ Going over a limit is an error. Fern never cuts text to make it fit.
 ## Limits
 
 - 120 calls a minute per token, or per connected app. An app's budget is shared by all its access, including access renewed after a refresh. Past that, calls fail with "Rate limit: 120 calls a minute" until the minute passes.
-- There are no delete or trash tools. An assistant can add things, mark tasks done and log a habit as done. Fern itself, as it does whenever the app opens, closes a Flow session that has sat paused for over 12 hours (under a minute of focus is dropped), and adding a vault item that already exists moves it back from Finished if it was finished.
-- `create_page` and `log_night` only create. `log_night` is refused if a night is already logged for that day (checked atomically, so two simultaneous calls cannot overwrite each other), and an existing page cannot be changed.
+- There is no permanent delete. `trash_page` only moves a page branch to the trash, and `restore_page` brings it back. An assistant can add things, change tasks, events, pages, nights and habit days, pay bills and finish Vault items. Fern itself, as it does whenever the app opens, closes a Flow session that has sat paused for over 12 hours (under a minute of focus is dropped), and adding a vault item that already exists moves it back from Finished if it was finished.
+- `create_page` and `log_night` only create. `log_night` is refused if a night is already logged for that day (checked atomically, so two simultaneous calls cannot overwrite each other); use `update_night` to change a night. An existing page can be extended, renamed, moved, trashed and restored, but its content cannot be replaced.
 - `finish_flow` refuses a session that has run under a minute, because Fern would discard it. The check is made on the session itself while it is locked, so a session started at the same moment is never discarded. End such a session in the app.
 - Only `list_tasks`, `list_events`, `list_vault` and `list_pages` take a `limit` (default 50, at most 200). `list_lists` and `list_habits` return everything.
 - `get_page` cuts a page at 50,000 characters and says `truncated: true` when it did.
@@ -167,7 +181,7 @@ Settings shows each token's and app's last use and, for tokens, under "Recent ac
 
 ## If a token or an app's access leaks
 
-Whoever holds a token, or an app's access, can read everything its areas and the non-area tools cover: tasks, lists, events, habits, focus data, and, if granted, sleep, money, vault and pages. With a read and write token they can also add and complete things, but not delete. Tokens work from any machine until they expire or are revoked; an app that holds a refresh token keeps access until you revoke it or its newest refresh token expires: each refresh issues a new access and refresh token, and a refresh token lasts 30 days from when it was issued.
+Whoever holds a token, or an app's access, can read everything its areas and the non-area tools cover: tasks, lists, events, habits, focus data, and, if granted, sleep, money, vault and pages. With a read and write token they can also add and change things, and trash pages (which can be restored), but not delete permanently. Tokens work from any machine until they expire or are revoked; an app that holds a refresh token keeps access until you revoke it or its newest refresh token expires: each refresh issues a new access and refresh token, and a refresh token lasts 30 days from when it was issued.
 
 Revoke it in Settings (Revoke next to the token or the app). The next call with it is refused with 401. Make a new token, or connect the app again, if you still need access.
 
