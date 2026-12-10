@@ -259,6 +259,24 @@ describe("habit schedules and amounts", () => {
     expect(rows[0]).toMatchObject({ status: "SKIPPED", amount: null });
   });
 
+  it("add with refuseIfSkipped throws on a SKIPPED day and leaves it skipped", async () => {
+    const userId = await person();
+    const { id } = await createHabit(userId, water);
+    await logHabit(userId, id, today, { type: "skip-set" });
+    await expect(logHabit(userId, id, today, { type: "add", amount: -1, refuseIfSkipped: true })).rejects.toThrow("That day is skipped; reopen it with done false first.");
+    const rows = await testDb.habitLog.findMany({ where: { habitId: id } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].status).toBe("SKIPPED");
+  });
+
+  it("a plain negative add on a SKIPPED day (no flag) still un-skips it, as before", async () => {
+    const userId = await person();
+    const { id } = await createHabit(userId, water);
+    await logHabit(userId, id, today, { type: "skip-set" });
+    await logHabit(userId, id, today, { type: "add", amount: -1 });
+    expect(await testDb.habitLog.findMany({ where: { habitId: id } })).toHaveLength(0);
+  });
+
   it("toggle and skip behave as before", async () => {
     const userId = await person();
     const { id } = await createHabit(userId, water);

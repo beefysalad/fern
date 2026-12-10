@@ -711,6 +711,27 @@ describe("events", () => {
     await expect(run("update_event", u, { id: b.id, title: "x" })).rejects.toThrow(/source calendar/);
   });
 
+  it("update_event refuses url, repeat and repeatUntil on an imported one-off but allows title and time", async () => {
+    const u = await person();
+    const c = await testDb.calendarConnection.create({ data: { userId: u, provider: "GOOGLE" } });
+    const e = await seed(u, { connectionId: c.id, externalId: "gcal-abc" });
+    await expect(run("update_event", u, { id: e.id, url: "https://x.example/a" })).rejects.toThrow("Change that on the outside calendar.");
+    await expect(run("update_event", u, { id: e.id, repeat: "WEEKLY" })).rejects.toThrow("Change that on the outside calendar.");
+    await expect(run("update_event", u, { id: e.id, repeatUntil: "2027-01-31" })).rejects.toThrow("Change that on the outside calendar.");
+    expect(await testDb.event.findUniqueOrThrow({ where: { id: e.id } })).toMatchObject({ url: null, repeat: "NONE", title: "Gym" });
+    await run("update_event", u, { id: e.id, title: "Gym 2", start: "10:00", end: "11:00" });
+    expect(await testDb.event.findUniqueOrThrow({ where: { id: e.id } })).toMatchObject({ title: "Gym 2", startsAt: new Date("2026-12-10T18:00:00.000Z") });
+  });
+
+  it("update_event still edits url and repeat on a Fern-created event that was pushed out", async () => {
+    const u = await person();
+    const c = await testDb.calendarConnection.create({ data: { userId: u, provider: "GOOGLE" } });
+    const e = await seed(u, { connectionId: c.id });
+    await testDb.event.update({ where: { id: e.id }, data: { externalId: e.id.replace(/-/g, "").toLowerCase() } });
+    await run("update_event", u, { id: e.id, url: "https://x.example/a", repeat: "WEEKLY" });
+    expect(await testDb.event.findUniqueOrThrow({ where: { id: e.id } })).toMatchObject({ url: "https://x.example/a", repeat: "WEEKLY" });
+  });
+
   it("update_event rejects an empty patch, an end before start, and another user's event", async () => {
     const u = await person();
     const other = await person();

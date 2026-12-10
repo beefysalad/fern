@@ -2,6 +2,7 @@ import { after } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { addDays, fromDbDate, todayIn, toDbDate, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
+import { fernExternalId } from "@/lib/fern/calendar-sync/types";
 import { expenseCategories } from "@/lib/fern/money-input";
 import { markdownToBlocks } from "@/lib/fern/markdown-blocks";
 import { PAGE_LIMITS } from "@/lib/fern/page-doc";
@@ -208,7 +209,7 @@ export const writeTools: ToolDef[] = [
   write({
     name: "update_event",
     destructive: true,
-    description: "Change a calendar event. Only the fields you give change; null clears url, repeatUntil or taskId. A repeating event changes as a whole series and its date cannot be changed here. Imported events are edited in their source calendar. Setting repeat to NONE on a repeating series turns it into a one-off on its first date and drops repeatUntil. Events that run past midnight cannot have their date or times changed here. If an outside calendar (Google or Outlook) is connected, the change is also pushed to it.",
+    description: "Change a calendar event. Only the fields you give change; null clears url, repeatUntil or taskId. A repeating event changes as a whole series and its date cannot be changed here. Imported events are edited in their source calendar; on one created outside Fern only title, date and times can change here. Setting repeat to NONE on a repeating series turns it into a one-off on its first date and drops repeatUntil. Events that run past midnight cannot have their date or times changed here. If an outside calendar (Google or Outlook) is connected, the change is also pushed to it.",
     input: updateEventInput,
     run: async (auth, args) => {
       const a = parse(updateEventInput, args);
@@ -217,6 +218,9 @@ export const writeTools: ToolDef[] = [
       const e = await db.event.findFirst({ where: { id: eventId, userId: auth.userId } });
       if (!e) throw new Error("Event not found");
       if (e.readOnly || e.timeZone) throw new Error("This event comes from an outside calendar, so change it in its source calendar");
+      // Imported events are pushed back as title and time only, so any other outside-calendar field would revert on the next import.
+      const imported = e.connectionId !== null && e.externalId !== null && e.externalId !== fernExternalId(e.id);
+      if (imported && (patch.url !== undefined || patch.repeat !== undefined || patch.repeatUntil !== undefined)) throw new Error("Change that on the outside calendar.");
       if (e.repeat !== "NONE" && patch.date !== undefined) throw new Error("Change a repeating event's day in the Fern app");
       let { startsAt, endsAt } = e;
       if (patch.date !== undefined || patch.start !== undefined || patch.end !== undefined) {
@@ -384,11 +388,8 @@ export const writeTools: ToolDef[] = [
       const date = a.date ?? todayIn(timeZone);
       const habit = await db.habit.findFirst({ where: { id: a.habitId, userId: auth.userId, archivedAt: null } });
       if (!habit) throw new Error("Habit not found");
-      if (a.amount !== undefined && a.amount < 0 && await db.habitLog.findFirst({ where: { habitId: habit.id, date: toDbDate(date), status: "SKIPPED" }, select: { id: true } })) {
-        throw new Error("That day is skipped; reopen it with done false first.");
-      }
       // Each action runs under the habit's row lock, so repeated or concurrent calls settle on one result.
-      const action: HabitAction = a.amount !== undefined ? { type: "add", amount: a.amount } : a.skip ? { type: "skip-set" } : a.done ? { type: "done" } : { type: "open" };
+      const action: HabitAction = a.amount !== undefined ? { type: "add", amount: a.amount, refuseIfSkipped: a.amount < 0 } : a.skip ? { type: "skip-set" } : a.done ? { type: "done" } : { type: "open" };
       await logHabit(auth.userId, habit.id, date, action);
       return habitDayReadback(auth.userId, habit.id, date);
     },
