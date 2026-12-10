@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clearDraft, findDrafts, hashContent, pruneDrafts, writeDraft, type DraftStore, type PageDraft } from "./page-drafts";
+import { clearDraft, findDrafts, hasDrafts, hashContent, pruneDrafts, writeDraft, type DraftStore, type PageDraft } from "./page-drafts";
 
 function memory(): DraftStore {
   const data = new Map<string, string>();
@@ -47,5 +47,16 @@ describe("page drafts", () => {
     expect(findDrafts(s, "u1", "p1", "x").map((d) => d.tabId)).toEqual(["new"]);
     expect(s.getItem("fern.page.draft.u1.p1.bad")).toBeNull();
     expect(s.getItem("unrelated")).toBe("keep");
+  });
+});
+
+describe("hasDrafts", () => {
+  it("is true while any draft is stored and false once they are removed", () => {
+    const store = memory();
+    expect(hasDrafts(store)).toBe(false);
+    writeDraft(store, "u", "p", "t", draft());
+    expect(hasDrafts(store)).toBe(true);
+    clearDraft(store, "u", "p", "t");
+    expect(hasDrafts(store)).toBe(false);
   });
 });

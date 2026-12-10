@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { saveOpenPages } from "@/lib/fern/open-pages";
+import { pagesNeedingPerson, saveOpenPages } from "@/lib/fern/open-pages";
+import { hasDrafts } from "@/lib/fern/page-drafts";
 import { signOutAndClear } from "../../query-keys";
 import { LISTS, SIDEBAR_NAV } from "@/lib/fern/data";
 import { fmtDuration } from "@/lib/fern/sleep";
@@ -63,6 +64,7 @@ export function useSignOut() {
   const { toast } = useFern();
   const queryClient = useQueryClient();
   const [signingOut, setSigningOut] = useState(false);
+  const warnedAt = useRef(0);
   const signOut = () => {
     void (async () => {
       if (signingOut) return;
@@ -72,6 +74,17 @@ export function useSignOut() {
       if (unsaved.length) {
         setSigningOut(false);
         toast(`"${unsaved[0]}" has changes that are not saved yet. Open it and check, then sign out.`);
+        return;
+      }
+      // Text a conflict or a refused save is holding, and copies left by closed tabs, exist only in this browser, and signing out
+      // removes them. Say so once; a second press within a minute goes ahead.
+      const held = pagesNeedingPerson();
+      if ((held.length || (typeof localStorage !== "undefined" && hasDrafts(localStorage))) && Date.now() - warnedAt.current > 60_000) {
+        warnedAt.current = Date.now();
+        setSigningOut(false);
+        toast(held.length
+          ? `"${held[0]}" has changes that could not be saved, and signing out deletes them from this browser. Open it to keep them, or sign out again to discard.`
+          : "Some page text was never saved to your account, and signing out deletes it from this browser. Open your pages to check, or sign out again to discard.");
         return;
       }
       try {

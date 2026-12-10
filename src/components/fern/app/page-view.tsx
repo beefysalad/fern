@@ -92,6 +92,7 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
     title: () => pageTitle(titleRef.current),
     hasUnsaved: () => saverRef.current?.hasUnsaved ?? false,
     flush: () => { writePendingRef.current(); return saverRef.current?.flush() ?? Promise.resolve(); },
+    needsPerson: () => saverRef.current?.waitsForPerson ?? false,
   }));
 
   useEffect(() => {
@@ -140,8 +141,8 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
       writePending();
       void saver.flush();
       // Still saving: onSaved lets go once that lands. Text only the person can resolve (a conflict, a refused save)
-      // is never sent by a retry, so it must not block sign-out from elsewhere for the rest of the tab's life.
-      if (!saver.hasUnsaved || saver.waitsForPerson) untrackOpenPage(page.id, openPage);
+      // stays tracked too, so signing out can say it would delete that text instead of doing it silently.
+      if (!saver.hasUnsaved) untrackOpenPage(page.id, openPage);
     };
   }, [page.id, userId, tabId, client, onReload, writePending, openPage]);
 

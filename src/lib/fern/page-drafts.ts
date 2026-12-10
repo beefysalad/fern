@@ -82,3 +82,11 @@ export function clearAllDrafts(store: DraftStore): void {
     for (const key of mine) store.removeItem(key);
   } catch { /* Nothing to do. */ }
 }
+
+/** Whether this browser holds any page draft (text that was not confirmed saved), for any account. */
+export function hasDrafts(store: DraftStore): boolean {
+  try {
+    for (let i = 0; i < store.length; i++) if (store.key(i)?.startsWith(PREFIX)) return true;
+  } catch { /* Nothing to do. */ }
+  return false;
+}
