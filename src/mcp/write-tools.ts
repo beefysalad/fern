@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { addDays, todayIn, toDbDate, zonedTimeToUtc } from "@/lib/fern/dates";
+import { addDays, fromDbDate, todayIn, toDbDate, zonedTimeToUtc } from "@/lib/fern/dates";
 import { expenseCategories } from "@/lib/fern/money-input";
 import { markdownToBlocks } from "@/lib/fern/markdown-blocks";
 import { PAGE_LIMITS } from "@/lib/fern/page-doc";
@@ -16,7 +16,7 @@ import { addBill, addExpense, addSubscription } from "@/server/money";
 import { createPage, savePage } from "@/server/pages";
 import { getPreferences } from "@/server/preferences";
 import { recordSignal, saveNight } from "@/server/sleep";
-import { createTask, setTaskDone } from "@/server/tasks";
+import { createTask, setTaskDone, updateTask } from "@/server/tasks";
 import { createVaultItem } from "@/server/vault";
 import type { ToolDef } from "./context";
 
@@ -45,6 +45,15 @@ const taskInput = {
   dueDate: ymd.optional().describe("YYYY-MM-DD"),
   dueTime: hhmm.optional().describe("HH:MM, needs dueDate"),
   listId: id.optional(),
+};
+const updateTaskInput = {
+  id,
+  title: title(200).optional(),
+  description: z.string().max(5000).nullable().optional().describe("null clears it"),
+  dueDate: ymd.nullable().optional().describe("YYYY-MM-DD, null clears it and the time"),
+  dueTime: hhmm.nullable().optional().describe("HH:MM, needs a date, null clears it"),
+  listId: id.nullable().optional().describe("null removes it from its list"),
+  status: z.enum(["NOT_STARTED", "IN_PROGRESS", "DONE"]).optional(),
 };
 const eventInput = {
   title: title(200),
@@ -100,6 +109,29 @@ export const writeTools: ToolDef[] = [
       const a = parse({ id }, args);
       await setTaskDone(auth.userId, a.id, true);
       return { done: true, ...(await taskReadback(auth.userId, a.id)) };
+    },
+  }),
+  write({
+    name: "update_task",
+    description: "Change a task. Only the fields you give change; null clears description, dueDate, dueTime or listId. Clearing dueDate clears dueTime. Setting status NOT_STARTED or IN_PROGRESS reopens a done task.",
+    input: updateTaskInput,
+    run: async (auth, args) => {
+      const a = parse(updateTaskInput, args);
+      const { id: taskId, ...patch } = a;
+      if (Object.values(patch).every((v) => v === undefined)) throw new Error("Nothing to update");
+      const t = await db.task.findFirst({ where: { id: taskId, userId: auth.userId } });
+      if (!t) throw new Error("Task not found");
+      const dueDate = patch.dueDate === undefined ? (t.dueDate ? fromDbDate(t.dueDate) : null) : patch.dueDate;
+      if (dueDate === null && patch.dueTime != null) throw new Error("A time needs a date");
+      const dueTime = dueDate === null ? null : patch.dueTime === undefined ? t.dueTime : patch.dueTime === null ? null : minutesOf(patch.dueTime);
+      await updateTask(auth.userId, taskId, {
+        title: patch.title ?? t.title,
+        description: patch.description === undefined ? t.description : patch.description,
+        dueDate, dueTime,
+        listId: patch.listId === undefined ? t.listId : patch.listId,
+        status: patch.status,
+      });
+      return taskReadback(auth.userId, taskId);
     },
   }),
   write({

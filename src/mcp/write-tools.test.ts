@@ -31,12 +31,12 @@ afterEach(() => vi.useRealTimers());
 describe("write tools: shape", () => {
   it("all write, right areas, nothing deletes", () => {
     expect(writeTools.map((t) => t.name).sort()).toEqual(
-      ["add_bill", "add_event", "add_expense", "add_subscription", "add_task", "add_vault_item", "complete_task", "create_page", "finish_flow", "going_to_bed", "log_habit", "log_night", "pause_flow", "resume_flow", "save_briefing", "skip_break", "start_flow"],
+      ["add_bill", "add_event", "add_expense", "add_subscription", "add_task", "add_vault_item", "complete_task", "create_page", "finish_flow", "going_to_bed", "log_habit", "log_night", "pause_flow", "resume_flow", "save_briefing", "skip_break", "start_flow", "update_task"],
     );
     expect(writeTools.every((t) => t.write)).toBe(true);
     expect(writeTools.some((t) => /delete|remove|trash/i.test(t.name))).toBe(false);
     const areas = Object.fromEntries(writeTools.map((t) => [t.name, t.area]));
-    expect(areas).toMatchObject({ add_bill: "money", add_subscription: "money", add_expense: "money", create_page: "pages", add_vault_item: "vault", log_night: "sleep", going_to_bed: "sleep", add_task: null, complete_task: null, add_event: null, log_habit: null, start_flow: null, finish_flow: null, save_briefing: null });
+    expect(areas).toMatchObject({ add_bill: "money", add_subscription: "money", add_expense: "money", create_page: "pages", add_vault_item: "vault", log_night: "sleep", going_to_bed: "sleep", add_task: null, complete_task: null, update_task: null, add_event: null, log_habit: null, start_flow: null, finish_flow: null, save_briefing: null });
   });
 });
 
@@ -476,5 +476,96 @@ describe("pause, resume and skip break", () => {
     const task = await testDb.task.create({ data: { userId: other.id, listId: list.id, title: "Theirs" } });
     await expect(run("start_flow", u, { taskId: task.id })).rejects.toThrow("Not found");
     expect(await testDb.flowSession.count({ where: { userId: u } })).toBe(0);
+  });
+});
+
+describe("update_task", () => {
+  const mk = async (u: string, data: Record<string, unknown> = {}) =>
+    testDb.task.create({ data: { userId: u, title: "Old", description: "d", dueDate: new Date("2026-12-10T00:00:00.000Z"), dueTime: 570, ...data } });
+  const row = (id: string) => testDb.task.findUniqueOrThrow({ where: { id } });
+
+  it("update_task changes only the given fields", async () => {
+    const u = await person();
+    const list = await testDb.list.create({ data: { userId: u, name: "L", color: "#ffffff" } });
+    const t = await mk(u, { listId: list.id });
+    const r = await run("update_task", u, { id: t.id, title: " New " });
+    expect(r).toEqual({ id: t.id, title: "New", status: "NOT_STARTED", dueDate: "2026-12-10", dueTime: "09:30", listId: list.id });
+    expect(await row(t.id)).toMatchObject({ title: "New", description: "d", dueTime: 570, listId: list.id });
+  });
+
+  it("update_task with status NOT_STARTED reopens a done task", async () => {
+    const u = await person();
+    const t = await mk(u, { status: "DONE", doneAt: new Date() });
+    const r = await run("update_task", u, { id: t.id, status: "NOT_STARTED" });
+    expect(r).toMatchObject({ status: "NOT_STARTED" });
+    expect((await row(t.id)).doneAt).toBeNull();
+  });
+
+  it("update_task with dueDate null clears the date and the time", async () => {
+    const u = await person();
+    const t = await mk(u);
+    const r = await run("update_task", u, { id: t.id, dueDate: null });
+    expect(r).toMatchObject({ dueDate: null, dueTime: null });
+    expect(await row(t.id)).toMatchObject({ dueDate: null, dueTime: null });
+  });
+
+  it("update_task with dueDate null and a non-null dueTime is rejected", async () => {
+    const u = await person();
+    const t = await mk(u);
+    await expect(run("update_task", u, { id: t.id, dueDate: null, dueTime: "10:00" })).rejects.toThrow("A time needs a date");
+    expect(await row(t.id)).toMatchObject({ dueTime: 570 });
+  });
+
+  it("update_task dueTime alone edits the time on the existing date", async () => {
+    const u = await person();
+    const t = await mk(u);
+    expect(await run("update_task", u, { id: t.id, dueTime: "14:15" })).toMatchObject({ dueDate: "2026-12-10", dueTime: "14:15" });
+  });
+
+  it("update_task dueTime on a task with no date is rejected", async () => {
+    const u = await person();
+    const t = await mk(u, { dueDate: null, dueTime: null });
+    await expect(run("update_task", u, { id: t.id, dueTime: "14:15" })).rejects.toThrow("A time needs a date");
+  });
+
+  it("update_task dueTime null clears only the time", async () => {
+    const u = await person();
+    const t = await mk(u);
+    expect(await run("update_task", u, { id: t.id, dueTime: null })).toMatchObject({ dueDate: "2026-12-10", dueTime: null });
+  });
+
+  it("update_task on a task with no date and no time reads back nulls", async () => {
+    const u = await person();
+    const t = await mk(u, { dueDate: null, dueTime: null });
+    expect(await run("update_task", u, { id: t.id, title: "Still none" })).toEqual({ id: t.id, title: "Still none", status: "NOT_STARTED", dueDate: null, dueTime: null, listId: null });
+  });
+
+  it("update_task null clears description and listId", async () => {
+    const u = await person();
+    const list = await testDb.list.create({ data: { userId: u, name: "L", color: "#ffffff" } });
+    const t = await mk(u, { listId: list.id });
+    const r = await run("update_task", u, { id: t.id, description: null, listId: null });
+    expect(r).toMatchObject({ listId: null });
+    expect(await row(t.id)).toMatchObject({ description: null, listId: null });
+  });
+
+  it("update_task rejects an empty patch", async () => {
+    const u = await person();
+    const t = await mk(u);
+    await expect(run("update_task", u, { id: t.id })).rejects.toThrow("Nothing to update");
+  });
+
+  it("update_task refuses another user's task and another user's listId", async () => {
+    const a = await person(), b = await person();
+    const t = await mk(b);
+    const foreign = await run("update_task", a, { id: t.id, title: "x" }).catch((e: Error) => e.message);
+    const missing = await run("update_task", a, { id: "nope", title: "x" }).catch((e: Error) => e.message);
+    expect(foreign).toBe(missing);
+    expect(foreign).toMatch(/not found/i);
+    expect((await row(t.id)).title).toBe("Old");
+    const theirList = await testDb.list.create({ data: { userId: b, name: "L", color: "#ffffff" } });
+    const mine = await mk(a);
+    await expect(run("update_task", a, { id: mine.id, listId: theirList.id })).rejects.toThrow(/not found/i);
+    expect((await row(mine.id)).listId).toBeNull();
   });
 });
