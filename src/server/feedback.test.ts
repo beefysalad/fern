@@ -56,6 +56,13 @@ describe("feedback", () => {
     await expect(submitFeedback({ rating: 6 }, visitor)).rejects.toThrow();
     await expect(submitFeedback({ rating: 4, email: "nope" }, visitor)).rejects.toThrow();
   });
+  it("filters public comments by rating", async () => {
+    for (const rating of [5, 4, 3, 1]) await submitFeedback({ rating, message: `r${rating}`, showPublic: true }, { userId: null, ipHash: `ip-${rating}` });
+    expect((await listPublicComments(0, "5")).items.map((c) => c.rating)).toEqual([5]);
+    expect((await listPublicComments(0, "4")).items.map((c) => c.rating)).toEqual([4]);
+    expect((await listPublicComments(0, "low")).items.map((c) => c.rating).sort()).toEqual([1, 3]);
+    expect((await listPublicComments(0, "all")).items).toHaveLength(4);
+  });
   it("pages comments", async () => {
     for (let i = 0; i < 22; i++) await submitFeedback({ rating: 5, message: `m${i}`, showPublic: true }, { userId: null, ipHash: `ip-${i}` });
     const first = await listPublicComments();
