@@ -7,7 +7,7 @@ const UPDATED = "December 7, 2026";
 const CONTACT = process.env.NEXT_PUBLIC_CONTACT_EMAIL;
 
 function Contact() {
-  return CONTACT ? <a href={`mailto:${CONTACT}`}>{CONTACT}</a> : <>the contact details on the <Link href="/about">developer page</Link></>;
+  return CONTACT ? <a href={`mailto:${CONTACT}`}>{CONTACT}</a> : <>the contact details on the <Link href="/developer">developer page</Link></>;
 }
 
 function Shell({ title, children }: { title: string; children: ReactNode }) {

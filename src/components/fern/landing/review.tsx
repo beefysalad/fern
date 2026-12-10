@@ -1,11 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import { fetchComments } from "@/app/actions/feedback";
-import type { MyFeedback, PublicComment, ReviewSummary } from "@/server/feedback";
+import type { CommentFilter, MyFeedback, PublicComment, ReviewSummary } from "@/server/feedback";
+import { Icon } from "../icon";
 import { AboutNav } from "./site-nav";
 import { SiteFooter } from "./site-footer";
+import { Rv } from "./reveal";
+import { ScrollFx } from "./scroll-fx";
 import { FeedbackForm, Stars } from "../feedback-form";
+import Link from "next/link";
 
 const ago = (iso: string) => {
   const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
@@ -15,74 +19,137 @@ const ago = (iso: string) => {
   return new Date(iso).toLocaleDateString("en-US", { month: "short", year: "numeric" });
 };
 
-export function ReviewPage({ summary, signedIn, initial }: { summary: ReviewSummary; signedIn: boolean; initial: MyFeedback | null }) {
-  const [items, setItems] = useState<PublicComment[] | null>(null);
-  const [open, setOpen] = useState(false);
-  const [more, setMore] = useState(false);
+const FILTERS: [CommentFilter, string][] = [["all", "All"], ["5", "5 stars"], ["4", "4 stars"], ["low", "3 and below"]];
+
+export function ReviewPage({ summary, signedIn, initial, firstComments }: { summary: ReviewSummary; signedIn: boolean; initial: MyFeedback | null; firstComments: { items: PublicComment[]; more: boolean } }) {
+  const [items, setItems] = useState<PublicComment[]>(firstComments.items);
+  const [more, setMore] = useState(firstComments.more);
+  const [filter, setFilter] = useState<CommentFilter>("all");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const req = useRef(0);
   const peak = Math.max(...summary.stars, 1);
 
-  const load = async (skip: number) => {
+  /** Loads a page for the given filter; a slower answer for a filter the reader has already left is dropped. */
+  const load = async (skip: number, f: CommentFilter) => {
+    const id = ++req.current;
     setBusy(true);
     setError(false);
     try {
-      const page = await fetchComments(skip);
-      setItems((old) => [...(skip ? old ?? [] : []), ...page.items]);
+      const page = await fetchComments(skip, f);
+      if (id !== req.current) return;
+      setItems((old) => [...(skip ? old : []), ...page.items]);
       setMore(page.more);
-    } catch { setError(true); }
-    setBusy(false);
+    } catch {
+      if (id === req.current) setError(true);
+    }
+    if (id === req.current) setBusy(false);
   };
-  const toggle = () => {
-    setOpen((v) => !v);
-    if (!open && items === null) void load(0);
+  const pick = (f: CommentFilter) => {
+    if (f === filter) return;
+    setFilter(f);
+    setItems([]);
+    setMore(false);
+    void load(0, f);
   };
 
   return (
-    <div id="aboutPage">
-      <AboutNav />
-      <main className="sec about-top rvw">
-        <div className="rv-grid">
-          <div>
-            <span className="rv-eyebrow">Feedback</span>
-            <h1>Enjoyed Fern?<br />Tell me how it is going.</h1>
-            <p className="rv-lead">Fern is built by one person, and every note shapes what gets built next. A rating takes ten seconds. A few words take a minute and help even more.</p>
-            <div className="rv-card"><FeedbackForm initial={initial} signedIn={signedIn} /></div>
-          </div>
-          <aside className="rv-card rv-side">
-            <h2>What people rate Fern</h2>
-            {summary.count === 0 ? (
-              <p className="rv-empty">No ratings yet. Yours could be the first.</p>
-            ) : (
-              <>
-                <div className="rv-avg"><b>{summary.average?.toFixed(1)}</b><div><Stars value={Math.round(summary.average ?? 0)} size={18} /><span>from {summary.count} {summary.count === 1 ? "rating" : "ratings"}</span></div></div>
-                <div className="rv-bars">
-                  {[5, 4, 3, 2, 1].map((n) => (
-                    <div key={n}><span>{n} ★</span><i><u style={{ width: `${(summary.stars[n - 1] / peak) * 100}%` }} /></i><span>{summary.stars[n - 1]}</span></div>
-                  ))}
-                </div>
-              </>
-            )}
-            {summary.comments > 0 && (
-              <div className="rv-cm">
-                <button type="button" className={"btn btn-sm " + (open ? "btn-s" : "btn-a")} aria-expanded={open} onClick={toggle}>{open ? "Hide comments" : `Read comments (${summary.comments})`}</button>
-                {open && (
-                  <div className="rv-list">
-                    {items?.map((c) => (
-                      <div key={c.id} className="rv-c">
-                        <div><Stars value={c.rating} size={14} /><b>{c.name}</b><span className="rv-when">{ago(c.createdAt)}</span></div>
-                        <p>{c.message}</p>
+    <div id="aboutPage" className="ab">
+      <ScrollFx />
+      <AboutNav tabs current="review" />
+      <main>
+        <section className="ab-hero ab-hero-rv">
+          <div className="ab-in">
+            <Rv className="ab-eye" always>Reviews</Rv>
+            <Rv as="h1" always>Enjoyed Fern?<br />Tell me how it is going.</Rv>
+            <Rv as="p" className="ab-lead" always>
+              Fern is built by one person, and every note shapes what gets built next. A rating takes ten seconds. A few words take a minute and help even more.
+            </Rv>
+            <div className="ab-rv-grid">
+              <Rv className="ab-rv-sum" always>
+                <aside className="ab-card" aria-label="Ratings summary">
+                  <div className="ab-k">What people rate Fern</div>
+                  {summary.count === 0 ? (
+                    <p className="ab-empty">No ratings yet. Yours could be the first.</p>
+                  ) : (
+                    <>
+                      <div className="ab-avg">
+                        <b>{summary.average?.toFixed(1)}</b>
+                        <div>
+                          <Stars value={Math.round(summary.average ?? 0)} size={20} />
+                          <span>from {summary.count} {summary.count === 1 ? "rating" : "ratings"}</span>
+                        </div>
                       </div>
-                    ))}
-                    {busy && <p className="rv-empty">Loading…</p>}
-                    {error && <p className="rv-err" role="alert">Couldn&apos;t load comments. <button type="button" className="rv-link" onClick={() => void load(items?.length ?? 0)}>Try again</button></p>}
-                    {more && !busy && <button type="button" className="btn btn-s btn-sm" onClick={() => void load(items?.length ?? 0)}>Show more</button>}
-                  </div>
-                )}
+                      <div className="ab-bars">
+                        {[5, 4, 3, 2, 1].map((n) => (
+                          <div key={n}>
+                            <span>{n} ★</span>
+                            <i><u style={{ "--w": summary.stars[n - 1] / peak } as CSSProperties} /></i>
+                            <span>{summary.stars[n - 1]}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </aside>
+              </Rv>
+              <Rv className="ab-rv-form" always>
+                <div className="ab-card ab-formcard"><FeedbackForm initial={initial} signedIn={signedIn} /></div>
+              </Rv>
+            </div>
+          </div>
+        </section>
+
+        {summary.comments > 0 && (
+          <section className="ab-s alt" id="comments">
+            <div className="ab-in">
+              <Rv className="ab-eye">What people say</Rv>
+              <Rv as="h2">Kind words and honest notes.</Rv>
+              <div className="ab-chipbar" role="group" aria-label="Filter comments by rating">
+                {FILTERS.map(([f, label]) => (
+                  <button key={f} type="button" className={"ab-fchip" + (filter === f ? " on" : "")} aria-pressed={filter === f} onClick={() => pick(f)}>{label}</button>
+                ))}
               </div>
-            )}
-          </aside>
-        </div>
+              <div className="ab-cm" aria-live="polite" aria-busy={busy}>
+                {items.map((c, i) => (
+                  <Rv key={c.id} className="ab-cell" style={{ "--i": i % 3 } as CSSProperties}>
+                    <article className="ab-card ab-c">
+                      <Stars value={c.rating} size={16} />
+                      <p>{c.message}</p>
+                      <div className="ab-c-by">
+                        <span className="ab-av" aria-hidden="true">{c.name.charAt(0).toUpperCase()}</span>
+                        <b>{c.name}</b>
+                        <span className="ab-when">{ago(c.createdAt)}</span>
+                      </div>
+                    </article>
+                  </Rv>
+                ))}
+              </div>
+              {!busy && !error && items.length === 0 && <p className="ab-empty ab-center-t">No comments with that rating yet.</p>}
+              {busy && <p className="ab-empty ab-center-t">Loading…</p>}
+              {error && (
+                <p className="rv-err ab-center-t" role="alert">
+                  Couldn&apos;t load comments. <button type="button" className="rv-link" onClick={() => void load(items.length, filter)}>Try again</button>
+                </p>
+              )}
+              {more && !busy && (
+                <div className="ab-center-t ab-more">
+                  <button type="button" className="btn btn-s ab-btn" onClick={() => void load(items.length, filter)}>Show more</button>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        <section className="ab-s">
+          <div className="ab-in">
+            <Rv className="ab-end">
+              <h2>Curious who builds this?</h2>
+              <p>One engineer, a lot of graph paper and either strong coffee or a white Monster.</p>
+              <Link className="btn btn-s ab-btn" href="/developer">Meet the developer <Icon n="arrow" /></Link>
+            </Rv>
+          </div>
+        </section>
       </main>
       <SiteFooter />
     </div>

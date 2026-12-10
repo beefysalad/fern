@@ -10,17 +10,24 @@ export function LogoLink() {
   );
 }
 
-export function AboutNav({ current = "about" }: { current?: "about" | "changelog" }) {
+type NavPage = "about" | "developer" | "review" | "changelog";
+
+const TABS: [Exclude<NavPage, "changelog">, string, string][] = [["about", "/about", "About"], ["developer", "/developer", "Developer"], ["review", "/review", "Reviews"]];
+
+/** `tabs` adds the About / Developer / Reviews switcher under the bar on narrow screens, where the links are hidden. */
+export function AboutNav({ current = "about", tabs = false }: { current?: NavPage; tabs?: boolean }) {
   return (
     <nav className="nav scrolled">
       <div className="nav-in">
         <LogoLink />
         <div className="nav-links">
           <Link href="/">Home</Link>
-          <Link href="/about" className={current === "about" ? "on" : undefined}>
-            About
-          </Link>
-          <Link href="/changelog" className={current === "changelog" ? "on" : undefined}>
+          {TABS.map(([key, href, label]) => (
+            <Link key={key} href={href} className={current === key ? "on" : undefined} aria-current={current === key ? "page" : undefined}>
+              {label}
+            </Link>
+          ))}
+          <Link href="/changelog" className={current === "changelog" ? "on" : undefined} aria-current={current === "changelog" ? "page" : undefined}>
             Changelog
           </Link>
         </div>
@@ -31,6 +38,15 @@ export function AboutNav({ current = "about" }: { current?: "about" | "changelog
           </Link>
         </div>
       </div>
+      {tabs && (
+        <div className="ab-tabs" role="navigation" aria-label="About pages">
+          {TABS.map(([key, href, label]) => (
+            <Link key={key} href={href} className={current === key ? "on" : undefined} aria-current={current === key ? "page" : undefined}>
+              {label}
+            </Link>
+          ))}
+        </div>
+      )}
     </nav>
   );
 }

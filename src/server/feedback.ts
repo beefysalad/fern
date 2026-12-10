@@ -52,9 +52,13 @@ export async function getReviewSummary(): Promise<ReviewSummary> {
 }
 
 /** Newest first. Only comments whose author agreed, minus any the owner hid. Email and account are never included. */
-export async function listPublicComments(skip = 0): Promise<{ items: PublicComment[]; more: boolean }> {
+export const COMMENT_FILTERS = ["all", "5", "4", "low"] as const;
+export type CommentFilter = (typeof COMMENT_FILTERS)[number];
+const ratingWhere = (f: CommentFilter) => (f === "all" ? {} : f === "low" ? { rating: { lte: 3 } } : { rating: Number(f) });
+
+export async function listPublicComments(skip = 0, filter: CommentFilter = "all"): Promise<{ items: PublicComment[]; more: boolean }> {
   const rows = await db.feedback.findMany({
-    where: { showPublic: true, hidden: false, message: { not: null } },
+    where: { showPublic: true, hidden: false, message: { not: null }, ...ratingWhere(filter) },
     orderBy: [{ createdAt: "desc" }, { id: "asc" }], skip: Math.max(0, skip), take: COMMENT_PAGE + 1,
   });
   return {
