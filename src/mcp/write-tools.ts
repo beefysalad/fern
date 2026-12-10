@@ -6,7 +6,7 @@ import { markdownToBlocks } from "@/lib/fern/markdown-blocks";
 import { PAGE_LIMITS } from "@/lib/fern/page-doc";
 import { VAULT_LIMITS } from "@/lib/fern/vault";
 import { saveEvent } from "@/server/events";
-import { finishFlow, startFlow } from "@/server/flow";
+import { finishFlow, getFlowSummary, pauseFlow, resumeFlow, skipBreak, startFlow } from "@/server/flow";
 import { briefingInputSchema } from "@/lib/fern/briefing";
 import { saveBriefing } from "@/server/briefings";
 import { logHabit } from "@/server/habits";
@@ -66,7 +66,12 @@ const habitInput = {
   skip: z.literal(true).optional().describe("true skips the day"),
 };
 const briefingInput = briefingInputSchema.shape;
-const flowInput = { label: z.string().max(120).optional() };
+const flowInput = { label: z.string().max(120).optional(), taskId: id.optional().describe("Start on this task") };
+/** Read-only (persist: false), so reporting the state never settles or deletes a session. */
+async function flowState(userId: string) {
+  const { active, breakEndsAt } = await getFlowSummary(userId, new Date(), { persist: false });
+  return { running: !!active && !active.pausedAt, paused: !!active?.pausedAt, active: !!active, breakEndsAt };
+}
 const nightInput = {
   wakeOn: ymd.describe("The day you woke up"),
   bed: hhmm.describe("Bed time; 12:00 or later means the evening before wakeOn"),
@@ -206,11 +211,11 @@ export const writeTools: ToolDef[] = [
   }),
   write({
     name: "start_flow",
-    description: "Start a focus timer session, optionally with a label.",
+    description: "Start a focus timer session, optionally with a label or on a task.",
     input: flowInput,
     run: async (auth, args) => {
       const a = parse(flowInput, args);
-      const session = await startFlow(auth.userId, { label: a.label }, new Date(), { refuseDiscard: true });
+      const session = await startFlow(auth.userId, { label: a.label, taskId: a.taskId }, new Date(), { refuseDiscard: true });
       return { id: session.id };
     },
   }),
@@ -223,6 +228,36 @@ export const writeTools: ToolDef[] = [
       // keepOnly: judged on the locked row, so a session under a minute is refused rather than deleted, even if it was just started.
       await finishFlow(auth.userId, new Date(), { keepOnly: true });
       return { finished: true };
+    },
+  }),
+  write({
+    name: "pause_flow",
+    description: "Pause the running focus session. Does nothing if none is running. Refused (nothing changes) if an old paused session is waiting, because Fern would discard it; open the Fern app to clear it.",
+    input: {},
+    run: async (auth, args) => {
+      parse({}, args);
+      await pauseFlow(auth.userId, new Date(), { refuseDiscard: true });
+      return flowState(auth.userId);
+    },
+  }),
+  write({
+    name: "resume_flow",
+    description: "Resume the paused focus session. Does nothing if none is paused. Refused (nothing changes) if an old paused session is waiting, because Fern would discard it; open the Fern app to clear it.",
+    input: {},
+    run: async (auth, args) => {
+      parse({}, args);
+      await resumeFlow(auth.userId, new Date(), { refuseDiscard: true });
+      return flowState(auth.userId);
+    },
+  }),
+  write({
+    name: "skip_break",
+    description: "Skip the break after the last focus session. Does nothing if there is no break.",
+    input: {},
+    run: async (auth, args) => {
+      parse({}, args);
+      await skipBreak(auth.userId);
+      return flowState(auth.userId);
     },
   }),
   write({

@@ -166,7 +166,7 @@ export async function startFlow(userId: string, input: FlowStartInput, now: Date
   try {
     return await db.$transaction(async (tx) => {
       await lockPerson(tx, userId);
-      if (await settleOpen(tx, userId, now, opts.refuseDiscard ? "A paused Flow session is waiting. Open Fern to clear it." : undefined)) throw new Error("A Flow session is already running");
+      if (await settleOpen(tx, userId, now, opts.refuseDiscard ? PAUSED_WAITING : undefined)) throw new Error("A Flow session is already running");
       const prefs = await flowPrefs(tx, userId);
       let { label = null, taskId = null, listId = null } = parsed;
       const eventId = parsed.eventId ?? null;
@@ -208,16 +208,19 @@ export async function taskFocus(userId: string, taskIds?: string[], since?: Date
   return rows.flatMap((r) => (r.taskId ? [{ taskId: r.taskId, sessions: r._count._all, minutes: r._sum.minutes ?? 0 }] : []));
 }
 
-export async function pauseFlow(userId: string, now: Date = new Date()): Promise<void> {
+const PAUSED_WAITING = "A paused Flow session is waiting. Open Fern to clear it.";
+
+/** `refuseDiscard` makes a stale-paused session under a minute throw (nothing changes) instead of being deleted. */
+export async function pauseFlow(userId: string, now: Date = new Date(), opts: { refuseDiscard?: boolean } = {}): Promise<void> {
   await db.$transaction(async (tx) => {
-    const open = await settleOpen(tx, userId, now);
+    const open = await settleOpen(tx, userId, now, opts.refuseDiscard ? PAUSED_WAITING : undefined);
     if (open && !open.pausedAt) await tx.flowSession.update({ where: { id: open.id }, data: { pausedAt: now } });
   });
 }
 
-export async function resumeFlow(userId: string, now: Date = new Date()): Promise<void> {
+export async function resumeFlow(userId: string, now: Date = new Date(), opts: { refuseDiscard?: boolean } = {}): Promise<void> {
   await db.$transaction(async (tx) => {
-    const open = await settleOpen(tx, userId, now);
+    const open = await settleOpen(tx, userId, now, opts.refuseDiscard ? PAUSED_WAITING : undefined);
     if (!open?.pausedAt) return;
     const pausedMs = open.pausedMs + Math.max(0, now.getTime() - open.pausedAt.getTime());
     await tx.flowSession.update({ where: { id: open.id }, data: { pausedAt: null, pausedMs } });

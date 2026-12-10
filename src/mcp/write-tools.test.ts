@@ -31,7 +31,7 @@ afterEach(() => vi.useRealTimers());
 describe("write tools: shape", () => {
   it("all write, right areas, nothing deletes", () => {
     expect(writeTools.map((t) => t.name).sort()).toEqual(
-      ["add_bill", "add_event", "add_expense", "add_subscription", "add_task", "add_vault_item", "complete_task", "create_page", "finish_flow", "going_to_bed", "log_habit", "log_night", "save_briefing", "start_flow"],
+      ["add_bill", "add_event", "add_expense", "add_subscription", "add_task", "add_vault_item", "complete_task", "create_page", "finish_flow", "going_to_bed", "log_habit", "log_night", "pause_flow", "resume_flow", "save_briefing", "skip_break", "start_flow"],
     );
     expect(writeTools.every((t) => t.write)).toBe(true);
     expect(writeTools.some((t) => /delete|remove|trash/i.test(t.name))).toBe(false);
@@ -424,5 +424,57 @@ describe("going_to_bed", () => {
 
   it("going_to_bed is registered under the sleep area", () => {
     expect(tool("going_to_bed")).toMatchObject({ area: "sleep", write: true });
+  });
+});
+
+describe("pause, resume and skip break", () => {
+  const stale = (u: string) => testDb.flowSession.create({ data: { userId: u, focusMinutes: 25, breakMinutes: 5, startedAt: new Date(NOW.getTime() - 13 * 3_600_000 - 30_000), pausedAt: new Date(NOW.getTime() - 13 * 3_600_000) } });
+
+  it("pause_flow then resume_flow round-trips a running session", async () => {
+    const u = await person();
+    await run("start_flow", u, {});
+    vi.setSystemTime(new Date(NOW.getTime() + 5 * 60_000));
+    expect(await run("pause_flow", u, {})).toMatchObject({ running: false, paused: true });
+    expect((await testDb.flowSession.findFirstOrThrow({ where: { userId: u } })).pausedAt).not.toBeNull();
+    expect(await run("resume_flow", u, {})).toMatchObject({ running: true, paused: false });
+    expect((await testDb.flowSession.findFirstOrThrow({ where: { userId: u } })).pausedAt).toBeNull();
+  });
+
+  it("pause_flow and resume_flow leave a stale-paused short session in place and say to open Fern", async () => {
+    const u = await person();
+    await stale(u);
+    await expect(run("pause_flow", u, {})).rejects.toThrow("Open Fern to clear it.");
+    await expect(run("resume_flow", u, {})).rejects.toThrow("Open Fern to clear it.");
+    expect(await testDb.flowSession.count({ where: { userId: u } })).toBe(1);
+  });
+
+  it("pause_flow does nothing when no session runs", async () => {
+    const u = await person();
+    expect(await run("pause_flow", u, {})).toMatchObject({ running: false, paused: false });
+    expect(await testDb.flowSession.count({ where: { userId: u } })).toBe(0);
+  });
+
+  it("skip_break clears the break", async () => {
+    const u = await person();
+    await testDb.flowSession.create({ data: { userId: u, focusMinutes: 25, breakMinutes: 5, startedAt: new Date(NOW.getTime() - 30 * 60_000), endedAt: new Date(NOW.getTime() - 60_000), minutes: 25, breakEndsAt: new Date(NOW.getTime() + 4 * 60_000) } });
+    await run("skip_break", u, {});
+    expect((await testDb.flowSession.findFirstOrThrow({ where: { userId: u } })).breakEndsAt).toBeNull();
+  });
+
+  it("start_flow with taskId starts on that task", async () => {
+    const u = await person();
+    const list = await testDb.list.create({ data: { userId: u, name: "L", color: "#ffffff" } });
+    const task = await testDb.task.create({ data: { userId: u, listId: list.id, title: "Write" } });
+    await run("start_flow", u, { taskId: task.id });
+    expect(await testDb.flowSession.findFirstOrThrow({ where: { userId: u } })).toMatchObject({ taskId: task.id, label: "Write" });
+  });
+
+  it("start_flow with another user's taskId is refused", async () => {
+    const u = await person();
+    const other = await makeUser();
+    const list = await testDb.list.create({ data: { userId: other.id, name: "L", color: "#ffffff" } });
+    const task = await testDb.task.create({ data: { userId: other.id, listId: list.id, title: "Theirs" } });
+    await expect(run("start_flow", u, { taskId: task.id })).rejects.toThrow("Not found");
+    expect(await testDb.flowSession.count({ where: { userId: u } })).toBe(0);
   });
 });
