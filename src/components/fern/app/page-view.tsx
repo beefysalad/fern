@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { addPage, fetchPage, removePage, writePage } from "@/app/actions/pages";
 import { qk } from "@/components/query-keys";
+import { isSaveShortcut } from "@/lib/fern/save-shortcut";
 import { PageSaver, type SaveStatus } from "@/lib/fern/page-saver";
 import { trackOpenPage, untrackOpenPage, type OpenPage } from "@/lib/fern/open-pages";
 import { clearDraft, findDrafts, hashContent, pruneDrafts, writeDraft, type PageDraft } from "@/lib/fern/page-drafts";
@@ -48,6 +49,8 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
   const router = useRouter();
   const client = useQueryClient();
   const { toast } = useFern();
+  const toastRef = useRef(toast);
+  useEffect(() => { toastRef.current = toast; });
   const { rows, userId, loaded } = usePageTree();
   const actions = usePageActions();
   const [title, setTitle] = useState(base.title);
@@ -130,10 +133,19 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
     const flush = () => { writePending(); void saver.flush(); };
     const hide = () => document.visibilityState === "hidden" && flush();
     const warn = (e: BeforeUnloadEvent) => { if (saver.hasUnsaved) e.preventDefault(); };
+    // Ctrl+S / Cmd+S: save now instead of the browser's "Save page as" dialog. The status next to the title shows how it went.
+    const save = (e: KeyboardEvent) => {
+      if (!isSaveShortcut(e)) return;
+      e.preventDefault();
+      writePending();
+      void saver.flush().then(() => { if (!saver.hasUnsaved) toastRef.current("Saved"); });
+    };
+    document.addEventListener("keydown", save);
     document.addEventListener("visibilitychange", hide);
     window.addEventListener("pagehide", flush);
     window.addEventListener("beforeunload", warn);
     return () => {
+      document.removeEventListener("keydown", save);
       document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("pagehide", flush);
       window.removeEventListener("beforeunload", warn);
