@@ -116,6 +116,19 @@ const nightInput = {
   wake: hhmm.describe("Wake time on wakeOn"),
 };
 
+/** Turns wakeOn + bed/wake HH:MM into the instants saveNight stores; a bed time of 12:00 or later is the evening before. */
+async function nightTimes(userId: string, a: { wakeOn: string; bed: string; wake: string }) {
+  const { timeZone } = await getPreferences(userId);
+  const bed = minutesOf(a.bed);
+  const bedDay = bed >= 12 * 60 ? addDays(a.wakeOn, -1) : a.wakeOn;
+  return {
+    wakeOn: a.wakeOn,
+    asleepAt: zonedTimeToUtc(bedDay, bed, timeZone),
+    awakeAt: zonedTimeToUtc(a.wakeOn, minutesOf(a.wake), timeZone),
+    source: "MANUAL" as const,
+  };
+}
+
 /** Saves against the current revision; on a conflict re-reads once and retries once. */
 async function saveCurrent(userId: string, id: string, change: (page: Awaited<ReturnType<typeof getPage>>) => { title?: string; doc?: PageBlock[] }) {
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -439,15 +452,21 @@ export const writeTools: ToolDef[] = [
     input: nightInput,
     run: async (auth, args) => {
       const a = parse(nightInput, args);
-      const { timeZone } = await getPreferences(auth.userId);
-      const bed = minutesOf(a.bed);
-      const bedDay = bed >= 12 * 60 ? addDays(a.wakeOn, -1) : a.wakeOn;
-      const night = await saveNight(auth.userId, {
-        wakeOn: a.wakeOn,
-        asleepAt: zonedTimeToUtc(bedDay, bed, timeZone),
-        awakeAt: zonedTimeToUtc(a.wakeOn, minutesOf(a.wake), timeZone),
-        source: "MANUAL",
-      }, { createOnly: true });
+      const night = await saveNight(auth.userId, await nightTimes(auth.userId, a), { createOnly: true });
+      return { id: night.id, asleepAt: night.asleepAt, awakeAt: night.awakeAt, minutes: night.minutes };
+    },
+  }),
+  write({
+    name: "update_night",
+    description: "Replace the times of a night already logged for wakeOn, in the user's time zone. A bed time of 12:00 or later is the evening before wakeOn. Refused if no night is logged for that day (use log_night).",
+    area: "sleep",
+    input: nightInput,
+    run: async (auth, args) => {
+      const a = parse(nightInput, args);
+      if (!await db.sleepNight.findFirst({ where: { userId: auth.userId, wakeOn: toDbDate(a.wakeOn) }, select: { id: true } })) {
+        throw new Error("No night is logged for that day; use log_night");
+      }
+      const night = await saveNight(auth.userId, await nightTimes(auth.userId, a));
       return { id: night.id, asleepAt: night.asleepAt, awakeAt: night.awakeAt, minutes: night.minutes };
     },
   }),

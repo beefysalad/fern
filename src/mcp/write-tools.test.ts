@@ -39,13 +39,13 @@ afterEach(() => vi.useRealTimers());
 describe("write tools: shape", () => {
   it("all write, right areas, nothing deletes", () => {
     expect(writeTools.map((t) => t.name).sort()).toEqual(
-      ["add_bill", "add_event", "add_expense", "add_subscription", "add_task", "add_vault_item", "append_to_page", "complete_task", "create_page", "finish_flow", "going_to_bed", "log_habit", "log_night", "move_page", "pause_flow", "pay_bill", "rename_page", "restore_page", "resume_flow", "save_briefing", "set_vault_done", "skip_break", "start_flow", "trash_page", "update_event", "update_task"],
+      ["add_bill", "add_event", "add_expense", "add_subscription", "add_task", "add_vault_item", "append_to_page", "complete_task", "create_page", "finish_flow", "going_to_bed", "log_habit", "log_night", "move_page", "pause_flow", "pay_bill", "rename_page", "restore_page", "resume_flow", "save_briefing", "set_vault_done", "skip_break", "start_flow", "trash_page", "update_event", "update_night", "update_task"],
     );
     expect(writeTools.every((t) => t.write)).toBe(true);
     expect(writeTools.some((t) => /delete|remove/i.test(t.name))).toBe(false);
     expect(writeTools.filter((t) => /trash/i.test(t.name)).map((t) => t.name)).toEqual(["trash_page"]);
     const areas = Object.fromEntries(writeTools.map((t) => [t.name, t.area]));
-    expect(areas).toMatchObject({ add_bill: "money", add_subscription: "money", add_expense: "money", create_page: "pages", add_vault_item: "vault", log_night: "sleep", going_to_bed: "sleep", pay_bill: "money", set_vault_done: "vault", append_to_page: "pages", rename_page: "pages", move_page: "pages", trash_page: "pages", restore_page: "pages", add_task: null, complete_task: null, update_task: null, add_event: null, update_event: null, log_habit: null, start_flow: null, finish_flow: null, save_briefing: null });
+    expect(areas).toMatchObject({ add_bill: "money", add_subscription: "money", add_expense: "money", create_page: "pages", add_vault_item: "vault", log_night: "sleep", update_night: "sleep", going_to_bed: "sleep", pay_bill: "money", set_vault_done: "vault", append_to_page: "pages", rename_page: "pages", move_page: "pages", trash_page: "pages", restore_page: "pages", add_task: null, complete_task: null, update_task: null, add_event: null, update_event: null, log_habit: null, start_flow: null, finish_flow: null, save_briefing: null });
   });
 });
 
@@ -263,6 +263,53 @@ describe("finish_flow and log_night guards", () => {
     expect(await testDb.sleepNight.findMany({ where: { userId: u } })).toEqual([first]);
     await run("log_night", u, { wakeOn: "2026-12-07", bed: "23:00", wake: "07:00" });
     expect(await testDb.sleepNight.count()).toBe(2);
+  });
+});
+
+describe("update_night", () => {
+  it("update_night replaces the times of an existing night", async () => {
+    const u = await person();
+    await run("log_night", u, { wakeOn: "2026-12-08", bed: "23:00", wake: "07:00" });
+    const first = await testDb.sleepNight.findFirstOrThrow({ where: { userId: u } });
+    const r = await run("update_night", u, { wakeOn: "2026-12-08", bed: "22:00", wake: "06:00" }) as { id: string; minutes: number };
+    expect(r.id).toBe(first.id);
+    const rows = await testDb.sleepNight.findMany({ where: { userId: u } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].asleepAt.toISOString()).toBe("2026-12-08T06:00:00.000Z");
+    expect(rows[0].awakeAt.toISOString()).toBe("2026-12-08T14:00:00.000Z");
+  });
+
+  it("update_night on a day with no night says to use log_night", async () => {
+    const u = await person();
+    const other = await person();
+    await run("log_night", other, { wakeOn: "2026-12-08", bed: "23:00", wake: "07:00" });
+    await expect(run("update_night", u, { wakeOn: "2026-12-08", bed: "22:00", wake: "06:00" })).rejects.toThrow("No night is logged for that day; use log_night");
+    expect(await testDb.sleepNight.count({ where: { userId: u } })).toBe(0);
+    expect((await testDb.sleepNight.findFirstOrThrow({ where: { userId: other } })).asleepAt.toISOString()).toBe("2026-12-08T07:00:00.000Z");
+  });
+
+  it("update_night keeps the 12:00 bed-time rule", async () => {
+    const u = await person();
+    await run("log_night", u, { wakeOn: "2026-12-08", bed: "23:00", wake: "07:00" });
+    await run("update_night", u, { wakeOn: "2026-12-08", bed: "00:30", wake: "07:00" });
+    expect((await testDb.sleepNight.findFirstOrThrow({ where: { userId: u } })).asleepAt.toISOString()).toBe("2026-12-08T08:30:00.000Z");
+    await run("update_night", u, { wakeOn: "2026-12-08", bed: "23:30", wake: "07:00" });
+    expect((await testDb.sleepNight.findFirstOrThrow({ where: { userId: u } })).asleepAt.toISOString()).toBe("2026-12-08T07:30:00.000Z");
+  });
+
+  it("update_night rejects a night over 16 hours", async () => {
+    const u = await person();
+    await run("log_night", u, { wakeOn: "2026-12-08", bed: "23:00", wake: "07:00" });
+    const before = await testDb.sleepNight.findFirstOrThrow({ where: { userId: u } });
+    await expect(run("update_night", u, { wakeOn: "2026-12-08", bed: "12:00", wake: "07:00" })).rejects.toThrow("A night can be at most 16 hours");
+    expect(await testDb.sleepNight.findFirstOrThrow({ where: { userId: u } })).toEqual(before);
+  });
+
+  it("log_night still refuses a second night", async () => {
+    const u = await person();
+    await run("log_night", u, { wakeOn: "2026-12-08", bed: "23:00", wake: "07:00" });
+    await expect(run("log_night", u, { wakeOn: "2026-12-08", bed: "22:00", wake: "06:00" })).rejects.toThrow("A night is already logged for that day");
+    expect(await testDb.sleepNight.count({ where: { userId: u } })).toBe(1);
   });
 });
 
