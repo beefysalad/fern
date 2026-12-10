@@ -15,7 +15,7 @@ import { habitDayReadback } from "./readbacks";
 import { addBill, addExpense, addSubscription } from "@/server/money";
 import { createPage, savePage } from "@/server/pages";
 import { getPreferences } from "@/server/preferences";
-import { saveNight } from "@/server/sleep";
+import { recordSignal, saveNight } from "@/server/sleep";
 import { createTask, setTaskDone } from "@/server/tasks";
 import { createVaultItem } from "@/server/vault";
 import type { ToolDef } from "./context";
@@ -242,6 +242,18 @@ export const writeTools: ToolDef[] = [
         source: "MANUAL",
       }, { createOnly: true });
       return { id: night.id, asleepAt: night.asleepAt, awakeAt: night.awakeAt, minutes: night.minutes };
+    },
+  }),
+  write({
+    name: "going_to_bed",
+    description: "Records the same tap as the app's Going to bed button, which Fern uses to guess last night's sleep tomorrow morning. It does not log a night.",
+    area: "sleep",
+    input: {},
+    run: async (auth, args) => {
+      parse({}, args);
+      await recordSignal(auth.userId, "BED_TAP");
+      const row = await db.sleepSignal.findFirstOrThrow({ where: { userId: auth.userId, kind: "BED_TAP" }, orderBy: { at: "desc" }, select: { at: true } });
+      return { recorded: true, at: row.at.toISOString() };
     },
   }),
 ];

@@ -31,12 +31,12 @@ afterEach(() => vi.useRealTimers());
 describe("write tools: shape", () => {
   it("all write, right areas, nothing deletes", () => {
     expect(writeTools.map((t) => t.name).sort()).toEqual(
-      ["add_bill", "add_event", "add_expense", "add_subscription", "add_task", "add_vault_item", "complete_task", "create_page", "finish_flow", "log_habit", "log_night", "save_briefing", "start_flow"],
+      ["add_bill", "add_event", "add_expense", "add_subscription", "add_task", "add_vault_item", "complete_task", "create_page", "finish_flow", "going_to_bed", "log_habit", "log_night", "save_briefing", "start_flow"],
     );
     expect(writeTools.every((t) => t.write)).toBe(true);
     expect(writeTools.some((t) => /delete|remove|trash/i.test(t.name))).toBe(false);
     const areas = Object.fromEntries(writeTools.map((t) => [t.name, t.area]));
-    expect(areas).toMatchObject({ add_bill: "money", add_subscription: "money", add_expense: "money", create_page: "pages", add_vault_item: "vault", log_night: "sleep", add_task: null, complete_task: null, add_event: null, log_habit: null, start_flow: null, finish_flow: null, save_briefing: null });
+    expect(areas).toMatchObject({ add_bill: "money", add_subscription: "money", add_expense: "money", create_page: "pages", add_vault_item: "vault", log_night: "sleep", going_to_bed: "sleep", add_task: null, complete_task: null, add_event: null, log_habit: null, start_flow: null, finish_flow: null, save_briefing: null });
   });
 });
 
@@ -406,5 +406,21 @@ describe("save_briefing", () => {
     const u = await person();
     await expect(run("save_briefing", u, briefing({ title: "x".repeat(121) }))).rejects.toThrow(/at most 120 characters/);
     expect(await testDb.briefing.count()).toBe(0);
+  });
+});
+
+describe("going_to_bed", () => {
+  it("going_to_bed stores one BED_TAP signal at now", async () => {
+    const u = await person();
+    const out = (await run("going_to_bed", u, {})) as { recorded: boolean; at: string };
+    const rows = await testDb.sleepSignal.findMany({ where: { userId: u } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].kind).toBe("BED_TAP");
+    expect(rows[0].at.toISOString()).toBe(NOW.toISOString());
+    expect(out).toEqual({ recorded: true, at: NOW.toISOString() });
+  });
+
+  it("going_to_bed is registered under the sleep area", () => {
+    expect(tool("going_to_bed")).toMatchObject({ area: "sleep", write: true });
   });
 });
