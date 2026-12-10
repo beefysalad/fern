@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BlockNoteEditor } from "@blocknote/core";
-import { PAGE_LIMITS, PageDocError, docToPlainText, pageTitleSchema, parsePageDoc, previewOf } from "./page-doc";
+import { PAGE_LIMITS, PageDocError, docToPlainText, clampHeadings, dropMarksOnCode, dropUnknownColors, pageTitleSchema, parsePageDoc, previewOf } from "./page-doc";
 
 const props = { backgroundColor: "default", textColor: "default", textAlignment: "left" };
 const para = (id: string, text: string, children: unknown[] = []) => ({ id, type: "paragraph", props, content: [{ type: "text", text, styles: {} }], children });
@@ -107,5 +107,86 @@ describe("pageTitleSchema", () => {
     expect(pageTitleSchema.parse("  Q1   notes \n")).toBe("Q1 notes");
     expect(pageTitleSchema.safeParse("x".repeat(201)).success).toBe(false);
     expect(pageTitleSchema.parse("")).toBe("");
+  });
+});
+
+describe("dropMarksOnCode", () => {
+  const t = (text: string, styles: Record<string, true>) => ({ type: "text", text, styles });
+  it("keeps only the code mark on code text, also in nested blocks", () => {
+    const doc = [{ id: "a", type: "paragraph", content: [t("x", { bold: true, code: true }), { type: "link", href: "https://a.test", content: [t("y", { italic: true, code: true })] }], children: [{ id: "b", type: "paragraph", content: [t("z", { code: true, bold: true })], children: [] }] }] as never;
+    const out = dropMarksOnCode(doc) as never as { content: { styles?: unknown; content?: { styles: unknown }[] }[]; children: { content: { styles: unknown }[] }[] }[];
+    expect(out[0].content[0].styles).toEqual({ code: true });
+    expect(out[0].content[1].styles).toEqual({ code: true }); // the link around code is unwrapped
+    expect(out[0].children[0].content[0].styles).toEqual({ code: true });
+  });
+  it("unwraps code from links and yields a document the real editor accepts", () => {
+    const link = (...content: unknown[]) => ({ type: "link", href: "https://a.test", content });
+    const doc = [
+      { id: "a", type: "paragraph", props, content: [link(t("x", { code: true })), link(t("a", { bold: true }), t("b", { bold: true, code: true }), t("c", {}))], children: [] },
+      { id: "t", type: "table", props: {}, content: { type: "tableContent", rows: [{ cells: [{ type: "tableCell", props: {}, content: [t("q", { bold: true, code: true })] }] }] }, children: [] },
+    ] as never;
+    const out = dropMarksOnCode(doc) as never as { content: Record<string, unknown>[] }[];
+    expect(out[0].content).toEqual([
+      t("x", { code: true }),
+      link(t("a", { bold: true })), t("b", { code: true }), link(t("c", {})),
+    ]);
+    expect(() => BlockNoteEditor.create({ initialContent: dropMarksOnCode(doc) as never })).not.toThrow();
+    expect(() => BlockNoteEditor.create({ initialContent: doc })).toThrow(); // the input really was unopenable
+  });
+  it("returns the same object when nothing needs changing", () => {
+    const doc = [{ id: "a", type: "paragraph", content: [t("x", { bold: true }), t("y", { code: true })], children: [] }] as never;
+    expect(dropMarksOnCode(doc)).toBe(doc);
+  });
+});
+
+describe("tables the editor can open", () => {
+  const cellOf = (extra = {}) => ({ type: "tableCell", props: extra, content: [] });
+  const table = (rows: unknown[][]) => ({ id: "t", type: "table", props: {}, content: { type: "tableContent", columnWidths: [], rows: rows.map((cells) => ({ cells })) }, children: [] });
+
+  it("refuses a table with no rows, and spans that run off the table or overlap", () => {
+    bad([{ id: "t", type: "table", props: {} }]);
+    bad([table([[cellOf({ rowspan: 2 })]])]); // one row, but the cell wants two
+    bad([table([[cellOf({ rowspan: 1 }), cellOf()], [cellOf()]])]); // an explicit span of 1 no longer skips the width check
+    bad([table([[cellOf({ rowspan: 2 }), cellOf()], [cellOf(), cellOf()]])]); // the second row has one cell too many
+  });
+
+  it("refuses a table whose merged columns pass the 50 the editor keeps", () => {
+    bad([table([[cellOf({ colspan: 50 }), cellOf()]])]);
+    expect(() => parsePageDoc([table([[cellOf({ colspan: 49 }), cellOf()]])])).not.toThrow();
+  });
+
+  it("accepts merged cells that fill the grid, and the real editor opens them", () => {
+    const merged = [table([[cellOf({ rowspan: 2 }), cellOf({ colspan: 2 })], [cellOf(), cellOf()]])];
+    expect(() => parsePageDoc(merged)).not.toThrow();
+    expect(() => BlockNoteEditor.create({ initialContent: merged as never })).not.toThrow();
+  });
+});
+
+describe("dropUnknownColors", () => {
+  it("turns a colour Fern does not hold into the default, in block props and text styles, and leaves known ones", () => {
+    const doc = [{ id: "a", type: "paragraph", props: { textColor: "rgb(255, 0, 0)", backgroundColor: "blue" }, content: [{ type: "text", text: "x", styles: { textColor: "#f00", bold: true } }, { type: "text", text: "y", styles: { textColor: "green" } }], children: [] }] as never;
+    const out = dropUnknownColors(doc) as never as { props: Record<string, string>; content: { styles: Record<string, unknown> }[] }[];
+    expect(out[0].props).toEqual({ textColor: "default", backgroundColor: "blue" });
+    expect(out[0].content[0].styles).toEqual({ bold: true });
+    expect(out[0].content[1].styles).toEqual({ textColor: "green" });
+  });
+  it("returns the same object when every colour is known", () => {
+    const doc = [{ id: "a", type: "paragraph", props: { textColor: "default" }, content: [], children: [] }] as never;
+    expect(dropUnknownColors(doc)).toBe(doc);
+  });
+});
+
+describe("clampHeadings", () => {
+  it("makes a pasted level 4 to 6 heading level 3, in nested blocks too, and leaves the rest", () => {
+    const h = (level: number, children: unknown[] = []) => ({ id: "h" + level, type: "heading", props: { level }, content: [], children });
+    const out = clampHeadings([h(4, [h(6)]), h(2)] as never) as never as { props: { level: number }; children: { props: { level: number } }[] }[];
+    expect(out[0].props.level).toBe(3);
+    expect(out[0].children[0].props.level).toBe(3);
+    expect(out[1].props.level).toBe(2);
+    expect(() => parsePageDoc(out as never)).not.toThrow();
+  });
+  it("returns the same object when every level is 1 to 3", () => {
+    const doc = [{ id: "a", type: "heading", props: { level: 3 }, content: [], children: [] }] as never;
+    expect(clampHeadings(doc)).toBe(doc);
   });
 });

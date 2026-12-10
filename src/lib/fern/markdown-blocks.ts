@@ -1,4 +1,4 @@
-import { PAGE_LIMITS, type PageBlock } from "./page-doc";
+import { PAGE_LIMITS, dropMarksOnCode, type PageBlock } from "./page-doc";
 
 /**
  * A small line-based Markdown reader for agent-written pages. It understands headings, paragraphs (one per
@@ -65,7 +65,8 @@ function inline(source: string, styles: Styles = {}, allowLinks = true, depth = 
     const ch = source[i];
     if (ch === "`") {
       const end = nextTick(i + 1);
-      if (end > i + 1) { push(out, source.slice(i + 1, end), { ...styles, code: true }); i = end + 1; continue; }
+      // The editor allows no other mark on code, so it drops the surrounding bold or italic.
+      if (end > i + 1) { push(out, source.slice(i + 1, end), { code: true }); i = end + 1; continue; }
     } else if (ch === "[") {
       const close = nextClose(i + 1);
       if (close >= 0 && source[close + 1] === "(") {
@@ -193,6 +194,7 @@ export function markdownToBlocks(markdown: string): PageBlock[] {
   }
   flush();
 
-  if (new TextEncoder().encode(JSON.stringify(roots)).length > PAGE_LIMITS.bytes) throw tooLarge();
-  return roots;
+  const doc = dropMarksOnCode(roots); // code takes no link, bold or italic in the editor
+  if (new TextEncoder().encode(JSON.stringify(doc)).length > PAGE_LIMITS.bytes) throw tooLarge();
+  return doc;
 }

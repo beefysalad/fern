@@ -160,6 +160,21 @@ describe("limits and ranges", () => {
     await testDb.page.createMany({ data: Array.from({ length: 55 }, (_, i) => ({ userId: u, title: `p${i}`, position: i })) });
     expect(await run("list_pages", u)).toHaveLength(50);
     expect(await run("list_pages", u, { limit: 3 })).toHaveLength(3);
+    // Later batches are reachable, with no page seen twice or missed.
+    const first = (await run("list_pages", u, { limit: 30 })) as { id: string }[];
+    const rest = (await run("list_pages", u, { limit: 30, offset: 30 })) as { id: string }[];
+    expect(rest).toHaveLength(25);
+    expect(new Set([...first, ...rest].map((p) => p.id)).size).toBe(55);
+  });
+
+  it("search_pages pages through every match with offset", async () => {
+    const u = await person();
+    await testDb.page.createMany({ data: Array.from({ length: 25 }, (_, i) => ({ userId: u, title: `same title ${i}`, position: i })) });
+    const a = (await run("search_pages", u, { query: "same title" })) as { id: string }[];
+    const b = (await run("search_pages", u, { query: "same title", offset: 20 })) as { id: string }[];
+    expect(a).toHaveLength(20);
+    expect(b).toHaveLength(5);
+    expect(new Set([...a, ...b].map((p) => p.id)).size).toBe(25);
   });
 
   it("refuses an events range over 62 days or reversed", async () => {

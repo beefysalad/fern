@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { saveOpenPages } from "@/lib/fern/open-pages";
+import { pagesNeedingPerson, saveOpenPages } from "@/lib/fern/open-pages";
+import { draftsFingerprint } from "@/lib/fern/page-drafts";
 import { signOutAndClear } from "../../query-keys";
 import { LISTS, SIDEBAR_NAV } from "@/lib/fern/data";
 import { fmtDuration } from "@/lib/fern/sleep";
@@ -58,6 +59,11 @@ export function useNavData() {
   return { counts, sections, lists };
 }
 
+/** What the last sign-out warning was about. Kept outside the hook so reopening the mobile menu does not forget it. */
+let warnedFor = "";
+/** Describes the text that sign-out would delete; empty when there is none. */
+export const signOutPrint = (held: string[], drafts: string) => (held.length || drafts ? JSON.stringify([held, drafts]) : "");
+
 /** Signs out after every open page has saved. Stays put, with a message, when a page has unsaved changes or the request fails. */
 export function useSignOut() {
   const { toast } = useFern();
@@ -72,6 +78,18 @@ export function useSignOut() {
       if (unsaved.length) {
         setSigningOut(false);
         toast(`"${unsaved[0]}" has changes that are not saved yet. Open it and check, then sign out.`);
+        return;
+      }
+      // Text a conflict or a refused save is holding, and copies left by closed tabs, exist only in this browser, and signing out
+      // removes them. Say so; a second press goes ahead only for the same text, so anything unsaved since asks again.
+      const held = pagesNeedingPerson();
+      const print = signOutPrint(held, typeof localStorage !== "undefined" ? draftsFingerprint(localStorage) : "");
+      if (print && print !== warnedFor) {
+        warnedFor = print;
+        setSigningOut(false);
+        toast(held.length
+          ? `"${held[0]}" has changes that could not be saved, and signing out deletes them from this browser. Open it to keep them, or sign out again to discard.`
+          : "Some page text was never saved to your account, and signing out deletes it from this browser. Open your pages to check, or sign out again to discard.");
         return;
       }
       try {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { saveOpenPages, trackOpenPage, untrackOpenPage, type OpenPage } from "./open-pages";
+import { pagesNeedingPerson, saveOpenPages, trackOpenPage, untrackOpenPage, type OpenPage } from "./open-pages";
 
 const page = (title: string, unsaved: () => boolean, flush: () => Promise<unknown> = async () => undefined): OpenPage => ({ title: () => title, hasUnsaved: unsaved, flush });
 
@@ -29,5 +29,16 @@ describe("saveOpenPages", () => {
     untrackOpenPage("p", old); // its save landed
     expect(await saveOpenPages()).toEqual([]);
     untrackOpenPage("p", fresh);
+  });
+});
+
+describe("pages that need the person", () => {
+  it("are not counted as retryable, but stay listed so sign-out can say what it would delete", async () => {
+    const held: OpenPage = { ...page("Plan", () => true), needsPerson: () => true };
+    trackOpenPage("h", held);
+    expect(await saveOpenPages()).toEqual([]);
+    expect(pagesNeedingPerson()).toEqual(["Plan"]);
+    untrackOpenPage("h", held);
+    expect(pagesNeedingPerson()).toEqual([]);
   });
 });
