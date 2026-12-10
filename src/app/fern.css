@@ -587,7 +587,8 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
 .more-btn[aria-expanded="true"] svg{transform:rotate(90deg)}
 .more-btn small{margin-left:auto;font-size:12.5px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .more .nt-props{margin:2px 0 0}
-.hb-amount .hb-u{width:84px}
+.lp-row .hb-u{height:30px;width:132px;min-width:0;border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:0 10px;font-size:14px;font-family:inherit;color:var(--text)}
+.lp-row .hb-u:focus{outline:2px solid var(--accent-soft);border-color:var(--accent);background:var(--bg)}
 .hb-hint{font-size:13px;color:var(--text-3)}
 .hb-swatches,.hb-icons{display:flex;flex-wrap:wrap;gap:10px}
 .hb-swatches button{width:22px;height:22px;border-radius:50%;transition:transform .15s,box-shadow .2s}
@@ -2396,7 +2397,7 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
   .hb-icons{max-width:none}
   .hb-icons button{width:44px;height:44px}
   .hb-amount input{height:48px;width:110px;border-radius:12px;padding:0 14px}
-  .hb-amount .hb-u{width:100px}
+  .lp-row .hb-u{height:48px;width:100%;border-radius:12px;padding:0 14px;font-size:16px}
 
   .dact{position:sticky;bottom:calc(-20px - env(safe-area-inset-bottom));z-index:2;flex-wrap:wrap;gap:10px;margin:4px 0 calc(-20px - env(safe-area-inset-bottom));padding:12px 0 calc(20px + env(safe-area-inset-bottom));background:var(--bg);box-shadow:0 -10px 10px -10px rgba(0,0,0,.25)}
   .dact .btn{flex:1 1 0;min-width:0;height:48px;border-radius:12px;font-size:15px}
