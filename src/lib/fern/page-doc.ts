@@ -145,20 +145,36 @@ export function previewOf(plainText: string, length = 140): string {
   return plainText.length <= length ? plainText : plainText.slice(0, length).replace(/\s+\S*$/, "") + "…";
 }
 
+type Node = { type?: string; text?: string; styles?: Record<string, unknown>; href?: string; content?: unknown };
+const isCode = (n: Node) => n.type === "text" && !!n.styles?.code;
+
+/** A link whose label has code in it becomes link, code, link: the editor allows no link mark on code either. */
+function splitLink(link: Node): Node[] {
+  const items = link.content as Node[];
+  if (!items.some(isCode)) return [link];
+  const out: Node[] = [];
+  let run: Node[] = [];
+  const flush = () => { if (run.length) out.push({ ...link, content: run }); run = []; };
+  for (const n of items) { if (isCode(n)) { flush(); out.push(n); } else run.push(n); }
+  flush();
+  return out;
+}
+
 /**
- * The editor allows no other mark on code text and refuses to open a page that has one (older imports could write
- * bold code). Keeps the code mark and drops the rest; returns the same blocks when there is nothing to change.
+ * The editor allows no other mark on code text, not bold, italic, colour or a link, and refuses to open a page that
+ * has one (older imports could write them). Keeps the code mark alone and unwraps code from links; returns the same
+ * blocks when there is nothing to change.
  */
 export function dropMarksOnCode<T>(value: T): T {
   if (Array.isArray(value)) {
-    const next = value.map(dropMarksOnCode);
-    return next.some((v, i) => v !== value[i]) ? (next as T) : value;
+    const mapped = value.map(dropMarksOnCode);
+    const flat = mapped.flatMap((v) => (v && typeof v === "object" && (v as Node).type === "link" && Array.isArray((v as Node).content) ? splitLink(v as Node) : [v]));
+    const same = flat.length === value.length && flat.every((v, i) => v === value[i]);
+    return same ? value : (flat as T);
   }
   if (value && typeof value === "object") {
-    const o = value as Record<string, unknown>;
-    if (o.type === "text" && o.styles && typeof o.styles === "object" && (o.styles as Record<string, unknown>).code && Object.keys(o.styles).length > 1) {
-      return { ...o, styles: { code: true } } as T;
-    }
+    const o = value as Node;
+    if (o.type === "text" && o.styles && o.styles.code && Object.keys(o.styles).length > 1) return { ...o, styles: { code: true } } as T;
     let changed = false;
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(o)) { const n = dropMarksOnCode(v); if (n !== v) changed = true; out[k] = n; }

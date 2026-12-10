@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PAGE_LIMITS, parsePageDoc, type PageBlock } from "./page-doc";
+import { BlockNoteEditor } from "@blocknote/core";
 import { markdownToBlocks } from "./markdown-blocks";
 
 const t = (text: string, styles: Record<string, true> = {}) => ({ type: "text", text, styles });
@@ -116,6 +117,12 @@ describe("markdownToBlocks", () => {
     expect(shape(valid("**a `b` c** *`d`*"))[0]).toMatchObject({
       content: [t("a ", { bold: true }), t("b", { code: true }), t(" c", { bold: true }), t(" "), t("d", { code: true })],
     });
+  });
+
+  it("everything the importer writes opens in the real editor, code in links included", () => {
+    for (const md of ["[`x`](https://a.test)", "[**`x`**](https://a.test)", "[a `b` c](https://a.test)", "**`x`** *`y`*", "| a |\n|---|\n| `**b**` |"]) {
+      expect(() => BlockNoteEditor.create({ initialContent: valid(md) as never }), md).not.toThrow();
+    }
   });
 
   it("bold inside a link label keeps its style", () => {

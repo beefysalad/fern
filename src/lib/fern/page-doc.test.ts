@@ -112,12 +112,26 @@ describe("pageTitleSchema", () => {
 
 describe("dropMarksOnCode", () => {
   const t = (text: string, styles: Record<string, true>) => ({ type: "text", text, styles });
-  it("keeps only the code mark on code text, in links and nested blocks", () => {
+  it("keeps only the code mark on code text, also in nested blocks", () => {
     const doc = [{ id: "a", type: "paragraph", content: [t("x", { bold: true, code: true }), { type: "link", href: "https://a.test", content: [t("y", { italic: true, code: true })] }], children: [{ id: "b", type: "paragraph", content: [t("z", { code: true, bold: true })], children: [] }] }] as never;
     const out = dropMarksOnCode(doc) as never as { content: { styles?: unknown; content?: { styles: unknown }[] }[]; children: { content: { styles: unknown }[] }[] }[];
     expect(out[0].content[0].styles).toEqual({ code: true });
-    expect(out[0].content[1].content![0].styles).toEqual({ code: true });
+    expect(out[0].content[1].styles).toEqual({ code: true }); // the link around code is unwrapped
     expect(out[0].children[0].content[0].styles).toEqual({ code: true });
+  });
+  it("unwraps code from links and yields a document the real editor accepts", () => {
+    const link = (...content: unknown[]) => ({ type: "link", href: "https://a.test", content });
+    const doc = [
+      { id: "a", type: "paragraph", props, content: [link(t("x", { code: true })), link(t("a", { bold: true }), t("b", { bold: true, code: true }), t("c", {}))], children: [] },
+      { id: "t", type: "table", props: {}, content: { type: "tableContent", rows: [{ cells: [{ type: "tableCell", props: {}, content: [t("q", { bold: true, code: true })] }] }] }, children: [] },
+    ] as never;
+    const out = dropMarksOnCode(doc) as never as { content: Record<string, unknown>[] }[];
+    expect(out[0].content).toEqual([
+      t("x", { code: true }),
+      link(t("a", { bold: true })), t("b", { code: true }), link(t("c", {})),
+    ]);
+    expect(() => BlockNoteEditor.create({ initialContent: dropMarksOnCode(doc) as never })).not.toThrow();
+    expect(() => BlockNoteEditor.create({ initialContent: doc })).toThrow(); // the input really was unopenable
   });
   it("returns the same object when nothing needs changing", () => {
     const doc = [{ id: "a", type: "paragraph", content: [t("x", { bold: true }), t("y", { code: true })], children: [] }] as never;
