@@ -222,6 +222,55 @@ describe("habit schedules and amounts", () => {
     expect((await listHabits(a, today))[0].name).toBe("Read more");
   });
 
+  it("open clears a done, partial and skipped day, and is a no-op on an empty day", async () => {
+    const userId = await person();
+    const plain = await createHabit(userId, "Read");
+    const { id: water2 } = await createHabit(userId, water);
+    await logHabit(userId, plain.id, today, { type: "open" }); // empty day
+    expect(await testDb.habitLog.count()).toBe(0);
+    await logHabit(userId, plain.id, today, { type: "done" });
+    await logHabit(userId, plain.id, today, { type: "open" });
+    expect(await testDb.habitLog.count()).toBe(0);
+    await logHabit(userId, water2, today, { type: "add", amount: 500 });
+    await logHabit(userId, water2, today, { type: "open" });
+    expect(await testDb.habitLog.count()).toBe(0);
+    await logHabit(userId, plain.id, today, { type: "skip" });
+    await logHabit(userId, plain.id, today, { type: "open" });
+    expect(await testDb.habitLog.count()).toBe(0);
+  });
+
+  it("skip-set writes SKIPPED once and stays SKIPPED when repeated", async () => {
+    const userId = await person();
+    const { id } = await createHabit(userId, "Read");
+    await logHabit(userId, id, today, { type: "skip-set" });
+    await logHabit(userId, id, today, { type: "skip-set" });
+    const rows = await testDb.habitLog.findMany({ where: { habitId: id } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].status).toBe("SKIPPED");
+  });
+
+  it("skip-set replaces a partial amount with SKIPPED", async () => {
+    const userId = await person();
+    const { id } = await createHabit(userId, water);
+    await logHabit(userId, id, today, { type: "add", amount: 500 });
+    await logHabit(userId, id, today, { type: "skip-set" });
+    const rows = await testDb.habitLog.findMany({ where: { habitId: id } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ status: "SKIPPED", amount: null });
+  });
+
+  it("toggle and skip behave as before", async () => {
+    const userId = await person();
+    const { id } = await createHabit(userId, water);
+    await logHabit(userId, id, today, { type: "toggle" });
+    expect(await testDb.habitLog.findMany({ where: { habitId: id } })).toMatchObject([{ status: "DONE", amount: 2000 }]);
+    await logHabit(userId, id, today, { type: "toggle" });
+    expect(await testDb.habitLog.count()).toBe(0);
+    await logHabit(userId, id, today, { type: "skip" });
+    await logHabit(userId, id, today, { type: "skip" });
+    expect(await testDb.habitLog.count()).toBe(0);
+  });
+
   it("can only log against the caller's own habit", async () => {
     const a = await person(), b = await person();
     const { id } = await createHabit(b, water);

@@ -36,10 +36,12 @@ export const defaultHabit = (name: string): HabitInput => ({
   name, schedule: "DAILY", days: [], weeklyTarget: null, target: null, unit: null, step: null, timeMinutes: null, color: HABIT_COLORS[2], icon: "flame",
 });
 
-export type HabitAction = { type: "toggle" } | { type: "done" } | { type: "add"; amount: number } | { type: "skip" };
+export type HabitAction = { type: "toggle" } | { type: "done" } | { type: "add"; amount: number } | { type: "skip" } | { type: "open" } | { type: "skip-set" };
 export const habitActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("toggle") }),
   z.object({ type: z.literal("done") }),
   z.object({ type: z.literal("add"), amount: z.number().int().min(-10_000_000).max(10_000_000).refine((n) => n !== 0) }),
   z.object({ type: z.literal("skip") }),
+  z.object({ type: z.literal("open") }),
+  z.object({ type: z.literal("skip-set") }),
 ]);

@@ -71,6 +71,10 @@ export async function logHabit(userId: string, habitId: string, ymd: string, act
     if (act.type === "skip") {
       if (existing?.status === "SKIPPED") await remove();
       else await write({ status: "SKIPPED", amount: null });
+    } else if (act.type === "open") {
+      if (existing) await remove();
+    } else if (act.type === "skip-set") {
+      if (existing?.status !== "SKIPPED") await write({ status: "SKIPPED", amount: null });
     } else if (act.type === "done") {
       // Idempotent: a day that already meets its target is left alone; anything else (empty, partial, skipped) becomes done at the target.
       if (!(existing && isCompleted(rule, existing))) await write({ status: "DONE", amount: habit.target });
