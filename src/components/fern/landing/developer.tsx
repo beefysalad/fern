@@ -24,12 +24,11 @@ const TIMELINE: [string, string, string][] = [
 ];
 
 const STEPS: [string, string, string][] = [
-  ["01", "Paper sketch first", "A lot of sketching before any code. Graph paper helps."],
-  ["02", "Prototype second", "Small steps and honest defaults, shipped often."],
-  ["03", "Polish last", "Only once the idea has earned it."],
+  ["01", "Prototype first", "Small steps and honest defaults, shipped often."],
+  ["02", "Polish last", "Only once the idea has earned it."],
 ];
 
-const TOOLS = ["A plain text editor", "The terminal", "Geist, obviously", "Graph paper", "Strong coffee", "White Monster"];
+const TOOLS = ["A plain text editor", "The terminal", "Geist, obviously", "Strong coffee", "White Monster"];
 
 const at = (i: number): CSSProperties => ({ "--i": i }) as CSSProperties;
 
