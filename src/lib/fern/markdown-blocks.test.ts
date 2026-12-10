@@ -112,6 +112,12 @@ describe("markdownToBlocks", () => {
     expect(valid(`[x](https://a.test/${"a".repeat(2100)})`)[0].content).toEqual([t("x")]);
   });
 
+  it("code inside bold or italic keeps only the code mark, which is all the editor allows on code", () => {
+    expect(shape(valid("**a `b` c** *`d`*"))[0]).toMatchObject({
+      content: [t("a ", { bold: true }), t("b", { code: true }), t(" c", { bold: true }), t(" "), t("d", { code: true })],
+    });
+  });
+
   it("bold inside a link label keeps its style", () => {
     expect(shape(valid("[**hi**](https://a.test)"))[0]).toMatchObject({
       content: [{ type: "link", href: "https://a.test", content: [t("hi", { bold: true })] }],

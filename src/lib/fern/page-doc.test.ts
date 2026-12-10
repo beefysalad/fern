@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BlockNoteEditor } from "@blocknote/core";
-import { PAGE_LIMITS, PageDocError, docToPlainText, pageTitleSchema, parsePageDoc, previewOf } from "./page-doc";
+import { PAGE_LIMITS, PageDocError, docToPlainText, dropMarksOnCode, pageTitleSchema, parsePageDoc, previewOf } from "./page-doc";
 
 const props = { backgroundColor: "default", textColor: "default", textAlignment: "left" };
 const para = (id: string, text: string, children: unknown[] = []) => ({ id, type: "paragraph", props, content: [{ type: "text", text, styles: {} }], children });
@@ -107,5 +107,20 @@ describe("pageTitleSchema", () => {
     expect(pageTitleSchema.parse("  Q1   notes \n")).toBe("Q1 notes");
     expect(pageTitleSchema.safeParse("x".repeat(201)).success).toBe(false);
     expect(pageTitleSchema.parse("")).toBe("");
+  });
+});
+
+describe("dropMarksOnCode", () => {
+  const t = (text: string, styles: Record<string, true>) => ({ type: "text", text, styles });
+  it("keeps only the code mark on code text, in links and nested blocks", () => {
+    const doc = [{ id: "a", type: "paragraph", content: [t("x", { bold: true, code: true }), { type: "link", href: "https://a.test", content: [t("y", { italic: true, code: true })] }], children: [{ id: "b", type: "paragraph", content: [t("z", { code: true, bold: true })], children: [] }] }] as never;
+    const out = dropMarksOnCode(doc) as never as { content: { styles?: unknown; content?: { styles: unknown }[] }[]; children: { content: { styles: unknown }[] }[] }[];
+    expect(out[0].content[0].styles).toEqual({ code: true });
+    expect(out[0].content[1].content![0].styles).toEqual({ code: true });
+    expect(out[0].children[0].content[0].styles).toEqual({ code: true });
+  });
+  it("returns the same object when nothing needs changing", () => {
+    const doc = [{ id: "a", type: "paragraph", content: [t("x", { bold: true }), t("y", { code: true })], children: [] }] as never;
+    expect(dropMarksOnCode(doc)).toBe(doc);
   });
 });

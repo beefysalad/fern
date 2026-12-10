@@ -65,7 +65,8 @@ function inline(source: string, styles: Styles = {}, allowLinks = true, depth = 
     const ch = source[i];
     if (ch === "`") {
       const end = nextTick(i + 1);
-      if (end > i + 1) { push(out, source.slice(i + 1, end), { ...styles, code: true }); i = end + 1; continue; }
+      // The editor allows no other mark on code, so it drops the surrounding bold or italic.
+      if (end > i + 1) { push(out, source.slice(i + 1, end), { code: true }); i = end + 1; continue; }
     } else if (ch === "[") {
       const close = nextClose(i + 1);
       if (close >= 0 && source[close + 1] === "(") {

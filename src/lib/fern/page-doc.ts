@@ -144,3 +144,25 @@ export function docToPlainText(doc: PageBlock[]): string {
 export function previewOf(plainText: string, length = 140): string {
   return plainText.length <= length ? plainText : plainText.slice(0, length).replace(/\s+\S*$/, "") + "…";
 }
+
+/**
+ * The editor allows no other mark on code text and refuses to open a page that has one (older imports could write
+ * bold code). Keeps the code mark and drops the rest; returns the same blocks when there is nothing to change.
+ */
+export function dropMarksOnCode<T>(value: T): T {
+  if (Array.isArray(value)) {
+    const next = value.map(dropMarksOnCode);
+    return next.some((v, i) => v !== value[i]) ? (next as T) : value;
+  }
+  if (value && typeof value === "object") {
+    const o = value as Record<string, unknown>;
+    if (o.type === "text" && o.styles && typeof o.styles === "object" && (o.styles as Record<string, unknown>).code && Object.keys(o.styles).length > 1) {
+      return { ...o, styles: { code: true } } as T;
+    }
+    let changed = false;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(o)) { const n = dropMarksOnCode(v); if (n !== v) changed = true; out[k] = n; }
+    return changed ? (out as T) : value;
+  }
+  return value;
+}
