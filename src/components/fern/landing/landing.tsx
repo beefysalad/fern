@@ -654,12 +654,12 @@ export function Landing() {
               It lands in Fern.
             </Rv>
             <Rv as="p" className="sub">
-              Connect Claude Code once, then add a bill, a task, a movie or a whole page from your terminal in plain words. No tab to switch to, no form to fill.
+              Connect Claude Code once, then say what you did or what to change, in plain words: log your water, say you are going to bed, move a task, pay a bill, pause your focus timer, add to a page. No tab to switch to, no form to fill.
             </Rv>
             <Rv as="ul" className="vault-pts">
               <li>One command to connect, then approve on a Fern page. No token to paste</li>
               <li>You choose read only or read and write, and which of Sleep, Money, Vault and Pages it can reach</li>
-              <li>It can add and read. It cannot delete anything, and you can disconnect it in Settings</li>
+              <li>It can add, edit and reopen things. It has no way to delete your tasks, events, money or pages for good (a removed page goes to the trash), and you can disconnect it in Settings</li>
             </Rv>
           </div>
         </div>
