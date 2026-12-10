@@ -248,11 +248,12 @@ export async function deletePageForever(userId: string, id: string): Promise<voi
 }
 
 export type PageHit = { id: string; parentId: string | null; title: string; preview: string };
-export async function searchPages(userId: string, query: string): Promise<PageHit[]> {
+/** `skip` and `take` page through the hits (20 at a time unless asked for more, at most 50), so every match can be reached. */
+export async function searchPages(userId: string, query: string, { skip = 0, take = 20 }: { skip?: number; take?: number } = {}): Promise<PageHit[]> {
   const q = z.string().trim().min(1).max(100).parse(query);
   const rows = await db.page.findMany({
     where: { userId, deletedAt: null, OR: [{ title: { contains: q, mode: "insensitive" } }, { plainText: { contains: q, mode: "insensitive" } }] },
-    select: { id: true, parentId: true, title: true, plainText: true }, orderBy: [{ updatedAt: "desc" }, { id: "asc" }], take: 20,
+    select: { id: true, parentId: true, title: true, plainText: true }, orderBy: [{ updatedAt: "desc" }, { id: "asc" }], skip: Math.max(0, Math.floor(skip)), take: Math.min(50, Math.max(1, Math.floor(take))),
   });
   return rows.map(({ plainText, ...row }) => ({ ...row, preview: previewOf(plainText) }));
 }

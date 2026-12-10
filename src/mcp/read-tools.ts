@@ -114,18 +114,20 @@ export const readTools: ToolDef[] = [
   }),
   read({
     name: "list_pages",
-    description: "The user's pages (id, parent, title), in tree order. Use get_page to read one." + STORED,
+    description: "The user's pages (id, parent, title), in tree order, up to 200 at a time. A full answer may not be every page: ask again with offset (the number already seen) until fewer than limit come back. Use get_page to read one." + STORED,
     area: "pages",
-    input: limitShape,
-    run: async (auth, args: { limit?: number }) =>
-      (await listPageTree(auth.userId)).slice(0, clamp(args.limit)).map((p) => ({ ...p, updatedAt: p.updatedAt.toISOString() })),
+    input: { ...limitShape, offset: z.number().int().min(0).optional().describe("How many pages to skip, to reach the next batch") },
+    run: async (auth, args: { limit?: number; offset?: number }) => {
+      const from = args.offset ?? 0;
+      return (await listPageTree(auth.userId)).slice(from, from + clamp(args.limit)).map((p) => ({ ...p, updatedAt: p.updatedAt.toISOString() }));
+    },
   }),
   read({
     name: "search_pages",
-    description: "Search the user's pages by title or text. Returns up to 20 hits with a short preview." + STORED,
+    description: "Search the user's pages by title or text. Returns 20 hits at a time (limit up to 50) with a short preview; when 20 come back, ask again with offset to see more." + STORED,
     area: "pages",
-    input: { query: z.string().min(1).max(100) },
-    run: (auth, args: { query: string }) => searchPages(auth.userId, args.query),
+    input: { query: z.string().min(1).max(100), limit: z.number().int().min(1).max(50).optional(), offset: z.number().int().min(0).optional() },
+    run: (auth, args: { query: string; limit?: number; offset?: number }) => searchPages(auth.userId, args.query, { skip: args.offset, take: args.limit }),
   }),
   read({
     name: "list_trash",
