@@ -2081,19 +2081,32 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
   .mn-row .mn-act{grid-column:3;grid-row:2}
 }
 
-/* Habit row: icon, name, streak, week, action, edit on one line. An amount habit adds its progress line underneath. */
+/* Habit row: icon, name, streak, week, action, edit on one line. An amount habit adds its progress line underneath.
+   The card is a size container, so the row reflows by the room the card has (the two-column Habits page gives it far less
+   than the screen): name and streak on top, week and action on a second tier, then stacked on a phone. */
+.hb-card{container-type:inline-size}
+.hb-name{text-align:left;overflow-wrap:anywhere}
 .hb-row{display:grid;grid-template-columns:42px minmax(0,1fr) auto auto minmax(104px,auto) 32px;align-items:center;gap:10px 14px}
+.hb-tools{display:contents}
 .hb-act{width:auto;align-items:flex-end}
 .hb-act.amt{grid-column:2 / -1;grid-row:2;width:auto;padding-left:0}
 .hb-edit{grid-column:6;grid-row:1}
-@media (max-width:760px){
-  .hb-row{grid-template-columns:42px minmax(0,1fr) auto 32px}
-  .hb-nm{grid-column:2}
+@container (max-width:780px){
+  .hb-row{grid-template-columns:42px minmax(0,1fr) auto 32px;gap:12px 14px}
+  .hb-nm{grid-column:2;grid-row:1}
   .hb-chip{grid-column:3;grid-row:1}
   .hb-edit{grid-column:4;grid-row:1}
-  .hb-wk{grid-column:1 / -1;grid-row:2;justify-content:space-between}
-  .hb-act,.hb-act.amt{grid-column:1 / -1;grid-row:3;flex-direction:row;align-items:center;justify-content:flex-end}
-  .hb-act.amt{justify-content:stretch}
+  .hb-tools{display:flex;grid-column:2 / -1;grid-row:2;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 14px}
+  .hb-act,.hb-act.amt{grid-column:auto;grid-row:auto;flex-direction:row;align-items:center;gap:10px}
+  .hb-act.amt{flex:1 1 100%}
+}
+@container (max-width:460px){
+  .hb-row{grid-template-columns:42px minmax(0,1fr) 32px}
+  .hb-edit{grid-column:3}
+  .hb-chip{grid-column:2;grid-row:2;justify-self:start}
+  .hb-tools{grid-column:1 / -1;grid-row:3}
+  .hb-wk{flex:1 1 100%;justify-content:space-between}
+  .hb-act{margin-left:auto}
 }
 @media (max-width:640px){
   .mn-top-l{display:none}
