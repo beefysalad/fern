@@ -7,6 +7,18 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 
 const LOG: Entry[] = [
   {
+    date: "December 10, 2026",
+    title: "Tell Claude what you did, and change things",
+    points: [
+      "Claude can now log part of a habit. \"I drank 1 liter of water\" adds a liter to today's total instead of filling the whole goal, and it can correct a count or reopen or skip a day.",
+      "Tell Claude \"I'm going to bed\" and it records the same Going to bed tap as the button in Sleep. It can also fix a night you logged wrong.",
+      "Claude can edit and reopen tasks, change events (including repeating ones), pay a bill, mark a Vault item finished, pause and resume your focus timer, and add to, rename, move, trash or restore a page.",
+      "Claude still has no way to delete your tasks, events, money or pages for good. A page it removes goes to the trash and can be restored.",
+      "What Claude changes now comes back with the new state, so a wrong call shows up at once, and apps that ask before risky actions will ask before these.",
+      "Habits: names no longer wrap into a sliver or run under the streak on the two-column page. The week and the buttons sit on their own line when the card is narrow.",
+    ],
+  },
+  {
     version: "0.2.0",
     date: "December 9, 2026",
     title: "Sleep, Claude, themes and a real welcome",

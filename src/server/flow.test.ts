@@ -277,3 +277,30 @@ describe("saved presets (server)", () => {
     expect((await getFlowSummary(u, NOW)).prefs.presets).toEqual([{ focus: 40, break: 8 }]);
   });
 });
+
+describe("flow pause and resume without discarding (server)", () => {
+  const MSG = "A paused Flow session is waiting. Open Fern to clear it.";
+  async function stalePaused() {
+    const u = await person();
+    await testDb.flowSession.create({ data: { userId: u, focusMinutes: 25, breakMinutes: 5, startedAt: new Date(NOW.getTime() - 13 * 3_600_000 - 30_000), pausedAt: new Date(NOW.getTime() - 13 * 3_600_000) } });
+    return u;
+  }
+  it("pauseFlow with refuseDiscard throws and keeps a stale-paused session under a minute", async () => {
+    const u = await stalePaused();
+    await expect(pauseFlow(u, NOW, { refuseDiscard: true })).rejects.toThrow(MSG);
+    expect(await testDb.flowSession.count({ where: { userId: u } })).toBe(1);
+  });
+  it("resumeFlow with refuseDiscard throws and keeps a stale-paused session under a minute", async () => {
+    const u = await stalePaused();
+    await expect(resumeFlow(u, NOW, { refuseDiscard: true })).rejects.toThrow(MSG);
+    expect(await testDb.flowSession.count({ where: { userId: u } })).toBe(1);
+  });
+  it("without the option they behave as before", async () => {
+    const u = await stalePaused();
+    await pauseFlow(u, NOW);
+    expect(await testDb.flowSession.count({ where: { userId: u } })).toBe(0);
+    const v = await stalePaused();
+    await resumeFlow(v, NOW);
+    expect(await testDb.flowSession.count({ where: { userId: v } })).toBe(0);
+  });
+});

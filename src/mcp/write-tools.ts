@@ -1,21 +1,27 @@
+import { after } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { addDays, todayIn, toDbDate, zonedTimeToUtc } from "@/lib/fern/dates";
+import { addDays, fromDbDate, todayIn, toDbDate, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
+import { fernExternalId } from "@/lib/fern/calendar-sync/types";
 import { expenseCategories } from "@/lib/fern/money-input";
 import { markdownToBlocks } from "@/lib/fern/markdown-blocks";
 import { PAGE_LIMITS } from "@/lib/fern/page-doc";
 import { VAULT_LIMITS } from "@/lib/fern/vault";
+import { afterEventSaved } from "@/server/calendar-sync-runner";
 import { saveEvent } from "@/server/events";
-import { finishFlow, startFlow } from "@/server/flow";
+import { finishFlow, getFlowSummary, pauseFlow, resumeFlow, skipBreak, startFlow } from "@/server/flow";
 import { briefingInputSchema } from "@/lib/fern/briefing";
 import { saveBriefing } from "@/server/briefings";
 import { logHabit } from "@/server/habits";
-import { addBill, addExpense, addSubscription } from "@/server/money";
-import { createPage, savePage } from "@/server/pages";
+import type { HabitAction } from "@/lib/fern/habit-input";
+import { habitDayReadback, taskReadback } from "./readbacks";
+import { addBill, addExpense, addSubscription, payBill } from "@/server/money";
+import { createPage, getPage, listPageTree, movePage, restorePage, savePage, trashPage } from "@/server/pages";
 import { getPreferences } from "@/server/preferences";
-import { saveNight } from "@/server/sleep";
-import { createTask, setTaskDone } from "@/server/tasks";
-import { createVaultItem } from "@/server/vault";
+import { recordSignal, saveNight } from "@/server/sleep";
+import { createTask, setTaskDone, updateTask } from "@/server/tasks";
+import { createVaultItem, setVaultDone } from "@/server/vault";
+import type { PageBlock } from "@/lib/fern/page-doc";
 import type { ToolDef } from "./context";
 
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD").refine((v) => {
@@ -44,26 +50,95 @@ const taskInput = {
   dueTime: hhmm.optional().describe("HH:MM, needs dueDate"),
   listId: id.optional(),
 };
+const updateTaskInput = {
+  id,
+  title: title(200).optional(),
+  description: z.string().max(5000).nullable().optional().describe("null clears it"),
+  dueDate: ymd.nullable().optional().describe("YYYY-MM-DD, null clears it and the time"),
+  dueTime: hhmm.nullable().optional().describe("HH:MM, needs a date, null clears it"),
+  listId: id.nullable().optional().describe("null removes it from its list"),
+  status: z.enum(["NOT_STARTED", "IN_PROGRESS", "DONE"]).optional(),
+};
 const eventInput = {
   title: title(200),
   date: ymd.describe("YYYY-MM-DD, in the user's time zone"),
   start: hhmm.describe("HH:MM in the user's time zone"),
   end: hhmm.describe("HH:MM, after start, same day"),
   kind: z.enum(["MEETING", "FOCUS", "PERSONAL"]).optional(),
+  url: z.string().trim().max(2000).optional().describe("A link, e.g. a meeting URL"),
+  repeat: z.enum(["NONE", "DAILY", "WEEKDAYS", "WEEKLY", "MONTHLY"]).optional(),
+  repeatUntil: ymd.optional().describe("Last day of a repeating event, YYYY-MM-DD"),
 };
+const updateEventInput = {
+  id,
+  title: title(200).optional(),
+  date: ymd.optional().describe("YYYY-MM-DD in the user's time zone; not allowed on a repeating event"),
+  start: hhmm.optional().describe("HH:MM in the user's time zone"),
+  end: hhmm.optional().describe("HH:MM, after start"),
+  kind: z.enum(["MEETING", "FOCUS", "PERSONAL"]).optional(),
+  url: z.string().trim().max(2000).nullable().optional().describe("null clears it"),
+  repeat: z.enum(["NONE", "DAILY", "WEEKDAYS", "WEEKLY", "MONTHLY"]).optional(),
+  repeatUntil: ymd.nullable().optional().describe("null makes a repeating event run forever"),
+  taskId: id.nullable().optional().describe("null unlinks the task"),
+};
+
+/** Sends a saved event to the outside calendar once the response is out; a failed push never fails the tool. */
+function scheduleEventPush(userId: string, eventId: string): void {
+  const push = () => afterEventSaved(userId, eventId).catch(() => {});
+  try {
+    after(push);
+  } catch {
+    void push(); // no request scope to hang the push on
+  }
+}
 const billInput = { name: title(200), amount: amount.describe("In currency units, e.g. 15.49"), dueDate: ymd, category: category.optional() };
 const subInput = { name: title(200), amount: amount.describe("In currency units, e.g. 9.99"), renewsOn: ymd, interval: z.enum(["MONTHLY", "YEARLY"]) };
 const expenseInput = { name: title(200), amount: amount.describe("In currency units, e.g. 15.49"), date: ymd, category: category.optional() };
 const pageInput = { title: title(PAGE_LIMITS.title), markdown: z.string().max(PAGE_LIMITS.bytes), parentId: id.optional() };
+const movePageInput = { id, parentId: id.nullable().optional().describe("null moves it to the top level"), position: z.number().int().min(0).max(1_000_000).optional() };
 const vaultInput = { kind: z.enum(["MOVIE", "SERIES", "VIDEO", "ARTICLE"]), title: title(VAULT_LIMITS.title), url: z.string().max(VAULT_LIMITS.url).optional() };
-const habitInput = { habitId: id, date: ymd.optional().describe("YYYY-MM-DD, default today; not in the future"), done: z.boolean().describe("Must be true; un-logging is done in the Fern app") };
+const habitInput = {
+  habitId: id,
+  date: ymd.optional().describe("YYYY-MM-DD, default today; not in the future"),
+  done: z.boolean().optional().describe("true sets the whole day to its target; false reopens the day by clearing its log"),
+  amount: z.number().int().refine((n) => n !== 0, "Amount cannot be 0").optional().describe("Whole number to add to the day, negative to correct"),
+  skip: z.literal(true).optional().describe("true skips the day"),
+};
 const briefingInput = briefingInputSchema.shape;
-const flowInput = { label: z.string().max(120).optional() };
+const flowInput = { label: z.string().max(120).optional(), taskId: id.optional().describe("Start on this task") };
+/** Read-only (persist: false), so reporting the state never settles or deletes a session. */
+async function flowState(userId: string) {
+  const { active, breakEndsAt } = await getFlowSummary(userId, new Date(), { persist: false });
+  return { running: !!active && !active.pausedAt, paused: !!active?.pausedAt, active: !!active, breakEndsAt };
+}
 const nightInput = {
   wakeOn: ymd.describe("The day you woke up"),
   bed: hhmm.describe("Bed time; 12:00 or later means the evening before wakeOn"),
   wake: hhmm.describe("Wake time on wakeOn"),
 };
+
+/** Turns wakeOn + bed/wake HH:MM into the instants saveNight stores; a bed time of 12:00 or later is the evening before. */
+async function nightTimes(userId: string, a: { wakeOn: string; bed: string; wake: string }, source: "MANUAL" | "EDITED") {
+  const { timeZone } = await getPreferences(userId);
+  const bed = minutesOf(a.bed);
+  const bedDay = bed >= 12 * 60 ? addDays(a.wakeOn, -1) : a.wakeOn;
+  return {
+    wakeOn: a.wakeOn,
+    asleepAt: zonedTimeToUtc(bedDay, bed, timeZone),
+    awakeAt: zonedTimeToUtc(a.wakeOn, minutesOf(a.wake), timeZone),
+    source,
+  };
+}
+
+/** Saves against the current revision; on a conflict re-reads once and retries once. */
+async function saveCurrent(userId: string, id: string, change: (page: Awaited<ReturnType<typeof getPage>>) => { title?: string; doc?: PageBlock[] }) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const page = await getPage(userId, id);
+    const saved = await savePage(userId, id, { ...change(page), baseRevision: page.revision, saveId: crypto.randomUUID() });
+    if (saved.ok) return { id, title: (await getPage(userId, id)).title, revision: saved.revision };
+  }
+  throw new Error("The page changed while saving; try again");
+}
 
 export const writeTools: ToolDef[] = [
   write({
@@ -76,7 +151,7 @@ export const writeTools: ToolDef[] = [
         title: a.title, description: a.description, listId: a.listId, dueDate: a.dueDate,
         dueTime: a.dueTime === undefined ? undefined : minutesOf(a.dueTime),
       });
-      return { id: task.id };
+      return taskReadback(auth.userId, task.id);
     },
   }),
   write({
@@ -86,12 +161,36 @@ export const writeTools: ToolDef[] = [
     run: async (auth, args) => {
       const a = parse({ id }, args);
       await setTaskDone(auth.userId, a.id, true);
-      return { id: a.id, done: true };
+      return { done: true, ...(await taskReadback(auth.userId, a.id)) };
+    },
+  }),
+  write({
+    name: "update_task",
+    destructive: true,
+    description: "Change a task. Only the fields you give change; null clears description, dueDate, dueTime or listId. Clearing dueDate clears dueTime. Setting status NOT_STARTED or IN_PROGRESS reopens a done task.",
+    input: updateTaskInput,
+    run: async (auth, args) => {
+      const a = parse(updateTaskInput, args);
+      const { id: taskId, ...patch } = a;
+      if (Object.values(patch).every((v) => v === undefined)) throw new Error("Nothing to update");
+      const t = await db.task.findFirst({ where: { id: taskId, userId: auth.userId } });
+      if (!t) throw new Error("Task not found");
+      const dueDate = patch.dueDate === undefined ? (t.dueDate ? fromDbDate(t.dueDate) : null) : patch.dueDate;
+      if (dueDate === null && patch.dueTime != null) throw new Error("A time needs a date");
+      const dueTime = dueDate === null ? null : patch.dueTime === undefined ? t.dueTime : patch.dueTime === null ? null : minutesOf(patch.dueTime);
+      await updateTask(auth.userId, taskId, {
+        title: patch.title ?? t.title,
+        description: patch.description === undefined ? t.description : patch.description,
+        dueDate, dueTime,
+        listId: patch.listId === undefined ? t.listId : patch.listId,
+        status: patch.status,
+      });
+      return taskReadback(auth.userId, taskId);
     },
   }),
   write({
     name: "add_event",
-    description: "Add a calendar event on one day. Times are in the user's time zone.",
+    description: "Add a calendar event on one day. Times are in the user's time zone. If an outside calendar (Google or Outlook) is connected, the event is also pushed to it.",
     input: eventInput,
     run: async (auth, args) => {
       const a = parse(eventInput, args);
@@ -101,8 +200,52 @@ export const writeTools: ToolDef[] = [
       const event = await saveEvent(auth.userId, {
         title: a.title, kind: a.kind ?? "MEETING",
         startsAt: zonedTimeToUtc(a.date, start, timeZone), endsAt: zonedTimeToUtc(a.date, end, timeZone),
+        url: a.url || null, repeat: a.repeat, repeatUntil: a.repeatUntil,
       });
+      scheduleEventPush(auth.userId, event.id);
       return { id: event.id, startsAt: event.startsAt, endsAt: event.endsAt };
+    },
+  }),
+  write({
+    name: "update_event",
+    destructive: true,
+    description: "Change a calendar event. Only the fields you give change; null clears url, repeatUntil or taskId. A repeating event changes as a whole series and its date cannot be changed here. Imported events are edited in their source calendar; on one created outside Fern only title, date and times can change here. Setting repeat to NONE on a repeating series turns it into a one-off on its first date and drops repeatUntil. Events that run past midnight cannot have their date or times changed here. If an outside calendar (Google or Outlook) is connected, the change is also pushed to it.",
+    input: updateEventInput,
+    run: async (auth, args) => {
+      const a = parse(updateEventInput, args);
+      const { id: eventId, ...patch } = a;
+      if (Object.values(patch).every((v) => v === undefined)) throw new Error("Nothing to update");
+      const e = await db.event.findFirst({ where: { id: eventId, userId: auth.userId } });
+      if (!e) throw new Error("Event not found");
+      if (e.readOnly || e.timeZone) throw new Error("This event comes from an outside calendar, so change it in its source calendar");
+      // Imported events are pushed back as title and time only, so any other outside-calendar field would revert on the next import.
+      const imported = e.connectionId !== null && e.externalId !== null && e.externalId !== fernExternalId(e.id);
+      if (imported && (patch.url !== undefined || patch.repeat !== undefined || patch.repeatUntil !== undefined)) throw new Error("Change that on the outside calendar.");
+      if (e.repeat !== "NONE" && patch.date !== undefined) throw new Error("Change a repeating event's day in the Fern app");
+      let { startsAt, endsAt } = e;
+      if (patch.date !== undefined || patch.start !== undefined || patch.end !== undefined) {
+        const { timeZone } = await getPreferences(auth.userId);
+        const from = utcToZoned(e.startsAt, timeZone), to = utcToZoned(e.endsAt, timeZone);
+        if (from.ymd !== to.ymd) throw new Error("Edit events that run past midnight in the Fern app.");
+        const day = patch.date ?? from.ymd;
+        const start = patch.start === undefined ? from.minutes : minutesOf(patch.start);
+        const end = patch.end === undefined ? to.minutes : minutesOf(patch.end);
+        if (end <= start) throw new Error("An event must end after it starts");
+        startsAt = zonedTimeToUtc(day, start, timeZone);
+        endsAt = zonedTimeToUtc(day, end, timeZone);
+      }
+      const saved = await saveEvent(auth.userId, {
+        id: eventId,
+        title: patch.title ?? e.title,
+        startsAt, endsAt,
+        kind: patch.kind ?? e.kind,
+        taskId: patch.taskId === undefined ? e.taskId : patch.taskId,
+        url: patch.url === undefined ? e.url : patch.url || null,
+        repeat: patch.repeat ?? e.repeat,
+        repeatUntil: patch.repeatUntil === undefined ? (e.repeatUntil ? fromDbDate(e.repeatUntil) : null) : patch.repeatUntil,
+      });
+      scheduleEventPush(auth.userId, saved.id);
+      return { id: saved.id, title: saved.title, startsAt: saved.startsAt, endsAt: saved.endsAt, kind: saved.kind, repeat: saved.repeat, repeatUntil: saved.repeatUntil, url: saved.url, taskId: saved.taskId };
     },
   }),
   write({
@@ -157,6 +300,71 @@ export const writeTools: ToolDef[] = [
     },
   }),
   write({
+    name: "append_to_page",
+    description: "Add Markdown to the end of an existing page, keeping what is already there. Get ids from list_pages.",
+    area: "pages",
+    input: { id, markdown: z.string().min(1).max(PAGE_LIMITS.bytes) },
+    run: async (auth, args) => {
+      const a = parse({ id, markdown: z.string().min(1).max(PAGE_LIMITS.bytes) }, args);
+      // The converter numbers blocks from m0, which would clash with the page's own ids.
+      const fresh = (list: PageBlock[]): PageBlock[] => list.map((b) => ({ ...b, id: `a${crypto.randomUUID()}`, ...(b.children ? { children: fresh(b.children) } : {}) }));
+      const blocks = fresh(markdownToBlocks(a.markdown) as PageBlock[]);
+      return saveCurrent(auth.userId, a.id, (page) => ({ doc: [...page.doc, ...blocks] }));
+    },
+  }),
+  write({
+    name: "rename_page",
+    destructive: true,
+    description: "Change a page's title. Its content stays as it is.",
+    area: "pages",
+    input: { id, title: title(PAGE_LIMITS.title) },
+    run: async (auth, args) => {
+      const a = parse({ id, title: title(PAGE_LIMITS.title) }, args);
+      return saveCurrent(auth.userId, a.id, () => ({ title: a.title }));
+    },
+  }),
+  write({
+    name: "move_page",
+    destructive: true,
+    description: "Move a page under another page (parentId; null for the top level) and/or to a place among its siblings (position, 0 is first). Give at least one. Without parentId the parent stays; without position the page goes last.",
+    area: "pages",
+    input: movePageInput,
+    run: async (auth, args) => {
+      const a = parse(movePageInput, args);
+      if (a.parentId === undefined && a.position === undefined) throw new Error("Give a parentId, a position or both");
+      const tree = await listPageTree(auth.userId);
+      const page = tree.find((p) => p.id === a.id);
+      if (!page) throw new Error("Page not found");
+      const parentId = a.parentId === undefined ? page.parentId : a.parentId;
+      const position = a.position ?? tree.filter((p) => p.parentId === parentId && p.id !== a.id).length;
+      await movePage(auth.userId, a.id, { parentId, position });
+      return { id: a.id };
+    },
+  }),
+  write({
+    name: "trash_page",
+    destructive: true,
+    description: "Move a page to the trash. This acts on the whole branch: the page and every page inside it. It can be undone with restore_page.",
+    area: "pages",
+    input: { id },
+    run: async (auth, args) => {
+      const a = parse({ id }, args);
+      await trashPage(auth.userId, a.id);
+      return { id: a.id };
+    },
+  }),
+  write({
+    name: "restore_page",
+    description: "Bring a trashed page back. This acts on the whole branch: the page and every page that was trashed with it. Takes the id shown by list_trash.",
+    area: "pages",
+    input: { id },
+    run: async (auth, args) => {
+      const a = parse({ id }, args);
+      await restorePage(auth.userId, a.id);
+      return { id: a.id };
+    },
+  }),
+  write({
     name: "add_vault_item",
     description: "Save a link, movie, series, video or article to the vault.",
     area: "vault",
@@ -170,18 +378,20 @@ export const writeTools: ToolDef[] = [
   }),
   write({
     name: "log_habit",
-    description: "Log a habit as done for a day (default today). Doing it twice has the same result. Only logs done: done:false is refused, un-log in the Fern app.",
+    destructive: true,
+    description: "Log a habit for a day (default today). done: true sets the whole day to its target; use amount to add part of it (negative to correct; amount only works for habits that have a target); done: false reopens the day by clearing its log; skip: true skips the day. Give exactly one of done, amount or skip.",
     input: habitInput,
     run: async (auth, args) => {
       const a = parse(habitInput, args);
-      if (!a.done) throw new Error("Un-logging is done in the Fern app.");
+      if ([a.done, a.amount, a.skip].filter((v) => v !== undefined).length !== 1) throw new Error("Give exactly one of done, amount or skip");
       const { timeZone } = await getPreferences(auth.userId);
       const date = a.date ?? todayIn(timeZone);
       const habit = await db.habit.findFirst({ where: { id: a.habitId, userId: auth.userId, archivedAt: null } });
       if (!habit) throw new Error("Habit not found");
-      // The set-done action runs under the habit's row lock, so repeated or concurrent calls leave the day done once.
-      await logHabit(auth.userId, habit.id, date, { type: "done" });
-      return { habitId: habit.id, date, done: true };
+      // Each action runs under the habit's row lock, so repeated or concurrent calls settle on one result.
+      const action: HabitAction = a.amount !== undefined ? { type: "add", amount: a.amount, refuseIfSkipped: a.amount < 0 } : a.skip ? { type: "skip-set" } : a.done ? { type: "done" } : { type: "open" };
+      await logHabit(auth.userId, habit.id, date, action);
+      return habitDayReadback(auth.userId, habit.id, date);
     },
   }),
   write({
@@ -197,11 +407,11 @@ export const writeTools: ToolDef[] = [
   }),
   write({
     name: "start_flow",
-    description: "Start a focus timer session, optionally with a label.",
+    description: "Start a focus timer session, optionally with a label or on a task.",
     input: flowInput,
     run: async (auth, args) => {
       const a = parse(flowInput, args);
-      const session = await startFlow(auth.userId, { label: a.label }, new Date(), { refuseDiscard: true });
+      const session = await startFlow(auth.userId, { label: a.label, taskId: a.taskId }, new Date(), { refuseDiscard: true });
       return { id: session.id };
     },
   }),
@@ -217,22 +427,97 @@ export const writeTools: ToolDef[] = [
     },
   }),
   write({
+    name: "pause_flow",
+    description: "Pause the running focus session. Does nothing if none is running. Refused (nothing changes) if an old paused session is waiting, because Fern would discard it; open the Fern app to clear it.",
+    input: {},
+    run: async (auth, args) => {
+      parse({}, args);
+      await pauseFlow(auth.userId, new Date(), { refuseDiscard: true });
+      return flowState(auth.userId);
+    },
+  }),
+  write({
+    name: "resume_flow",
+    description: "Resume the paused focus session. Does nothing if none is paused. Refused (nothing changes) if an old paused session is waiting, because Fern would discard it; open the Fern app to clear it.",
+    input: {},
+    run: async (auth, args) => {
+      parse({}, args);
+      await resumeFlow(auth.userId, new Date(), { refuseDiscard: true });
+      return flowState(auth.userId);
+    },
+  }),
+  write({
+    name: "skip_break",
+    description: "Skip the break after the last focus session. Does nothing if there is no break.",
+    input: {},
+    run: async (auth, args) => {
+      parse({}, args);
+      await skipBreak(auth.userId);
+      return flowState(auth.userId);
+    },
+  }),
+  write({
     name: "log_night",
-    description: "Log a night of sleep in the user's time zone. A bed time of 12:00 or later is the evening before wakeOn. Create-only: refused if a night is already logged for that wake day (edit it in the Fern app).",
+    description: "Log a night of sleep in the user's time zone. A bed time of 12:00 or later is the evening before wakeOn. Create-only: refused if a night is already logged for that wake day (use update_night to change it).",
     area: "sleep",
     input: nightInput,
     run: async (auth, args) => {
       const a = parse(nightInput, args);
-      const { timeZone } = await getPreferences(auth.userId);
-      const bed = minutesOf(a.bed);
-      const bedDay = bed >= 12 * 60 ? addDays(a.wakeOn, -1) : a.wakeOn;
-      const night = await saveNight(auth.userId, {
-        wakeOn: a.wakeOn,
-        asleepAt: zonedTimeToUtc(bedDay, bed, timeZone),
-        awakeAt: zonedTimeToUtc(a.wakeOn, minutesOf(a.wake), timeZone),
-        source: "MANUAL",
-      }, { createOnly: true });
+      const night = await saveNight(auth.userId, await nightTimes(auth.userId, a, "MANUAL"), { createOnly: true });
       return { id: night.id, asleepAt: night.asleepAt, awakeAt: night.awakeAt, minutes: night.minutes };
+    },
+  }),
+  write({
+    name: "update_night",
+    destructive: true,
+    description: "Replace the times of a night already logged for wakeOn, in the user's time zone. A bed time of 12:00 or later is the evening before wakeOn. Refused if no night is logged for that day (use log_night).",
+    area: "sleep",
+    input: nightInput,
+    run: async (auth, args) => {
+      const a = parse(nightInput, args);
+      if (!await db.sleepNight.findFirst({ where: { userId: auth.userId, wakeOn: toDbDate(a.wakeOn) }, select: { id: true } })) {
+        throw new Error("No night is logged for that day; use log_night");
+      }
+      const night = await saveNight(auth.userId, await nightTimes(auth.userId, a, "EDITED"));
+      return { id: night.id, asleepAt: night.asleepAt, awakeAt: night.awakeAt, minutes: night.minutes };
+    },
+  }),
+  write({
+    name: "going_to_bed",
+    description: "Records the same tap as the app's Going to bed button, which Fern uses to guess last night's sleep tomorrow morning. It does not log a night.",
+    area: "sleep",
+    input: {},
+    run: async (auth, args) => {
+      parse({}, args);
+      await recordSignal(auth.userId, "BED_TAP");
+      const row = await db.sleepSignal.findFirstOrThrow({ where: { userId: auth.userId, kind: "BED_TAP" }, orderBy: { at: "desc" }, select: { at: true } });
+      return { recorded: true, at: row.at.toISOString() };
+    },
+  }),
+  write({
+    name: "pay_bill",
+    destructive: true,
+    description: "Mark a bill paid. This records an expense for the bill and completes the task linked to it, if any. Says already_paid if it was paid before. Get ids from get_money.",
+    area: "money",
+    input: { id },
+    run: async (auth, args) => {
+      const a = parse({ id }, args);
+      const bill = await db.bill.findFirst({ where: { id: a.id, userId: auth.userId }, select: { id: true } });
+      if (!bill) throw new Error("Bill not found");
+      const { status } = await payBill(auth.userId, bill.id);
+      return { id: bill.id, status };
+    },
+  }),
+  write({
+    name: "set_vault_done",
+    destructive: true,
+    description: "Mark a Vault item finished (done true) or move it back to the list (done false). Get ids from list_vault.",
+    area: "vault",
+    input: { id, done: z.boolean() },
+    run: async (auth, args) => {
+      const a = parse({ id, done: z.boolean() }, args);
+      const item = await setVaultDone(auth.userId, a.id, a.done);
+      return { id: item.id, title: item.title, done: item.doneAt !== null };
     },
   }),
 ];

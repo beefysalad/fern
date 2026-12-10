@@ -51,6 +51,7 @@ function HabitRow({ h, today, i, onEdit }: { h: HabitSummary; today: string; i: 
           <Icon n="flame" />
           {streakLabel(h)}
         </span>
+        <div className="hb-tools">
         <div className="hb-wk" role="list" aria-label="This week">
           {week.map((d, k) => (
             <div key={d.ymd} role="listitem" aria-label={`${dayLabel(d.ymd)}: ${STATE_TEXT[d.cell]}`}>
@@ -94,6 +95,7 @@ function HabitRow({ h, today, i, onEdit }: { h: HabitSummary; today: string; i: 
               {!h.doneToday && <button className="hb-link" onClick={() => skip(h.id, today)}>Skip today</button>}
             </>
           )}
+        </div>
         </div>
         <button className="hb-edit" onClick={() => onEdit(h)} aria-label={`Edit ${h.name}`}><Icon n="sliders" /></button>
       </div>

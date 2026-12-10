@@ -71,6 +71,10 @@ export async function logHabit(userId: string, habitId: string, ymd: string, act
     if (act.type === "skip") {
       if (existing?.status === "SKIPPED") await remove();
       else await write({ status: "SKIPPED", amount: null });
+    } else if (act.type === "open") {
+      if (existing) await remove();
+    } else if (act.type === "skip-set") {
+      if (existing?.status !== "SKIPPED") await write({ status: "SKIPPED", amount: null });
     } else if (act.type === "done") {
       // Idempotent: a day that already meets its target is left alone; anything else (empty, partial, skipped) becomes done at the target.
       if (!(existing && isCompleted(rule, existing))) await write({ status: "DONE", amount: habit.target });
@@ -79,6 +83,7 @@ export async function logHabit(userId: string, habitId: string, ymd: string, act
       else await write({ status: "DONE", amount: habit.target });
     } else {
       if (habit.target == null) throw new Error("This habit has no amount to add to");
+      if (act.refuseIfSkipped && existing?.status === "SKIPPED") throw new Error("That day is skipped; reopen it with done false first.");
       const current = existing?.status === "DONE" ? existing.amount ?? (isCompleted(rule, existing) ? habit.target : 0) : 0;
       const next = Math.max(0, current + act.amount);
       if (next === 0) { if (existing) await remove(); }
