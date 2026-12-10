@@ -137,6 +137,17 @@ describe("/api/mcp: authentication", () => {
   });
 });
 
+describe("/api/mcp: annotations", () => {
+  it("marks tools that change or clear data destructive and add-only tools not", async () => {
+    const { token } = await tokenFor({ canWrite: true });
+    const body = await json(await rpc("tools/list", {}, bearer(token)));
+    const tools = (body.result as { tools: { name: string; annotations: { destructiveHint: boolean } }[] }).tools;
+    const hint = (n: string) => tools.find((t) => t.name === n)!.annotations.destructiveHint;
+    for (const n of ["update_task", "update_event", "update_night", "rename_page", "move_page", "trash_page", "set_vault_done", "pay_bill", "log_habit"]) expect(hint(n), n).toBe(true);
+    for (const n of ["add_task", "add_event", "create_page"]) expect(hint(n), n).toBe(false);
+  });
+});
+
 describe("/api/mcp: tools/call", () => {
   it("add_task creates the task for the token's user and logs the call without its arguments", async () => {
     const { token, tokenId, userId } = await tokenFor({ canWrite: true });
@@ -144,7 +155,7 @@ describe("/api/mcp: tools/call", () => {
     expect(result.isError).toBeFalsy();
     const task = await testDb.task.findFirstOrThrow();
     expect(task).toMatchObject({ userId, title: "SECRET-buy-milk" });
-    expect(JSON.parse(result.content[0].text)).toEqual({ id: task.id });
+    expect(JSON.parse(result.content[0].text)).toMatchObject({ id: task.id, title: "SECRET-buy-milk" });
     const calls = await testDb.mcpCall.findMany();
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ tokenId, tool: "add_task", ok: true });

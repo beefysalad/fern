@@ -98,7 +98,7 @@ export function buildMcpServer(auth: McpAuth, catalog: ToolDef[] = ALL_TOOLS): M
     tools.set(def.name, def);
     server.registerTool(
       def.name,
-      { description: def.description, inputSchema: def.input, annotations: { readOnlyHint: !def.write, destructiveHint: false } },
+      { description: def.description, inputSchema: def.input, annotations: { readOnlyHint: !def.write, destructiveHint: def.destructive ?? false } },
       // Never runs: tools/call is replaced below, because the SDK validates arguments before calling this,
       // and a call must be claimed (rate-limited and logged) before validation so bad arguments are logged ok:false too.
       (args) => execute(def, auth, args),

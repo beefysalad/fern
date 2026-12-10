@@ -117,7 +117,7 @@ const nightInput = {
 };
 
 /** Turns wakeOn + bed/wake HH:MM into the instants saveNight stores; a bed time of 12:00 or later is the evening before. */
-async function nightTimes(userId: string, a: { wakeOn: string; bed: string; wake: string }) {
+async function nightTimes(userId: string, a: { wakeOn: string; bed: string; wake: string }, source: "MANUAL" | "EDITED") {
   const { timeZone } = await getPreferences(userId);
   const bed = minutesOf(a.bed);
   const bedDay = bed >= 12 * 60 ? addDays(a.wakeOn, -1) : a.wakeOn;
@@ -125,7 +125,7 @@ async function nightTimes(userId: string, a: { wakeOn: string; bed: string; wake
     wakeOn: a.wakeOn,
     asleepAt: zonedTimeToUtc(bedDay, bed, timeZone),
     awakeAt: zonedTimeToUtc(a.wakeOn, minutesOf(a.wake), timeZone),
-    source: "MANUAL" as const,
+    source,
   };
 }
 
@@ -134,7 +134,7 @@ async function saveCurrent(userId: string, id: string, change: (page: Awaited<Re
   for (let attempt = 0; attempt < 2; attempt++) {
     const page = await getPage(userId, id);
     const saved = await savePage(userId, id, { ...change(page), baseRevision: page.revision, saveId: crypto.randomUUID() });
-    if (saved.ok) return { id, title: change(page).title ?? page.title, revision: saved.revision };
+    if (saved.ok) return { id, title: (await getPage(userId, id)).title, revision: saved.revision };
   }
   throw new Error("The page changed while saving; try again");
 }
@@ -165,6 +165,7 @@ export const writeTools: ToolDef[] = [
   }),
   write({
     name: "update_task",
+    destructive: true,
     description: "Change a task. Only the fields you give change; null clears description, dueDate, dueTime or listId. Clearing dueDate clears dueTime. Setting status NOT_STARTED or IN_PROGRESS reopens a done task.",
     input: updateTaskInput,
     run: async (auth, args) => {
@@ -188,7 +189,7 @@ export const writeTools: ToolDef[] = [
   }),
   write({
     name: "add_event",
-    description: "Add a calendar event on one day. Times are in the user's time zone.",
+    description: "Add a calendar event on one day. Times are in the user's time zone. If an outside calendar (Google or Outlook) is connected, the event is also pushed to it.",
     input: eventInput,
     run: async (auth, args) => {
       const a = parse(eventInput, args);
@@ -206,7 +207,8 @@ export const writeTools: ToolDef[] = [
   }),
   write({
     name: "update_event",
-    description: "Change a calendar event. Only the fields you give change; null clears url, repeatUntil or taskId. A repeating event changes as a whole series and its date cannot be changed here. Imported events are edited in their source calendar.",
+    destructive: true,
+    description: "Change a calendar event. Only the fields you give change; null clears url, repeatUntil or taskId. A repeating event changes as a whole series and its date cannot be changed here. Imported events are edited in their source calendar. Setting repeat to NONE on a repeating series turns it into a one-off on its first date and drops repeatUntil. Events that run past midnight cannot have their date or times changed here. If an outside calendar (Google or Outlook) is connected, the change is also pushed to it.",
     input: updateEventInput,
     run: async (auth, args) => {
       const a = parse(updateEventInput, args);
@@ -220,6 +222,7 @@ export const writeTools: ToolDef[] = [
       if (patch.date !== undefined || patch.start !== undefined || patch.end !== undefined) {
         const { timeZone } = await getPreferences(auth.userId);
         const from = utcToZoned(e.startsAt, timeZone), to = utcToZoned(e.endsAt, timeZone);
+        if (from.ymd !== to.ymd) throw new Error("Edit events that run past midnight in the Fern app.");
         const day = patch.date ?? from.ymd;
         const start = patch.start === undefined ? from.minutes : minutesOf(patch.start);
         const end = patch.end === undefined ? to.minutes : minutesOf(patch.end);
@@ -307,6 +310,7 @@ export const writeTools: ToolDef[] = [
   }),
   write({
     name: "rename_page",
+    destructive: true,
     description: "Change a page's title. Its content stays as it is.",
     area: "pages",
     input: { id, title: title(PAGE_LIMITS.title) },
@@ -317,6 +321,7 @@ export const writeTools: ToolDef[] = [
   }),
   write({
     name: "move_page",
+    destructive: true,
     description: "Move a page under another page (parentId; null for the top level) and/or to a place among its siblings (position, 0 is first). Give at least one. Without parentId the parent stays; without position the page goes last.",
     area: "pages",
     input: movePageInput,
@@ -334,6 +339,7 @@ export const writeTools: ToolDef[] = [
   }),
   write({
     name: "trash_page",
+    destructive: true,
     description: "Move a page to the trash. This acts on the whole branch: the page and every page inside it. It can be undone with restore_page.",
     area: "pages",
     input: { id },
@@ -368,7 +374,8 @@ export const writeTools: ToolDef[] = [
   }),
   write({
     name: "log_habit",
-    description: "Log a habit for a day (default today). done: true sets the whole day to its target; use amount to add part of it (negative to correct); done: false reopens the day by clearing its log; skip: true skips the day. Give exactly one of done, amount or skip.",
+    destructive: true,
+    description: "Log a habit for a day (default today). done: true sets the whole day to its target; use amount to add part of it (negative to correct; amount only works for habits that have a target); done: false reopens the day by clearing its log; skip: true skips the day. Give exactly one of done, amount or skip.",
     input: habitInput,
     run: async (auth, args) => {
       const a = parse(habitInput, args);
@@ -377,6 +384,9 @@ export const writeTools: ToolDef[] = [
       const date = a.date ?? todayIn(timeZone);
       const habit = await db.habit.findFirst({ where: { id: a.habitId, userId: auth.userId, archivedAt: null } });
       if (!habit) throw new Error("Habit not found");
+      if (a.amount !== undefined && a.amount < 0 && await db.habitLog.findFirst({ where: { habitId: habit.id, date: toDbDate(date), status: "SKIPPED" }, select: { id: true } })) {
+        throw new Error("That day is skipped; reopen it with done false first.");
+      }
       // Each action runs under the habit's row lock, so repeated or concurrent calls settle on one result.
       const action: HabitAction = a.amount !== undefined ? { type: "add", amount: a.amount } : a.skip ? { type: "skip-set" } : a.done ? { type: "done" } : { type: "open" };
       await logHabit(auth.userId, habit.id, date, action);
@@ -447,17 +457,18 @@ export const writeTools: ToolDef[] = [
   }),
   write({
     name: "log_night",
-    description: "Log a night of sleep in the user's time zone. A bed time of 12:00 or later is the evening before wakeOn. Create-only: refused if a night is already logged for that wake day (edit it in the Fern app).",
+    description: "Log a night of sleep in the user's time zone. A bed time of 12:00 or later is the evening before wakeOn. Create-only: refused if a night is already logged for that wake day (use update_night to change it).",
     area: "sleep",
     input: nightInput,
     run: async (auth, args) => {
       const a = parse(nightInput, args);
-      const night = await saveNight(auth.userId, await nightTimes(auth.userId, a), { createOnly: true });
+      const night = await saveNight(auth.userId, await nightTimes(auth.userId, a, "MANUAL"), { createOnly: true });
       return { id: night.id, asleepAt: night.asleepAt, awakeAt: night.awakeAt, minutes: night.minutes };
     },
   }),
   write({
     name: "update_night",
+    destructive: true,
     description: "Replace the times of a night already logged for wakeOn, in the user's time zone. A bed time of 12:00 or later is the evening before wakeOn. Refused if no night is logged for that day (use log_night).",
     area: "sleep",
     input: nightInput,
@@ -466,7 +477,7 @@ export const writeTools: ToolDef[] = [
       if (!await db.sleepNight.findFirst({ where: { userId: auth.userId, wakeOn: toDbDate(a.wakeOn) }, select: { id: true } })) {
         throw new Error("No night is logged for that day; use log_night");
       }
-      const night = await saveNight(auth.userId, await nightTimes(auth.userId, a));
+      const night = await saveNight(auth.userId, await nightTimes(auth.userId, a, "EDITED"));
       return { id: night.id, asleepAt: night.asleepAt, awakeAt: night.awakeAt, minutes: night.minutes };
     },
   }),
@@ -484,6 +495,7 @@ export const writeTools: ToolDef[] = [
   }),
   write({
     name: "pay_bill",
+    destructive: true,
     description: "Mark a bill paid. This records an expense for the bill and completes the task linked to it, if any. Says already_paid if it was paid before. Get ids from get_money.",
     area: "money",
     input: { id },
@@ -497,6 +509,7 @@ export const writeTools: ToolDef[] = [
   }),
   write({
     name: "set_vault_done",
+    destructive: true,
     description: "Mark a Vault item finished (done true) or move it back to the list (done false). Get ids from list_vault.",
     area: "vault",
     input: { id, done: z.boolean() },

@@ -29,7 +29,8 @@ const counts = async () => ({
 });
 
 beforeEach(async () => {
-  vi.mocked(afterEventSaved).mockClear();
+  vi.mocked(afterEventSaved).mockReset();
+  vi.mocked(afterEventSaved).mockResolvedValue(undefined);
   await resetDb();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
@@ -45,7 +46,7 @@ describe("write tools: shape", () => {
     expect(writeTools.some((t) => /delete|remove/i.test(t.name))).toBe(false);
     expect(writeTools.filter((t) => /trash/i.test(t.name)).map((t) => t.name)).toEqual(["trash_page"]);
     const areas = Object.fromEntries(writeTools.map((t) => [t.name, t.area]));
-    expect(areas).toMatchObject({ add_bill: "money", add_subscription: "money", add_expense: "money", create_page: "pages", add_vault_item: "vault", log_night: "sleep", update_night: "sleep", going_to_bed: "sleep", pay_bill: "money", set_vault_done: "vault", append_to_page: "pages", rename_page: "pages", move_page: "pages", trash_page: "pages", restore_page: "pages", add_task: null, complete_task: null, update_task: null, add_event: null, update_event: null, log_habit: null, start_flow: null, finish_flow: null, save_briefing: null });
+    expect(areas).toMatchObject({ add_bill: "money", add_subscription: "money", add_expense: "money", create_page: "pages", add_vault_item: "vault", log_night: "sleep", update_night: "sleep", going_to_bed: "sleep", pay_bill: "money", set_vault_done: "vault", append_to_page: "pages", rename_page: "pages", move_page: "pages", trash_page: "pages", restore_page: "pages", add_task: null, complete_task: null, update_task: null, add_event: null, update_event: null, log_habit: null, start_flow: null, finish_flow: null, save_briefing: null, pause_flow: null, resume_flow: null, skip_break: null });
   });
 });
 
@@ -175,6 +176,15 @@ describe("happy paths", () => {
     expect(await testDb.habitLog.findMany({ where: { habitId: h.id } })).toHaveLength(1);
   });
 
+  it("log_habit refuses a negative amount on a skipped day and leaves it skipped", async () => {
+    const u = await person();
+    const h = await water(u);
+    await run("log_habit", u, { habitId: h.id, skip: true });
+    await expect(run("log_habit", u, { habitId: h.id, amount: -1 })).rejects.toThrow("That day is skipped; reopen it with done false first.");
+    expect(await testDb.habitLog.findFirstOrThrow({ where: { habitId: h.id } })).toMatchObject({ status: "SKIPPED" });
+    await expect(run("log_habit", u, { habitId: h.id, amount: 1 })).resolves.toBeDefined();
+  });
+
   it("log_habit rejects zero actions, and rejects two", async () => {
     const u = await person();
     const h = await water(u);
@@ -277,6 +287,13 @@ describe("update_night", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].asleepAt.toISOString()).toBe("2026-12-08T06:00:00.000Z");
     expect(rows[0].awakeAt.toISOString()).toBe("2026-12-08T14:00:00.000Z");
+    expect(rows[0].source).toBe("EDITED");
+  });
+
+  it("log_night stores MANUAL", async () => {
+    const u = await person();
+    await run("log_night", u, { wakeOn: "2026-12-08", bed: "23:00", wake: "07:00" });
+    expect((await testDb.sleepNight.findFirstOrThrow({ where: { userId: u } })).source).toBe("MANUAL");
   });
 
   it("update_night on a day with no night says to use log_night", async () => {
@@ -659,6 +676,24 @@ describe("events", () => {
     await expect(run("update_event", u, { id: e.id, date: "2026-12-11" })).rejects.toThrow(/Fern app/);
   });
 
+  it("update_event refuses a time patch on an event that runs past midnight, but a title patch works", async () => {
+    const u = await person(); // Los Angeles: 22:00 Dec 10 to 00:30 Dec 11
+    const a = await seed(u, { startsAt: new Date("2026-12-11T06:00:00.000Z"), endsAt: new Date("2026-12-11T08:30:00.000Z") });
+    await expect(run("update_event", u, { id: a.id, start: "23:15" })).rejects.toThrow("Edit events that run past midnight in the Fern app.");
+    // 23 hours: 22:00 Dec 10 to 21:00 Dec 11
+    const b = await seed(u, { startsAt: new Date("2026-12-11T06:00:00.000Z"), endsAt: new Date("2026-12-12T05:00:00.000Z") });
+    await expect(run("update_event", u, { id: b.id, start: "20:00" })).rejects.toThrow("Edit events that run past midnight in the Fern app.");
+    await expect(run("update_event", u, { id: b.id, date: "2026-12-12" })).rejects.toThrow("Edit events that run past midnight in the Fern app.");
+    const rowB = await testDb.event.findUniqueOrThrow({ where: { id: b.id } });
+    expect(rowB.startsAt.toISOString()).toBe("2026-12-11T06:00:00.000Z");
+    expect(rowB.endsAt.toISOString()).toBe("2026-12-12T05:00:00.000Z");
+    await run("update_event", u, { id: b.id, title: "Late" });
+    const after = await testDb.event.findUniqueOrThrow({ where: { id: b.id } });
+    expect(after).toMatchObject({ title: "Late" });
+    expect(after.startsAt.toISOString()).toBe("2026-12-11T06:00:00.000Z");
+    expect(after.endsAt.toISOString()).toBe("2026-12-12T05:00:00.000Z");
+  });
+
   it("update_event on a one-off event can change the date", async () => {
     const u = await person();
     const e = await seed(u);
@@ -708,7 +743,7 @@ describe("events", () => {
     const u = await person();
     vi.mocked(afterEventSaved).mockRejectedValue(new Error("boom"));
     await expect(run("add_event", u, { title: "A", date: "2026-12-10", start: "09:00", end: "10:00" })).resolves.toMatchObject({ id: expect.any(String) });
-    vi.mocked(afterEventSaved).mockImplementation(async () => {});
+    await vi.waitFor(() => expect(afterEventSaved).toHaveBeenCalledTimes(1));
   });
 });
 
