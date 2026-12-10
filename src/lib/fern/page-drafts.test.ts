@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clearDraft, findDrafts, hasDrafts, hashContent, pruneDrafts, writeDraft, type DraftStore, type PageDraft } from "./page-drafts";
+import { clearDraft, findDrafts, draftsFingerprint, hasDrafts, hashContent, pruneDrafts, writeDraft, type DraftStore, type PageDraft } from "./page-drafts";
 
 function memory(): DraftStore {
   const data = new Map<string, string>();
@@ -58,5 +58,19 @@ describe("hasDrafts", () => {
     expect(hasDrafts(store)).toBe(true);
     clearDraft(store, "u", "p", "t");
     expect(hasDrafts(store)).toBe(false);
+  });
+});
+
+describe("draftsFingerprint", () => {
+  it("changes when a draft is added, edited or removed, so a warning cannot cover newer text", () => {
+    const s = memory();
+    const empty = draftsFingerprint(s);
+    writeDraft(s, "u", "p", "t", draft({ hash: "a" }));
+    const one = draftsFingerprint(s);
+    writeDraft(s, "u", "p", "t", draft({ hash: "b" }));
+    const edited = draftsFingerprint(s);
+    expect(new Set([empty, one, edited]).size).toBe(3);
+    clearDraft(s, "u", "p", "t");
+    expect(draftsFingerprint(s)).toBe(empty);
   });
 });

@@ -90,3 +90,15 @@ export function hasDrafts(store: DraftStore): boolean {
   } catch { /* Nothing to do. */ }
   return false;
 }
+
+/** A short description of the drafts held now, so a warning about them can be tied to exactly these and not to later ones. */
+export function draftsFingerprint(store: DraftStore): string {
+  const keys: string[] = [];
+  try {
+    for (let i = 0; i < store.length; i++) {
+      const key = store.key(i);
+      if (key?.startsWith(PREFIX)) keys.push(key + "@" + (parse(store.getItem(key))?.hash ?? ""));
+    }
+  } catch { /* Nothing to do. */ }
+  return keys.sort().join("|");
+}

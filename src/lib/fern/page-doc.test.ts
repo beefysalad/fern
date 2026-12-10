@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BlockNoteEditor } from "@blocknote/core";
-import { PAGE_LIMITS, PageDocError, docToPlainText, dropMarksOnCode, dropUnknownColors, pageTitleSchema, parsePageDoc, previewOf } from "./page-doc";
+import { PAGE_LIMITS, PageDocError, docToPlainText, clampHeadings, dropMarksOnCode, dropUnknownColors, pageTitleSchema, parsePageDoc, previewOf } from "./page-doc";
 
 const props = { backgroundColor: "default", textColor: "default", textAlignment: "left" };
 const para = (id: string, text: string, children: unknown[] = []) => ({ id, type: "paragraph", props, content: [{ type: "text", text, styles: {} }], children });
@@ -150,6 +150,11 @@ describe("tables the editor can open", () => {
     bad([table([[cellOf({ rowspan: 2 }), cellOf()], [cellOf(), cellOf()]])]); // the second row has one cell too many
   });
 
+  it("refuses a table whose merged columns pass the 50 the editor keeps", () => {
+    bad([table([[cellOf({ colspan: 50 }), cellOf()]])]);
+    expect(() => parsePageDoc([table([[cellOf({ colspan: 49 }), cellOf()]])])).not.toThrow();
+  });
+
   it("accepts merged cells that fill the grid, and the real editor opens them", () => {
     const merged = [table([[cellOf({ rowspan: 2 }), cellOf({ colspan: 2 })], [cellOf(), cellOf()]])];
     expect(() => parsePageDoc(merged)).not.toThrow();
@@ -168,5 +173,20 @@ describe("dropUnknownColors", () => {
   it("returns the same object when every colour is known", () => {
     const doc = [{ id: "a", type: "paragraph", props: { textColor: "default" }, content: [], children: [] }] as never;
     expect(dropUnknownColors(doc)).toBe(doc);
+  });
+});
+
+describe("clampHeadings", () => {
+  it("makes a pasted level 4 to 6 heading level 3, in nested blocks too, and leaves the rest", () => {
+    const h = (level: number, children: unknown[] = []) => ({ id: "h" + level, type: "heading", props: { level }, content: [], children });
+    const out = clampHeadings([h(4, [h(6)]), h(2)] as never) as never as { props: { level: number }; children: { props: { level: number } }[] }[];
+    expect(out[0].props.level).toBe(3);
+    expect(out[0].children[0].props.level).toBe(3);
+    expect(out[1].props.level).toBe(2);
+    expect(() => parsePageDoc(out as never)).not.toThrow();
+  });
+  it("returns the same object when every level is 1 to 3", () => {
+    const doc = [{ id: "a", type: "heading", props: { level: 3 }, content: [], children: [] }] as never;
+    expect(clampHeadings(doc)).toBe(doc);
   });
 });

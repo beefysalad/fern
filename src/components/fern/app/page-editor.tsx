@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import { BlockNoteView } from "@blocknote/mantine";
 import { getDefaultReactSlashMenuItems, SuggestionMenuController, useCreateBlockNote } from "@blocknote/react";
 import "@blocknote/mantine/style.css";
-import { dropMarksOnCode, dropUnknownColors, type PageBlock } from "@/lib/fern/page-doc";
+import { clampHeadings, dropMarksOnCode, dropUnknownColors, type PageBlock } from "@/lib/fern/page-doc";
 import { pageSchema } from "@/lib/fern/page-schema";
 import { linkifyDoc } from "@/lib/fern/page-links";
 import { curTheme } from "../store";
@@ -23,7 +23,7 @@ export default function PageEditor({ initial, editable, onDoc }: { initial: Page
     schema: pageSchema,
     // An empty list is not valid starting content, so a blank page starts from the editor's own empty line.
     // Addresses written as plain text open as links; they are saved as links with the next edit.
-    initialContent: initial.length ? (linkifyDoc(dropMarksOnCode(initial)) as never) : undefined,
+    initialContent: initial.length ? (linkifyDoc(clampHeadings(dropMarksOnCode(initial))) as never) : undefined,
   });
   return (
     <BlockNoteView
@@ -31,7 +31,7 @@ export default function PageEditor({ initial, editable, onDoc }: { initial: Page
       editable={editable}
       theme={dark ? "dark" : "light"}
       slashMenu={false}
-      onChange={() => onDoc(dropUnknownColors(JSON.parse(JSON.stringify(editor.document)) as PageBlock[]))}
+      onChange={() => onDoc(clampHeadings(dropUnknownColors(JSON.parse(JSON.stringify(editor.document)) as PageBlock[])))}
     >
       <SuggestionMenuController
         triggerCharacter="/"

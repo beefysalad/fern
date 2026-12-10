@@ -102,6 +102,9 @@ function countTable(content: z.infer<typeof tableContent> | undefined, state: Wa
  * takes the squares below or beside it. Every row must come out the same width and no span may run past the last
  * row, or the editor cannot open the table.
  */
+/** The most columns a table may span, counting merged ones; the same as the column widths the editor keeps. */
+const MAX_TABLE_COLUMNS = 50;
+
 function checkGrid(content: z.infer<typeof tableContent>) {
   const taken: Set<number>[] = content.rows.map(() => new Set());
   let width = -1;
@@ -121,6 +124,7 @@ function checkGrid(content: z.infer<typeof tableContent>) {
   });
   for (const t of taken) {
     const w = t.size ? Math.max(...t) + 1 : 0;
+    if (w > MAX_TABLE_COLUMNS) throw new PageDocError("A table has too many columns");
     if (width === -1) width = w;
     if (w !== width || t.size !== w) throw new PageDocError("Table rows must have the same number of cells");
   }
@@ -238,6 +242,31 @@ export function dropUnknownColors<T>(value: T): T {
         const bad = Object.keys(styles).filter((p) => isColorKey(p) && !known(styles[p]));
         n = bad.length ? Object.fromEntries(Object.entries(styles).filter(([p]) => !bad.includes(p))) : v;
       } else n = dropUnknownColors(v);
+      if (n !== v) changed = true;
+      out[k] = n;
+    }
+    return changed ? (out as T) : value;
+  }
+  return value;
+}
+
+/**
+ * Pasted HTML can still bring in a heading of level 4 to 6, which the editor builds before any menu limits apply and
+ * the server refuses. Makes them level 3; returns the same blocks when there is nothing to change.
+ */
+export function clampHeadings<T>(value: T): T {
+  if (Array.isArray(value)) {
+    const next = value.map(clampHeadings);
+    return next.some((v, i) => v !== value[i]) ? (next as T) : value;
+  }
+  if (value && typeof value === "object") {
+    const o = value as Record<string, unknown>;
+    let changed = false;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(o)) {
+      let n: unknown;
+      if (k === "props" && o.type === "heading" && v && typeof v === "object" && typeof (v as { level?: unknown }).level === "number" && (v as { level: number }).level > 3) n = { ...(v as object), level: 3 };
+      else n = clampHeadings(v);
       if (n !== v) changed = true;
       out[k] = n;
     }
