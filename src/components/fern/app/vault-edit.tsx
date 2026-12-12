@@ -3,7 +3,8 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { editVaultItem } from "@/app/actions/vault";
-import { parseLength, VAULT_LIMITS, type VaultItemView, type VaultKind } from "@/lib/fern/vault";
+import { parseLength, parseProgress, VAULT_LIMITS, type VaultItemView, type VaultKind } from "@/lib/fern/vault";
+import type { VaultPatch } from "@/server/vault";
 import { Icon } from "../icon";
 import { useVault } from "../hooks/vault";
 import { inPopup } from "@/lib/fern/fields";
@@ -33,6 +34,11 @@ export function VaultEdit({ item, onClose, onDelete }: { item: VaultItemView; on
   const [title, setTitle] = useState(item.title);
   const [length, setLength] = useState(item.lengthMins === null ? "" : String(item.lengthMins));
   const [kind, setKind] = useState<VaultKind>(item.kind);
+  const [note, setNote] = useState(item.note ?? "");
+  const [favorite, setFavorite] = useState(item.favorite);
+  const [watching, setWatching] = useState(item.startedAt !== null);
+  const [season, setSeason] = useState(item.season === null ? "" : String(item.season));
+  const [episode, setEpisode] = useState(item.episode === null ? "" : String(item.episode));
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -40,7 +46,9 @@ export function VaultEdit({ item, onClose, onDelete }: { item: VaultItemView; on
   const parsed = parseLength(length);
   const titleOk = title.trim().length > 0 && title.trim().length <= VAULT_LIMITS.title;
   const lengthError = !parsed.ok;
-  const valid = titleOk && parsed.ok;
+  const seasonP = parseProgress(season), episodeP = parseProgress(episode);
+  const isSeries = kind === "SERIES";
+  const valid = titleOk && parsed.ok && (!isSeries || (seasonP.ok && episodeP.ok)) && note.trim().length <= VAULT_LIMITS.note;
   const showLengthError = lengthError && (touched || length.trim() !== "");
 
   const close = useRef(onClose);
@@ -81,10 +89,17 @@ export function VaultEdit({ item, onClose, onDelete }: { item: VaultItemView; on
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!valid || busy) return;
-    const patch: { title?: string; lengthMins?: number | null; kind?: VaultKind } = {};
+    const patch: VaultPatch = {};
     if (title.trim() !== item.title) patch.title = title.trim();
     if (parsed.ok && parsed.value !== item.lengthMins) patch.lengthMins = parsed.value;
     if (item.tmdbId === null && kind !== item.kind) patch.kind = kind;
+    if (note.trim() !== (item.note ?? "")) patch.note = note.trim() || null;
+    if (favorite !== item.favorite) patch.favorite = favorite;
+    if (isSeries) {
+      if (watching !== (item.startedAt !== null)) patch.watching = watching;
+      if (seasonP.ok && seasonP.value !== item.season) patch.season = seasonP.value;
+      if (episodeP.ok && episodeP.value !== item.episode) patch.episode = episodeP.value;
+    }
     if (!Object.keys(patch).length) return onClose();
     setBusy(true);
     setError("");
@@ -147,6 +162,39 @@ export function VaultEdit({ item, onClose, onDelete }: { item: VaultItemView; on
             <Choice<VaultKind> id={uid + "-k"} className="w-full" value={kind} onChange={setKind} options={KIND_OPTIONS.map(([value, label]) => ({ value, label }))} />
           </div>
         )}
+
+        {isSeries && (
+          <div className="vault-field">
+            <span className="vault-label" id={uid + "-pl"}>Progress</span>
+            <button type="button" className={"vault-unknown" + (watching ? " on" : "")} aria-pressed={watching} onClick={() => setWatching(!watching)}>
+              <span className="vault-unknown-box" aria-hidden="true"><Icon n="check" /></span>
+              I&apos;m watching this
+            </button>
+            <div className="vault-prog" role="group" aria-labelledby={uid + "-pl"}>
+              <label htmlFor={uid + "-s"}>Season</label>
+              <input id={uid + "-s"} className="vault-text" value={season} inputMode="numeric" autoComplete="off" placeholder="—" aria-invalid={!seasonP.ok}
+                onChange={(e) => { setSeason(e.target.value); if (e.target.value.trim()) setWatching(true); setError(""); }} />
+              <label htmlFor={uid + "-e"}>Episode</label>
+              <input id={uid + "-e"} className="vault-text" value={episode} inputMode="numeric" autoComplete="off" placeholder="—" aria-invalid={!episodeP.ok}
+                onChange={(e) => { setEpisode(e.target.value); if (e.target.value.trim()) setWatching(true); setError(""); }} />
+            </div>
+            {(!seasonP.ok || !episodeP.ok) && <p className="vault-field-hint err" role="alert">Use a whole number from 1 to {VAULT_LIMITS.progressMax}, or leave it empty.</p>}
+          </div>
+        )}
+
+        <div className="vault-field">
+          <label htmlFor={uid + "-n"}>Why I saved this</label>
+          <textarea id={uid + "-n"} className="vault-text vault-note-in" rows={3} value={note} maxLength={VAULT_LIMITS.note} placeholder="A recommendation, a reason, who to watch it with"
+            onChange={(e) => { setNote(e.target.value); setError(""); }} />
+          <p className="vault-field-hint">Optional. {VAULT_LIMITS.note - note.length} characters left.</p>
+        </div>
+
+        <div className="vault-field">
+          <button type="button" className={"vault-unknown" + (favorite ? " on" : "")} aria-pressed={favorite} onClick={() => setFavorite(!favorite)}>
+            <span className="vault-unknown-box" aria-hidden="true"><Icon n="check" /></span>
+            Favorite
+          </button>
+        </div>
 
         {error && <p className="vault-field-err vault-sheet-err" role="alert">{error}</p>}
 

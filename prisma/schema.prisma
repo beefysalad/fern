@@ -565,6 +565,13 @@ model VaultItem {
   lengthMins Int?
   posterPath String?
   imageUrl   String?
+  /// Why it was saved, in the person's own words.
+  note       String?
+  favorite   Boolean   @default(false)
+  /// When a series was started; set and not done means "Watching".
+  startedAt  DateTime? @db.Timestamptz(3)
+  season     Int?
+  episode    Int?
   doneAt     DateTime? @db.Timestamptz(3)
   createdAt  DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @db.Timestamptz(3)

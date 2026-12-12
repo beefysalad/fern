@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
-import { emptyState, filterVault, lengthLabel, nextUndo, posterUrl, summaryLine, undoAfterDelete, type VaultItemView, type VaultKind } from "@/lib/fern/vault";
+import { emptyState, filterVault, isWatching, lengthLabel, matchesSearch, nextUndo, parseLength, pickOne, posterUrl, progressLabel, summaryLine, undoAfterDelete, VAULT_LIMITS, type VaultItemView, type VaultKind, type VaultSort } from "@/lib/fern/vault";
 import { Icon, type IconName } from "../icon";
 import { useFern } from "../store";
 import { useVault } from "../hooks/vault";
 import { VaultAdd } from "./vault-add";
 import { isCoarsePointer, VaultEdit } from "./vault-edit";
 import { PageIntro } from "../intro/page-intro";
+import type { VaultPatch } from "@/server/vault";
 
 const KIND: Record<VaultKind, { label: string; plural: string; verb: "Watched" | "Read"; icon: IconName; css: string }> = {
   MOVIE: { label: "Movie", plural: "Movies", verb: "Watched", icon: "film", css: "movie" },
@@ -17,6 +18,7 @@ const KIND: Record<VaultKind, { label: string; plural: string; verb: "Watched" |
 };
 const KINDS: VaultKind[] = ["MOVIE", "SERIES", "VIDEO", "ARTICLE"];
 const WINDOWS: [number | null, string][] = [[null, "Any"], [20, "20 min"], [60, "1 hour"], [120, "2 hours"]];
+const SORTS: [VaultSort, string][] = [["newest", "Newest first"], ["oldest", "Oldest first"], ["shortest", "Shortest first"]];
 const FINISHED_PREVIEW = 8;
 /** Long enough to read and reach (WCAG 2.2.1), and paused while the toast is hovered or focused. */
 const UNDO_MS = 10_000;
@@ -61,24 +63,30 @@ function openHref(item: VaultItemView): string | null {
 }
 
 export function VaultView() {
-  const { items, loading, error, retry, setDone, add, deleteItem, restoreItem } = useVault();
+  const { items, loading, error, retry, setDone, add, editItem, deleteItem, restoreItem } = useVault();
   const { toast } = useFern();
   const now = useHourClock();
   const [kind, setKind] = useState<"all" | VaultKind>("all");
   const [windowMins, setWindowMins] = useState<number | null>(null);
   const [includeUnknown, setIncludeUnknown] = useState(false);
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<VaultSort>("newest");
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  // The suggestion from "Pick something for me", shown above the list until it is dismissed or acted on.
+  const [pickedId, setPickedId] = useState<string | null>(null);
 
   const open = useMemo(() => items.filter((i) => i.doneAt === null), [items]);
+  // Finished items follow the search too, so something already seen can still be found.
   const finished = useMemo(
-    () => items.filter((i) => i.doneAt !== null).sort((x, y) => (x.doneAt! < y.doneAt! ? 1 : x.doneAt! > y.doneAt! ? -1 : 0)),
-    [items],
+    () => items.filter((i) => i.doneAt !== null && matchesSearch(i, search)).sort((x, y) => (x.doneAt! < y.doneAt! ? 1 : x.doneAt! > y.doneAt! ? -1 : 0)),
+    [items, search],
   );
   const counts = useMemo(() => {
     const c = { all: open.length, MOVIE: 0, SERIES: 0, VIDEO: 0, ARTICLE: 0 };
     for (const i of open) c[i.kind] += 1;
     return c;
   }, [open]);
-  const { shown, hiddenUnknown } = useMemo(() => filterVault(items, { kind, windowMins, includeUnknown }), [items, kind, windowMins, includeUnknown]);
+  const { shown, hiddenUnknown } = useMemo(() => filterVault(items, { kind, windowMins, includeUnknown, query: search, favoritesOnly, sort }), [items, kind, windowMins, includeUnknown, search, favoritesOnly, sort]);
   // The toggle stays mounted so it can collapse smoothly; keep its last count so the label does not change while it closes.
   const unknownOpen = windowMins !== null && hiddenUnknown > 0;
   const [unknownCount, setUnknownCount] = useState(hiddenUnknown);
@@ -133,7 +141,13 @@ export function VaultView() {
     else focusSafe(true);
   };
   const kindOpen = kind === "all" ? counts.all : counts[kind];
-  const empty = emptyState({ kindOpen, totalOpen: counts.all, windowMins, plural: kind === "all" ? "items" : KIND[kind].plural });
+  const empty = emptyState({ kindOpen, totalOpen: counts.all, windowMins, plural: kind === "all" ? "items" : KIND[kind].plural, query: search, favoritesOnly });
+  const picked = pickedId ? shown.find((i) => i.id === pickedId) ?? null : null;
+  const pickForMe = () => {
+    const next = pickOne(shown, pickedId);
+    setPickedId(next?.id ?? null);
+    if (next) requestAnimationFrame(() => document.getElementById("vault-pick")?.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }));
+  };
 
   return (
     <div className="page vault">
@@ -185,6 +199,21 @@ export function VaultView() {
                 </button>
               ))}
             </div>
+            <div className="vault-find">
+              <label className="vault-search">
+                <Icon n="search" />
+                <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search your Vault" aria-label="Search your Vault by title, site or note" autoComplete="off" spellCheck={false} />
+              </label>
+              <button type="button" className={"vault-chip vault-fav-chip" + (favoritesOnly ? " on" : "")} aria-pressed={favoritesOnly} onClick={() => setFavoritesOnly(!favoritesOnly)}>
+                <Icon n="heart" />Favorites
+              </button>
+              <label className="vault-sort">
+                <span className="vault-sr">Sort</span>
+                <select value={sort} onChange={(e) => setSort(e.target.value as VaultSort)} aria-label="Sort order">
+                  {SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select>
+              </label>
+            </div>
           </section>
 
           {/* The unknown-length toggle lives on the summary row, so picking a time chip never resizes the filter row. */}
@@ -192,6 +221,9 @@ export function VaultView() {
             <p className="vault-summary" aria-live="polite" ref={summary} tabIndex={-1}>
               {summaryLine(shown.length, kindOpen, windowMins)}
             </p>
+            <button type="button" className="vault-pickbtn" onClick={pickForMe} disabled={shown.length === 0}>
+              <Icon n="shuffle" />Pick something for me
+            </button>
             {/* Always mounted so the phone layout can animate it open; hidden state is visibility:hidden (not focusable, not announced). */}
             <div className="vault-unknown-wrap" data-open={unknownOpen}>
               <div className="vault-unknown-in">
@@ -203,10 +235,26 @@ export function VaultView() {
             </div>
           </div>
 
+          {picked && (
+            <section className="vault-pick" id="vault-pick" aria-label="Suggestion">
+              <p className="vault-pick-l">How about</p>
+              <p className="vault-pick-t">{picked.title}</p>
+              <p className="vault-pick-m">{[KIND[picked.kind].label, lengthLabel(picked)].filter(Boolean).join(" · ")}</p>
+              {picked.note && <p className="vault-pick-n">&ldquo;{picked.note}&rdquo;</p>}
+              <div className="vault-pick-a">
+                <button type="button" className="vault-primary" onClick={() => { toggle(picked, true); setPickedId(null); }}>{KIND[picked.kind].verb}</button>
+                {openHref(picked) && <a className="vault-ghost" href={openHref(picked)!} target="_blank" rel="noopener noreferrer">Open</a>}
+                <button type="button" className="vault-ghost" onClick={pickForMe} disabled={shown.length < 2}>Try another</button>
+                <button type="button" className="vault-ghost" onClick={() => setPickedId(null)} aria-label="Dismiss suggestion">Not now</button>
+              </div>
+            </section>
+          )}
+
           {shown.length > 0 ? (
             <ul className="vault-grid" aria-label="Saved">
               {shown.map((item) => (
-                <VaultCard key={item.id} item={item} now={now} onEdit={() => setEditing(item)} onDelete={() => void onDelete(item)}
+                <VaultCard key={item.id} item={item} now={now} picked={item.id === pickedId} onEdit={() => setEditing(item)} onDelete={() => void onDelete(item)}
+                  onFavorite={() => void editItem(item.id, { favorite: !item.favorite })} onEditItem={(patch) => editItem(item.id, patch)}
                   onDone={(e) => { focusNeighbour(e, ".vault-watched"); toggle(item, true); }} />
               ))}
             </ul>
@@ -270,11 +318,16 @@ function UndoToast({ item, onUndo, onExpire }: { item: VaultItemView; onUndo: (i
   );
 }
 
-function VaultCard({ item, now, onDone, onEdit, onDelete }: { item: VaultItemView; now: number; onDone: (e: MouseEvent<HTMLButtonElement>) => void; onEdit: () => void; onDelete: () => void }) {
+function VaultCard({ item, now, picked, onDone, onEdit, onDelete, onFavorite, onEditItem }: {
+  item: VaultItemView; now: number; picked: boolean; onDone: (e: MouseEvent<HTMLButtonElement>) => void; onEdit: () => void; onDelete: () => void;
+  onFavorite: () => void; onEditItem: (patch: VaultPatch) => Promise<boolean>;
+}) {
   const k = KIND[item.kind];
   const href = openHref(item);
+  const watching = isWatching(item);
+  const progress = progressLabel(item);
   return (
-    <li className={"vault-card vault-k-" + k.css}>
+    <li className={"vault-card vault-k-" + k.css + (picked ? " picked" : "")}>
       <Cover item={item} />
       <div className="vault-body">
         <div className="vault-head">
@@ -283,10 +336,13 @@ function VaultCard({ item, now, onDone, onEdit, onDelete }: { item: VaultItemVie
               <span className="vault-title-t">{item.title}</span>
             </button>
           </h3>
-          <ItemTools title={item.title} onEdit={onEdit} onDelete={onDelete} />
+          <ItemTools title={item.title} onEdit={onEdit} onDelete={onDelete} favorite={item.favorite} onFavorite={onFavorite} />
         </div>
         <p className="vault-meta">{sourceLabel(item)} · {ageLabel(item.createdAt, now)}</p>
+        {item.note && <p className="vault-note-t">{item.note}</p>}
         <p className="vault-kind-m">{k.label}</p>
+        {item.kind === "SERIES" && <SeriesProgress item={item} watching={watching} progress={progress} onEditItem={onEditItem} />}
+        {item.lengthMins === null && <AddLength item={item} onEditItem={onEditItem} />}
       </div>
       <div className={"vault-foot" + (href ? "" : " one")}>
         {href && (
@@ -303,10 +359,54 @@ function VaultCard({ item, now, onDone, onEdit, onDelete }: { item: VaultItemVie
   );
 }
 
+/** A series is either waiting or being watched; once watched it shows where you are, with a step to the next episode. */
+function SeriesProgress({ item, watching, progress, onEditItem }: { item: VaultItemView; watching: boolean; progress: string | null; onEditItem: (patch: VaultPatch) => Promise<boolean> }) {
+  if (!watching) {
+    return <button type="button" className="vault-start" onClick={() => void onEditItem({ watching: true })} aria-label={`Start watching ${item.title}`}>Start watching</button>;
+  }
+  const next = (item.episode ?? 0) + 1;
+  return (
+    <div className="vault-watching">
+      <span className="vault-watch-pill">Watching{progress ? ` · ${progress}` : ""}</span>
+      <button type="button" className="vault-start" disabled={next > VAULT_LIMITS.progressMax} onClick={() => void onEditItem({ episode: next })} aria-label={`Finished episode ${item.episode ?? 0} of ${item.title}; go to episode ${next}`}>
+        Next episode
+      </button>
+    </div>
+  );
+}
+
+/** A length is what puts an item in a time window, so one with none gets a quick way to say it. */
+function AddLength({ item, onEditItem }: { item: VaultItemView; onEditItem: (patch: VaultPatch) => Promise<boolean> }) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const parsed = parseLength(value);
+  const ok = parsed.ok && parsed.value !== null;
+  const unit = item.kind === "SERIES" ? "minutes per episode" : "minutes";
+  if (!open) return <button type="button" className="vault-start" onClick={() => setOpen(true)} aria-label={`Add a length for ${item.title}`}>Add length</button>;
+  const save = async () => {
+    if (!ok || busy) return;
+    setBusy(true);
+    const saved = await onEditItem({ lengthMins: parsed.value });
+    setBusy(false);
+    if (saved) setOpen(false);
+  };
+  return (
+    <form className="vault-len-in" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <input value={value} onChange={(e) => setValue(e.target.value)} inputMode="numeric" autoComplete="off" autoFocus placeholder={unit} aria-label={`Length of ${item.title} in ${unit}`} aria-invalid={value.trim() !== "" && !ok}
+        onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } }} />
+      <button type="submit" disabled={!ok || busy}>Set</button>
+    </form>
+  );
+}
+
 /** Edit and Delete on the item itself, so neither hides behind the title. Delete shows the Undo toast, so it needs no confirm. */
-function ItemTools({ title, onEdit, onDelete }: { title: string; onEdit: () => void; onDelete: () => void }) {
+function ItemTools({ title, onEdit, onDelete, favorite, onFavorite }: { title: string; onEdit: () => void; onDelete: () => void; favorite?: boolean; onFavorite?: () => void }) {
   return (
     <div className="vault-tools">
+      {onFavorite && (
+        <button type="button" className={"vault-tool fav" + (favorite ? " on" : "")} onClick={onFavorite} aria-pressed={favorite} aria-label={`${favorite ? "Remove" : "Add"} ${title} ${favorite ? "from" : "to"} favorites`} title="Favorite"><Icon n="heart" /></button>
+      )}
       <button type="button" className="vault-tool" onClick={onEdit} aria-label={`Edit ${title}`} title="Edit"><Icon n="pen" /></button>
       <button type="button" className="vault-tool del" onClick={onDelete} aria-label={`Delete ${title}`} title="Delete"><Icon n="trash" /></button>
     </div>

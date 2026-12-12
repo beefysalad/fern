@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { clipTitle, hasNul, isLengthMins, isPosterPath, VAULT_LIMITS, urlKey } from "@/lib/fern/vault";
+import { clipTitle, hasNul, isLengthMins, isPosterPath, VAULT_LIMITS, urlKey, type VaultKind } from "@/lib/fern/vault";
 import { InvalidUrlError, previewLink, type LinkPreview } from "./link-preview";
 import { getTitleDetails } from "./tmdb";
 import { createVaultItem, findOrRestoreVaultDuplicate, type CreateResult, type VaultDuplicateKey } from "./vault";
@@ -75,8 +75,8 @@ export async function intakeTitle(
   }
 }
 
-export async function intakeText(userId: string, title: string): Promise<CreateResult | { status: "invalid" }> {
+export async function intakeText(userId: string, title: string, kind: VaultKind = "MOVIE"): Promise<CreateResult | { status: "invalid" }> {
   const parsed = titleSchema.safeParse(title);
   if (!parsed.success) return { status: "invalid" };
-  return createVaultItem(userId, { kind: "MOVIE", title: parsed.data });
+  return createVaultItem(userId, { kind, title: parsed.data });
 }

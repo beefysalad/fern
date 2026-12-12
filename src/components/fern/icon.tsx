@@ -56,6 +56,8 @@ const IC = {
   play: <><circle cx="12" cy="12" r="9" /><path d="M10 8.5l5.5 3.5-5.5 3.5z" /></>,
   article: <path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8l-5-5zM14 3v5h5M9 13h6M9 17h6" />,
   out: <path d="M7 17L17 7M9 7h8v8" />,
+  heart: <path d="M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z" />,
+  shuffle: <path d="M3 7h3.5a4 4 0 013.2 1.6l4.6 6.8a4 4 0 003.2 1.6H21M17 4l4 3-4 3M3 17h3.5a4 4 0 003.2-1.6M14.3 8.6A4 4 0 0117.5 7H21M17 14l4 3-4 3" />,
   help: <><circle cx="12" cy="12" r="9" /><path d="M9.6 9.4a2.5 2.5 0 014.8.9c0 1.7-2.4 2.1-2.4 3.5M12 17h.01" /></>,
 } satisfies Record<string, ReactNode>;
 
