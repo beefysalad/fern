@@ -1591,6 +1591,8 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
 .vault-body{padding:12px 14px;display:flex;flex-direction:column;gap:4px;min-width:0}
 .vault-head{display:flex;align-items:flex-start;gap:4px}
 .vault-head .vault-title{flex:1;min-width:0}
+/* The page header shares the class name with the item cards' title row; it stacks the title over its line instead of sitting beside it. */
+header.vault-head{display:block}
 .vault-tools{display:flex;flex:none;gap:2px;margin:-4px -6px 0 0}
 .vault-tool{width:36px;height:36px;display:grid;place-items:center;border-radius:10px;color:var(--text-3);transition:background .18s,color .18s,transform .18s}
 .vault-tool:hover{background:var(--bg-hover);color:var(--text)}
@@ -2357,7 +2359,6 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 @media (max-width:640px){
   #view input:not([type=checkbox]):not([type=radio]):not([type=range]),#view textarea,#view select,.dlg input:not([type=checkbox]):not([type=radio]),.dlg textarea,.dlg select{font-size:16px}
 }
-@media (max-width:640px){header.vault-head{flex-direction:column;gap:0}}
 @media (max-width:900px){.mre-x{width:44px;height:44px;border-radius:12px;background:var(--bg-soft)}}
 
 /* The task actions sheet (opened from a row's more button on a phone). */
