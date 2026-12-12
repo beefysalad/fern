@@ -1,18 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   VAULT_LIMITS, clipTitle, filterVault, lengthLabel, parseInput, parseLength, posterUrl, readMinutes,
-  emptyState, nextUndo, submitPlan, summaryLine, undoAfterDelete, undoPlan, urlKey, latestOnly, youtubeId, type VaultItemView,
+  emptyState, isWatching, matchesSearch, nextUndo, parseProgress, pickOne, progressLabel, restorePatch, sortVault, stepPick, submitPlan, summaryLine, undoAfterDelete, undoPlan, urlKey, latestOnly, youtubeId, type VaultItemView,
 } from "./vault";
 
 const item = (id: string, patch: Partial<VaultItemView> = {}): VaultItemView => ({
   id, kind: "MOVIE", title: id, url: null, sourceHost: null, tmdbId: null,
-  year: null, lengthMins: null, posterPath: null, imageUrl: null, doneAt: null,
+  year: null, lengthMins: null, posterPath: null, imageUrl: null, note: null, favorite: false, startedAt: null, season: null, episode: null, doneAt: null,
   createdAt: "2026-12-08T00:00:00.000Z", ...patch,
 });
 
 describe("vault input", () => {
   it("exports the agreed limits", () => {
-    expect(VAULT_LIMITS).toEqual({ items: 500, title: 200, url: 2000, lengthMin: 1, lengthMax: 1440 });
+    expect(VAULT_LIMITS).toEqual({ items: 500, title: 200, url: 2000, lengthMin: 1, lengthMax: 1440, note: 300, progressMax: 999 });
   });
   it("trims input and keeps dotted titles as text", () => {
     expect(parseInput("  ")).toEqual({ type: "empty" });
@@ -85,7 +85,7 @@ describe("vault duration and posters", () => {
     expect(lengthLabel(item("a", { lengthMins: 166 }))).toBe("2h 46m");
     expect(lengthLabel(item("a", { lengthMins: 120 }))).toBe("2h");
     expect(lengthLabel(item("a", { kind: "VIDEO", lengthMins: 24 }))).toBe("24 min");
-    expect(lengthLabel(item("a", { kind: "ARTICLE", lengthMins: 12 }))).toBe("12 min read");
+    expect(lengthLabel(item("a", { kind: "ARTICLE", lengthMins: 12 }))).toBe("~12 min read");
     expect(lengthLabel(item("a", { kind: "SERIES", lengthMins: 50 }))).toBe("50 min / ep");
     expect(lengthLabel(item("a"))).toBeNull();
   });
@@ -275,5 +275,91 @@ describe("emptyState", () => {
   });
   it("is all caught up when nothing at all is open", () => {
     expect(emptyState({ kindOpen: 0, totalOpen: 0, windowMins: 20, plural: "Movies" }).title).toBe("All caught up");
+  });
+});
+
+describe("search, sort and favorites", () => {
+  const list = [
+    item("a", { title: "Dune: Part Two", kind: "MOVIE", lengthMins: 166, createdAt: "2026-12-01T00:00:00.000Z" }),
+    item("b", { title: "Inside a one-person SaaS", kind: "VIDEO", sourceHost: "youtube.com", lengthMins: 18, createdAt: "2026-12-03T00:00:00.000Z", note: "for the weekend" }),
+    item("c", { title: "How Stripe builds APIs", kind: "ARTICLE", sourceHost: "stripe.com", createdAt: "2026-12-02T00:00:00.000Z", favorite: true }),
+    item("d", { title: "Severance", kind: "SERIES", lengthMins: 48, createdAt: "2026-12-04T00:00:00.000Z", doneAt: "2026-12-05T00:00:00.000Z" }),
+  ];
+  it("matches every typed word against title, site, note and type, ignoring case", () => {
+    expect(matchesSearch(list[0], "dune two")).toBe(true);
+    expect(matchesSearch(list[1], "YOUTUBE")).toBe(true);
+    expect(matchesSearch(list[1], "weekend")).toBe(true);
+    expect(matchesSearch(list[2], "article stripe")).toBe(true);
+    expect(matchesSearch(list[0], "dune stripe")).toBe(false);
+    expect(matchesSearch(list[0], "   ")).toBe(true);
+  });
+  it("sorts newest, oldest and shortest (unknown length last)", () => {
+    const open = list.slice(0, 3);
+    expect(sortVault(open, "newest").map((i) => i.id)).toEqual(["b", "c", "a"]);
+    expect(sortVault(open, "oldest").map((i) => i.id)).toEqual(["a", "c", "b"]);
+    expect(sortVault(open, "shortest").map((i) => i.id)).toEqual(["b", "a", "c"]);
+    expect(open.map((i) => i.id)).toEqual(["a", "b", "c"]); // the input is left alone
+  });
+  it("filterVault applies search, favorites and sort to open items only", () => {
+    const f = { kind: "all" as const, windowMins: null, includeUnknown: false };
+    expect(filterVault(list, { ...f, query: "stripe" }).shown.map((i) => i.id)).toEqual(["c"]);
+    expect(filterVault(list, { ...f, query: "severance" }).shown).toEqual([]); // finished, so it is not in the open list
+    expect(filterVault(list, { ...f, favoritesOnly: true }).shown.map((i) => i.id)).toEqual(["c"]);
+    expect(filterVault(list, { ...f, sort: "shortest" }).shown.map((i) => i.id)).toEqual(["b", "a", "c"]);
+  });
+  it("says why nothing is shown when a search or the favorites filter is the cause", () => {
+    const base = { kindOpen: 3, totalOpen: 3, windowMins: null, plural: "items" };
+    expect(emptyState({ ...base, query: "zzz" }).title).toBe("Nothing matches that search");
+    expect(emptyState({ ...base, favoritesOnly: true }).title).toBe("No favorites here");
+  });
+});
+
+describe("pickOne and stepPick", () => {
+  const xs = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  it("picks from the items, avoiding the one just shown when there is a choice", () => {
+    expect(pickOne(xs, null, () => 0)?.id).toBe("a");
+    expect(pickOne(xs, "a", () => 0)?.id).toBe("b");
+    expect(pickOne(xs, "c", () => 0.99)?.id).toBe("b");
+    expect(pickOne([xs[0]], "a")?.id).toBe("a");
+    expect(pickOne([], null)).toBeNull();
+  });
+  it("never repeats the previous pick over many draws", () => {
+    for (let i = 0; i < 50; i++) expect(pickOne(xs, "b")?.id).not.toBe("b");
+  });
+  it("moves the highlighted result and stops at both ends", () => {
+    expect(stepPick(0, 1, 3)).toBe(1);
+    expect(stepPick(2, 1, 3)).toBe(2);
+    expect(stepPick(0, -1, 3)).toBe(0);
+    expect(stepPick(0, 1, 0)).toBe(0);
+  });
+  it("Enter saves the highlighted result, the first by default, and falls back to the first if the index is stale", () => {
+    const hits = [{ id: 1 }, { id: 2 }, { id: 3 }];
+    expect(submitPlan(parseInput("Dune"), { pending: false, hits })).toEqual({ action: "title", hit: hits[0] });
+    expect(submitPlan(parseInput("Dune"), { pending: false, hits, pick: 2 })).toEqual({ action: "title", hit: hits[2] });
+    expect(submitPlan(parseInput("Dune"), { pending: false, hits, pick: 9 })).toEqual({ action: "title", hit: hits[0] });
+  });
+});
+
+describe("series progress", () => {
+  it("is watching only for a started, unfinished series", () => {
+    expect(isWatching({ kind: "SERIES", startedAt: "2026-12-01T00:00:00.000Z", doneAt: null })).toBe(true);
+    expect(isWatching({ kind: "SERIES", startedAt: null, doneAt: null })).toBe(false);
+    expect(isWatching({ kind: "SERIES", startedAt: "2026-12-01T00:00:00.000Z", doneAt: "2026-12-02T00:00:00.000Z" })).toBe(false);
+    expect(isWatching({ kind: "MOVIE", startedAt: "2026-12-01T00:00:00.000Z", doneAt: null })).toBe(false);
+  });
+  it("labels season and episode", () => {
+    expect(progressLabel({ season: 2, episode: 4 })).toBe("S2 · E4");
+    expect(progressLabel({ season: 2, episode: null })).toBe("S2");
+    expect(progressLabel({ season: null, episode: 7 })).toBe("E7");
+    expect(progressLabel({ season: null, episode: null })).toBeNull();
+  });
+  it("parses progress as a whole number from 1 to 999, or empty", () => {
+    expect(parseProgress("")).toEqual({ ok: true, value: null });
+    expect(parseProgress(" 12 ")).toEqual({ ok: true, value: 12 });
+    for (const bad of ["0", "1000", "-1", "1.5", "x"]) expect(parseProgress(bad)).toEqual({ ok: false });
+  });
+  it("brings back the note, favorite and progress after a restore, and nothing else", () => {
+    expect(restorePatch(item("a"))).toEqual({});
+    expect(restorePatch(item("a", { note: "n", favorite: true, startedAt: "2026-12-01T00:00:00.000Z", season: 2, episode: 3 }))).toEqual({ note: "n", favorite: true, watching: true, season: 2, episode: 3 });
   });
 });

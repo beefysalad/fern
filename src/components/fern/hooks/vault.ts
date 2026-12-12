@@ -5,7 +5,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { editVaultItem, fetchVault, markVaultDone, removeVaultItem, saveVaultLink, saveVaultText, saveVaultTitle } from "@/app/actions/vault";
 import { qk } from "@/components/query-keys";
 import { authClient } from "@/lib/auth-client";
-import { undoPlan, type VaultItemView } from "@/lib/fern/vault";
+import { restorePatch, undoPlan, type VaultItemView } from "@/lib/fern/vault";
+import type { VaultPatch } from "@/server/vault";
 import { useFern } from "../store";
 
 /** Newest first, ties broken by id descending: the order listVault returns. */
@@ -80,6 +81,34 @@ export function useVault() {
   });
   const setDone = useCallback((id: string, done: boolean) => mutateDone({ id, done }), [mutateDone]);
 
+  /**
+   * Saves a change to one item (a heart, a length, progress) and shows it at once. A refusal puts the old values back.
+   * Resolves true when the server accepted it.
+   */
+  const editItem = useCallback(async (id: string, patch: VaultPatch): Promise<boolean> => {
+    const before = client.getQueryData<VaultItemView[]>(qk.vault(userId))?.find((i) => i.id === id);
+    if (!before) return false;
+    const view: Partial<VaultItemView> = {};
+    if (patch.title !== undefined) view.title = patch.title;
+    if (patch.lengthMins !== undefined) view.lengthMins = patch.lengthMins;
+    if (patch.favorite !== undefined) view.favorite = patch.favorite;
+    if (patch.note !== undefined) view.note = patch.note || null;
+    if (patch.season !== undefined) view.season = patch.season;
+    if (patch.episode !== undefined) view.episode = patch.episode;
+    if (patch.watching !== undefined) view.startedAt = patch.watching ? before.startedAt ?? new Date().toISOString() : null;
+    replace(id, view);
+    const undoView: Partial<VaultItemView> = {};
+    for (const k of Object.keys(view) as (keyof VaultItemView)[]) (undoView as Record<string, unknown>)[k] = before[k];
+    try {
+      const result = await editVaultItem(id, patch);
+      if (result.ok) { replace(id, result.item); return true; }
+      if (result.rejected === "missing") { remove(id); toast("That item is no longer in your Vault"); return false; }
+    } catch { /* falls through to the rollback */ }
+    replace(id, undoView);
+    toast("Could not save that change. Please try again.");
+    return false;
+  }, [client, userId, replace, remove, toast]);
+
   /** Removes the item at once. Resolves true when it is gone for good; a failure puts it back and says so. */
   const deleteItem = useCallback(async (item: VaultItemView): Promise<boolean> => {
     await client.cancelQueries({ queryKey: qk.vault(userId) });
@@ -106,7 +135,7 @@ export function useVault() {
     try {
       const saved = plan.action === "title" ? await saveVaultTitle({ kind: plan.kind, tmdbId: plan.tmdbId })
         : plan.action === "link" ? await saveVaultLink(plan.url)
-        : await saveVaultText(plan.title);
+        : await saveVaultText(plan.title, plan.kind);
       if (saved.status === "full") { toast("Your Vault is full. Delete or finish some items to add more."); return false; }
       if (saved.status !== "created" && saved.status !== "duplicate") { toast("Could not restore the item. Please try again."); return false; }
       if (saved.status === "duplicate") {
@@ -115,9 +144,11 @@ export function useVault() {
         return true;
       }
       let restored = saved.item;
-      const patch: { lengthMins?: number | null; kind?: VaultItemView["kind"] } = {};
+      const patch: VaultPatch = restorePatch(item);
       if (plan.lengthMins !== null && restored.lengthMins !== plan.lengthMins) patch.lengthMins = plan.lengthMins;
       if (plan.action === "text" && plan.kind !== restored.kind) patch.kind = plan.kind;
+      // A series that is not a series any more has no progress to bring back.
+      if (restored.kind !== "SERIES") { delete patch.watching; delete patch.season; delete patch.episode; }
       if (Object.keys(patch).length) {
         const edited = await editVaultItem(restored.id, patch).catch(() => null);
         if (edited?.ok) restored = edited.item;
@@ -140,6 +171,6 @@ export function useVault() {
     loading: query.isPending,
     error: query.isError,
     retry: () => void query.refetch(),
-    add, replace, remove, setDone, deleteItem, restoreItem,
+    add, replace, remove, setDone, editItem, deleteItem, restoreItem,
   };
 }

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { VAULT_LIMITS } from "@/lib/fern/vault";
 import { requireUser } from "@/server/session";
 import { searchTitles, type TitleHit } from "@/server/tmdb";
-import { deleteVaultItem, listVault, setVaultDone, updateVaultItem, VaultKindLockedError, VaultNotFoundError } from "@/server/vault";
+import { deleteVaultItem, listVault, setVaultDone, updateVaultItem, VaultKindLockedError, VaultNotFoundError, type VaultPatch } from "@/server/vault";
 import { intakeLink, intakeText, intakeTitle } from "@/server/vault-intake";
 import { takeQuota } from "@/server/vault-quota";
 
@@ -18,6 +18,11 @@ const patchInput = z.object({
   title: z.string().max(VAULT_LIMITS.title * 4).optional(),
   lengthMins: z.number().nullable().optional(),
   kind: z.enum(["MOVIE", "SERIES", "VIDEO", "ARTICLE"]).optional(),
+  note: z.string().max(VAULT_LIMITS.note * 4).nullable().optional(),
+  favorite: z.boolean().optional(),
+  watching: z.boolean().optional(),
+  season: z.number().nullable().optional(),
+  episode: z.number().nullable().optional(),
 }).strict();
 
 export async function fetchVault() { const u = await requireUser(); return listVault(u.id); }
@@ -39,7 +44,14 @@ export async function saveVaultTitle(input: { kind: "MOVIE" | "SERIES"; tmdbId: 
   return intakeTitle(u.id, parsed.data);
 }
 
-export async function saveVaultText(title: string) { const u = await requireUser(); return intakeText(u.id, title); }
+const kindInput = z.enum(["MOVIE", "SERIES", "VIDEO", "ARTICLE"]);
+/** A title typed by hand, saved as the type the person picked (Movie when none is given). */
+export async function saveVaultText(title: string, kind?: "MOVIE" | "SERIES" | "VIDEO" | "ARTICLE") {
+  const u = await requireUser();
+  const picked = kindInput.safeParse(kind ?? "MOVIE");
+  if (!picked.success) return { status: "invalid" as const };
+  return intakeText(u.id, title, picked.data);
+}
 
 /** Failures that can never succeed come back as results; anything unexpected is rethrown (Next hides its message in production). */
 function reject(error: unknown): Rejected {
@@ -54,9 +66,7 @@ export async function markVaultDone(id: string, done: boolean): Promise<{ ok: tr
   try { return { ok: true, item: await setVaultDone(u.id, id, done) }; } catch (error) { return reject(error); }
 }
 
-export async function editVaultItem(
-  id: string, patch: { title?: string; lengthMins?: number | null; kind?: "MOVIE" | "SERIES" | "VIDEO" | "ARTICLE" },
-): Promise<{ ok: true; item: VaultItem } | Rejected> {
+export async function editVaultItem(id: string, patch: VaultPatch): Promise<{ ok: true; item: VaultItem } | Rejected> {
   const u = await requireUser();
   try {
     const shape = patchInput.parse(patch);

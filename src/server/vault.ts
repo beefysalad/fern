@@ -52,15 +52,25 @@ const createSchema = z.object({
     ctx.addIssue({ code: "custom", path: ["urlKey"], message: "URL key must match a valid URL" });
   }
 });
-const patchSchema = z.object({ title: titleSchema.optional(), lengthMins: lengthSchema.optional(), kind: kindSchema.optional() }).strict()
+const noteSchema = z.string().trim().max(VAULT_LIMITS.note, `Note must be at most ${VAULT_LIMITS.note} characters`)
+  .refine((note) => !hasNul(note), "Note must not contain NUL characters").nullable();
+const progressSchema = z.number().int().min(1).max(VAULT_LIMITS.progressMax).nullable();
+const patchSchema = z.object({
+  title: titleSchema.optional(), lengthMins: lengthSchema.optional(), kind: kindSchema.optional(),
+  note: noteSchema.optional(), favorite: z.boolean().optional(), watching: z.boolean().optional(),
+  season: progressSchema.optional(), episode: progressSchema.optional(),
+}).strict()
   .refine((patch) => Object.values(patch).some((value) => value !== undefined), "No Vault fields to update");
 
 const itemSelect = {
   id: true, kind: true, title: true, url: true, sourceHost: true, tmdbId: true,
-  year: true, lengthMins: true, posterPath: true, imageUrl: true, doneAt: true, createdAt: true,
+  year: true, lengthMins: true, posterPath: true, imageUrl: true, note: true, favorite: true, startedAt: true,
+  season: true, episode: true, doneAt: true, createdAt: true,
 } as const;
 type ItemRow = Prisma.VaultItemGetPayload<{ select: typeof itemSelect }>;
-const toView = (row: ItemRow): VaultItemView => ({ ...row, doneAt: row.doneAt?.toISOString() ?? null, createdAt: row.createdAt.toISOString() });
+const toView = (row: ItemRow): VaultItemView => ({
+  ...row, startedAt: row.startedAt?.toISOString() ?? null, doneAt: row.doneAt?.toISOString() ?? null, createdAt: row.createdAt.toISOString(),
+});
 
 /** Serialize account writes, including the duplicate lookup and cap check. */
 async function lockUser(tx: Tx, userId: string): Promise<void> {
@@ -133,13 +143,25 @@ export async function setVaultDone(userId: string, id: string, done: boolean): P
   });
 }
 
-export async function updateVaultItem(userId: string, id: string, patch: { title?: string; lengthMins?: number | null; kind?: VaultKind }): Promise<VaultItemView> {
+export type VaultPatch = {
+  title?: string; lengthMins?: number | null; kind?: VaultKind;
+  note?: string | null; favorite?: boolean; watching?: boolean; season?: number | null; episode?: number | null;
+};
+
+export async function updateVaultItem(userId: string, id: string, patch: VaultPatch): Promise<VaultItemView> {
   idSchema.parse(id);
-  const data = patchSchema.parse(patch);
+  const { watching, note, ...rest } = patchSchema.parse(patch);
   return db.$transaction(async (tx) => {
     await lockUser(tx, userId);
     const item = await ownedItem(tx, userId, id);
-    if (item.tmdbId !== null && data.kind !== undefined && data.kind !== item.kind) throw new VaultKindLockedError();
+    if (item.tmdbId !== null && rest.kind !== undefined && rest.kind !== item.kind) throw new VaultKindLockedError();
+    const data: Prisma.VaultItemUpdateInput = { ...rest };
+    // An empty note is no note.
+    if (note !== undefined) data.note = note === "" ? null : note;
+    // Only a series can be watched, and progress only makes sense on one.
+    const kind = rest.kind ?? item.kind;
+    if (watching !== undefined) data.startedAt = watching && kind === "SERIES" ? item.startedAt ?? new Date() : null;
+    if (kind !== "SERIES") { data.startedAt = null; data.season = null; data.episode = null; }
     return toView(await tx.vaultItem.update({ where: { id, userId }, data, select: itemSelect }));
   });
 }

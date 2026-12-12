@@ -216,6 +216,32 @@ describe("vault: server functions", () => {
     const manual = await added(userId, { kind: "MOVIE", title: "Manual" });
     expect((await updateVaultItem(userId, manual.id, { kind: "VIDEO" })).kind).toBe("VIDEO");
   });
+  it("saves a note, a favorite flag and series progress, and keeps them off other kinds", async () => {
+    const { id: userId } = await makeUser();
+    const show = await added(userId, { kind: "SERIES", title: "A show" });
+    expect(show).toMatchObject({ note: null, favorite: false, startedAt: null, season: null, episode: null });
+    const started = await updateVaultItem(userId, show.id, { watching: true, season: 2, episode: 4, note: "  from Sam  ", favorite: true });
+    expect(started).toMatchObject({ note: "from Sam", favorite: true, season: 2, episode: 4 });
+    expect(started.startedAt).not.toBeNull();
+    // Starting again keeps the first start time; an empty note clears it.
+    const again = await updateVaultItem(userId, show.id, { watching: true, note: "" });
+    expect(again.startedAt).toBe(started.startedAt);
+    expect(again.note).toBeNull();
+    expect((await updateVaultItem(userId, show.id, { watching: false })).startedAt).toBeNull();
+    // A movie never holds progress, even if asked.
+    const film = await added(userId, { kind: "MOVIE", title: "A film" });
+    expect(await updateVaultItem(userId, film.id, { watching: true, season: 1, episode: 1 })).toMatchObject({ startedAt: null, season: null, episode: null });
+    // Turning a series into something else drops its progress.
+    await updateVaultItem(userId, show.id, { watching: true, season: 3 });
+    expect(await updateVaultItem(userId, show.id, { kind: "VIDEO" })).toMatchObject({ startedAt: null, season: null, episode: null });
+  });
+  it("refuses a note over 300 characters and progress outside 1 to 999", async () => {
+    const { id: userId } = await makeUser();
+    const show = await added(userId, { kind: "SERIES", title: "A show" });
+    await expect(updateVaultItem(userId, show.id, { note: "x".repeat(301) })).rejects.toBeInstanceOf(z.ZodError);
+    await expect(updateVaultItem(userId, show.id, { note: "a\u0000b" })).rejects.toBeInstanceOf(z.ZodError);
+    for (const season of [0, 1000, 1.5]) await expect(updateVaultItem(userId, show.id, { season })).rejects.toBeInstanceOf(z.ZodError);
+  });
   it("setVaultDone true then false sets and clears doneAt, and delete removes only the owned item", async () => {
     const { id: userId } = await makeUser();
     const first = await added(userId), second = await added(userId, { ...movie, tmdbId: 43 });

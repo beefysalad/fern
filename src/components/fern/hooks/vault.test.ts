@@ -10,7 +10,7 @@ import { insertItem, patchItem, dropItem } from "./vault";
 
 const item = (id: string, createdAt: string, extra: Partial<VaultItemView> = {}): VaultItemView => ({
   id, kind: "MOVIE", title: `Item ${id}`, url: null, sourceHost: null, tmdbId: null, year: null,
-  lengthMins: null, posterPath: null, imageUrl: null, doneAt: null, createdAt, ...extra,
+  lengthMins: null, posterPath: null, imageUrl: null, note: null, favorite: false, startedAt: null, season: null, episode: null, doneAt: null, createdAt, ...extra,
 });
 
 const a = item("a", "2026-12-08T10:00:00.000Z");

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { saveVaultLink, saveVaultText, saveVaultTitle, searchVaultTitles } from "@/app/actions/vault";
-import { latestOnly, parseInput, posterUrl, submitPlan, VAULT_LIMITS, type SubmitPlan } from "@/lib/fern/vault";
+import { latestOnly, parseInput, posterUrl, stepPick, submitPlan, VAULT_LIMITS, type SubmitPlan, type VaultKind } from "@/lib/fern/vault";
 import type { CreateResult } from "@/server/vault";
 import type { TitleHit } from "@/server/tmdb";
 import { Icon } from "../icon";
@@ -24,7 +24,7 @@ const MESSAGES = {
 
 type SaveOutcome = CreateResult | { status: "limited" | "invalid" | "unavailable" };
 type Search = { q: string; hits: TitleHit[]; failure: null | "unavailable" | "limited" };
-type Target = { type: "title"; hit: TitleHit } | { type: "link"; url: string } | { type: "text"; title: string };
+type Target = { type: "title"; hit: TitleHit } | { type: "link"; url: string } | { type: "text"; title: string; kind: VaultKind };
 
 const targetKey = (t: Target) => (t.type === "title" ? `title:${t.hit.kind}:${t.hit.tmdbId}` : t.type);
 
@@ -34,6 +34,7 @@ function hostOf(url: string): string {
 
 const KIND_CSS = { MOVIE: "movie", SERIES: "series" } as const;
 const KIND_LABEL = { MOVIE: "Movie", SERIES: "Series" } as const;
+const MANUAL_KINDS: [VaultKind, string][] = [["MOVIE", "Movie"], ["SERIES", "Series"], ["VIDEO", "Video"], ["ARTICLE", "Article"]];
 
 /** `inputRef` is the bar's text input, which the page also uses as a safe place for focus. */
 export function VaultAdd({ onSaved, inputRef: input }: { onSaved: (result: CreateResult) => void; inputRef: RefObject<HTMLInputElement | null> }) {
@@ -52,6 +53,12 @@ export function VaultAdd({ onSaved, inputRef: input }: { onSaved: (result: Creat
   const [search, setSearch] = useState<Search | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
+  // Which search result Enter saves. It starts on the first and moves with the arrow keys or the pointer.
+  const [pick, setPick] = useState(0);
+  // The type a title saved without a poster gets; chosen before saving, not fixed up afterwards.
+  const [manualKind, setManualKind] = useState<VaultKind>("MOVIE");
+  const manualKindRef = useRef<VaultKind>("MOVIE");
+  const chooseKind = (k: VaultKind) => { manualKindRef.current = k; setManualKind(k); };
 
   const parsed = parseInput(draft);
   const query = parsed.type === "text" ? parsed.title : "";
@@ -71,7 +78,7 @@ export function VaultAdd({ onSaved, inputRef: input }: { onSaved: (result: Creat
       if (pendingSubmit.current !== query) return;
       pendingSubmit.current = null;
       setWaiting(false);
-      runPlan.current(submitPlan({ type: "text", title: query }, { pending: false, hits: result.hits }));
+      runPlan.current(submitPlan({ type: "text", title: query }, { pending: false, hits: result.hits, pick: 0 }));
     };
     const timer = setTimeout(() => {
       searchVaultTitles(query).then(
@@ -111,11 +118,11 @@ export function VaultAdd({ onSaved, inputRef: input }: { onSaved: (result: Creat
     try {
       const result: SaveOutcome = target.type === "title"
         ? await saveVaultTitle({ kind: target.hit.kind, tmdbId: target.hit.tmdbId })
-        : target.type === "link" ? await saveVaultLink(target.url) : await saveVaultText(target.title);
+        : target.type === "link" ? await saveVaultLink(target.url) : await saveVaultText(target.title, target.kind);
       if (result.status === "created" || result.status === "duplicate") {
         onSaved(result);
         toast(result.status === "created" ? MESSAGES.created : result.restored ? MESSAGES.restored : MESSAGES.duplicate);
-        setDraft(""); setSearch(null); setOpen(false);
+        setDraft(""); setSearch(null); setOpen(false); setPick(0);
         // A saved row disappears with the panel; keep focus in the bar rather than losing it to the page.
         focusInput();
       } else {
@@ -137,25 +144,18 @@ export function VaultAdd({ onSaved, inputRef: input }: { onSaved: (result: Creat
     runPlan.current = (plan) => {
       if (plan.action === "title") void save({ type: "title", hit: plan.hit });
       else if (plan.action === "link") void save({ type: "link", url: plan.url });
-      else if (plan.action === "text") void save({ type: "text", title: plan.title });
+      else if (plan.action === "text") void save({ type: "text", title: plan.title, kind: manualKindRef.current });
     };
   }, [save]);
 
   /** What Enter and the bar's Save button do: the first result when there is one, else the typed text or link. Waits for a pending search. */
   const submit = () => {
-    const plan = submitPlan(parsed, { pending: searching, hits: current?.hits ?? [] });
+    const plan = submitPlan(parsed, { pending: searching, hits: current?.hits ?? [], pick });
     if (plan.action === "wait") { pendingSubmit.current = query; setWaiting(true); return; }
     runPlan.current(plan);
   };
 
-  const focusRow = (from: Element | null, step: 1 | -1) => {
-    const rows = Array.from(root.current?.querySelectorAll<HTMLButtonElement>(".vault-res:not(:disabled)") ?? []);
-    if (!rows.length) return;
-    const at = from ? rows.indexOf(from as HTMLButtonElement) : -1;
-    if (step === 1) rows[Math.min(at + 1, rows.length - 1)].focus();
-    else if (at <= 0) input.current?.focus();
-    else rows[at - 1].focus();
-  };
+  const hits = current?.hits ?? [];
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape" && (open || pendingSubmit.current !== null)) {
@@ -166,14 +166,13 @@ export function VaultAdd({ onSaved, inputRef: input }: { onSaved: (result: Creat
     } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && parsed.type !== "empty") {
       e.preventDefault();
       if (!open) setOpen(true);
-      else focusRow(document.activeElement === input.current ? null : document.activeElement, e.key === "ArrowDown" ? 1 : -1);
+      else if (hits.length) setPick((p) => stepPick(p, e.key === "ArrowDown" ? 1 : -1, hits.length));
     }
   };
 
   const busy = saving !== null || waiting;
   const tooLong = draft.trim().length > VAULT_LIMITS.title && parsed.type === "text";
   const showPanel = open && parsed.type !== "empty";
-  const hits = current?.hits ?? [];
   const status = !showPanel ? "" : searching ? "Searching" : current?.failure ? "Search is unavailable right now" : canSearch ? (hits.length ? `${hits.length} ${hits.length === 1 ? "match" : "matches"}` : "No matches") : "";
 
   return (
@@ -198,7 +197,7 @@ export function VaultAdd({ onSaved, inputRef: input }: { onSaved: (result: Creat
           spellCheck={false}
           enterKeyHint="done"
           value={draft}
-          onChange={(e) => { cancelPending(); setDraft(e.target.value); setOpen(true); }}
+          onChange={(e) => { cancelPending(); setDraft(e.target.value); setOpen(true); setPick(0); }}
           onFocus={() => { if (!keepClosed.current) setOpen(true); }}
         />
         {draft && (
@@ -235,22 +234,24 @@ export function VaultAdd({ onSaved, inputRef: input }: { onSaved: (result: Creat
               {hits.length > 0 && (
                 <>
                   <ul className="vault-hits">
-                    {hits.map((hit) => {
+                    {hits.map((hit, i) => {
                       const key = targetKey({ type: "title", hit });
+                      const picked = i === Math.min(pick, hits.length - 1);
                       return (
                         <li key={key}>
-                          <button type="button" className="vault-res" disabled={busy} onClick={() => void save({ type: "title", hit })} aria-label={`Save ${hit.title}, ${KIND_LABEL[hit.kind]}${hit.year ? `, ${hit.year}` : ""}`}>
+                          <button type="button" className={"vault-res" + (picked ? " picked" : "")} aria-current={picked || undefined} onMouseEnter={() => setPick(i)} disabled={busy} onClick={() => void save({ type: "title", hit })} aria-label={`Save ${hit.title}, ${KIND_LABEL[hit.kind]}${hit.year ? `, ${hit.year}` : ""}`}>
                             <Thumb hit={hit} />
                             <span className="vault-res-t">
                               <span className="vault-res-name">{hit.title}</span>
                               <span className="vault-res-meta">{KIND_LABEL[hit.kind]}{hit.year ? ` · ${hit.year}` : ""}</span>
                             </span>
-                            <span className="vault-pill">{saving === key ? "Saving" : "Save"}</span>
+                            <span className="vault-pill">{saving === key ? "Saving" : picked ? "Enter ↵" : "Save"}</span>
                           </button>
                         </li>
                       );
                     })}
                   </ul>
+                  <p className="vault-note vault-pickhint">Enter saves the highlighted result{hits.length > 1 ? ". Use the arrow keys to pick another." : "."}</p>
                   <p className="vault-credit">Movie and series data from TMDB</p>
                 </>
               )}
@@ -258,10 +259,18 @@ export function VaultAdd({ onSaved, inputRef: input }: { onSaved: (result: Creat
           )}
 
           {parsed.type === "text" && (
-            <button type="button" className="vault-res vault-manual" disabled={busy || tooLong} onClick={() => void save({ type: "text", title: parsed.title })}>
-              <span className="vault-res-i"><Icon n="plus" /></span>
-              <span className="vault-res-name">{tooLong ? `Titles can be up to ${VAULT_LIMITS.title} characters` : saving === "text" ? "Saving" : `Save “${parsed.title}” without a poster`}</span>
-            </button>
+            <div className="vault-manual-box">
+              <div role="group" aria-label="Save it as" className="vault-kinds">
+                <span className="vault-kinds-l">Or save it as</span>
+                {MANUAL_KINDS.map(([k, label]) => (
+                  <button key={k} type="button" className={"vault-chip" + (manualKind === k ? " on" : "")} aria-pressed={manualKind === k} onClick={() => chooseKind(k)}>{label}</button>
+                ))}
+              </div>
+              <button type="button" className="vault-res vault-manual" disabled={busy || tooLong} onClick={() => void save({ type: "text", title: parsed.title, kind: manualKind })}>
+                <span className="vault-res-i"><Icon n="plus" /></span>
+                <span className="vault-res-name">{tooLong ? `Titles can be up to ${VAULT_LIMITS.title} characters` : saving === "text" ? "Saving" : `Save “${parsed.title}” as a ${MANUAL_KINDS.find(([k]) => k === manualKind)![1].toLowerCase()}`}</span>
+              </button>
+            </div>
           )}
         </div>
       )}
