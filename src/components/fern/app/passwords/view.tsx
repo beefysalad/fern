@@ -42,7 +42,7 @@ export function PasswordsView() {
 
 function Head({ children }: { children?: React.ReactNode }) {
   return (
-    <header className="pw-head">
+    <header className="pw-head" data-tour="passwords">
       <div className="pw-head-t">
         <h1>Passwords</h1>
         <p className="date">Encrypted in your browser before they reach Fern.</p>
