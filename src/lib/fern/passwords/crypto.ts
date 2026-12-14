@@ -72,7 +72,12 @@ const COMMON_PASSWORDS = new Set([
   "adminadmin12",
 ]);
 
+/** False for a lone UTF-16 surrogate, which UTF-8 encoding would silently turn into U+FFFD. */
+const wellFormed = (text: string) => !/\p{Cs}/u.test(text);
+
+/** A master password with a lone surrogate reports "common": it cannot be used as typed. */
 export function masterPasswordProblem(password: string): "short" | "long" | "common" | null {
+  if (!wellFormed(password)) return "common";
   const normal = password.normalize("NFC");
   const length = codePoints(normal);
   if (length < LIMITS.masterMin) return "short";
@@ -85,6 +90,9 @@ export function masterPasswordProblem(password: string): "short" | "long" | "com
 const entryBytes = (entry: Entry) => utf8.encode(JSON.stringify({ n: entry.name, p: entry.password }));
 
 export function entryProblem(entry: Entry): "name" | "password" | "too-big" | null {
+  // Saved as UTF-8, a lone surrogate would come back as U+FFFD: a different password than the one typed.
+  if (!wellFormed(entry.name)) return "name";
+  if (!wellFormed(entry.password)) return "password";
   const name = codePoints(entry.name);
   if (name < 1 || name > LIMITS.name) return "name";
   const password = codePoints(entry.password);
@@ -312,8 +320,12 @@ export async function unlockWithRecovery(userId: string, record: KeyRecord, reco
   const salt = fromBase64Url(record.recoverySalt, SALT_BYTES);
   const secret = parseRecoveryKey(recoveryKey);
   if (!secret) throw new UnlockError();
-  const wrappingKey = await recoveryWrappingKey(secret, salt);
-  secret.fill(0);
+  let wrappingKey: CryptoKey;
+  try {
+    wrappingKey = await recoveryWrappingKey(secret, salt);
+  } finally {
+    secret.fill(0);
+  }
   return unwrap(wrappingKey, record.recoveryWrap, wrapAad("recovery", userId, record));
 }
 

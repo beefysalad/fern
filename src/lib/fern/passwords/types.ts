@@ -16,6 +16,8 @@ export type NewKeys = KeyRecord & { proof: string };
 export type VaultRecord = KeyRecord & { revision: number };
 export type ItemRecord = { id: string; keyEpoch: number; revision: number; iv: string; ciphertext: string };
 export type Entry = { name: string; password: string };
+/** What a load returns. `userId` is the signed-in account on the server, which a stale tab's screen may not match. */
+export type LoadedVault = { userId: string; vault: VaultRecord | null; items: ItemRecord[] };
 export type WriteResult = "ok" | "denied" | "stale" | "full" | "invalid" | "exists" | "missing";
 
 /** `name`, `password` and `master*` count Unicode code points. */

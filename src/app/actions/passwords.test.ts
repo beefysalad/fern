@@ -31,7 +31,7 @@ describe("password actions", () => {
   it("every action redirects when signed out and writes nothing", async () => {
     mocks.requireUser.mockRejectedValue(new Error("NEXT_REDIRECT"));
     const calls = [
-      () => actions.fetchPasswordVault(), () => actions.setupPasswords({} as NewKeys),
+      () => actions.fetchPasswordVault(), () => actions.setupPasswords({} as NewKeys, user.id),
       () => actions.addPassword({} as Parameters<typeof actions.addPassword>[0]),
       () => actions.editPassword({} as Parameters<typeof actions.editPassword>[0]),
       () => actions.removePassword({} as Parameters<typeof actions.removePassword>[0]),
@@ -47,7 +47,7 @@ describe("password actions", () => {
   it("derives the owner from the session for every storage action", async () => {
     const keys = {} as NewKeys;
     await actions.fetchPasswordVault();
-    await actions.setupPasswords(keys);
+    await actions.setupPasswords(keys, user.id);
     const input = {} as Parameters<typeof actions.addPassword>[0];
     await actions.addPassword(input);
     await actions.editPassword(input as Parameters<typeof actions.editPassword>[0]);
@@ -59,6 +59,19 @@ describe("password actions", () => {
       expect(mocks[name]).toHaveBeenCalledWith(user.id, name === "createPasswordVault" ? keys : input);
     }
     expect(mocks.resetPasswordVault).toHaveBeenCalledWith(user.id, { grant: "grant", vaultId: "vault" });
+  });
+
+  it("names the signed-in account on every load, with or without a vault", async () => {
+    mocks.getPasswordVault.mockResolvedValue(null);
+    expect(await actions.fetchPasswordVault()).toEqual({ userId: user.id, vault: null, items: [] });
+    const stored = { vault: { vaultId: "v" }, items: [{ id: "i" }] };
+    mocks.getPasswordVault.mockResolvedValue(stored);
+    expect(await actions.fetchPasswordVault()).toEqual({ userId: user.id, ...stored });
+  });
+
+  it("refuses setup with keys made for another account", async () => {
+    expect(await actions.setupPasswords({} as NewKeys, "someone-else")).toBe("stale");
+    expect(mocks.createPasswordVault).not.toHaveBeenCalled();
   });
 
   it("grants a reset after the right Fern password", async () => {

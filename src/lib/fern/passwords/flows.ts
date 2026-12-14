@@ -42,7 +42,7 @@ function confirmation(
         // A rejected response is not evidence that the transaction failed. Reconcile without replaying it.
         try {
           const stored = await load();
-          if (stored?.vault.vaultId === keys.vaultId && stored.vault.keyEpoch === keys.keyEpoch
+          if (stored.userId === userId && stored.vault?.vaultId === keys.vaultId && stored.vault.keyEpoch === keys.keyEpoch
             && stored.vault.masterWrap.data === keys.masterWrap.data) return "ok";
         } catch {
           // Keep the original error when neither response can establish the outcome.
@@ -56,7 +56,7 @@ function confirmation(
 export async function prepareSetup(userId: string, masterPassword: string): Promise<Prepared> {
   checkMaster(masterPassword);
   const { keys, recoveryKey } = await createKeys({ userId, vaultId: crypto.randomUUID(), keyEpoch: 1, masterPassword });
-  return confirmation(userId, keys, recoveryKey, () => setupPasswords(keys), fetchPasswordVault);
+  return confirmation(userId, keys, recoveryKey, () => setupPasswords(keys, userId), fetchPasswordVault);
 }
 
 export async function openRows(u: Unlocked, items: ItemRecord[]): Promise<{ rows: Row[]; unreadable: number }> {
@@ -92,7 +92,8 @@ export async function saveEntry(api: PasswordsApi, u: Unlocked, entry: Entry, ex
 export async function prepareRekey(api: PasswordsApi, u: Unlocked, newMasterPassword: string): Promise<Prepared | "stale"> {
   checkMaster(newMasterPassword);
   const snapshot = await api.load();
-  if (!snapshot || snapshot.vault.vaultId !== u.vault.vaultId || snapshot.vault.keyEpoch !== u.vault.keyEpoch
+  // Another account's data (a stale tab) or no vault at all: never rekey under the wrong id.
+  if (snapshot.userId !== u.userId || !snapshot.vault || snapshot.vault.vaultId !== u.vault.vaultId || snapshot.vault.keyEpoch !== u.vault.keyEpoch
     || snapshot.vault.revision !== u.vault.revision) return "stale";
   const { rows, unreadable } = await openRows(u, snapshot.items);
   if (unreadable) return "stale";

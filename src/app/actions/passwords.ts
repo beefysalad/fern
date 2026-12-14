@@ -2,7 +2,7 @@
 
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import type { NewKeys, WriteResult } from "@/lib/fern/passwords/types";
+import type { LoadedVault, NewKeys, WriteResult } from "@/lib/fern/passwords/types";
 import { requireUser } from "@/server/session";
 import { takeQuota } from "@/server/vault-quota";
 import {
@@ -10,13 +10,20 @@ import {
   deletePasswordItem, rekeyPasswordVault, issueResetGrant, resetPasswordVault,
 } from "@/server/passwords";
 
-export async function fetchPasswordVault() {
+/** Always names the signed-in account, so a tab still showing another account can tell and stop. */
+export async function fetchPasswordVault(): Promise<LoadedVault> {
   const user = await requireUser();
-  return getPasswordVault(user.id);
+  const stored = await getPasswordVault(user.id);
+  return { userId: user.id, vault: stored?.vault ?? null, items: stored?.items ?? [] };
 }
 
-export async function setupPasswords(keys: NewKeys): Promise<WriteResult> {
+/**
+ * `forUserId` is the account the browser bound the keys to. Setup needs no proof, so a tab left open while
+ * another account signed in could otherwise create a vault that account can never open.
+ */
+export async function setupPasswords(keys: NewKeys, forUserId: string): Promise<WriteResult> {
   const user = await requireUser();
+  if (user.id !== forUserId) return "stale";
   return createPasswordVault(user.id, keys);
 }
 

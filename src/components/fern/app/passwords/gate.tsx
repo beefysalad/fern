@@ -57,7 +57,7 @@ function masterMessage(password: string): string {
   const problem = masterPasswordProblem(password);
   if (problem === "short") return `Use at least ${LIMITS.masterMin} characters (${[...password].length} so far).`;
   if (problem === "long") return `Use at most ${LIMITS.masterMax} characters.`;
-  if (problem === "common") return "That one is too easy to guess. Try a short phrase only you would think of.";
+  if (problem === "common") return "That one is too easy to guess, or has a character that cannot be saved. Try a short phrase only you would think of.";
   return "";
 }
 const same = (a: string, b: string) => a.normalize("NFC") === b.normalize("NFC");

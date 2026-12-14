@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeUser, resetDb, testDb } from "@/test/db";
 import { createKeys, unlockWithPassword, unlockWithRecovery } from "./crypto";
 import type { Unlocked } from "./session";
-import type { ItemRecord } from "./types";
+import type { ItemRecord, LoadedVault, VaultRecord } from "./types";
 
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 const action = vi.hoisted(() => ({ setupPasswords: vi.fn(), fetchPasswordVault: vi.fn() }));
@@ -16,6 +16,18 @@ const MASTER = "correct horse battery staple";
 const NEXT = "another long sentence to remember";
 const entry = { name: "Private email name", password: "Private-email-password!" };
 
+/** What fetchPasswordVault returns for this account. */
+async function loadFor(userId: string): Promise<LoadedVault> {
+  const stored = await getPasswordVault(userId);
+  return { userId, vault: stored?.vault ?? null, items: stored?.items ?? [] };
+}
+/** A load that must have found a vault. */
+async function stored(api: PasswordsApi): Promise<{ vault: VaultRecord; items: ItemRecord[] }> {
+  const loaded = await api.load();
+  if (!loaded.vault) throw new Error("No vault");
+  return { vault: loaded.vault, items: loaded.items };
+}
+
 beforeEach(async () => { await resetDb(); action.setupPasswords.mockReset(); action.fetchPasswordVault.mockReset(); });
 
 async function fixture() {
@@ -23,14 +35,14 @@ async function fixture() {
   const made = await createKeys({ userId, vaultId: crypto.randomUUID(), keyEpoch: 1, masterPassword: MASTER });
   expect(await createPasswordVault(userId, made.keys)).toBe("ok");
   const api: PasswordsApi = {
-    load: vi.fn(() => getPasswordVault(userId)),
+    load: vi.fn(() => loadFor(userId)),
     setup: vi.fn((keys) => createPasswordVault(userId, keys)),
     add: vi.fn((input) => createPasswordItem(userId, input)),
     edit: vi.fn((input) => updatePasswordItem(userId, input)),
     remove: vi.fn((input) => deletePasswordItem(userId, input)),
     rekey: vi.fn((input) => rekeyPasswordVault(userId, input)),
   };
-  const u: Unlocked = { ...made.open, userId, vault: (await api.load())!.vault };
+  const u: Unlocked = { ...made.open, userId, vault: (await stored(api)).vault };
   return { userId, made, api, u };
 }
 
@@ -44,7 +56,9 @@ describe("password flows", () => {
     expect(await pending.confirm(other.recoveryKey)).toBe("mismatch");
     expect(action.setupPasswords).not.toHaveBeenCalled();
     expect(await pending.confirm(pending.recoveryKey.toLowerCase().replaceAll("-", " "))).toBe("ok");
-    const [keys] = action.setupPasswords.mock.calls[0];
+    const [keys, forUserId] = action.setupPasswords.mock.calls[0];
+    // The server refuses setup unless this is still the signed-in account.
+    expect(forUserId).toBe("owner");
     expect((await unlockWithRecovery("owner", keys, pending.recoveryKey)).proof).toBe(keys.proof);
     expect((await unlockWithPassword("owner", keys, MASTER)).proof).toBe(keys.proof);
     expect(JSON.stringify(keys)).not.toContain(MASTER);
@@ -65,11 +79,11 @@ describe("password flows", () => {
     const { api, u } = await fixture();
     expect(await saveEntry(api, u, entry)).toBe("ok");
     expect(await saveEntry(api, u, { name: "AAA", password: "second" })).toBe("ok");
-    const first = await openRows(u, (await api.load())!.items);
+    const first = await openRows(u, (await stored(api)).items);
     expect(first.unreadable).toBe(0);
     expect(first.rows.map((r) => r.name)).toEqual(["AAA", entry.name]);
     expect(await saveEntry(api, u, { name: "BBB", password: "edited" }, first.rows[0])).toBe("ok");
-    expect((await openRows(u, (await api.load())!.items)).rows[0]).toMatchObject({ name: "BBB", password: "edited", revision: 2 });
+    expect((await openRows(u, (await stored(api)).items)).rows[0]).toMatchObject({ name: "BBB", password: "edited", revision: 2 });
     for (const method of [api.add, api.edit]) {
       const payloads = JSON.stringify(vi.mocked(method).mock.calls);
       for (const text of [entry.name, entry.password, "AAA", "second", "BBB", "edited", MASTER]) expect(payloads).not.toContain(text);
@@ -81,12 +95,12 @@ describe("password flows", () => {
     const newId = crypto.randomUUID();
     expect(await saveEntry(api, u, entry, undefined, newId)).toBe("ok");
     expect(await saveEntry(api, u, entry, undefined, newId)).toBe("exists");
-    expect((await api.load())!.items.map((item) => item.id)).toEqual([newId]);
+    expect((await stored(api)).items.map((item) => item.id)).toEqual([newId]);
     expect(api.add).toHaveBeenCalledTimes(2);
     // There is no queued or automatic create retry to resurrect a deleted item.
     expect(await api.remove({ proof: u.proof, id: newId, keyEpoch: 1, revision: 1 })).toBe("ok");
     await Promise.resolve();
-    expect((await api.load())!.items).toEqual([]);
+    expect((await stored(api)).items).toEqual([]);
     expect(api.add).toHaveBeenCalledTimes(2);
   });
 
@@ -94,7 +108,7 @@ describe("password flows", () => {
     const { api, u, made } = await fixture();
     await saveEntry(api, u, entry);
     await saveEntry(api, u, { name: "Bank", password: "bank-password" });
-    const before = (await openRows(u, (await api.load())!.items)).rows;
+    const before = (await openRows(u, (await stored(api)).items)).rows;
     const pending = await prepareRekey(api, u, NEXT);
     expect(pending).not.toBe("stale");
     if (pending === "stale") throw new Error("Unexpected stale");
@@ -102,7 +116,7 @@ describe("password flows", () => {
     expect(await pending.confirm("not the whole key")).toBe("mismatch");
     expect(api.rekey).not.toHaveBeenCalled();
     expect(await pending.confirm(pending.recoveryKey)).toBe("ok");
-    const after = (await api.load())!;
+    const after = (await stored(api));
     const opened = await unlockWithPassword(u.userId, after.vault, NEXT);
     expect((await unlockWithRecovery(u.userId, after.vault, pending.recoveryKey)).proof).toBe(opened.proof);
     const rows = (await openRows({ ...opened, userId: u.userId, vault: after.vault }, after.items)).rows;
@@ -120,7 +134,7 @@ describe("password flows", () => {
     if (pending === "stale") throw new Error("Unexpected stale");
     vi.mocked(api.rekey).mockRejectedValueOnce(new Error("offline"));
     await expect(pending.confirm(pending.recoveryKey)).rejects.toThrow("offline");
-    expect((await unlockWithPassword(u.userId, (await api.load())!.vault, MASTER)).proof).toBe(u.proof);
+    expect((await unlockWithPassword(u.userId, (await stored(api)).vault, MASTER)).proof).toBe(u.proof);
     expect(await pending.confirm(pending.recoveryKey)).toBe("ok");
     expect(vi.mocked(api.rekey).mock.calls[0]).toEqual(vi.mocked(api.rekey).mock.calls[1]);
     // A lost response after the server commit can also be retried safely.
@@ -131,7 +145,7 @@ describe("password flows", () => {
   it("an unreadable or wrong-epoch item is counted, and blocks rekey", async () => {
     const { api, u, userId } = await fixture();
     await saveEntry(api, u, entry);
-    const [item] = (await api.load())!.items;
+    const [item] = (await stored(api)).items;
     const damaged: ItemRecord = { ...item, ciphertext: "A".repeat(item.ciphertext.length) };
     expect(await openRows(u, [damaged, { ...item, keyEpoch: 2 }])).toEqual({ rows: [], unreadable: 2 });
     await testDb.passwordItem.update({ where: { id: item.id }, data: { ciphertext: damaged.ciphertext } });
@@ -146,7 +160,7 @@ describe("password flows", () => {
       expect(await createPasswordVault(userId, keys)).toBe("ok");
       throw new Error("response lost");
     });
-    action.fetchPasswordVault.mockImplementation(() => getPasswordVault(userId));
+    action.fetchPasswordVault.mockImplementation(() => loadFor(userId));
     const prepared = await prepareSetup(userId, MASTER);
     expect(await prepared.confirm(prepared.recoveryKey)).toBe("ok");
     const stored = (await getPasswordVault(userId))!;
@@ -167,9 +181,9 @@ describe("password flows", () => {
       throw new Error("response lost");
     });
     expect(await prepared.confirm(prepared.recoveryKey)).toBe("ok");
-    const stored = (await api.load())!;
-    const open = await unlockWithPassword(u.userId, stored.vault, NEXT);
-    expect((await openRows({ ...open, userId: u.userId, vault: stored.vault }, stored.items)).rows).toMatchObject([entry]);
+    const after = await stored(api);
+    const open = await unlockWithPassword(u.userId, after.vault, NEXT);
+    expect((await openRows({ ...open, userId: u.userId, vault: after.vault }, after.items)).rows).toMatchObject([entry]);
     expect(api.rekey).toHaveBeenCalledTimes(1);
   });
 
@@ -181,7 +195,7 @@ describe("password flows", () => {
     vi.mocked(api.rekey).mockRejectedValue(original);
     // Old epoch, missing vault and failed reload must all preserve the write error.
     await expect(prepared.confirm(prepared.recoveryKey)).rejects.toBe(original);
-    vi.mocked(api.load).mockResolvedValueOnce(null);
+    vi.mocked(api.load).mockResolvedValueOnce({ userId: u.userId, vault: null, items: [] });
     await expect(prepared.confirm(prepared.recoveryKey)).rejects.toBe(original);
     vi.mocked(api.load).mockRejectedValueOnce(new Error("reload failed"));
     await expect(prepared.confirm(prepared.recoveryKey)).rejects.toBe(original);
@@ -189,21 +203,27 @@ describe("password flows", () => {
     // Matching ids/epoch are insufficient: the master wrapper must match too.
     const sent = vi.mocked(api.rekey).mock.calls[0][0].next;
     vi.mocked(api.load).mockResolvedValueOnce({
-      vault: { ...sent, revision: 2, masterWrap: { ...sent.masterWrap, data: "different" } }, items: [],
+      userId: u.userId, vault: { ...sent, revision: 2, masterWrap: { ...sent.masterWrap, data: "different" } }, items: [],
     });
     await expect(prepared.confirm(prepared.recoveryKey)).rejects.toBe(original);
-    vi.mocked(api.load).mockResolvedValueOnce({ vault: { ...sent, revision: 2, vaultId: "different" }, items: [] });
+    vi.mocked(api.load).mockResolvedValueOnce({ userId: u.userId, vault: { ...sent, revision: 2, vaultId: "different" }, items: [] });
+    // The right keys, but loaded for another account (a stale tab): not this write.
+    vi.mocked(api.load).mockResolvedValueOnce({ userId: "someone-else", vault: { ...sent, revision: 2 }, items: [] });
+    await expect(prepared.confirm(prepared.recoveryKey)).rejects.toBe(original);
     await expect(prepared.confirm(prepared.recoveryKey)).rejects.toBe(original);
   });
 
   it("refuses rekey when the loaded vault has changed, and never treats load failure as empty", async () => {
     const { api, u } = await fixture();
-    const loaded = (await api.load())!;
+    const loaded = (await stored(api));
     for (const vault of [{ ...loaded.vault, keyEpoch: 2 }, { ...loaded.vault, vaultId: "other" }, { ...loaded.vault, revision: 2 }]) {
-      vi.mocked(api.load).mockResolvedValueOnce({ vault, items: [] });
+      vi.mocked(api.load).mockResolvedValueOnce({ userId: u.userId, vault, items: [] });
       expect(await prepareRekey(api, u, NEXT)).toBe("stale");
     }
-    vi.mocked(api.load).mockResolvedValueOnce(null);
+    vi.mocked(api.load).mockResolvedValueOnce({ userId: u.userId, vault: null, items: [] });
+    expect(await prepareRekey(api, u, NEXT)).toBe("stale");
+    // Another account signed in since this tab unlocked.
+    vi.mocked(api.load).mockResolvedValueOnce({ ...(await api.load()), userId: "someone-else" });
     expect(await prepareRekey(api, u, NEXT)).toBe("stale");
     vi.mocked(api.load).mockRejectedValueOnce(new Error("offline"));
     await expect(prepareRekey(api, u, NEXT)).rejects.toThrow("offline");

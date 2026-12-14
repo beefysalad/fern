@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { authClient } from "@/lib/auth-client";
 import { unlockWithPassword } from "@/lib/fern/passwords/crypto";
 import { openRows, saveEntry, type Row } from "@/lib/fern/passwords/flows";
@@ -8,6 +9,7 @@ import { announceLock, createUnlockSession, type Unlocked } from "@/lib/fern/pas
 import { LIMITS, type Entry, type VaultRecord, type WriteResult } from "@/lib/fern/passwords/types";
 import { BrandMark } from "../../brand-mark";
 import { Icon } from "../../icon";
+import { PageIntro } from "../../intro/page-intro";
 import { useFern } from "../../store";
 import { EntryForm, PwIcon, RowPanel } from "./entry-sheet";
 import { ChangeMasterPanel, OFFLINE, passwordsApi as api, ResetPanel, SetupGate, UNLOCK_FAILED, UnlockGate, type GateCtx } from "./gate";
@@ -15,6 +17,8 @@ import { ChangeMasterPanel, OFFLINE, passwordsApi as api, ResetPanel, SetupGate,
 type Phase =
   | { kind: "loading" }
   | { kind: "error" }
+  /** The server's signed-in account is not the one this screen was built for (a tab left open across a sign-in). */
+  | { kind: "other-account" }
   | { kind: "setup" }
   | { kind: "locked"; vault: VaultRecord }
   | { kind: "open"; vaultId: string };
@@ -128,7 +132,8 @@ function PasswordsScreen({ userId }: { userId: string }) {
 
   // Leaving the page, coming back from the back/forward cache, and a lock or sign-out in another tab.
   useEffect(() => {
-    const onHide = () => lock();
+    // Synchronous, so a page frozen into the back/forward cache never keeps plaintext in its DOM.
+    const onHide = () => flushSync(() => lock());
     const onShow = (e: PageTransitionEvent) => { if (e.persisted) lock(); };
     window.addEventListener("pagehide", onHide);
     window.addEventListener("pageshow", onShow);
@@ -179,7 +184,14 @@ function PasswordsScreen({ userId }: { userId: string }) {
     api.load().then(
       (data) => {
         if (cancelled || !still()) return;
-        setPhase((p) => (p.kind === "open" ? p : data ? { kind: "locked", vault: data.vault } : { kind: "setup" }));
+        // Never set up or unlock under another account's id: that vault could never be opened.
+        if (data.userId !== userId) {
+          if (session.current()) lock();
+          else setPhase({ kind: "other-account" });
+          return;
+        }
+        const vault = data.vault;
+        setPhase((p) => (p.kind === "open" ? p : vault ? { kind: "locked", vault } : { kind: "setup" }));
       },
       () => {
         if (cancelled || !still()) return;
@@ -187,7 +199,7 @@ function PasswordsScreen({ userId }: { userId: string }) {
       },
     );
     return () => { cancelled = true; };
-  }, [loadTick, watch]);
+  }, [loadTick, lock, session, userId, watch]);
 
   /** Loads, unlocks with this master password and opens the list. Shared by unlock, setup, change and recover. */
   const finish = useCallback(async (masterPassword: string, done?: string): Promise<string | null> => {
@@ -199,7 +211,11 @@ function PasswordsScreen({ userId }: { userId: string }) {
       return OFFLINE;
     }
     if (!still()) return null;
-    if (!data) {
+    if (data.userId !== userId) {
+      lock();
+      return null;
+    }
+    if (!data.vault) {
       setEpoch((e) => e + 1);
       setPhase({ kind: "loading" });
       setLoadTick((t) => t + 1);
@@ -230,7 +246,7 @@ function PasswordsScreen({ userId }: { userId: string }) {
     setPhase({ kind: "open", vaultId: data.vault.vaultId });
     if (done) toast(done);
     return null;
-  }, [session, toast, userId, watch]);
+  }, [lock, session, toast, userId, watch]);
 
   /** Fresh rows from the server. A vault rotated or removed elsewhere means these keys are no longer good: lock. */
   const reloadRows = useCallback(async (message?: string) => {
@@ -245,7 +261,8 @@ function PasswordsScreen({ userId }: { userId: string }) {
       return;
     }
     if (!still()) return;
-    if (!data || data.vault.vaultId !== unlocked.vault.vaultId || data.vault.keyEpoch !== unlocked.vault.keyEpoch) return lockWith(ELSEWHERE);
+    if (data.userId !== userId) return lock();
+    if (!data.vault || data.vault.vaultId !== unlocked.vault.vaultId || data.vault.keyEpoch !== unlocked.vault.keyEpoch) return lockWith(ELSEWHERE);
     let opened: Awaited<ReturnType<typeof openRows>>;
     try {
       opened = await openRows(unlocked, data.items);
@@ -257,7 +274,7 @@ function PasswordsScreen({ userId }: { userId: string }) {
     setRows(opened.rows);
     setUnreadable(opened.unreadable);
     if (message) toast(message);
-  }, [lockWith, session, toast, watch]);
+  }, [lock, lockWith, session, toast, userId, watch]);
 
   const ctx: GateCtx = useMemo(() => ({
     userId,
@@ -366,16 +383,18 @@ function PasswordsScreen({ userId }: { userId: string }) {
     let message = "Reloading";
     try {
       const data = await api.load();
-      if (!data) message = "Everything was deleted. You can set up Passwords again.";
+      if (data.userId !== userId) message = "Reloading";
+      else if (!data.vault) message = "Everything was deleted. You can set up Passwords again.";
       else if (data.vault.vaultId !== vaultId) message = "Deleted. Passwords were already set up again elsewhere. Reloading.";
     } catch {
       // The lock above already reloads the screen; say nothing definite.
     }
     toast(message);
-  }, [lock, toast]);
+  }, [lock, toast, userId]);
 
   return (
     <div className="page pw" key={epoch}>
+      <PageIntro page="passwords" />
       <Head>
         {phase.kind === "open" && (
           <div className="pw-tools">
@@ -398,6 +417,12 @@ function PasswordsScreen({ userId }: { userId: string }) {
           <p className="vault-empty-t">Could not load your passwords</p>
           <p className="vault-empty-s">Nothing was changed. Check your connection and try again.</p>
           <button type="button" className="btn btn-s btn-sm vault-retry" onClick={() => { setPhase({ kind: "loading" }); setLoadTick((t) => t + 1); }}>Retry</button>
+        </section>
+      ) : phase.kind === "other-account" ? (
+        <section className="vault-empty" role="alert">
+          <p className="vault-empty-t">Another account is signed in</p>
+          <p className="vault-empty-s">This tab still shows the account that was here before. Reload the page to continue.</p>
+          <button type="button" className="btn btn-s btn-sm vault-retry" onClick={() => window.location.reload()}>Reload</button>
         </section>
       ) : phase.kind === "setup" ? (
         <SetupGate ctx={ctx} />

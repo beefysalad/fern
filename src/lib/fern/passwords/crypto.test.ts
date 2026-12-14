@@ -231,6 +231,10 @@ describe("entries", () => {
     expect(entryProblem({ name: "a", password: "a".repeat(200) })).toBeNull();
     expect(entryProblem({ name: "a", password: "a".repeat(201) })).toBe("password");
     expect(entryProblem({ name: "a", password: "" })).toBe("password");
+    // Lone surrogates would be saved as U+FFFD, silently changing what was typed.
+    expect(entryProblem({ name: "a\uD800b", password: "a" })).toBe("name");
+    expect(entryProblem({ name: "a", password: "pass\uDC00word" })).toBe("password");
+    expect(entryProblem({ name: "😀", password: "😀" })).toBeNull();
   });
 
   it("reports too-big for 100 emoji as a name plus 200 emoji as a password", () => {
@@ -250,6 +254,8 @@ describe("masterPasswordProblem", () => {
     expect(masterPasswordProblem("😀".repeat(12))).toBe("common");
     expect(masterPasswordProblem("abcdefghij1")).toBe("short");
     expect(masterPasswordProblem(PW)).toBeNull();
+    // A lone surrogate cannot be used as typed (UTF-8 would turn it into U+FFFD).
+    expect(masterPasswordProblem("correct horse \uD83D battery")).toBe("common");
   });
 
   it("refuses every listed password in any case", () => {
