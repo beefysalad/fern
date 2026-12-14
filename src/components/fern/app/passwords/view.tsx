@@ -291,11 +291,18 @@ function PasswordsScreen({ userId }: { userId: string }) {
     toast("Locked");
   };
   const closeOverlay = useCallback(() => setOverlay(null), []);
-  const resetDone = useCallback(() => {
-    // Reload rather than trust the result: lock() empties everything and loads the record again.
+  const resetDone = useCallback(async (vaultId: string) => {
+    // "ok" also means "that vault id is already gone", so only a reload says whether this vault was deleted.
     lock();
     announceLock();
-    toast("Everything was deleted. You can set up Passwords again.");
+    let gone = false;
+    try {
+      const data = await api.load();
+      gone = !data || data.vault.vaultId !== vaultId;
+    } catch {
+      // The lock above already reloads the screen; say nothing definite.
+    }
+    toast(gone ? "Everything was deleted. You can set up Passwords again." : "Reloading");
   }, [lock, toast]);
 
   const resetVaultId = phase.kind === "locked" ? phase.vault.vaultId : phase.kind === "open" ? phase.vaultId : null;
@@ -338,7 +345,7 @@ function PasswordsScreen({ userId }: { userId: string }) {
         <EntrySheet mode={overlay.mode} alive={alive} onCopy={(row) => void copy(row)} onSave={save} onDelete={remove} onClose={closeOverlay} />
       )}
       {overlay?.kind === "change" && phase.kind === "open" && <ChangeMasterSheet ctx={ctx} current={() => session.current()} onClose={closeOverlay} />}
-      {overlay?.kind === "reset" && resetVaultId && <ResetSheet ctx={ctx} vaultId={resetVaultId} onClose={closeOverlay} onDone={resetDone} />}
+      {overlay?.kind === "reset" && resetVaultId && <ResetSheet ctx={ctx} vaultId={resetVaultId} onClose={closeOverlay} onDone={() => void resetDone(resetVaultId)} />}
     </div>
   );
 }
