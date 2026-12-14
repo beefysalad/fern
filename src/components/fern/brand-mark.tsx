@@ -3,6 +3,15 @@ import { brandMark } from "@/lib/fern/brands";
 /** A rounded tile with the brand's logo, or a coloured initial for names Fern does not recognise. */
 export function BrandMark({ name, size = 36 }: { name: string; size?: number }) {
   const mark = brandMark(name);
+  if (mark.logo) {
+    // A light tile in both themes, so black marks (X, GitHub, TikTok) stay visible in dark mode.
+    return (
+      <span className="brand-mark brand-mark-logo" aria-hidden="true" style={{ width: size, height: size }}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- a small local SVG; nothing to optimise */}
+        <img src={mark.logo} alt="" width={size * 0.66} height={size * 0.66} />
+      </span>
+    );
+  }
   return (
     <span
       className="brand-mark"
