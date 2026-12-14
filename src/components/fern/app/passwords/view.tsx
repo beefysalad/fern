@@ -70,6 +70,13 @@ function PasswordsScreen({ userId }: { userId: string }) {
   const [epoch, setEpoch] = useState(0);
   /** Bumped to load the vault record again (after a lock, a reset, a stale write). */
   const [loadTick, setLoadTick] = useState(0);
+  /**
+   * Setup and recovery hold secrets (typed passwords, a shown recovery key) before any vault is unlocked, so they
+   * get their own idle deadline, by the clock. 0 means nothing secret is on screen yet.
+   */
+  const flowDeadline = useRef(0);
+  /** False while hidden by Activity or unmounted: late results then stay silent. */
+  const shown = useRef(false);
 
   const wipe = useCallback(() => {
     setRows([]);
@@ -83,6 +90,8 @@ function PasswordsScreen({ userId }: { userId: string }) {
   const [session] = useState(() => createUnlockSession({ idleMs: LIMITS.idleMs, now: () => Date.now(), onLock: wipe }));
 
   const lock = useCallback(() => {
+    // The flow deadline is 0 whenever a vault is open, so a lock from session.onLock never needs to clear it.
+    flowDeadline.current = 0;
     session.lock();
     wipe();
   }, [session, wipe]);
@@ -92,9 +101,29 @@ function PasswordsScreen({ userId }: { userId: string }) {
     return () => session.generation() === at;
   }, [session]);
   const alive = useCallback(() => session.current() !== null, [session]);
+  /** Checks the setup/recovery deadline first, so a flow that has expired is wiped and never extended. */
+  const flowLive = useCallback(() => {
+    if (flowDeadline.current && Date.now() >= flowDeadline.current) {
+      lock();
+      return false;
+    }
+    return true;
+  }, [lock]);
+  /** For setup and recovery: false (and everything wiped) once idle too long; otherwise arms or extends the deadline. */
+  const flowTouch = useCallback(() => {
+    if (!flowLive()) return false;
+    flowDeadline.current = Date.now() + LIMITS.idleMs;
+    return true;
+  }, [flowLive]);
 
   // Navigating away hides this page with Activity instead of unmounting it: lock in the layout cleanup.
-  useLayoutEffect(() => () => lock(), [lock]);
+  useLayoutEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+      lock();
+    };
+  }, [lock]);
 
   // Leaving the page, coming back from the back/forward cache, and a lock or sign-out in another tab.
   useEffect(() => {
@@ -111,21 +140,35 @@ function PasswordsScreen({ userId }: { userId: string }) {
     };
   }, [lock]);
 
-  // While open: check the idle deadline every second (timers can be slowed, so reveals check again),
-  // and count only activity that happens before the deadline.
+  // Idle deadlines: the unlocked session's, and the setup/recovery flow's. Both are checked every second, and again
+  // when the tab becomes visible (background timers are slowed). Reveals, copies and prints check again themselves.
+  // Activity extends a deadline only if it has not already passed. Typing or pasting during setup or recovery arms
+  // the flow deadline; a click alone does not, so an empty unlock screen is never wiped for nothing.
   const isOpen = phase.kind === "open";
   useEffect(() => {
-    if (!isOpen) return;
-    const timer = setInterval(() => session.current(), 1000);
-    const onActivity = () => { if (session.current()) session.touch(); };
+    const check = () => {
+      if (isOpen) session.current();
+      else flowLive();
+    };
+    const onActivity = () => {
+      if (isOpen) { if (session.current()) session.touch(); }
+      else if (flowDeadline.current) flowTouch();
+    };
+    const onInput = () => { if (!isOpen) flowTouch(); };
+    const onVisible = () => { if (document.visibilityState === "visible") check(); };
+    const timer = setInterval(check, 1000);
     window.addEventListener("pointerdown", onActivity, true);
     window.addEventListener("keydown", onActivity, true);
+    window.addEventListener("input", onInput, true);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearInterval(timer);
       window.removeEventListener("pointerdown", onActivity, true);
       window.removeEventListener("keydown", onActivity, true);
+      window.removeEventListener("input", onInput, true);
+      document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [isOpen, session]);
+  }, [flowLive, flowTouch, isOpen, session]);
 
   // The vault record (ciphertext only) decides between setup and unlock. Runs on mount, on every show and after a lock
   // (which already set the phase to "loading").
@@ -155,7 +198,12 @@ function PasswordsScreen({ userId }: { userId: string }) {
       return OFFLINE;
     }
     if (!still()) return null;
-    if (!data) { setLoadTick((t) => t + 1); return null; }
+    if (!data) {
+      setEpoch((e) => e + 1);
+      setPhase({ kind: "loading" });
+      setLoadTick((t) => t + 1);
+      return null;
+    }
     let unlocked: Unlocked;
     try {
       const open = await unlockWithPassword(userId, data.vault, masterPassword);
@@ -171,6 +219,7 @@ function PasswordsScreen({ userId }: { userId: string }) {
       return UNLOCK_FAILED;
     }
     if (!still()) return null;
+    flowDeadline.current = 0;
     session.unlock(unlocked);
     setRows(opened.rows);
     setUnreadable(opened.unreadable);
@@ -213,12 +262,29 @@ function PasswordsScreen({ userId }: { userId: string }) {
     userId,
     watch,
     finish,
+    live: flowTouch,
+    arm: () => { flowTouch(); },
+    // Old keys are dead once a rotation commits: drop them before anything else can use them.
+    retire: () => session.lock(),
     stale: () => {
+      // Discards any prepared operation and every typed secret: the gate or sheet remounts empty.
+      flowDeadline.current = 0;
+      setOverlay(null);
+      setEpoch((e) => e + 1);
       if (session.current()) void reloadRows(STALE);
-      else { setLoadTick((t) => t + 1); toast(STALE); }
+      else {
+        setPhase({ kind: "loading" });
+        setLoadTick((t) => t + 1);
+        toast(STALE);
+      }
     },
     lost: lockWith,
-  }), [finish, lockWith, reloadRows, session, toast, userId, watch]);
+    late: (message: string) => {
+      if (!shown.current) return;
+      toast(message);
+      setLoadTick((t) => t + 1);
+    },
+  }), [finish, flowTouch, lockWith, reloadRows, session, toast, userId, watch]);
 
   /** What a write's result means for the screen: a message for the sheet, or null when handled. */
   const afterWrite = useCallback(async (result: WriteResult, done: string): Promise<string | null> => {
@@ -295,14 +361,15 @@ function PasswordsScreen({ userId }: { userId: string }) {
     // "ok" also means "that vault id is already gone", so only a reload says whether this vault was deleted.
     lock();
     announceLock();
-    let gone = false;
+    let message = "Reloading";
     try {
       const data = await api.load();
-      gone = !data || data.vault.vaultId !== vaultId;
+      if (!data) message = "Everything was deleted. You can set up Passwords again.";
+      else if (data.vault.vaultId !== vaultId) message = "Deleted. Passwords were already set up again elsewhere. Reloading.";
     } catch {
       // The lock above already reloads the screen; say nothing definite.
     }
-    toast(gone ? "Everything was deleted. You can set up Passwords again." : "Reloading");
+    toast(message);
   }, [lock, toast]);
 
   const resetVaultId = phase.kind === "locked" ? phase.vault.vaultId : phase.kind === "open" ? phase.vaultId : null;
@@ -358,13 +425,18 @@ function PasswordList({ rows, unreadable, search, onSearch, onCopy, onOpen, onAd
   const shown = query ? rows.filter((row) => row.name.toLocaleLowerCase().includes(query)) : rows;
   return (
     <>
-      {unreadable > 0 && (
+      {unreadable > 0 && rows.length > 0 && (
         <p className="pw-warn" role="status">
           <PwIcon n="alert" />
           <span>{unreadable === 1 ? "1 saved password could not be read" : `${unreadable} saved passwords could not be read`}. It stays saved, but the master password cannot be changed until this is fixed.</span>
         </p>
       )}
-      {rows.length === 0 ? (
+      {rows.length === 0 && unreadable > 0 ? (
+        <section className="vault-empty" role="alert">
+          <p className="vault-empty-t">Your saved passwords could not be read</p>
+          <p className="vault-empty-s">They are still saved. Reload the page and unlock again; if this keeps happening, they may have been changed on another device.</p>
+        </section>
+      ) : rows.length === 0 ? (
         <section className="vault-empty">
           <p className="vault-empty-t">No passwords yet</p>
           <p className="vault-empty-s">Add the first one. It is encrypted here before it is saved.</p>

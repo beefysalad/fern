@@ -2842,7 +2842,7 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 /* recovery key */
 .pw-key-card{border:1px solid var(--line);border-radius:16px;background:var(--bg-soft);padding:16px;text-align:center}
 .pw-key-l{font-size:12.5px;font-weight:500;color:var(--text-2);text-transform:uppercase;letter-spacing:.06em}
-.pw-key-v{display:grid;grid-template-columns:repeat(3,auto);justify-content:center;gap:6px 14px;margin-top:10px;font-family:var(--mono);font-size:22px;font-weight:600;letter-spacing:.06em;color:var(--text);user-select:all}
+.pw-key-v{max-width:15ch;margin:10px auto 0;font-family:var(--mono);font-size:22px;font-weight:600;line-height:1.5;letter-spacing:.04em;color:var(--text);user-select:all}
 .pw-key-print{display:none}
 .pw-key-acts{display:flex;gap:8px}
 .pw-key-acts .pw-btn{flex:1}
@@ -2874,7 +2874,7 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
   .pw-tools .pw-btn-p{flex:1}
   .pw-copy{padding:0 12px}
   .pw-gate{margin-top:16px}
-  .pw-key-v{font-size:20px;gap:6px 10px}
+  .pw-key-v{font-size:20px}
   .vault-sheet-act .pw-danger{flex:1 1 0}
 }
 @media (max-width:359px){.pw-copy{width:44px;padding:0;justify-content:center}.pw-copy span{display:none}}

@@ -26,6 +26,9 @@ export const UNLOCK_FAILED = "Could not unlock: check your password, or use your
 export const OFFLINE = "Could not reach Fern. Check your connection and try again.";
 const KEY_MISMATCH = "That key does not match the one shown. Check each group and try again.";
 const STALE_REKEY = "Nothing was changed: a saved password could not be read, or something changed on another device. Reload the page and try again.";
+const AMBIGUOUS = "Could not confirm whether the change was saved. Try your new password or recovery key";
+const CHANGED_LOCKED = "Master password changed. Unlock with your new password.";
+const SETUP_LOCKED = "Passwords is set up. Unlock with your new master password.";
 const KEY_TYPO = "That recovery key has a typo. Check each group of 4.";
 
 /** What the gate screens and key sheets need from the page. */
@@ -35,10 +38,18 @@ export type GateCtx = {
   watch: () => () => boolean;
   /** Loads the vault, unlocks it with this master password and shows the list. Returns a message on failure. */
   finish: (masterPassword: string, done?: string) => Promise<string | null>;
-  /** Someone changed the vault elsewhere: say so and load it again. */
+  /** Setup and recovery only: false (and the screen wiped) once idle too long; otherwise extends their deadline. */
+  live: () => boolean;
+  /** Setup and recovery only: a secret is now on screen, so start their idle deadline. */
+  arm: () => void;
+  /** A rotation committed: drop the old keys now, before anything can use them. */
+  retire: () => void;
+  /** Someone changed the vault elsewhere: discard prepared work and typed secrets, reload, and say so. */
   stale: () => void;
   /** The session or the keys are gone: lock, with this message. */
   lost: (message: string) => void;
+  /** A write committed after the page locked: say so (no secret) if this screen is still showing, and reload. */
+  late: (message: string) => void;
 };
 
 type Prepared = { recoveryKey: string; confirm: (typed: string) => Promise<WriteResult | "mismatch"> };
@@ -59,27 +70,40 @@ function isWholeKey(text: string): boolean {
   return bytes !== null;
 }
 
-/** Finishes a rotation once the new recovery key is confirmed: a message to show, or null when handled. */
-async function finishRekey(ctx: GateCtx, prepared: Prepared, typed: string, masterPassword: string, done: string): Promise<string | null> {
+/**
+ * Finishes a setup or rotation once the new recovery key is confirmed: a message to show (the prepared operation is
+ * kept, so the same write can be retried safely), or null once the screen has been moved on.
+ */
+async function finishRekey(ctx: GateCtx, prepared: Prepared, typed: string, masterPassword: string, done: string, late: string): Promise<string | null> {
   const still = ctx.watch();
   let result: WriteResult | "mismatch";
   try {
     result = await prepared.confirm(typed);
   } catch {
-    if (still()) ctx.lost("Locked: Fern could not confirm your session. Nothing was changed.");
+    // flows.ts already asked the server whether the write landed and could not tell.
+    return still() ? AMBIGUOUS : null;
+  }
+  if (!still()) {
+    // Locked meanwhile: never unlock with the password captured before the lock. Stay locked; just say what happened.
+    if (result === "ok") ctx.late(late);
     return null;
   }
-  if (!still()) return null;
   if (result === "mismatch") return KEY_MISMATCH;
-  if (result === "ok") return ctx.finish(masterPassword, done);
+  if (result === "ok") {
+    // The old proof and key epoch are dead: drop them, then unlock again under the new keys before anything else.
+    ctx.retire();
+    const message = await ctx.finish(masterPassword, done);
+    if (message) ctx.lost(late);
+    return null;
+  }
   if (result === "stale" || result === "exists") { ctx.stale(); return null; }
   if (result === "denied" || result === "missing") { ctx.lost("Your passwords changed on another device. Unlock again."); return null; }
   return "Fern could not save that change. Try again.";
 }
 
 /** A new master password, typed twice, with its problems shown while typing. */
-function MasterFields({ first, second, onFirst, onSecond, label }: {
-  first: string; second: string; onFirst: (v: string) => void; onSecond: (v: string) => void; label: string;
+function MasterFields({ first, second, onFirst, onSecond, label, live }: {
+  first: string; second: string; onFirst: (v: string) => void; onSecond: (v: string) => void; label: string; live: () => boolean;
 }) {
   const uid = useId();
   const [show, setShow] = useState(false);
@@ -95,7 +119,7 @@ function MasterFields({ first, second, onFirst, onSecond, label }: {
             id={uid + "-a"} className="vault-text" type={show ? "text" : "password"} value={first} {...SECRET_FIELD} autoComplete="new-password"
             aria-invalid={!!message && !shortOnly} aria-describedby={uid + "-ah"} onChange={(e) => onFirst(e.target.value)}
           />
-          <button type="button" className="pw-eye" onClick={() => setShow(!show)} aria-pressed={show} aria-label={show ? "Hide passwords" : "Show passwords"}>
+          <button type="button" className="pw-eye" onClick={() => { if (show) setShow(false); else if (live()) setShow(true); }} aria-pressed={show} aria-label={show ? "Hide passwords" : "Show passwords"}>
             <PwIcon n={show ? "eye-off" : "eye"} />
           </button>
         </div>
@@ -142,7 +166,10 @@ export function SetupGate({ ctx }: { ctx: GateCtx }) {
     setError("");
     try {
       const next = await prepareSetup(ctx.userId, first);
-      if (still()) setPrepared(next);
+      if (still()) {
+        setPrepared(next);
+        ctx.arm();
+      }
     } catch {
       if (still()) setError("Could not make your keys in this browser. Try again.");
     }
@@ -150,14 +177,14 @@ export function SetupGate({ ctx }: { ctx: GateCtx }) {
   };
   const confirm = async (typed: string): Promise<string | null> => {
     if (!prepared) return null;
-    return finishRekey(ctx, prepared, typed, first, "Passwords is ready. Keep your recovery key safe.");
+    return finishRekey(ctx, prepared, typed, first, "Passwords is ready. Keep your recovery key safe.", SETUP_LOCKED);
   };
 
   if (prepared) {
     return (
       <GateCard title="Save your recovery key">
         <RecoveryKeyStep
-          recoveryKey={prepared.recoveryKey} action="Finish setup" onConfirm={confirm} onCancel={() => setPrepared(null)}
+          recoveryKey={prepared.recoveryKey} action="Finish setup" onConfirm={confirm} onCancel={() => setPrepared(null)} live={ctx.live} watch={ctx.watch}
           intro="If you forget your master password, this key is the only other way in. Copy it or print it, and keep it somewhere safe outside Fern."
         />
       </GateCard>
@@ -167,7 +194,7 @@ export function SetupGate({ ctx }: { ctx: GateCtx }) {
     <GateCard title="Only you can read these.">
       <p className="pw-gate-s">Choose a master password. A short phrase you will remember works well.</p>
       <form className="pw-gate-f" onSubmit={start} noValidate autoComplete="off">
-        <MasterFields first={first} second={second} onFirst={(v) => { setFirst(v); setError(""); }} onSecond={setSecond} label="Master password" />
+        <MasterFields first={first} second={second} onFirst={(v) => { setFirst(v); setError(""); }} onSecond={setSecond} label="Master password" live={ctx.live} />
         {error && <p className="vault-field-err" role="alert">{error}</p>}
         <button type="submit" className="pw-btn pw-btn-p pw-wide" disabled={busy || !masterReady(first, second)}>{busy ? "Making your keys" : "Continue"}</button>
         <p className="pw-fine">Fern never sees this password and cannot reset it. Next you will save a recovery key.</p>
@@ -205,16 +232,26 @@ export function UnlockGate({ ctx, vault, onReset }: { ctx: GateCtx; vault: Vault
     const still = ctx.watch();
     setBusy(true);
     setError("");
+    let unlocked: Unlocked;
     try {
       const open = await unlockWithRecovery(ctx.userId, vault, key);
-      if (!still()) return;
-      const unlocked: Unlocked = { ...open, userId: ctx.userId, vault };
+      unlocked = { ...open, userId: ctx.userId, vault };
+    } catch {
+      if (still()) { setError("That recovery key did not open your passwords. Check it and try again."); setBusy(false); }
+      return;
+    }
+    if (!still()) return;
+    try {
       const next = await prepareRekey(passwordsApi, unlocked, first);
       if (!still()) return;
       if (next === "stale") setError(STALE_REKEY);
-      else setPrepared(next);
+      else {
+        setPrepared(next);
+        ctx.arm();
+      }
     } catch {
-      if (still()) setError("That recovery key did not open your passwords. Check it, or reload the page and try again.");
+      // The key was right; loading or encrypting failed.
+      if (still()) setError(OFFLINE);
     }
     setBusy(false);
   };
@@ -231,8 +268,8 @@ export function UnlockGate({ ctx, vault, onReset }: { ctx: GateCtx; vault: Vault
     return (
       <GateCard title="Save your new recovery key">
         <RecoveryKeyStep
-          recoveryKey={prepared.recoveryKey} action="Save new password" onCancel={() => setPrepared(null)}
-          onConfirm={(typed) => finishRekey(ctx, prepared, typed, first, "Master password changed. Keep the new recovery key safe.")}
+          recoveryKey={prepared.recoveryKey} action="Save new password" onCancel={() => setPrepared(null)} live={ctx.live} watch={ctx.watch}
+          onConfirm={(typed) => finishRekey(ctx, prepared, typed, first, "Master password changed. Keep the new recovery key safe.", CHANGED_LOCKED)}
           intro="Your old recovery key stops working once you confirm this one. Copy it or print it, and keep it somewhere safe outside Fern."
         />
       </GateCard>
@@ -251,7 +288,7 @@ export function UnlockGate({ ctx, vault, onReset }: { ctx: GateCtx; vault: Vault
             />
             <p className={"vault-field-hint" + (keyTypo ? " err" : "")} id={uid + "-kh"}>{keyTypo ? KEY_TYPO : "All 9 groups. Capitals and dashes are optional."}</p>
           </div>
-          <MasterFields first={first} second={second} onFirst={(v) => { setFirst(v); setError(""); }} onSecond={setSecond} label="New master password" />
+          <MasterFields first={first} second={second} onFirst={(v) => { setFirst(v); setError(""); }} onSecond={setSecond} label="New master password" live={ctx.live} />
           {error && <p className="vault-field-err" role="alert">{error}</p>}
           <button type="submit" className="pw-btn pw-btn-p pw-wide" disabled={busy || !masterReady(first, second) || !key}>{busy ? "Checking" : "Continue"}</button>
           <div className="pw-links">
@@ -305,6 +342,8 @@ function Sheet({ title, onClose, children }: { title: string; onClose: () => voi
 /** Unlocked: change the master password. Every entry is encrypted again under new keys in one write. */
 export function ChangeMasterSheet({ ctx, current, onClose }: { ctx: GateCtx; current: () => Unlocked | null; onClose: () => void }) {
   const uid = useId();
+  // Unlocked here, so the vault's own idle deadline applies.
+  const live = () => current() !== null;
   const [old, setOld] = useState("");
   const [first, setFirst] = useState("");
   const [second, setSecond] = useState("");
@@ -344,8 +383,8 @@ export function ChangeMasterSheet({ ctx, current, onClose }: { ctx: GateCtx; cur
     <Sheet title={prepared ? "Save your new recovery key" : "Change master password"} onClose={onClose}>
       {prepared ? (
         <RecoveryKeyStep
-          recoveryKey={prepared.recoveryKey} action="Save new password" onCancel={() => setPrepared(null)}
-          onConfirm={(typed) => finishRekey(ctx, prepared, typed, first, "Master password changed. Keep the new recovery key safe.")}
+          recoveryKey={prepared.recoveryKey} action="Save new password" onCancel={() => setPrepared(null)} live={live} watch={ctx.watch}
+          onConfirm={(typed) => finishRekey(ctx, prepared, typed, first, "Master password changed. Keep the new recovery key safe.", CHANGED_LOCKED)}
           intro="Your old password and old recovery key stop working once you confirm this key. Copy it or print it."
         />
       ) : (
@@ -357,7 +396,7 @@ export function ChangeMasterSheet({ ctx, current, onClose }: { ctx: GateCtx; cur
               aria-invalid={!!error} onChange={(e) => { setOld(e.target.value); setError(""); }}
             />
           </div>
-          <MasterFields first={first} second={second} onFirst={(v) => { setFirst(v); setError(""); }} onSecond={setSecond} label="New master password" />
+          <MasterFields first={first} second={second} onFirst={(v) => { setFirst(v); setError(""); }} onSecond={setSecond} label="New master password" live={live} />
           {error && <p className="vault-field-err" role="alert">{error}</p>}
           <div className="vault-sheet-act">
             <button type="button" className="vault-ghost" onClick={onClose}>Cancel</button>

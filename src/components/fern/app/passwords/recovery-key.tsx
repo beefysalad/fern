@@ -15,10 +15,14 @@ function isWholeKey(text: string): boolean {
  * Shows a new recovery key and saves nothing until the person types or pastes the whole key back.
  * `onConfirm` returns a message to show, or null once the key has been saved.
  */
-export function RecoveryKeyStep({ recoveryKey, intro, action, onConfirm, onCancel }: {
+export function RecoveryKeyStep({ recoveryKey, intro, action, onConfirm, onCancel, live, watch }: {
   recoveryKey: string;
   intro: string;
   action: string;
+  /** False once the idle deadline has passed (the page then wipes this screen). Checked before every copy and print. */
+  live: () => boolean;
+  /** Call before an await; the returned check is false once the page has locked since. */
+  watch: () => () => boolean;
   onConfirm: (typed: string) => Promise<string | null>;
   onCancel: () => void;
 }) {
@@ -42,6 +46,7 @@ export function RecoveryKeyStep({ recoveryKey, intro, action, onConfirm, onCance
   // Printing shows only the key card (see html[data-pw-print] in fern.css).
   useEffect(() => () => { delete document.documentElement.dataset.pwPrint; }, []);
   const print = () => {
+    if (!live()) return;
     const root = document.documentElement;
     const done = () => { delete root.dataset.pwPrint; window.removeEventListener("afterprint", done); };
     root.dataset.pwPrint = "";
@@ -49,11 +54,14 @@ export function RecoveryKeyStep({ recoveryKey, intro, action, onConfirm, onCance
     window.print();
   };
   const copy = async () => {
+    if (!live()) return;
+    const still = watch();
     try {
+      // Once started, a clipboard write cannot be called back; the check after it only stops this screen reacting.
       await navigator.clipboard.writeText(recoveryKey);
-      setCopied(true);
+      if (still()) setCopied(true);
     } catch {
-      setError("Could not copy. Select the key and copy it, or print it.");
+      if (still()) setError("Could not copy. Select the key and copy it, or print it.");
     }
   };
 
@@ -75,8 +83,12 @@ export function RecoveryKeyStep({ recoveryKey, intro, action, onConfirm, onCance
       <p className="pw-gate-s">{intro}</p>
       <div className="pw-key-card">
         <p className="pw-key-l" id={uid + "-k"}>Your recovery key</p>
+        {/* The real text, dashes included, so selecting, copying and screen readers get the whole key.
+            Line breaks are only allowed after a dash. */}
         <p className="pw-key-v" aria-labelledby={uid + "-k"}>
-          {recoveryKey.split("-").map((group, i) => <span key={i}>{group}</span>)}
+          {recoveryKey.split("-").map((group, i, all) => (
+            <span key={i}>{group}{i < all.length - 1 && <>-<wbr /></>}</span>
+          ))}
         </p>
         <p className="pw-key-print">Fern Passwords recovery key. Keep it somewhere safe and offline.</p>
       </div>
