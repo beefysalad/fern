@@ -4,11 +4,11 @@ import { brandMark } from "@/lib/fern/brands";
 export function BrandMark({ name, size = 36 }: { name: string; size?: number }) {
   const mark = brandMark(name);
   if (mark.logo) {
-    // A light tile in both themes, so black marks (X, GitHub, TikTok) stay visible in dark mode.
+    // No tile behind the logo; fern.css lightens the dark marks in dark mode.
     return (
       <span className="brand-mark brand-mark-logo" aria-hidden="true" style={{ width: size, height: size }}>
         {/* eslint-disable-next-line @next/next/no-img-element -- a small local SVG; nothing to optimise */}
-        <img src={mark.logo} alt="" width={size * 0.66} height={size * 0.66} />
+        <img src={mark.logo} alt="" width={size * 0.82} height={size * 0.82} />
       </span>
     );
   }

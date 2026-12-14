@@ -485,10 +485,15 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
 .mn-x:hover{background:var(--bad-soft);color:var(--bad)}
 @media (hover:none){.mn-x{opacity:1}}
 .brand-mark{display:inline-grid;place-items:center;flex:none;border-radius:22%;font-weight:600;letter-spacing:-.02em;line-height:1;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);user-select:none}
-.brand-mark-logo{background:#fff;box-shadow:inset 0 0 0 1px rgba(15,15,15,.08)}
+.brand-mark.brand-mark-logo{background:none;box-shadow:none;border-radius:0}
 .brand-mark-logo img{display:block;object-fit:contain}
-/* The Netflix file carries its own black background, so it fills the tile. */
-.brand-mark-logo img[src$="/netflix-icon.svg"]{width:100%;height:100%;border-radius:inherit}
+/* Black and navy marks would disappear on a dark page. */
+:root[data-theme="dark"] .brand-mark-logo img:is([src$="/x.svg"],[src$="/github-icon.svg"],[src$="/tiktok-icon.svg"]){filter:invert(1) hue-rotate(180deg)}
+:root[data-theme="dark"] .brand-mark-logo img[src$="/paypal.svg"]{filter:brightness(1.9)}
+@media (prefers-color-scheme:dark){
+:root:not([data-theme="light"]) .brand-mark-logo img:is([src$="/x.svg"],[src$="/github-icon.svg"],[src$="/tiktok-icon.svg"]){filter:invert(1) hue-rotate(180deg)}
+:root:not([data-theme="light"]) .brand-mark-logo img[src$="/paypal.svg"]{filter:brightness(1.9)}
+}
 .mn-pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;max-height:208px;overflow-y:auto;padding:2px;overscroll-behavior:contain}
 .mn-pick button{display:flex;align-items:center;gap:10px;height:44px;padding:0 10px 0 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);text-align:left;font-size:13.5px;font-weight:500;transition:background .2s,border-color .2s,transform .2s}
 .mn-pick button span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
