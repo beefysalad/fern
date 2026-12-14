@@ -198,7 +198,10 @@ export async function rekeyPasswordVault(
     const vault = await tx.passwordVault.findUnique({ where: { userId } });
     if (!vault) return "missing";
     // Before the proof: a retry still carries the one this request replaced.
-    if (vault.lastRekeyId === requestId) return "ok";
+    if (vault.lastRekeyId === requestId) {
+      return matches(next.proof, vault.proofHash) && vault.keyEpoch === next.keyEpoch && vault.vaultId === next.vaultId
+        ? "ok" : "stale";
+    }
     if (!matches(proof, vault.proofHash)) return "denied";
     if (vault.revision !== vaultRevision || next.vaultId !== vault.vaultId || next.keyEpoch !== vault.keyEpoch + 1) {
       return "stale";

@@ -209,6 +209,22 @@ describe("passwords: storage rules", () => {
     expect(await rows()).toEqual({ vaults: [], items: [] });
   });
 
+  it("refuses the same rekey request id with different next keys", async () => {
+    const userId = await setup();
+    await addItem(userId);
+    const input = await rekeyInput(userId);
+    expect(await rekeyPasswordVault(userId, input)).toBe("ok");
+    const before = await rows();
+    for (const next of [
+      { ...input.next, proof: theirs.keys.proof },
+      { ...input.next, keyEpoch: input.next.keyEpoch + 1 },
+      { ...input.next, vaultId: randomUUID() },
+    ]) {
+      expect(await rekeyPasswordVault(userId, { ...input, next })).toBe("stale");
+    }
+    expect(await rows()).toStrictEqual(before);
+  });
+
   it("rekey is refused as stale when an item was added after it was prepared, and keeps all items", async () => {
     const userId = await setup();
     await addItem(userId);
