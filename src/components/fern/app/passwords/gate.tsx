@@ -107,7 +107,6 @@ function MasterFields({ first, second, onFirst, onSecond, label, live }: {
   const uid = useId();
   const [show, setShow] = useState(false);
   const message = first ? masterMessage(first) : "";
-  const shortOnly = masterPasswordProblem(first) === "short";
   const mismatch = second !== "" && !same(first, second);
   return (
     <>
@@ -116,13 +115,13 @@ function MasterFields({ first, second, onFirst, onSecond, label, live }: {
         <div className="pw-secret">
           <input
             id={uid + "-a"} className="vault-text" type={show ? "text" : "password"} value={first} {...SECRET_FIELD} autoComplete="new-password"
-            aria-invalid={!!message && !shortOnly} aria-describedby={uid + "-ah"} onChange={(e) => onFirst(e.target.value)}
+            aria-invalid={!!message} aria-describedby={uid + "-ah"} onChange={(e) => onFirst(e.target.value)}
           />
           <button type="button" className="pw-eye" onClick={() => { if (show) setShow(false); else if (live()) setShow(true); }} aria-pressed={show} aria-label={show ? "Hide passwords" : "Show passwords"}>
             <PwIcon n={show ? "eye-off" : "eye"} />
           </button>
         </div>
-        <p className={"vault-field-hint" + (message && !shortOnly ? " err" : "")} id={uid + "-ah"} aria-live="polite">
+        <p className={"vault-field-hint" + (message ? " err" : "")} id={uid + "-ah"} aria-live="polite">
           {message || `At least ${LIMITS.masterMin} characters. Spaces count.`}
         </p>
       </div>
