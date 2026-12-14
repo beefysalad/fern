@@ -174,6 +174,30 @@ describe("application database constraints", () => {
     for (const data of bad) await expect(testDb.page.create({ data: { userId, ...data } })).rejects.toThrow(/constraint/i);
     await expect(testDb.page.create({ data: { userId, title: "ok", deletedAt: day, trashRootId: "self" } })).resolves.toBeTruthy();
   });
+
+  const passwordItem = (userId: string, ciphertext: string) => ({ id: crypto.randomUUID(), userId, keyEpoch: 1, revision: 1, iv: "iv", ciphertext });
+
+  it("deleting a user removes their password vault and items", async () => {
+    const { id: userId } = await makeUser();
+    await testDb.passwordVault.create({
+      data: {
+        userId, vaultId: crypto.randomUUID(), formatVersion: 1, keyEpoch: 1, revision: 1, iterations: 600_000,
+        masterSalt: "salt", recoverySalt: "salt", masterIv: "iv", masterData: "data", recoveryIv: "iv", recoveryData: "data", proofHash: "hash",
+      },
+    });
+    await testDb.passwordItem.create({ data: passwordItem(userId, "data") });
+
+    await testDb.user.delete({ where: { id: userId } });
+
+    expect(await testDb.passwordVault.count()).toBe(0);
+    expect(await testDb.passwordItem.count()).toBe(0);
+  });
+
+  it("rejects an oversized password ciphertext", async () => {
+    const { id: userId } = await makeUser();
+    await expect(testDb.passwordItem.create({ data: passwordItem(userId, "x".repeat(1401)) })).rejects.toThrow(/constraint/i);
+    await expect(testDb.passwordItem.create({ data: passwordItem(userId, "x".repeat(1400)) })).resolves.toBeTruthy();
+  });
 });
 
 describe("sleep constraints", () => {

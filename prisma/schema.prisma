@@ -92,6 +92,8 @@ model User {
   feedback            Feedback?
   vaultItems          VaultItem[]
   vaultUsage          VaultUsage[]
+  passwordVault       PasswordVault?
+  passwordItems       PasswordItem[]
   pages               Page[]
   preference          Preference?
   oauthClients        OauthClient[]
@@ -589,6 +591,46 @@ model VaultUsage {
   count       Int
 
   @@id([userId, bucket, windowStart])
+}
+
+/// One person's password vault: the vault key wrapped by the master password and by the recovery key.
+/// Encrypted and decrypted only in the browser; the server never sees a password or a key.
+model PasswordVault {
+  userId              String    @id
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vaultId             String
+  formatVersion       Int
+  keyEpoch            Int
+  revision            Int
+  iterations          Int
+  masterSalt          String
+  recoverySalt        String
+  masterIv            String
+  masterData          String
+  recoveryIv          String
+  recoveryData        String
+  proofHash           String
+  lastRekeyId         String?
+  resetGrantHash      String?
+  resetGrantRevision  Int?
+  resetGrantExpiresAt DateTime? @db.Timestamptz(3)
+  createdAt           DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime  @updatedAt @db.Timestamptz(3)
+}
+
+/// One saved login, as ciphertext. The id is made in the browser, which binds it into the encryption.
+model PasswordItem {
+  id         String   @id
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  keyEpoch   Int
+  revision   Int
+  iv         String
+  ciphertext String
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([userId])
 }
 
 enum FlowSource {
