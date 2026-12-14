@@ -55,6 +55,16 @@ describe("unlock session", () => {
     expect(onLock).toHaveBeenCalledTimes(1);
   });
 
+  it("generation checks expire idle work even when no timer or current check has run", () => {
+    const session = make();
+    session.unlock(unlocked);
+    const before = session.generation();
+    clock += 100;
+    expect(session.generation()).toBeGreaterThan(before);
+    expect(onLock).toHaveBeenCalledTimes(1);
+    expect(session.current()).toBeNull();
+  });
+
   it("broadcasts lock then closes the short-lived channel", () => {
     const postMessage = vi.fn(), close = vi.fn();
     const channel = vi.fn(function () { return { postMessage, close }; });

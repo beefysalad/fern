@@ -5,7 +5,7 @@ import type { Unlocked } from "./session";
 import type { ItemRecord } from "./types";
 
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
-const action = vi.hoisted(() => ({ setupPasswords: vi.fn() }));
+const action = vi.hoisted(() => ({ setupPasswords: vi.fn(), fetchPasswordVault: vi.fn() }));
 vi.mock("@/app/actions/passwords", () => action);
 import {
   createPasswordVault, createPasswordItem, updatePasswordItem, deletePasswordItem, getPasswordVault, rekeyPasswordVault,
@@ -16,7 +16,7 @@ const MASTER = "correct horse battery staple";
 const NEXT = "another long sentence to remember";
 const entry = { name: "Private email name", password: "Private-email-password!" };
 
-beforeEach(async () => { await resetDb(); action.setupPasswords.mockReset(); });
+beforeEach(async () => { await resetDb(); action.setupPasswords.mockReset(); action.fetchPasswordVault.mockReset(); });
 
 async function fixture() {
   const { id: userId } = await makeUser();
@@ -138,6 +138,62 @@ describe("password flows", () => {
     expect(await prepareRekey(api, u, NEXT)).toBe("stale");
     expect(api.rekey).not.toHaveBeenCalled();
     expect(await testDb.passwordItem.count({ where: { userId } })).toBe(1);
+  });
+
+  it("recognises setup that committed before its response was lost", async () => {
+    const { id: userId } = await makeUser();
+    action.setupPasswords.mockImplementation(async (keys) => {
+      expect(await createPasswordVault(userId, keys)).toBe("ok");
+      throw new Error("response lost");
+    });
+    action.fetchPasswordVault.mockImplementation(() => getPasswordVault(userId));
+    const prepared = await prepareSetup(userId, MASTER);
+    expect(await prepared.confirm(prepared.recoveryKey)).toBe("ok");
+    const stored = (await getPasswordVault(userId))!;
+    expect((await unlockWithRecovery(userId, stored.vault, prepared.recoveryKey)).proof).toBe(
+      (await unlockWithPassword(userId, stored.vault, MASTER)).proof,
+    );
+    expect(action.setupPasswords).toHaveBeenCalledTimes(1);
+    expect(action.fetchPasswordVault).toHaveBeenCalledTimes(1);
+  });
+
+  it("recognises rekey that committed before its response was lost", async () => {
+    const { api, u } = await fixture();
+    await saveEntry(api, u, entry);
+    const prepared = await prepareRekey(api, u, NEXT);
+    if (prepared === "stale") throw new Error("Unexpected stale");
+    vi.mocked(api.rekey).mockImplementationOnce(async (input) => {
+      expect(await rekeyPasswordVault(u.userId, input)).toBe("ok");
+      throw new Error("response lost");
+    });
+    expect(await prepared.confirm(prepared.recoveryKey)).toBe("ok");
+    const stored = (await api.load())!;
+    const open = await unlockWithPassword(u.userId, stored.vault, NEXT);
+    expect((await openRows({ ...open, userId: u.userId, vault: stored.vault }, stored.items)).rows).toMatchObject([entry]);
+    expect(api.rekey).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not claim success when reconciliation fails or the loaded keys differ", async () => {
+    const { api, u } = await fixture();
+    const prepared = await prepareRekey(api, u, NEXT);
+    if (prepared === "stale") throw new Error("Unexpected stale");
+    const original = new Error("write outcome unknown");
+    vi.mocked(api.rekey).mockRejectedValue(original);
+    // Old epoch, missing vault and failed reload must all preserve the write error.
+    await expect(prepared.confirm(prepared.recoveryKey)).rejects.toBe(original);
+    vi.mocked(api.load).mockResolvedValueOnce(null);
+    await expect(prepared.confirm(prepared.recoveryKey)).rejects.toBe(original);
+    vi.mocked(api.load).mockRejectedValueOnce(new Error("reload failed"));
+    await expect(prepared.confirm(prepared.recoveryKey)).rejects.toBe(original);
+
+    // Matching ids/epoch are insufficient: the master wrapper must match too.
+    const sent = vi.mocked(api.rekey).mock.calls[0][0].next;
+    vi.mocked(api.load).mockResolvedValueOnce({
+      vault: { ...sent, revision: 2, masterWrap: { ...sent.masterWrap, data: "different" } }, items: [],
+    });
+    await expect(prepared.confirm(prepared.recoveryKey)).rejects.toBe(original);
+    vi.mocked(api.load).mockResolvedValueOnce({ vault: { ...sent, revision: 2, vaultId: "different" }, items: [] });
+    await expect(prepared.confirm(prepared.recoveryKey)).rejects.toBe(original);
   });
 
   it("refuses rekey when the loaded vault has changed, and never treats load failure as empty", async () => {

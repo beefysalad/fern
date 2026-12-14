@@ -30,7 +30,7 @@ export function createUnlockSession(opts: { idleMs: number; now: () => number; o
     current,
     touch(): void { if (current()) deadline = opts.now() + opts.idleMs; },
     lock,
-    generation: () => generation,
+    generation: () => { current(); return generation; },
   };
 }
 

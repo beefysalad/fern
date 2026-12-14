@@ -1,6 +1,6 @@
-import { setupPasswords } from "@/app/actions/passwords";
+import { fetchPasswordVault, setupPasswords } from "@/app/actions/passwords";
 import type {
-  addPassword, editPassword, fetchPasswordVault, rekeyPasswords, removePassword,
+  addPassword, editPassword, rekeyPasswords, removePassword,
 } from "@/app/actions/passwords";
 import { createKeys, masterPasswordProblem, openEntry, sealEntry, unlockWithRecovery } from "./crypto";
 import type { Unlocked } from "./session";
@@ -23,7 +23,9 @@ function checkMaster(password: string): void {
 }
 
 /** Verify the whole recovery key by actually opening its wrap, never by a suffix or string comparison. */
-function confirmation(userId: string, keys: NewKeys, recoveryKey: string, write: () => Promise<WriteResult>): Prepared {
+function confirmation(
+  userId: string, keys: NewKeys, recoveryKey: string, write: () => Promise<WriteResult>, load: PasswordsApi["load"],
+): Prepared {
   return {
     recoveryKey,
     async confirm(typed) {
@@ -34,7 +36,19 @@ function confirmation(userId: string, keys: NewKeys, recoveryKey: string, write:
         return "mismatch";
       }
       // No automatic retries: the caller keeps this prepared operation after an ambiguous response.
-      return write();
+      try {
+        return await write();
+      } catch (error) {
+        // A rejected response is not evidence that the transaction failed. Reconcile without replaying it.
+        try {
+          const stored = await load();
+          if (stored?.vault.vaultId === keys.vaultId && stored.vault.keyEpoch === keys.keyEpoch
+            && stored.vault.masterWrap.data === keys.masterWrap.data) return "ok";
+        } catch {
+          // Keep the original error when neither response can establish the outcome.
+        }
+        throw error;
+      }
     },
   };
 }
@@ -42,7 +56,7 @@ function confirmation(userId: string, keys: NewKeys, recoveryKey: string, write:
 export async function prepareSetup(userId: string, masterPassword: string): Promise<Prepared> {
   checkMaster(masterPassword);
   const { keys, recoveryKey } = await createKeys({ userId, vaultId: crypto.randomUUID(), keyEpoch: 1, masterPassword });
-  return confirmation(userId, keys, recoveryKey, () => setupPasswords(keys));
+  return confirmation(userId, keys, recoveryKey, () => setupPasswords(keys), fetchPasswordVault);
 }
 
 export async function openRows(u: Unlocked, items: ItemRecord[]): Promise<{ rows: Row[]; unreadable: number }> {
@@ -93,5 +107,5 @@ export async function prepareRekey(api: PasswordsApi, u: Unlocked, newMasterPass
   const input: Parameters<PasswordsApi["rekey"]>[0] = {
     proof: u.proof, requestId: crypto.randomUUID(), vaultRevision: snapshot.vault.revision, next: keys, items,
   };
-  return confirmation(u.userId, keys, recoveryKey, () => api.rekey(input));
+  return confirmation(u.userId, keys, recoveryKey, () => api.rekey(input), api.load);
 }
