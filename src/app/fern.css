@@ -2783,8 +2783,6 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 
 /* ======================= PASSWORDS ======================= */
 .pw{max-width:760px}
-/* The page entry animation must not stay applied: it would trap the fixed sheets under the top bar. */
-.page.pw{animation-fill-mode:backwards}
 .pw-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px 16px;flex-wrap:wrap;margin-bottom:4px}
 .pw-head-t{min-width:0}
 .pw-tools{display:flex;align-items:center;gap:8px;margin-top:2px}
@@ -2802,7 +2800,8 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 .pw-search{margin:6px 0 14px;flex:none}
 .pw-search input{flex:1;min-width:0;height:100%;border:0;outline:0;background:none;font-size:16px;color:var(--text)}
 .pw-list{list-style:none;border:1px solid var(--line);border-radius:16px;background:var(--bg);overflow:hidden}
-.pw-row{display:flex;align-items:center;gap:8px;padding:6px 8px 6px 6px}
+.pw-row-line{display:flex;align-items:center;gap:8px;padding:6px 8px 6px 6px}
+.pw-row.open{background:var(--bg-soft)}
 .pw-row+.pw-row{border-top:1px solid var(--line)}
 .pw-open{flex:1;min-width:0;display:flex;align-items:center;gap:12px;min-height:52px;padding:4px 8px;border-radius:10px;text-align:left;transition:background .18s}
 .pw-open:hover{background:var(--bg-soft)}
@@ -2826,7 +2825,7 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 .pw-gate-icon svg.i{width:24px;height:24px}
 .pw-gate-s{margin-top:6px;color:var(--text-2);font-size:14.5px;max-width:40ch;margin-left:auto;margin-right:auto}
 .pw-gate-f,.pw-key{width:100%;display:flex;flex-direction:column;gap:14px;margin-top:20px;text-align:left}
-.pw-sheet .pw-gate-f,.pw-sheet .pw-key{margin-top:0}
+.pw-section .pw-gate-f,.pw-section .pw-key{margin-top:0}
 .pw-key .pw-gate-s{margin:0;text-align:center}
 .pw-fine{font-size:12.5px;color:var(--text-3);text-align:center}
 .pw-links{display:flex;flex-direction:column;align-items:center;gap:2px}
@@ -2855,11 +2854,20 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 .pw-warn-bad svg.i{color:var(--bad)}
 
 /* sheet */
-.pw-sheet-title{display:flex;align-items:center;gap:12px;min-width:0}
-.pw-sheet-title h2{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pw-quick{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px 2px 4px;margin:0 -2px}
-.pw-quick::-webkit-scrollbar{display:none}
-.pw-quick button{flex:none;display:flex;align-items:center;gap:8px;height:44px;padding:0 12px 0 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:13.5px;font-weight:500;transition:background .18s,border-color .18s}
+.pw-card{border:1px solid var(--line);border-radius:16px;background:var(--bg);padding:16px;margin:6px 0 14px;box-shadow:var(--shadow)}
+.pw-form{display:flex;flex-direction:column;gap:14px}
+.pw-form-head{display:flex;align-items:center;gap:10px;min-width:0}
+.pw-form-t{font-size:16px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pw-panel-in{display:flex;flex-direction:column;gap:12px;padding:4px 12px 14px}
+.pw-chev{margin-left:auto;display:grid;place-items:center;color:var(--text-3);transition:transform .18s}
+.pw-row.open .pw-chev{transform:rotate(90deg)}
+.pw-section{display:flex;flex-direction:column;gap:16px;max-width:480px;margin-top:8px}
+.pw-section-head{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.pw-section-head h2{font-size:20px}
+.pw-back{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 12px 0 6px;margin-left:-6px;border-radius:10px;color:var(--text-2);font-size:14px;font-weight:500}
+.pw-back:hover{background:var(--bg-soft);color:var(--text)}
+.pw-quick{display:flex;flex-wrap:wrap;gap:6px}
+.pw-quick button{display:flex;align-items:center;gap:8px;height:44px;padding:0 12px 0 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:13.5px;font-weight:500;transition:background .18s,border-color .18s}
 .pw-quick button:hover{background:var(--bg-soft)}
 .pw-quick button[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft)}
 .pw-reveal{display:flex;align-items:center;gap:4px;min-height:52px;padding:4px 4px 4px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg-soft)}
@@ -2869,7 +2877,7 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 .pw-confirm p{font-size:14px;font-weight:500}
 .vault-sheet-act .pw-danger{background:var(--bad);color:#fff;min-width:96px;margin-left:auto}
 .vault-sheet-act .pw-danger:disabled{opacity:.4;cursor:default}
-.pw-sheet .vault-ghost svg.i{width:16px;height:16px}
+.pw .vault-sheet-act .vault-ghost svg.i{width:16px;height:16px}
 
 @media (max-width:640px){
   .pw-tools{width:100%}
@@ -2880,7 +2888,7 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
   .vault-sheet-act .pw-danger{flex:1 1 0}
 }
 @media (max-width:359px){.pw-copy{width:44px;padding:0;justify-content:center}.pw-copy span{display:none}}
-@media (prefers-reduced-motion:reduce){.pw-btn,.pw-copy,.pw-open{transition:none}.pw-more-list{animation:none}}
+@media (prefers-reduced-motion:reduce){.pw-btn,.pw-copy,.pw-open,.pw-chev{transition:none}.pw-more-list{animation:none}}
 
 /* Printing the recovery key prints only the key card. */
 @media print{

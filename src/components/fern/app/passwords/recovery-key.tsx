@@ -111,7 +111,7 @@ export function RecoveryKeyStep({ recoveryKey, intro, action, onConfirm, onCance
         />
         <p className={"vault-field-hint" + (error || typo ? " err" : "")} id={uid + "-h"} role={error ? "alert" : undefined}>{hint}</p>
       </div>
-      <div className="vault-sheet-act pw-acts">
+      <div className="vault-sheet-act">
         <button type="button" className="vault-ghost" onClick={onCancel} disabled={busy}>Cancel</button>
         <button type="submit" className="vault-primary" disabled={!whole || busy}>{busy ? "Saving" : action}</button>
       </div>

@@ -9,8 +9,7 @@ import { prepareRekey, prepareSetup, type PasswordsApi } from "@/lib/fern/passwo
 import type { Unlocked } from "@/lib/fern/passwords/session";
 import { LIMITS, type VaultRecord, type WriteResult } from "@/lib/fern/passwords/types";
 import { Icon } from "../../icon";
-import { useSheetFocus } from "../sheet-focus";
-import { PwIcon, SECRET_FIELD } from "./entry-sheet";
+import { escapeCloses, PwIcon, SECRET_FIELD, useInlineFocus } from "./entry-sheet";
 import { RecoveryKeyStep } from "./recovery-key";
 
 export const passwordsApi: PasswordsApi = {
@@ -31,7 +30,7 @@ const CHANGED_LOCKED = "Master password changed. Unlock with your new password."
 const SETUP_LOCKED = "Passwords is set up. Unlock with your new master password.";
 const KEY_TYPO = "That recovery key has a typo. Check each group of 4.";
 
-/** What the gate screens and key sheets need from the page. */
+/** What the gate screens and key sections need from the page. */
 export type GateCtx = {
   userId: string;
   /** Call before an await; the returned check is false once the page has locked since. */
@@ -320,27 +319,24 @@ export function UnlockGate({ ctx, vault, onReset }: { ctx: GateCtx; vault: Vault
   );
 }
 
-/** A bottom sheet on phones, a centred dialog from 640px, with Fern's focus rules. */
-function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+/** A section that takes the list's place (no modal), with a way back. Escape goes back too. */
+function Section({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   const uid = useId();
-  const sheet = useRef<HTMLDivElement>(null);
-  useSheetFocus(sheet, onClose);
+  const box = useRef<HTMLElement>(null);
+  useInlineFocus(box, "input");
   return (
-    <div className="vault-scrim pw-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={sheet} className="vault-sheet pw-sheet" role="dialog" aria-modal="true" aria-labelledby={uid} tabIndex={-1}>
-        <span className="vault-sheet-grab" aria-hidden="true" />
-        <div className="vault-sheet-head">
-          <h2 id={uid}>{title}</h2>
-          <button type="button" className="vault-sheet-x" onClick={onClose} aria-label="Close"><Icon n="x" /></button>
-        </div>
-        {children}
+    <section ref={box} className="pw-section" aria-labelledby={uid} onKeyDown={escapeCloses(onClose)}>
+      <div className="pw-section-head">
+        <button type="button" className="pw-back" onClick={onClose}><Icon n="chevl" />Back</button>
+        <h2 id={uid}>{title}</h2>
       </div>
-    </div>
+      {children}
+    </section>
   );
 }
 
 /** Unlocked: change the master password. Every entry is encrypted again under new keys in one write. */
-export function ChangeMasterSheet({ ctx, current, onClose }: { ctx: GateCtx; current: () => Unlocked | null; onClose: () => void }) {
+export function ChangeMasterPanel({ ctx, current, onClose }: { ctx: GateCtx; current: () => Unlocked | null; onClose: () => void }) {
   const uid = useId();
   // Unlocked here, so the vault's own idle deadline applies.
   const live = () => current() !== null;
@@ -380,7 +376,7 @@ export function ChangeMasterSheet({ ctx, current, onClose }: { ctx: GateCtx; cur
   };
 
   return (
-    <Sheet title={prepared ? "Save your new recovery key" : "Change master password"} onClose={onClose}>
+    <Section title={prepared ? "Save your new recovery key" : "Change master password"} onClose={onClose}>
       {prepared ? (
         <RecoveryKeyStep
           recoveryKey={prepared.recoveryKey} action="Save new password" onCancel={() => setPrepared(null)} live={live} watch={ctx.watch}
@@ -404,12 +400,12 @@ export function ChangeMasterSheet({ ctx, current, onClose }: { ctx: GateCtx; cur
           </div>
         </form>
       )}
-    </Sheet>
+    </Section>
   );
 }
 
 /** Lost both secrets: prove who you are to Fern again, type DELETE, and everything is removed. */
-export function ResetSheet({ ctx, vaultId, onClose, onDone }: { ctx: GateCtx; vaultId: string; onClose: () => void; onDone: () => void }) {
+export function ResetPanel({ ctx, vaultId, onClose, onDone }: { ctx: GateCtx; vaultId: string; onClose: () => void; onDone: () => void }) {
   const uid = useId();
   const [fernPassword, setFernPassword] = useState("");
   const [typed, setTyped] = useState("");
@@ -446,7 +442,7 @@ export function ResetSheet({ ctx, vaultId, onClose, onDone }: { ctx: GateCtx; va
   };
 
   return (
-    <Sheet title="Delete everything and start over" onClose={onClose}>
+    <Section title="Delete everything and start over" onClose={onClose}>
       <form className="pw-gate-f" onSubmit={submit} noValidate>
         <p className="pw-warn pw-warn-bad" role="note">
           <PwIcon n="alert" />
@@ -475,6 +471,6 @@ export function ResetSheet({ ctx, vaultId, onClose, onDone }: { ctx: GateCtx; va
           <button type="submit" className="pw-danger" disabled={busy || !ready}>{busy ? "Deleting" : "Delete everything"}</button>
         </div>
       </form>
-    </Sheet>
+    </Section>
   );
 }

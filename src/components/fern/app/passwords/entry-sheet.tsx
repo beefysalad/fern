@@ -1,13 +1,12 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { BRANDS } from "@/lib/fern/brands";
 import { entryProblem } from "@/lib/fern/passwords/crypto";
 import { LIMITS, type Entry } from "@/lib/fern/passwords/types";
 import type { Row } from "@/lib/fern/passwords/flows";
 import { BrandMark } from "../../brand-mark";
 import { Icon } from "../../icon";
-import { useSheetFocus } from "../sheet-focus";
 
 /**
  * Keeps browsers and password managers from filling, saving or correcting a field here. Password-type
@@ -50,46 +49,78 @@ export function entryMessage(problem: ReturnType<typeof entryProblem>): string {
   return "";
 }
 
-export type SheetMode = { kind: "add" } | { kind: "view"; row: Row };
+/**
+ * For a section that opens inside the page (no modal): focus moves into it, and goes back to whatever opened it
+ * when it closes, or to `fallback` when that is gone (a deleted row, an Edit button that was swapped out).
+ */
+export function useInlineFocus(box: RefObject<HTMLElement | null>, selector: string, fallback?: () => HTMLElement | null) {
+  const back = useRef(fallback);
+  useEffect(() => { back.current = fallback; });
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const root = box.current;
+    // Last resort: the page heading (tabIndex -1), so focus never falls back to the top of the document.
+    const heading = root?.closest(".pw")?.querySelector<HTMLElement>("h1") ?? null;
+    (root?.querySelector<HTMLElement>(selector) ?? root)?.focus();
+    return () => {
+      const active = document.activeElement;
+      // Only take focus back if it was inside the section (now gone) or nowhere; never steal it from elsewhere.
+      if (active && active !== document.body && active.isConnected && !root?.contains(active)) return;
+      const target = opener?.isConnected ? opener : back.current?.() ?? heading;
+      if (target?.isConnected) target.focus();
+    };
+  }, [box, selector]);
+}
+
+/** Escape closes an inline section without reaching anything behind it. */
+export const escapeCloses = (onClose: () => void) => (e: KeyboardEvent) => {
+  if (e.key !== "Escape") return;
+  e.preventDefault();
+  e.stopPropagation();
+  onClose();
+};
+
+function Reveal({ show, onClick }: { show: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className="pw-eye" onClick={onClick} aria-pressed={show} aria-label={show ? "Hide password" : "Show password"}>
+      <PwIcon n={show ? "eye-off" : "eye"} />
+    </button>
+  );
+}
 
 /**
- * Adding, viewing, editing and deleting one saved password. Every reveal checks `alive` first,
- * because the idle deadline can pass while the sheet is open. Callbacks return a message, or null when done.
+ * The inline form for adding (no `row`) or editing one saved password. An add form keeps one id for as long as it
+ * is open, so a retried save can never make a duplicate. `onSave` returns a message, or null when done.
  */
-export function EntrySheet({ mode, alive, onCopy, onSave, onDelete, onClose }: {
-  mode: SheetMode;
+export function EntryForm({ row, alive, onSave, onCancel, returnFocus, id }: {
+  row?: Row;
   alive: () => boolean;
-  onCopy: (row: Row) => void;
   onSave: (entry: Entry, existing: Row | undefined, newId: string) => Promise<string | null>;
-  onDelete: (row: Row) => Promise<string | null>;
-  onClose: () => void;
+  onCancel: () => void;
+  returnFocus?: () => HTMLElement | null;
+  id?: string;
 }) {
   const uid = useId();
-  const sheet = useRef<HTMLFormElement>(null);
-  const row = mode.kind === "view" ? mode.row : undefined;
-  // One id per opened "add" sheet, kept across retries, so a retried save can never make a duplicate.
+  const box = useRef<HTMLFormElement>(null);
   const [newId] = useState(() => crypto.randomUUID());
-  const [editing, setEditing] = useState(mode.kind === "add");
   const [name, setName] = useState(row?.name ?? "");
   const [password, setPassword] = useState(row?.password ?? "");
   const [show, setShow] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  useSheetFocus(sheet, onClose);
+  useInlineFocus(box, "input", returnFocus);
 
-  const reveal = () => {
-    if (show) return setShow(false);
-    if (alive()) setShow(true);
-  };
   const entry: Entry = { name: name.trim(), password };
   const problem = entryProblem(entry);
-
+  const reveal = () => {
+    if (show) setShow(false);
+    else if (alive()) setShow(true);
+  };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!editing || busy) return;
+    if (busy) return;
     if (problem) return setError(entryMessage(problem));
-    if (row && entry.name === row.name && entry.password === row.password) return onClose();
+    if (row && entry.name === row.name && entry.password === row.password) return onCancel();
     setBusy(true);
     setError("");
     const message = await onSave(entry, row, newId);
@@ -98,8 +129,81 @@ export function EntrySheet({ mode, alive, onCopy, onSave, onDelete, onClose }: {
       setBusy(false);
     }
   };
+
+  return (
+    <form
+      ref={box} id={id} className={"pw-form" + (row ? " pw-form-edit" : " pw-card")} onSubmit={submit} noValidate autoComplete="off"
+      aria-labelledby={uid + "-h"} onKeyDown={escapeCloses(onCancel)}
+    >
+      <div className="pw-form-head">
+        <BrandMark name={name || "?"} size={32} />
+        <h2 id={uid + "-h"} className="pw-form-t">{row ? "Edit password" : "Add password"}</h2>
+      </div>
+      {!row && (
+        <div className="pw-quick" role="group" aria-label="Pick a common account">
+          {QUICK.map((brand) => (
+            <button key={brand} type="button" aria-pressed={name === brand} onClick={() => { setName(brand); setError(""); }}>
+              <BrandMark name={brand} size={24} />
+              <span>{brand}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="vault-field">
+        <label htmlFor={uid + "-n"}>Name</label>
+        <input
+          id={uid + "-n"} className="vault-text" value={name} {...SECRET_FIELD} autoCapitalize="words" placeholder="Netflix, Gmail work, BDO savings"
+          aria-invalid={problem === "name" && !!error} onChange={(e) => { setName(e.target.value); setError(""); }}
+        />
+      </div>
+      <div className="vault-field">
+        <label htmlFor={uid + "-p"}>Password</label>
+        <div className="pw-secret">
+          <input
+            id={uid + "-p"} className="vault-text pw-mono" type={show ? "text" : "password"} value={password} {...SECRET_FIELD} autoComplete="new-password"
+            aria-invalid={problem === "password" && !!error} onChange={(e) => { setPassword(e.target.value); setError(""); }}
+          />
+          <Reveal show={show} onClick={reveal} />
+        </div>
+      </div>
+      {error && <p className="vault-field-err" role="alert">{error}</p>}
+      <div className="vault-sheet-act">
+        <button type="button" className="vault-ghost" onClick={onCancel} disabled={busy}>Cancel</button>
+        <button type="submit" className="vault-primary" disabled={busy}>{busy ? "Saving" : "Save"}</button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * One saved password, opened in place under its row: show or hide, copy, edit, and delete behind an inline
+ * confirmation. Every reveal checks `alive` first, because the idle deadline can pass while it is open.
+ */
+export function RowPanel({ row, id, alive, onCopy, onSave, onDelete, onClose }: {
+  row: Row;
+  id: string;
+  alive: () => boolean;
+  onCopy: (row: Row) => void;
+  onSave: (entry: Entry, existing: Row | undefined, newId: string) => Promise<string | null>;
+  onDelete: (row: Row) => Promise<string | null>;
+  onClose: () => void;
+}) {
+  const uid = useId();
+  const box = useRef<HTMLDivElement>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const [editing, setEditing] = useState(false);
+  const [show, setShow] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  useInlineFocus(box, ".pw-eye");
+
+  const reveal = () => {
+    if (show) setShow(false);
+    else if (alive()) setShow(true);
+  };
   const remove = async () => {
-    if (!row || busy) return;
+    if (busy) return;
     setBusy(true);
     setError("");
     const message = await onDelete(row);
@@ -108,109 +212,42 @@ export function EntrySheet({ mode, alive, onCopy, onSave, onDelete, onClose }: {
       setBusy(false);
     }
   };
-  const startEdit = () => {
-    if (!alive()) return;
-    setShow(false);
-    setEditing(true);
-  };
 
-  const title = mode.kind === "add" ? "Add password" : editing ? "Edit password" : row!.name;
-
+  if (editing) {
+    return (
+      <div className="pw-panel-in" id={id}>
+        <EntryForm row={row} alive={alive} onSave={onSave} onCancel={() => setEditing(false)} returnFocus={() => editButton.current} />
+      </div>
+    );
+  }
   return (
-    <div className="vault-scrim pw-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form
-        ref={sheet} className="vault-sheet pw-sheet" role="dialog" aria-modal="true" aria-labelledby={uid + "-h"} tabIndex={-1}
-        onSubmit={submit} noValidate autoComplete="off"
-      >
-        <span className="vault-sheet-grab" aria-hidden="true" />
-        <div className="vault-sheet-head">
-          <div className="pw-sheet-title">
-            <BrandMark name={(editing ? name : row?.name) || "?"} size={40} />
-            <h2 id={uid + "-h"}>{title}</h2>
-          </div>
-          <button type="button" className="vault-sheet-x" onClick={onClose} aria-label="Close"><Icon n="x" /></button>
-        </div>
-
-        {editing ? (
-          <>
-            {mode.kind === "add" && (
-              <div className="pw-quick" role="group" aria-label="Pick a common account">
-                {QUICK.map((brand) => (
-                  <button key={brand} type="button" aria-pressed={name === brand} onClick={() => { setName(brand); setError(""); }}>
-                    <BrandMark name={brand} size={24} />
-                    <span>{brand}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            <div className="vault-field">
-              <label htmlFor={uid + "-n"}>Name</label>
-              <input
-                id={uid + "-n"} className="vault-text" value={name} {...SECRET_FIELD} autoCapitalize="words" placeholder="Netflix, Gmail work, BDO savings"
-                aria-invalid={problem === "name" && !!error} onChange={(e) => { setName(e.target.value); setError(""); }}
-              />
-            </div>
-            <div className="vault-field">
-              <label htmlFor={uid + "-p"}>Password</label>
-              <div className="pw-secret">
-                <input
-                  id={uid + "-p"} className="vault-text pw-mono" type={show ? "text" : "password"} value={password} {...SECRET_FIELD} autoComplete="new-password"
-                  aria-invalid={problem === "password" && !!error} onChange={(e) => { setPassword(e.target.value); setError(""); }}
-                />
-                <button type="button" className="pw-eye" onClick={reveal} aria-pressed={show} aria-label={show ? "Hide password" : "Show password"}>
-                  <PwIcon n={show ? "eye-off" : "eye"} />
-                </button>
-              </div>
-            </div>
-          </>
-        ) : (
-          <div className="vault-field">
-            <span className="vault-label" id={uid + "-pl"}>Password</span>
-            <div className="pw-reveal" aria-labelledby={uid + "-pl"} role="group">
-              <span className={"pw-reveal-v" + (show ? "" : " masked")} aria-live="polite">
-                {show ? row!.password : <span aria-label="Hidden">••••••••••</span>}
-              </span>
-              <button type="button" className="pw-eye" onClick={reveal} aria-pressed={show} aria-label={show ? "Hide password" : "Show password"}>
-                <PwIcon n={show ? "eye-off" : "eye"} />
-              </button>
-              <button type="button" className="pw-eye" onClick={() => onCopy(row!)} aria-label="Copy password">
-                <PwIcon n="copy" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {error && <p className="vault-field-err vault-sheet-err" role="alert">{error}</p>}
-
-        {confirmDelete && row ? (
-          <div className="pw-confirm" role="group" aria-labelledby={uid + "-dq"}>
-            <p id={uid + "-dq"}>Delete &ldquo;{row.name}&rdquo;? This cannot be undone.</p>
-            <div className="vault-sheet-act">
-              <button type="button" className="vault-ghost" onClick={() => setConfirmDelete(false)} disabled={busy}>Cancel</button>
-              <button type="button" className="pw-danger" onClick={() => void remove()} disabled={busy}>{busy ? "Deleting" : "Delete"}</button>
-            </div>
-          </div>
-        ) : (
+    <div ref={box} className="pw-panel-in" id={id} onKeyDown={escapeCloses(confirmDelete ? () => setConfirmDelete(false) : onClose)}>
+      <span className="vault-label" id={uid + "-pl"}>Password</span>
+      <div className="pw-reveal" aria-labelledby={uid + "-pl"} role="group">
+        <span className={"pw-reveal-v" + (show ? "" : " masked")} aria-live="polite">
+          {show ? row.password : <span aria-label="Hidden">••••••••••</span>}
+        </span>
+        <Reveal show={show} onClick={reveal} />
+        <button type="button" className="pw-eye" onClick={() => onCopy(row)} aria-label="Copy password"><PwIcon n="copy" /></button>
+      </div>
+      {error && <p className="vault-field-err" role="alert">{error}</p>}
+      {confirmDelete ? (
+        <div className="pw-confirm" role="group" aria-labelledby={uid + "-dq"}>
+          <p id={uid + "-dq"}>Delete &ldquo;{row.name}&rdquo;? This cannot be undone.</p>
           <div className="vault-sheet-act">
-            {row && (
-              <button type="button" className="vault-del" disabled={busy} onClick={() => setConfirmDelete(true)}>
-                <Icon n="trash" />Delete
-              </button>
-            )}
-            {editing ? (
-              <>
-                <button type="button" className="vault-ghost" onClick={onClose} disabled={busy}>Cancel</button>
-                <button type="submit" className="vault-primary" disabled={busy}>{busy ? "Saving" : "Save"}</button>
-              </>
-            ) : (
-              <>
-                <button type="button" className="vault-ghost" onClick={startEdit}><Icon n="pen" />Edit</button>
-                <button type="button" className="vault-primary" onClick={onClose}>Done</button>
-              </>
-            )}
+            <button type="button" className="vault-ghost" onClick={() => setConfirmDelete(false)} disabled={busy}>Cancel</button>
+            <button type="button" className="pw-danger" onClick={() => void remove()} disabled={busy} autoFocus>{busy ? "Deleting" : "Delete"}</button>
           </div>
-        )}
-      </form>
+        </div>
+      ) : (
+        <div className="vault-sheet-act">
+          <button type="button" className="vault-del" disabled={busy} onClick={() => setConfirmDelete(true)}><Icon n="trash" />Delete</button>
+          <button ref={editButton} type="button" className="vault-ghost" onClick={() => { if (alive()) { setShow(false); setEditing(true); } }}>
+            <Icon n="pen" />Edit
+          </button>
+          <button type="button" className="vault-primary" onClick={onClose}>Close</button>
+        </div>
+      )}
     </div>
   );
 }

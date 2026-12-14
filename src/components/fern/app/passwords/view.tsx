@@ -9,8 +9,8 @@ import { LIMITS, type Entry, type VaultRecord, type WriteResult } from "@/lib/fe
 import { BrandMark } from "../../brand-mark";
 import { Icon } from "../../icon";
 import { useFern } from "../../store";
-import { EntrySheet, PwIcon, type SheetMode } from "./entry-sheet";
-import { ChangeMasterSheet, OFFLINE, passwordsApi as api, ResetSheet, SetupGate, UNLOCK_FAILED, UnlockGate, type GateCtx } from "./gate";
+import { EntryForm, PwIcon, RowPanel } from "./entry-sheet";
+import { ChangeMasterPanel, OFFLINE, passwordsApi as api, ResetPanel, SetupGate, UNLOCK_FAILED, UnlockGate, type GateCtx } from "./gate";
 
 type Phase =
   | { kind: "loading" }
@@ -19,7 +19,8 @@ type Phase =
   | { kind: "locked"; vault: VaultRecord }
   | { kind: "open"; vaultId: string };
 
-type Overlay = null | { kind: "entry"; mode: SheetMode } | { kind: "change" } | { kind: "reset" };
+/** What is open inline. One at a time: the add form, one row, or a section that takes the list's place. */
+type Panel = null | { kind: "add" } | { kind: "row"; id: string } | { kind: "change" } | { kind: "reset" };
 
 const STALE = "Changed somewhere else. Reloaded.";
 const LOST_SESSION = "Locked: Fern could not confirm your session. Unlock to try again.";
@@ -44,7 +45,7 @@ function Head({ children }: { children?: React.ReactNode }) {
   return (
     <header className="pw-head" data-tour="passwords">
       <div className="pw-head-t">
-        <h1>Passwords</h1>
+        <h1 tabIndex={-1}>Passwords</h1>
         <p className="date">Encrypted in your browser before they reach Fern.</p>
       </div>
       {children}
@@ -54,8 +55,8 @@ function Head({ children }: { children?: React.ReactNode }) {
 
 /**
  * Locking: one `lock()` drops the keys (session.lock) and every readable thing on screen: rows, search,
- * fields, sheets and the recovery screen (all keyed by `epoch`). It runs from the Lock button, the 1-second
- * deadline check, the layout-effect cleanup (Activity hides the page on navigation), pagehide, pageshow from
+ * fields, the add form, the open row (and any revealed password or delete confirmation), sections and the
+ * recovery screen (all keyed by `epoch`). It runs from the Lock button, the 1-second deadline check, the layout-effect cleanup (Activity hides the page on navigation), pagehide, pageshow from
  * the back/forward cache, a "lock" broadcast from another tab, and any action that fails as if the session
  * were lost. Every await is followed by a generation check, and every reveal and copy checks current() first.
  */
@@ -65,8 +66,8 @@ function PasswordsScreen({ userId }: { userId: string }) {
   const [rows, setRows] = useState<Row[]>([]);
   const [unreadable, setUnreadable] = useState(0);
   const [search, setSearch] = useState("");
-  const [overlay, setOverlay] = useState<Overlay>(null);
-  /** Bumped by every lock and unlock, so every field, menu and sheet below starts empty. */
+  const [panel, setPanel] = useState<Panel>(null);
+  /** Bumped by every lock and unlock, so every field, menu, form, open row and section below starts empty. */
   const [epoch, setEpoch] = useState(0);
   /** Bumped to load the vault record again (after a lock, a reset, a stale write). */
   const [loadTick, setLoadTick] = useState(0);
@@ -82,7 +83,7 @@ function PasswordsScreen({ userId }: { userId: string }) {
     setRows([]);
     setUnreadable(0);
     setSearch("");
-    setOverlay(null);
+    setPanel(null);
     setEpoch((e) => e + 1);
     setPhase({ kind: "loading" });
     setLoadTick((t) => t + 1);
@@ -224,7 +225,7 @@ function PasswordsScreen({ userId }: { userId: string }) {
     setRows(opened.rows);
     setUnreadable(opened.unreadable);
     setSearch("");
-    setOverlay(null);
+    setPanel(null);
     setEpoch((e) => e + 1);
     setPhase({ kind: "open", vaultId: data.vault.vaultId });
     if (done) toast(done);
@@ -267,9 +268,9 @@ function PasswordsScreen({ userId }: { userId: string }) {
     // Old keys are dead once a rotation commits: drop them before anything else can use them.
     retire: () => session.lock(),
     stale: () => {
-      // Discards any prepared operation and every typed secret: the gate or sheet remounts empty.
+      // Discards any prepared operation and every typed secret: the gate or section remounts empty.
       flowDeadline.current = 0;
-      setOverlay(null);
+      setPanel(null);
       setEpoch((e) => e + 1);
       if (session.current()) void reloadRows(STALE);
       else {
@@ -286,18 +287,18 @@ function PasswordsScreen({ userId }: { userId: string }) {
     },
   }), [finish, flowTouch, lockWith, reloadRows, session, toast, userId, watch]);
 
-  /** What a write's result means for the screen: a message for the sheet, or null when handled. */
+  /** What a write's result means for the screen: a message for the form, or null when handled. */
   const afterWrite = useCallback(async (result: WriteResult, done: string): Promise<string | null> => {
     switch (result) {
       case "ok":
-        setOverlay(null);
+        setPanel(null);
         toast(done);
         await reloadRows();
         return null;
       case "stale":
       case "exists":
       case "missing":
-        setOverlay(null);
+        setPanel(null);
         await reloadRows(STALE);
         return null;
       case "denied":
@@ -356,7 +357,8 @@ function PasswordsScreen({ userId }: { userId: string }) {
     announceLock();
     toast("Locked");
   };
-  const closeOverlay = useCallback(() => setOverlay(null), []);
+  const closePanel = useCallback(() => setPanel(null), []);
+  const addId = useId();
   const resetDone = useCallback(async (vaultId: string) => {
     // "ok" also means "that vault id is already gone", so only a reload says whether this vault was deleted.
     lock();
@@ -372,18 +374,19 @@ function PasswordsScreen({ userId }: { userId: string }) {
     toast(message);
   }, [lock, toast]);
 
-  const resetVaultId = phase.kind === "locked" ? phase.vault.vaultId : phase.kind === "open" ? phase.vaultId : null;
-
   return (
     <div className="page pw" key={epoch}>
       <Head>
         {phase.kind === "open" && (
           <div className="pw-tools">
             <button type="button" className="pw-btn" onClick={onLockButton}><PwIcon n="lock" />Lock</button>
-            <button type="button" className="pw-btn pw-btn-p" onClick={() => setOverlay({ kind: "entry", mode: { kind: "add" } })}>
+            <button
+              type="button" className="pw-btn pw-btn-p" aria-expanded={panel?.kind === "add"} aria-controls={panel?.kind === "add" ? addId : undefined}
+              onClick={() => setPanel((p) => (p?.kind === "add" ? null : { kind: "add" }))}
+            >
               <Icon n="plus" />Add password
             </button>
-            <MoreMenu onChange={() => setOverlay({ kind: "change" })} onReset={() => setOverlay({ kind: "reset" })} />
+            <MoreMenu onChange={() => setPanel({ kind: "change" })} onReset={() => setPanel({ kind: "reset" })} />
           </div>
         )}
       </Head>
@@ -399,32 +402,40 @@ function PasswordsScreen({ userId }: { userId: string }) {
       ) : phase.kind === "setup" ? (
         <SetupGate ctx={ctx} />
       ) : phase.kind === "locked" ? (
-        <UnlockGate ctx={ctx} vault={phase.vault} onReset={() => setOverlay({ kind: "reset" })} />
+        panel?.kind === "reset" ? (
+          <ResetPanel ctx={ctx} vaultId={phase.vault.vaultId} onClose={closePanel} onDone={() => void resetDone(phase.vault.vaultId)} />
+        ) : (
+          <UnlockGate ctx={ctx} vault={phase.vault} onReset={() => setPanel({ kind: "reset" })} />
+        )
+      ) : panel?.kind === "change" ? (
+        <ChangeMasterPanel ctx={ctx} current={() => session.current()} onClose={closePanel} />
+      ) : panel?.kind === "reset" ? (
+        <ResetPanel ctx={ctx} vaultId={phase.vaultId} onClose={closePanel} onDone={() => void resetDone(phase.vaultId)} />
       ) : (
         <PasswordList
-          rows={rows} unreadable={unreadable} search={search} onSearch={setSearch} onCopy={(row) => void copy(row)}
-          onOpen={(row) => { if (alive()) setOverlay({ kind: "entry", mode: { kind: "view", row } }); }}
-          onAdd={() => setOverlay({ kind: "entry", mode: { kind: "add" } })}
+          rows={rows} unreadable={unreadable} search={search} onSearch={setSearch} alive={alive}
+          adding={panel?.kind === "add"} addId={addId} openId={panel?.kind === "row" ? panel.id : null}
+          onAdd={() => setPanel({ kind: "add" })} onClose={closePanel}
+          onToggle={(row) => setPanel((p) => (p?.kind === "row" && p.id === row.id ? null : alive() ? { kind: "row", id: row.id } : p))}
+          onCopy={(row) => void copy(row)} onSave={save} onDelete={remove}
         />
       )}
-
-      {overlay?.kind === "entry" && phase.kind === "open" && (
-        <EntrySheet mode={overlay.mode} alive={alive} onCopy={(row) => void copy(row)} onSave={save} onDelete={remove} onClose={closeOverlay} />
-      )}
-      {overlay?.kind === "change" && phase.kind === "open" && <ChangeMasterSheet ctx={ctx} current={() => session.current()} onClose={closeOverlay} />}
-      {overlay?.kind === "reset" && resetVaultId && <ResetSheet ctx={ctx} vaultId={resetVaultId} onClose={closeOverlay} onDone={() => void resetDone(resetVaultId)} />}
     </div>
   );
 }
 
-function PasswordList({ rows, unreadable, search, onSearch, onCopy, onOpen, onAdd }: {
-  rows: Row[]; unreadable: number; search: string; onSearch: (v: string) => void;
-  onCopy: (row: Row) => void; onOpen: (row: Row) => void; onAdd: () => void;
+function PasswordList({ rows, unreadable, search, onSearch, alive, adding, addId, openId, onAdd, onClose, onToggle, onCopy, onSave, onDelete }: {
+  rows: Row[]; unreadable: number; search: string; onSearch: (v: string) => void; alive: () => boolean;
+  adding: boolean; addId: string; openId: string | null; onAdd: () => void; onClose: () => void; onToggle: (row: Row) => void;
+  onCopy: (row: Row) => void; onSave: (entry: Entry, existing: Row | undefined, newId: string) => Promise<string | null>;
+  onDelete: (row: Row) => Promise<string | null>;
 }) {
+  const listId = useId();
   const query = search.trim().toLocaleLowerCase();
   const shown = query ? rows.filter((row) => row.name.toLocaleLowerCase().includes(query)) : rows;
   return (
     <>
+      {adding && <EntryForm id={addId} alive={alive} onSave={onSave} onCancel={onClose} />}
       {unreadable > 0 && rows.length > 0 && (
         <p className="pw-warn" role="status">
           <PwIcon n="alert" />
@@ -437,11 +448,13 @@ function PasswordList({ rows, unreadable, search, onSearch, onCopy, onOpen, onAd
           <p className="vault-empty-s">They are still saved. Reload the page and unlock again; if this keeps happening, they may have been changed on another device.</p>
         </section>
       ) : rows.length === 0 ? (
-        <section className="vault-empty">
-          <p className="vault-empty-t">No passwords yet</p>
-          <p className="vault-empty-s">Add the first one. It is encrypted here before it is saved.</p>
-          <button type="button" className="pw-btn pw-btn-p vault-retry" onClick={onAdd}><Icon n="plus" />Add password</button>
-        </section>
+        !adding && (
+          <section className="vault-empty">
+            <p className="vault-empty-t">No passwords yet</p>
+            <p className="vault-empty-s">Add the first one. It is encrypted here before it is saved.</p>
+            <button type="button" className="pw-btn pw-btn-p vault-retry" onClick={onAdd} aria-expanded={false}><Icon n="plus" />Add password</button>
+          </section>
+        )
       ) : (
         <>
           <label className="vault-search pw-search">
@@ -453,17 +466,27 @@ function PasswordList({ rows, unreadable, search, onSearch, onCopy, onOpen, onAd
           </label>
           {shown.length ? (
             <ul className="pw-list" aria-label="Saved passwords">
-              {shown.map((row) => (
-                <li key={row.id} className="pw-row">
-                  <button type="button" className="pw-open" onClick={() => onOpen(row)} aria-label={`Open ${row.name}`}>
-                    <BrandMark name={row.name} size={36} />
-                    <span className="pw-name">{row.name}</span>
-                  </button>
-                  <button type="button" className="pw-copy" onClick={() => onCopy(row)} aria-label={`Copy password for ${row.name}`}>
-                    <PwIcon n="copy" /><span>Copy password</span>
-                  </button>
-                </li>
-              ))}
+              {shown.map((row) => {
+                const open = row.id === openId;
+                const panelId = `${listId}-${row.id}`;
+                return (
+                  <li key={row.id} className={"pw-row" + (open ? " open" : "")}>
+                    <div className="pw-row-line">
+                      <button
+                        type="button" className="pw-open" onClick={() => onToggle(row)} aria-expanded={open} aria-controls={open ? panelId : undefined}
+                      >
+                        <BrandMark name={row.name} size={36} />
+                        <span className="pw-name">{row.name}</span>
+                        <span className="pw-chev" aria-hidden="true"><Icon n="chevr" /></span>
+                      </button>
+                      <button type="button" className="pw-copy" onClick={() => onCopy(row)} aria-label={`Copy password for ${row.name}`}>
+                        <PwIcon n="copy" /><span>Copy password</span>
+                      </button>
+                    </div>
+                    {open && <RowPanel row={row} id={panelId} alive={alive} onCopy={onCopy} onSave={onSave} onDelete={onDelete} onClose={onClose} />}
+                  </li>
+                );
+              })}
             </ul>
           ) : (
             <section className="vault-empty">
