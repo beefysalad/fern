@@ -78,7 +78,7 @@ The owner chose B with a recovery key. C was recommended and declined.
 ### Locking
 
 - **Lock** button, 5 idle minutes, leaving the page, sign-out, session failure, and lock or sign-out in another tab.
-- One lock routine drops the keys and all readable state (rows, search text, form fields, open sheets, recovery screen) and cancels in-flight work so nothing reappears or gets copied afterwards.
+- One lock routine drops the keys and all readable state (rows, search text, form fields, open rows and forms, recovery screen) and cancels in-flight work so nothing reappears or gets copied afterwards.
 - Next.js keeps hidden pages mounted when `cacheComponents` is on, so this runs in layout-effect cleanup and on `pagehide`/`pageshow`. Read `node_modules/next/dist/docs/` first.
 - The idle time is checked against the clock before every reveal and copy, since background timers are slowed.
 - Switching browser tabs does not lock. Nothing readable goes into React Query caches or browser storage.
@@ -86,8 +86,8 @@ The owner chose B with a recovery key. C was recommended and declined.
 ### Screen
 
 - List sorted by name, with search. Each row: logo, name, **Copy password**.
-- Tapping a row opens a sheet: show or hide the password, edit, delete (with a confirmation, no undo).
-- **Logos** reuse `BrandMark`, drawn from icons shipped with Fern, so nothing is fetched from outside. Check existing names and aliases, then add the common services missing (Gmail, YouTube, Facebook, Instagram, Google and so on). Unknown names get a coloured initial. Adding shows quick-pick logos.
+- No modals on this page: adding opens a form above the list, and tapping a row opens it in place to show or hide the password, edit or delete (with a confirmation, no undo).
+- **Logos** reuse `BrandMark`, drawn from icons shipped with Fern (full-colour files in `public/brands/` for common accounts), so nothing is fetched from outside. Check existing names and aliases, then add the common services missing (Gmail, YouTube, Facebook, Instagram, Google and so on). Unknown names get a coloured initial. Adding shows quick-pick logos.
 - Sidebar, mobile nav and command palette entries. `/passwords` added to the proxy matcher.
 - `/passwords` cannot be framed, and runs no third-party script or analytics.
 - The privacy page says what is stored, and that entries are unrecoverable if **both** the master password and the recovery key are lost.
