@@ -40,6 +40,14 @@ describe("brandMark", () => {
     expect(brandMark("Kopi Subscription")).toMatchObject({ known: false, path: null, label: "K" });
     expect(brandMark("  ")).toMatchObject({ known: false, label: "?" });
   });
+  it("knows common accounts for saved passwords", () => {
+    expect(brandMark("Gmail work").path).toMatch(/^[Mm]/);
+    expect(findBrand("Facebook")?.name).toBe("Facebook");
+    expect(findBrand("Google Workspace")?.name).toBe("Google Workspace");
+    expect(findBrand("twitter")?.name).toBe("X (Twitter)");
+    expect(findBrand("x")).toBeNull();
+    expect(brandMark("BDO savings").known).toBe(false);
+  });
   it("lifts near-black brands off a dark page", () => {
     expect(brandMark("Notion").bg).toBe("#2a2830");
     expect(brandMark("Notion").ink).toBe("#ffffff");

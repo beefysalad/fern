@@ -57,7 +57,7 @@ function DialogBody({ today, onClose }: { today: string; onClose: () => void }) 
   const amountRef = useRef<HTMLInputElement>(null);
 
   const query = name.trim().toLowerCase();
-  const matches = BRANDS.filter((b) => !query || b.name.toLowerCase().includes(query) || b.aliases.some((a) => a.includes(query)));
+  const matches = BRANDS.filter((b) => b.group !== "Accounts").filter((b) => !query || b.name.toLowerCase().includes(query) || b.aliases.some((a) => a.includes(query)));
   const chosen = findBrand(name)?.name;
   const isBill = kind === "bill";
 
