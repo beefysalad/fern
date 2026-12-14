@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { AboutNav } from "./site-nav";
 import { SiteFooter } from "./site-footer";
 
-const UPDATED = "December 7, 2026";
+const UPDATED = "December 14, 2026";
 const CONTACT = process.env.NEXT_PUBLIC_CONTACT_EMAIL;
 
 function Contact() {
@@ -42,6 +42,9 @@ export function PrivacyPage() {
 
       <h2>How Fern uses it</h2>
       <p>Only to run Fern for you: to sign you in, show and save your data, and, if you connect Google Calendar, to show your Google events in Fern and send the events you create or edit in Fern to Google. Fern does not sell your data, show ads, build advertising profiles, or use your data to train AI models.</p>
+
+      <h2>Passwords</h2>
+      <p>The names and passwords you save in Passwords are encrypted in your browser with your master password before they reach Fern. Fern cannot read them or reset your master password. If you lose both your master password and your recovery key, they cannot be recovered.</p>
 
       <h2>Google user data</h2>
       <p>

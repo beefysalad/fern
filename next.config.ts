@@ -8,6 +8,13 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/auth/reset", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
+      {
+        source: "/passwords/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "X-Frame-Options", value: "DENY" },
+        ],
+      },
       // The consent page must not be framed: a page that frames it could trick a click on Allow.
       {
         source: "/oauth/:path*",

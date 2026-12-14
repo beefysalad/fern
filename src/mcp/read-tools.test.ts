@@ -7,6 +7,7 @@ import { createPage, savePage, trashPage } from "@/server/pages";
 import { allowedTools } from "./server";
 import { clamp, readTools } from "./read-tools";
 import { markdownToBlocks } from "@/lib/fern/markdown-blocks";
+import { MCP_AREAS } from "@/lib/fern/api-token-shape";
 
 const NOW = new Date("2026-12-08T23:30:00.000Z"); // Dec 9, 12:30 PM in Auckland; Dec 8 in Los Angeles
 const tool = (name: string) => readTools.find((t) => t.name === name)!;
@@ -60,6 +61,12 @@ describe("get_flow is read-only", () => {
 });
 
 describe("read tools: shape", () => {
+  it("never exposes Passwords as a read/write tool or token area", () => {
+    const tools = allowedTools({ userId: "owner", canWrite: true, areas: [...MCP_AREAS], key: { tokenId: "token" } });
+    expect(tools.some((t) => /passw/i.test(t.name))).toBe(false);
+    expect(MCP_AREAS).not.toContain("passwords");
+  });
+
   it("has exactly the read tools, all read-only, with the right areas", () => {
     expect(readTools.map((t) => t.name).sort()).toEqual(
       ["get_briefing", "get_flow", "get_money", "get_page", "get_sleep", "get_today", "list_events", "list_habits", "list_lists", "list_pages", "list_tasks", "list_trash", "list_vault", "search_pages"],
