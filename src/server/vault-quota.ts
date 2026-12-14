@@ -1,10 +1,11 @@
 import "server-only";
 import { db } from "@/lib/db";
 
-export type QuotaBucket = "tmdb" | "preview";
+export type QuotaBucket = "tmdb" | "preview" | "pwreset";
 export const QUOTA_DEFAULTS = {
   tmdb: { limit: 30, windowSec: 60 },
   preview: { limit: 20, windowSec: 60 },
+  pwreset: { limit: 5, windowSec: 900 },
 } as const;
 
 const PRUNE_CHANCE = 1 / 50;
