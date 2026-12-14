@@ -1,0 +1,438 @@
+"use client";
+
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { authClient } from "@/lib/auth-client";
+import { unlockWithPassword } from "@/lib/fern/passwords/crypto";
+import { openRows, saveEntry, type Row } from "@/lib/fern/passwords/flows";
+import { announceLock, createUnlockSession, type Unlocked } from "@/lib/fern/passwords/session";
+import { LIMITS, type Entry, type VaultRecord, type WriteResult } from "@/lib/fern/passwords/types";
+import { BrandMark } from "../../brand-mark";
+import { Icon } from "../../icon";
+import { useFern } from "../../store";
+import { EntrySheet, PwIcon, type SheetMode } from "./entry-sheet";
+import { ChangeMasterSheet, OFFLINE, passwordsApi as api, ResetSheet, SetupGate, UNLOCK_FAILED, UnlockGate, type GateCtx } from "./gate";
+
+type Phase =
+  | { kind: "loading" }
+  | { kind: "error" }
+  | { kind: "setup" }
+  | { kind: "locked"; vault: VaultRecord }
+  | { kind: "open"; vaultId: string };
+
+type Overlay = null | { kind: "entry"; mode: SheetMode } | { kind: "change" } | { kind: "reset" };
+
+const STALE = "Changed somewhere else. Reloaded.";
+const LOST_SESSION = "Locked: Fern could not confirm your session. Unlock to try again.";
+const ELSEWHERE = "Your passwords changed on another device. Unlock again.";
+
+/** One person's Passwords. Keyed by user id, so another account never inherits this state. */
+export function PasswordsView() {
+  const { data } = authClient.useSession();
+  const userId = data?.user.id ?? "";
+  if (!userId) {
+    return (
+      <div className="page pw">
+        <Head />
+        <Skeleton />
+      </div>
+    );
+  }
+  return <PasswordsScreen key={userId} userId={userId} />;
+}
+
+function Head({ children }: { children?: React.ReactNode }) {
+  return (
+    <header className="pw-head">
+      <div className="pw-head-t">
+        <h1>Passwords</h1>
+        <p className="date">Encrypted in your browser before they reach Fern.</p>
+      </div>
+      {children}
+    </header>
+  );
+}
+
+/**
+ * Locking: one `lock()` drops the keys (session.lock) and every readable thing on screen: rows, search,
+ * fields, sheets and the recovery screen (all keyed by `epoch`). It runs from the Lock button, the 1-second
+ * deadline check, the layout-effect cleanup (Activity hides the page on navigation), pagehide, pageshow from
+ * the back/forward cache, a "lock" broadcast from another tab, and any action that fails as if the session
+ * were lost. Every await is followed by a generation check, and every reveal and copy checks current() first.
+ */
+function PasswordsScreen({ userId }: { userId: string }) {
+  const { toast } = useFern();
+  const [phase, setPhase] = useState<Phase>({ kind: "loading" });
+  const [rows, setRows] = useState<Row[]>([]);
+  const [unreadable, setUnreadable] = useState(0);
+  const [search, setSearch] = useState("");
+  const [overlay, setOverlay] = useState<Overlay>(null);
+  /** Bumped by every lock and unlock, so every field, menu and sheet below starts empty. */
+  const [epoch, setEpoch] = useState(0);
+  /** Bumped to load the vault record again (after a lock, a reset, a stale write). */
+  const [loadTick, setLoadTick] = useState(0);
+
+  const wipe = useCallback(() => {
+    setRows([]);
+    setUnreadable(0);
+    setSearch("");
+    setOverlay(null);
+    setEpoch((e) => e + 1);
+    setPhase({ kind: "loading" });
+    setLoadTick((t) => t + 1);
+  }, []);
+  const [session] = useState(() => createUnlockSession({ idleMs: LIMITS.idleMs, now: () => Date.now(), onLock: wipe }));
+
+  const lock = useCallback(() => {
+    session.lock();
+    wipe();
+  }, [session, wipe]);
+  const lockWith = useCallback((message: string) => { lock(); toast(message); }, [lock, toast]);
+  const watch = useCallback(() => {
+    const at = session.generation();
+    return () => session.generation() === at;
+  }, [session]);
+  const alive = useCallback(() => session.current() !== null, [session]);
+
+  // Navigating away hides this page with Activity instead of unmounting it: lock in the layout cleanup.
+  useLayoutEffect(() => () => lock(), [lock]);
+
+  // Leaving the page, coming back from the back/forward cache, and a lock or sign-out in another tab.
+  useEffect(() => {
+    const onHide = () => lock();
+    const onShow = (e: PageTransitionEvent) => { if (e.persisted) lock(); };
+    window.addEventListener("pagehide", onHide);
+    window.addEventListener("pageshow", onShow);
+    const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("fern-passwords");
+    if (channel) channel.onmessage = (e) => { if (e.data === "lock") lock(); };
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      window.removeEventListener("pageshow", onShow);
+      channel?.close();
+    };
+  }, [lock]);
+
+  // While open: check the idle deadline every second (timers can be slowed, so reveals check again),
+  // and count only activity that happens before the deadline.
+  const isOpen = phase.kind === "open";
+  useEffect(() => {
+    if (!isOpen) return;
+    const timer = setInterval(() => session.current(), 1000);
+    const onActivity = () => { if (session.current()) session.touch(); };
+    window.addEventListener("pointerdown", onActivity, true);
+    window.addEventListener("keydown", onActivity, true);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("pointerdown", onActivity, true);
+      window.removeEventListener("keydown", onActivity, true);
+    };
+  }, [isOpen, session]);
+
+  // The vault record (ciphertext only) decides between setup and unlock. Runs on mount, on every show and after a lock
+  // (which already set the phase to "loading").
+  useEffect(() => {
+    const still = watch();
+    let cancelled = false;
+    api.load().then(
+      (data) => {
+        if (cancelled || !still()) return;
+        setPhase((p) => (p.kind === "open" ? p : data ? { kind: "locked", vault: data.vault } : { kind: "setup" }));
+      },
+      () => {
+        if (cancelled || !still()) return;
+        setPhase((p) => (p.kind === "open" ? p : { kind: "error" }));
+      },
+    );
+    return () => { cancelled = true; };
+  }, [loadTick, watch]);
+
+  /** Loads, unlocks with this master password and opens the list. Shared by unlock, setup, change and recover. */
+  const finish = useCallback(async (masterPassword: string, done?: string): Promise<string | null> => {
+    const still = watch();
+    let data: Awaited<ReturnType<typeof api.load>>;
+    try {
+      data = await api.load();
+    } catch {
+      return OFFLINE;
+    }
+    if (!still()) return null;
+    if (!data) { setLoadTick((t) => t + 1); return null; }
+    let unlocked: Unlocked;
+    try {
+      const open = await unlockWithPassword(userId, data.vault, masterPassword);
+      unlocked = { ...open, userId, vault: data.vault };
+    } catch {
+      return UNLOCK_FAILED;
+    }
+    if (!still()) return null;
+    let opened: Awaited<ReturnType<typeof openRows>>;
+    try {
+      opened = await openRows(unlocked, data.items);
+    } catch {
+      return UNLOCK_FAILED;
+    }
+    if (!still()) return null;
+    session.unlock(unlocked);
+    setRows(opened.rows);
+    setUnreadable(opened.unreadable);
+    setSearch("");
+    setOverlay(null);
+    setEpoch((e) => e + 1);
+    setPhase({ kind: "open", vaultId: data.vault.vaultId });
+    if (done) toast(done);
+    return null;
+  }, [session, toast, userId, watch]);
+
+  /** Fresh rows from the server. A vault rotated or removed elsewhere means these keys are no longer good: lock. */
+  const reloadRows = useCallback(async (message?: string) => {
+    const unlocked = session.current();
+    if (!unlocked) return;
+    const still = watch();
+    let data: Awaited<ReturnType<typeof api.load>>;
+    try {
+      data = await api.load();
+    } catch {
+      if (still()) lockWith(LOST_SESSION);
+      return;
+    }
+    if (!still()) return;
+    if (!data || data.vault.vaultId !== unlocked.vault.vaultId || data.vault.keyEpoch !== unlocked.vault.keyEpoch) return lockWith(ELSEWHERE);
+    let opened: Awaited<ReturnType<typeof openRows>>;
+    try {
+      opened = await openRows(unlocked, data.items);
+    } catch {
+      if (still()) lockWith(ELSEWHERE);
+      return;
+    }
+    if (!still()) return;
+    setRows(opened.rows);
+    setUnreadable(opened.unreadable);
+    if (message) toast(message);
+  }, [lockWith, session, toast, watch]);
+
+  const ctx: GateCtx = useMemo(() => ({
+    userId,
+    watch,
+    finish,
+    stale: () => {
+      if (session.current()) void reloadRows(STALE);
+      else { setLoadTick((t) => t + 1); toast(STALE); }
+    },
+    lost: lockWith,
+  }), [finish, lockWith, reloadRows, session, toast, userId, watch]);
+
+  /** What a write's result means for the screen: a message for the sheet, or null when handled. */
+  const afterWrite = useCallback(async (result: WriteResult, done: string): Promise<string | null> => {
+    switch (result) {
+      case "ok":
+        setOverlay(null);
+        toast(done);
+        await reloadRows();
+        return null;
+      case "stale":
+      case "exists":
+      case "missing":
+        setOverlay(null);
+        await reloadRows(STALE);
+        return null;
+      case "denied":
+        lockWith(ELSEWHERE);
+        return null;
+      case "full":
+        return `You have ${LIMITS.items} saved passwords, the most Passwords keeps. Delete one first.`;
+      default:
+        return "Fern could not accept that. Shorten the name or the password, then try again.";
+    }
+  }, [lockWith, reloadRows, toast]);
+
+  const save = useCallback(async (entry: Entry, existing: Row | undefined, newId: string): Promise<string | null> => {
+    const unlocked = session.current();
+    if (!unlocked) return null;
+    const still = watch();
+    let result: WriteResult;
+    try {
+      result = await saveEntry(api, unlocked, entry, existing, existing ? undefined : newId);
+    } catch {
+      if (still()) lockWith(LOST_SESSION);
+      return null;
+    }
+    if (!still()) return null;
+    return afterWrite(result, "Saved");
+  }, [afterWrite, lockWith, session, watch]);
+
+  const remove = useCallback(async (row: Row): Promise<string | null> => {
+    const unlocked = session.current();
+    if (!unlocked) return null;
+    const still = watch();
+    let result: WriteResult;
+    try {
+      result = await api.remove({ proof: unlocked.proof, id: row.id, keyEpoch: unlocked.vault.keyEpoch, revision: row.revision });
+    } catch {
+      if (still()) lockWith(LOST_SESSION);
+      return null;
+    }
+    if (!still()) return null;
+    return afterWrite(result === "missing" ? "ok" : result, "Deleted");
+  }, [afterWrite, lockWith, session, watch]);
+
+  const copy = useCallback(async (row: Row) => {
+    if (!session.current()) return;
+    const still = watch();
+    try {
+      await navigator.clipboard.writeText(row.password);
+      if (still()) toast("Password copied");
+    } catch {
+      if (still()) toast("Could not copy. Open it and show the password instead.");
+    }
+  }, [session, toast, watch]);
+
+  const onLockButton = () => {
+    lock();
+    announceLock();
+    toast("Locked");
+  };
+  const closeOverlay = useCallback(() => setOverlay(null), []);
+  const resetDone = useCallback(() => {
+    // Reload rather than trust the result: lock() empties everything and loads the record again.
+    lock();
+    announceLock();
+    toast("Everything was deleted. You can set up Passwords again.");
+  }, [lock, toast]);
+
+  const resetVaultId = phase.kind === "locked" ? phase.vault.vaultId : phase.kind === "open" ? phase.vaultId : null;
+
+  return (
+    <div className="page pw" key={epoch}>
+      <Head>
+        {phase.kind === "open" && (
+          <div className="pw-tools">
+            <button type="button" className="pw-btn" onClick={onLockButton}><PwIcon n="lock" />Lock</button>
+            <button type="button" className="pw-btn pw-btn-p" onClick={() => setOverlay({ kind: "entry", mode: { kind: "add" } })}>
+              <Icon n="plus" />Add password
+            </button>
+            <MoreMenu onChange={() => setOverlay({ kind: "change" })} onReset={() => setOverlay({ kind: "reset" })} />
+          </div>
+        )}
+      </Head>
+
+      {phase.kind === "loading" ? (
+        <Skeleton />
+      ) : phase.kind === "error" ? (
+        <section className="vault-empty" role="alert">
+          <p className="vault-empty-t">Could not load your passwords</p>
+          <p className="vault-empty-s">Nothing was changed. Check your connection and try again.</p>
+          <button type="button" className="btn btn-s btn-sm vault-retry" onClick={() => { setPhase({ kind: "loading" }); setLoadTick((t) => t + 1); }}>Retry</button>
+        </section>
+      ) : phase.kind === "setup" ? (
+        <SetupGate ctx={ctx} />
+      ) : phase.kind === "locked" ? (
+        <UnlockGate ctx={ctx} vault={phase.vault} onReset={() => setOverlay({ kind: "reset" })} />
+      ) : (
+        <PasswordList
+          rows={rows} unreadable={unreadable} search={search} onSearch={setSearch} onCopy={(row) => void copy(row)}
+          onOpen={(row) => { if (alive()) setOverlay({ kind: "entry", mode: { kind: "view", row } }); }}
+          onAdd={() => setOverlay({ kind: "entry", mode: { kind: "add" } })}
+        />
+      )}
+
+      {overlay?.kind === "entry" && phase.kind === "open" && (
+        <EntrySheet mode={overlay.mode} alive={alive} onCopy={(row) => void copy(row)} onSave={save} onDelete={remove} onClose={closeOverlay} />
+      )}
+      {overlay?.kind === "change" && phase.kind === "open" && <ChangeMasterSheet ctx={ctx} current={() => session.current()} onClose={closeOverlay} />}
+      {overlay?.kind === "reset" && resetVaultId && <ResetSheet ctx={ctx} vaultId={resetVaultId} onClose={closeOverlay} onDone={resetDone} />}
+    </div>
+  );
+}
+
+function PasswordList({ rows, unreadable, search, onSearch, onCopy, onOpen, onAdd }: {
+  rows: Row[]; unreadable: number; search: string; onSearch: (v: string) => void;
+  onCopy: (row: Row) => void; onOpen: (row: Row) => void; onAdd: () => void;
+}) {
+  const query = search.trim().toLocaleLowerCase();
+  const shown = query ? rows.filter((row) => row.name.toLocaleLowerCase().includes(query)) : rows;
+  return (
+    <>
+      {unreadable > 0 && (
+        <p className="pw-warn" role="status">
+          <PwIcon n="alert" />
+          <span>{unreadable === 1 ? "1 saved password could not be read" : `${unreadable} saved passwords could not be read`}. It stays saved, but the master password cannot be changed until this is fixed.</span>
+        </p>
+      )}
+      {rows.length === 0 ? (
+        <section className="vault-empty">
+          <p className="vault-empty-t">No passwords yet</p>
+          <p className="vault-empty-s">Add the first one. It is encrypted here before it is saved.</p>
+          <button type="button" className="pw-btn pw-btn-p vault-retry" onClick={onAdd}><Icon n="plus" />Add password</button>
+        </section>
+      ) : (
+        <>
+          <label className="vault-search pw-search">
+            <Icon n="search" />
+            <input
+              type="search" value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search passwords" aria-label="Search passwords by name"
+              autoComplete="off" spellCheck={false} data-1p-ignore="" data-lpignore="true"
+            />
+          </label>
+          {shown.length ? (
+            <ul className="pw-list" aria-label="Saved passwords">
+              {shown.map((row) => (
+                <li key={row.id} className="pw-row">
+                  <button type="button" className="pw-open" onClick={() => onOpen(row)} aria-label={`Open ${row.name}`}>
+                    <BrandMark name={row.name} size={36} />
+                    <span className="pw-name">{row.name}</span>
+                  </button>
+                  <button type="button" className="pw-copy" onClick={() => onCopy(row)} aria-label={`Copy password for ${row.name}`}>
+                    <PwIcon n="copy" /><span>Copy password</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <section className="vault-empty">
+              <p className="vault-empty-t">Nothing matches &ldquo;{search.trim()}&rdquo;</p>
+              <p className="vault-empty-s">Try another name, or add it.</p>
+            </section>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+/** Change master password and the start-over reset. Closes on Escape, an outside click and a lock (remount). */
+function MoreMenu({ onChange, onReset }: { onChange: () => void; onReset: () => void }) {
+  const listId = useId();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => () => setOpen(false), []);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); button.current?.focus(); } };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("pointerdown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [open]);
+  const pick = (run: () => void) => { setOpen(false); run(); };
+  return (
+    <div className="pw-more" ref={box}>
+      <button ref={button} type="button" className="pw-btn pw-icon-btn" aria-expanded={open} aria-controls={listId} aria-label="More options" onClick={() => setOpen(!open)}>
+        <Icon n="dots" />
+      </button>
+      {open && (
+        <div className="pw-more-list" id={listId}>
+          <button type="button" onClick={() => pick(onChange)}><PwIcon n="key" />Change master password</button>
+          <button type="button" className="pw-link-bad" onClick={() => pick(onReset)}><Icon n="trash" />Delete everything and start over</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Skeleton() {
+  return (
+    <div className="pw-skel" aria-busy="true" aria-label="Loading your passwords">
+      {Array.from({ length: 4 }, (_, i) => <div key={i} className="vault-skel-bar pw-skel-row" />)}
+    </div>
+  );
+}
