@@ -16,6 +16,7 @@
     "db:studio": "prisma studio",
     "db:seed": "tsx prisma/seed.ts",
     "test": "vitest run",
+    "test:unit": "vitest run -c vitest.unit.config.ts",
     "test:watch": "vitest"
   },
   "dependencies": {
