@@ -101,8 +101,10 @@ async function finishRekey(ctx: GateCtx, prepared: Prepared, typed: string, mast
 }
 
 /** A new master password, typed twice, with its problems shown while typing. */
-function MasterFields({ first, second, onFirst, onSecond, label, live }: {
+function MasterFields({ first, second, onFirst, onSecond, label, live, locked }: {
   first: string; second: string; onFirst: (v: string) => void; onSecond: (v: string) => void; label: string; live: () => boolean;
+  /** Frozen while keys are being made, so the password that is committed is the one that was submitted. */
+  locked?: boolean;
 }) {
   const uid = useId();
   const [show, setShow] = useState(false);
@@ -115,7 +117,7 @@ function MasterFields({ first, second, onFirst, onSecond, label, live }: {
         <div className="pw-secret">
           <input
             id={uid + "-a"} className="vault-text" type={show ? "text" : "password"} value={first} {...SECRET_FIELD} autoComplete="new-password"
-            aria-invalid={!!message} aria-describedby={uid + "-ah"} onChange={(e) => onFirst(e.target.value)}
+            aria-invalid={!!message} aria-describedby={uid + "-ah"} readOnly={locked} onChange={(e) => onFirst(e.target.value)}
           />
           <button type="button" className="pw-eye" onClick={() => { if (show) setShow(false); else if (live()) setShow(true); }} aria-pressed={show} aria-label={show ? "Hide passwords" : "Show passwords"}>
             <PwIcon n={show ? "eye-off" : "eye"} />
@@ -129,7 +131,7 @@ function MasterFields({ first, second, onFirst, onSecond, label, live }: {
         <label htmlFor={uid + "-b"}>Type it again</label>
         <input
           id={uid + "-b"} className="vault-text" type={show ? "text" : "password"} value={second} {...SECRET_FIELD} autoComplete="new-password"
-          aria-invalid={mismatch} aria-describedby={uid + "-bh"} onChange={(e) => onSecond(e.target.value)}
+          aria-invalid={mismatch} aria-describedby={uid + "-bh"} readOnly={locked} onChange={(e) => onSecond(e.target.value)}
         />
         <p className={"vault-field-hint" + (mismatch ? " err" : "")} id={uid + "-bh"} aria-live="polite">{mismatch ? "The two do not match yet." : ""}</p>
       </div>
@@ -192,7 +194,7 @@ export function SetupGate({ ctx }: { ctx: GateCtx }) {
     <GateCard title="Only you can read these.">
       <p className="pw-gate-s">Choose a master password. A short phrase you will remember works well.</p>
       <form className="pw-gate-f" onSubmit={start} noValidate autoComplete="off">
-        <MasterFields first={first} second={second} onFirst={(v) => { setFirst(v); setError(""); }} onSecond={setSecond} label="Master password" live={ctx.live} />
+        <MasterFields first={first} second={second} onFirst={(v) => { setFirst(v); setError(""); }} onSecond={setSecond} label="Master password" live={ctx.live} locked={busy} />
         {error && <p className="vault-field-err" role="alert">{error}</p>}
         <button type="submit" className="pw-btn pw-btn-p pw-wide" disabled={busy || !masterReady(first, second)}>{busy ? "Making your keys" : "Continue"}</button>
         <p className="pw-fine">Fern never sees this password and cannot reset it. Next you will save a recovery key.</p>
@@ -282,11 +284,11 @@ export function UnlockGate({ ctx, vault, onReset }: { ctx: GateCtx; vault: Vault
             <label htmlFor={uid + "-k"}>Recovery key</label>
             <input
               id={uid + "-k"} className="vault-text pw-mono" value={key} {...SECRET_FIELD} autoCapitalize="characters" placeholder="XXXX-XXXX-XXXX-…"
-              aria-invalid={keyTypo} aria-describedby={uid + "-kh"} onChange={(e) => { setKey(e.target.value); setError(""); }}
+              aria-invalid={keyTypo} aria-describedby={uid + "-kh"} readOnly={busy} onChange={(e) => { setKey(e.target.value); setError(""); }}
             />
             <p className={"vault-field-hint" + (keyTypo ? " err" : "")} id={uid + "-kh"}>{keyTypo ? KEY_TYPO : "All 9 groups. Capitals and dashes are optional."}</p>
           </div>
-          <MasterFields first={first} second={second} onFirst={(v) => { setFirst(v); setError(""); }} onSecond={setSecond} label="New master password" live={ctx.live} />
+          <MasterFields first={first} second={second} onFirst={(v) => { setFirst(v); setError(""); }} onSecond={setSecond} label="New master password" live={ctx.live} locked={busy} />
           {error && <p className="vault-field-err" role="alert">{error}</p>}
           <button type="submit" className="pw-btn pw-btn-p pw-wide" disabled={busy || !masterReady(first, second) || !key}>{busy ? "Checking" : "Continue"}</button>
           <div className="pw-links">
@@ -388,10 +390,10 @@ export function ChangeMasterPanel({ ctx, current, onClose }: { ctx: GateCtx; cur
             <label htmlFor={uid + "-o"}>Current master password</label>
             <input
               id={uid + "-o"} className="vault-text" type="password" value={old} {...SECRET_FIELD} autoComplete="new-password"
-              aria-invalid={!!error} onChange={(e) => { setOld(e.target.value); setError(""); }}
+              aria-invalid={!!error} readOnly={busy} onChange={(e) => { setOld(e.target.value); setError(""); }}
             />
           </div>
-          <MasterFields first={first} second={second} onFirst={(v) => { setFirst(v); setError(""); }} onSecond={setSecond} label="New master password" live={live} />
+          <MasterFields first={first} second={second} onFirst={(v) => { setFirst(v); setError(""); }} onSecond={setSecond} label="New master password" live={live} locked={busy} />
           {error && <p className="vault-field-err" role="alert">{error}</p>}
           <div className="vault-sheet-act">
             <button type="button" className="vault-ghost" onClick={onClose}>Cancel</button>
@@ -431,6 +433,7 @@ export function ResetPanel({ ctx, vaultId, onClose, onDone }: { ctx: GateCtx; va
     if (busy || !ready) return;
     const watching = ctx.watch();
     const still = () => open.current && watching();
+    let dispatched = false;
     setBusy(true);
     setError("");
     try {
@@ -447,12 +450,15 @@ export function ResetPanel({ ctx, vaultId, onClose, onDone }: { ctx: GateCtx; va
       }
       sent.current = true;
       setSentNow(true); // from here the delete is on its way, so closing the panel no longer cancels it
+      dispatched = true;
       const result = await resetPasswords({ grant: grant.grant, vaultId });
       // The delete is committed: finish even if the panel was replaced meanwhile, as long as the session is the same one.
       if (!watching()) return;
       if (result === "ok") return onDone();
       setError("Could not delete. Reload the page and try again.");
     } catch {
+      // A lost response after the delete was sent may still have deleted everything: lock and reload to find out.
+      if (dispatched && watching()) return onDone();
       if (still()) setError(OFFLINE);
     }
     sent.current = false;

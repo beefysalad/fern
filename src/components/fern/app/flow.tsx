@@ -246,7 +246,9 @@ function TimerCard(props: {
   useEffect(() => {
     if (showWork) return;
     const el = card.current;
-    if (el?.querySelector(".fl-work-wrap")?.contains(document.activeElement)) el.querySelector<HTMLElement>(".fl-main")?.focus();
+    // Focus is inside the row, or was on the task picker whose portal just unmounted (so nothing holds it now).
+    const a = document.activeElement;
+    if (el?.querySelector(".fl-work-wrap")?.contains(a) || a === document.body || !a) el?.querySelector<HTMLElement>(".fl-main")?.focus({ preventScroll: true });
   }, [showWork]);
 
   // The highlight slides under whichever length is on. Set on the element directly so a layout pass never re-renders.
