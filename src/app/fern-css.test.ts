@@ -70,6 +70,7 @@ describe("Pages search focus", () => {
 
 describe("dead css", () => {
   const dead: Record<string, string[]> = {
+    "old review": ["rvw", "rv-card", "rv-grid", "rv-lead", "rv-side", "rv-list", "rv-avg", "rv-bars", "rv-c", "rv-cm", "rv-eyebrow", "rv-when"],
     "old landing": ["why-grid", "why-copy", "why-name", "faq-wrap", "faq-item", "faq-chev"],
     "old about": ["about-grid", "about-copy", "about-id", "about-av", "about-quote", "about-side", "about-dev", "now-list"],
     "unused dashboard widget": ["wb", "wc-4", "wc-6", "wc-12", "wh", "w3"],
