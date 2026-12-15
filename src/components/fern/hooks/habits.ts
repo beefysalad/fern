@@ -2,10 +2,16 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { addHabit, editHabit, fetchHabits, hideHabit, logHabitDay, sortHabits } from "@/app/actions/habits";
+import { runOptimistic } from "@/components/optimistic";
 import { qk } from "@/components/query-keys";
 import type { HabitAction, HabitInput } from "@/lib/fern/habit-input";
+import { applyHabitAction, habitFields, type HabitFields } from "@/lib/fern/habit-optimistic";
+import { createLedger } from "@/lib/fern/optimistic-ledger";
+import type { HabitSummary } from "@/server/habits";
 import { useFern } from "../store";
 import { useAccountDay } from "./account";
+
+const ledger = createLedger<HabitFields>();
 
 export function useHabits() {
   const { userId, today } = useAccountDay();
@@ -15,7 +21,22 @@ export function useHabits() {
   const query = useQuery({ queryKey: key, queryFn: () => fetchHabits(today!), enabled: !!userId && !!today });
   const refresh = () => client.invalidateQueries({ queryKey: qk.habits(userId) });
   const onError = () => toast("Could not save the habit. Please try again.");
-  const log = useMutation({ mutationFn: ({ id, day, action }: { id: string; day: string; action: HabitAction }) => logHabitDay(id, day, action), onSuccess: refresh, onError });
+  const log = useMutation({
+    mutationFn: ({ id, day, action }: { id: string; day: string; action: HabitAction }) => {
+      if (!today || day !== today) return logHabitDay(id, day, action).finally(() => client.invalidateQueries({ queryKey: qk.habits(userId) }));
+      return runOptimistic<HabitSummary[], HabitFields, void>({
+        client, ledger, queryKey: key, itemKey: `${userId}:${id}`,
+        read: (list) => { const h = list.find((x) => x.id === id); return h && habitFields(h); },
+        write: (list, v) => list.map((h) => (h.id === id ? { ...h, ...v } : h)),
+        apply: (v) => {
+          const h = client.getQueryData<HabitSummary[]>(key)?.find((x) => x.id === id);
+          return h ? habitFields(applyHabitAction({ ...h, ...v }, action, day, today)) : v;
+        },
+        send: () => logHabitDay(id, day, action),
+      });
+    },
+    onError,
+  });
   const create = useMutation({ mutationFn: addHabit, onSuccess: async () => { await refresh(); toast("Habit added"); }, onError });
   const update = useMutation({ mutationFn: ({ id, input }: { id: string; input: HabitInput }) => editHabit(id, input), onSuccess: async () => { await refresh(); toast("Habit saved"); }, onError });
   const archive = useMutation({ mutationFn: hideHabit, onSuccess: async () => { await refresh(); toast("Habit archived"); }, onError });
