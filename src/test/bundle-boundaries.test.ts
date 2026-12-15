@@ -16,6 +16,10 @@ const ENTRIES = [
   "src/app/oauth/consent/page.tsx",
   "src/app/welcome/page.tsx",
   "src/app/layout.tsx",
+  "src/app/error.tsx",
+  "src/app/not-found.tsx",
+  "src/app/global-error.tsx",
+  "src/app/welcome/layout.tsx",
 ];
 
 describe("bundle boundaries", () => {
