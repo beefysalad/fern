@@ -2,7 +2,6 @@ import { z } from "zod";
 
 export const HABIT_COLORS = ["#0f7b6c", "#2383e2", "#7a2fc2", "#d9730d", "#d44c47", "#b7791f"] as const;
 export const HABIT_ICONS = ["flame", "drop", "book", "dumbbell", "sun", "pen", "pulse", "moon"] as const;
-export type HabitIcon = (typeof HABIT_ICONS)[number];
 
 const optionalInt = (min: number, max: number) => z.number().int().min(min).max(max).nullable();
 
@@ -30,7 +29,6 @@ export const habitInputSchema = z.object({
   step: habit.target == null ? null : habit.step ?? Math.max(1, Math.round(habit.target / 8)),
 }));
 export type HabitInput = z.input<typeof habitInputSchema>;
-export type HabitConfig = z.output<typeof habitInputSchema>;
 
 export const defaultHabit = (name: string): HabitInput => ({
   name, schedule: "DAILY", days: [], weeklyTarget: null, target: null, unit: null, step: null, timeMinutes: null, color: HABIT_COLORS[2], icon: "flame",

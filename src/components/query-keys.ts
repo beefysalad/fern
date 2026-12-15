@@ -5,9 +5,6 @@ import { announceLock } from "@/lib/fern/passwords/session";
 
 /** Every key is [domain, userId, ...] so one person's cached data can never answer for another's. */
 export const qk = {
-  tasks: (userId: string) => ["tasks", userId] as const,
-  lists: (userId: string) => ["lists", userId] as const,
-  events: (userId: string, range: { from: string; to: string }) => ["events", userId, range.from, range.to] as const,
   reminders: (userId: string) => ["reminders", userId] as const,
   habits: (userId: string) => ["habits", userId] as const,
   sleep: (userId: string) => ["sleep", userId] as const,

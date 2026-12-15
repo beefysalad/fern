@@ -1,12 +1,11 @@
 "use client";
 
-import type { Bill, Task } from "@/lib/fern/types";
+import type { Task } from "@/lib/fern/types";
 import { LISTS } from "@/lib/fern/data";
-import { dueLabel, fmt, usd } from "@/lib/fern/utils";
+import { dueLabel, fmt } from "@/lib/fern/utils";
 import { useState, type ReactNode } from "react";
 import { Icon } from "../icon";
 import { useFern } from "../store";
-import { useMoney } from "../hooks/money";
 import { isStarterTask } from "@/lib/fern/starter";
 import { focusTally } from "@/lib/fern/flow";
 import { motion } from "framer-motion";
@@ -87,26 +86,6 @@ export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
         </button>
       </div>
     </motion.div>
-  );
-}
-
-export function BillRow({ b }: { b: Bill }) {
-  const { pay } = useMoney();
-  return (
-    <div className={"brow" + (b.paid ? " paid" : "")}>
-      <div className="t">
-        {b.name}
-        <small style={!b.paid && b.due < 0 ? { color: "var(--bad)" } : undefined}>
-          {b.paid ? "Paid" : b.due < 0 ? "Overdue" : "Due " + dueLabel(b.due)}
-        </small>
-      </div>
-      <span className="amt">{usd(b.amt)}</span>
-      {!b.paid && (
-        <button className="link" onClick={() => pay(b.id)}>
-          Pay
-        </button>
-      )}
-    </div>
   );
 }
 
