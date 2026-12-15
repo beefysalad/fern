@@ -49,3 +49,5 @@ ALTER TABLE "VaultItem" ADD CONSTRAINT "VaultItem_lengthMins_range_check"
   CHECK ("lengthMins" IS NULL OR "lengthMins" BETWEEN 1 AND 1440);
 ALTER TABLE "VaultItem" ADD CONSTRAINT "VaultItem_title_length_check"
   CHECK (char_length("title") BETWEEN 1 AND 200);
+ALTER TABLE "PasswordItem" ADD CONSTRAINT "PasswordItem_ciphertext_length_check"
+  CHECK (char_length("ciphertext") <= 1400);

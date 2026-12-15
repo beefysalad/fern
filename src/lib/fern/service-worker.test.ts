@@ -24,6 +24,13 @@ async function tap(windows: Win[], action: string, data?: { url: string }) {
 }
 
 describe("service worker: Going to bed", () => {
+  it("records the tap from the Passwords page without opening another page", async () => {
+    const passwords = win("/passwords");
+    const open = await tap([passwords], "bed");
+    expect(passwords.postMessage).toHaveBeenCalledWith({ type: "fern:bed" });
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it("tells an open app page, which records the tap", async () => {
     const today = win("/today");
     const open = await tap([today], "bed");

@@ -8,6 +8,12 @@ const at = (path: string, cookie?: string) =>
   new NextRequest(`${ORIGIN}${path}`, { headers: cookie ? { cookie } : {} });
 
 describe("proxy", () => {
+  it("covers Passwords and redirects signed-out visits back to it after sign-in", () => {
+    expect(unstable_doesMiddlewareMatch({ config, url: "/passwords" })).toBe(true);
+    expect(unstable_doesMiddlewareMatch({ config, url: "/passwords/nested" })).toBe(true);
+    expect(proxy(at("/passwords")).headers.get("location")).toBe(`${ORIGIN}/auth?next=%2Fpasswords`);
+  });
+
   it("covers the OAuth consent page", () => {
     expect(unstable_doesMiddlewareMatch({ config, url: "/oauth/consent" })).toBe(true);
     expect(unstable_doesMiddlewareMatch({ config, url: "/oauth/consent?client_id=x" })).toBe(true);

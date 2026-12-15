@@ -92,6 +92,7 @@ export function palItems(q: string): PalItem[] {
       ["Go to Pages", "pages"],
       ["Go to Briefings", "briefings"],
       ["Open Vault", "vault"],
+      ["Open Passwords", "passwords"],
       ["Go to Tasks", "tasks"],
       ["Go to Calendar", "calendar"],
       ["Go to Flow", "flow"],

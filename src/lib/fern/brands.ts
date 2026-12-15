@@ -1,4 +1,5 @@
 import { BRANDS, type BrandEntry } from "./brand-data";
+import { LOGO_DATA } from "./brand-logos";
 
 export { BRANDS };
 export type { BrandEntry };
@@ -9,6 +10,9 @@ export type BrandMarkData = {
   /** SVG path for a 24x24 viewBox, or null to draw the initial instead. */
   path: string | null;
   label: string;
+  /** Embedded full-colour logo (a data URI) and its key for styling, or null to draw the path or initial. */
+  logo: string | null;
+  logoKey: string | null;
   bg: string;
   ink: string;
 };
@@ -49,6 +53,8 @@ export function brandMark(name: string): BrandMarkData {
   return {
     known: !!brand,
     path: brand?.path ?? null,
+    logo: brand ? LOGO_DATA[brand.name] ?? null : null,
+    logoKey: brand && LOGO_DATA[brand.name] ? brand.name : null,
     label: brand ? (brand.mark ?? brand.name[0].toUpperCase()) : initial,
     // Near-black brands (Notion, Vercel) would vanish on a dark page, so they get a lifted tile.
     bg: tile?.bg ?? (lum < 0.08 ? "#2a2830" : "#" + hex),

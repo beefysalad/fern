@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SIDEBAR_NAV } from "./data";
+import { NAVMETA, SIDEBAR_NAV } from "./data";
 import { cleanHiddenPages, HIDEABLE_PAGES, sidebarSections } from "./sidebar";
 
 const keys = (sections: ReturnType<typeof sidebarSections>) => sections.map((s) => [s.title, s.pages.map(([k]) => k)]);
@@ -8,7 +8,7 @@ describe("sidebar", () => {
   it("puts Today alone on top, then Plan and Track", () => {
     expect(keys(sidebarSections([]))).toEqual([
       [null, ["today"]],
-      ["Plan", ["tasks", "calendar", "pages", "briefings", "vault"]],
+      ["Plan", ["tasks", "calendar", "pages", "briefings", "vault", "passwords"]],
       ["Track", ["flow", "habits", "sleep", "money"]],
     ]);
   });
@@ -20,18 +20,18 @@ describe("sidebar", () => {
   it("drops hidden pages, and a group with nothing left in it", () => {
     expect(keys(sidebarSections(["money", "vault"]))).toEqual([
       [null, ["today"]],
-      ["Plan", ["tasks", "calendar", "pages", "briefings"]],
+      ["Plan", ["tasks", "calendar", "pages", "briefings", "passwords"]],
       ["Track", ["flow", "habits", "sleep"]],
     ]);
     expect(keys(sidebarSections(["flow", "habits", "sleep", "money"]))).toEqual([
       [null, ["today"]],
-      ["Plan", ["tasks", "calendar", "pages", "briefings", "vault"]],
+      ["Plan", ["tasks", "calendar", "pages", "briefings", "vault", "passwords"]],
     ]);
   });
 
   it("lets Briefings be hidden like any other page", () => {
     expect(HIDEABLE_PAGES).toContain("briefings");
-    expect(keys(sidebarSections(["briefings"]))[1]).toEqual(["Plan", ["tasks", "calendar", "pages", "vault"]]);
+    expect(keys(sidebarSections(["briefings"]))[1]).toEqual(["Plan", ["tasks", "calendar", "pages", "vault", "passwords"]]);
     expect(cleanHiddenPages(["briefings", "money"])).toEqual(["briefings", "money"]);
   });
 
@@ -39,6 +39,16 @@ describe("sidebar", () => {
     expect(HIDEABLE_PAGES).not.toContain("today");
     expect(HIDEABLE_PAGES).toContain("flow");
     expect(keys(sidebarSections(["today"]))[0]).toEqual([null, ["today"]]);
+  });
+
+  it("places Passwords after Vault in every shared navigation and lets it be hidden", () => {
+    const entries: readonly (readonly string[])[] = SIDEBAR_NAV;
+    const vaultIndex = entries.findIndex(([key]) => key === "vault");
+    expect(entries[vaultIndex + 1]).toEqual(["passwords", "Passwords", "lock"]);
+    expect(NAVMETA).toHaveProperty("passwords", ["Passwords", "lock"]);
+    expect(HIDEABLE_PAGES).toContain("passwords");
+    expect(sidebarSections(["passwords"]).flatMap((s) => s.pages.map(([key]) => key))).not.toContain("passwords");
+    expect(cleanHiddenPages(["passwords", "money", "passwords"])).toEqual(["passwords", "money"]);
   });
 
   it("cleans a stored list: known hideable pages only, once each, in sidebar order", () => {

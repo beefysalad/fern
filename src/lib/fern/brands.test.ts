@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { LOGO_DATA } from "./brand-logos";
 import { BRANDS, brandMark, findBrand } from "./brands";
 
 describe("findBrand", () => {
@@ -28,6 +29,20 @@ describe("findBrand", () => {
   });
 });
 
+describe("colour logos", () => {
+  it("every embedded logo belongs to a catalogue brand and is a self-contained SVG", () => {
+    for (const [name, uri] of Object.entries(LOGO_DATA)) {
+      expect(findBrand(name)?.name).toBe(name);
+      expect(uri.startsWith("data:image/svg+xml;base64,")).toBe(true);
+      const svg = Buffer.from(uri.split(",")[1], "base64").toString();
+      expect(svg).not.toMatch(/<script|\bhref=|url\(["']?https?:/i);
+      expect(brandMark(name).logo).toBe(uri);
+      expect(brandMark(name).logoKey).toBe(name);
+    }
+  });
+  it("has none for a custom name", () => expect(brandMark("BDO savings").logo).toBeNull());
+});
+
 describe("brandMark", () => {
   it("returns the logo and tile colours for a known brand", () => {
     const mark = brandMark("Netflix");
@@ -39,6 +54,14 @@ describe("brandMark", () => {
     expect(a).toEqual(b);
     expect(brandMark("Kopi Subscription")).toMatchObject({ known: false, path: null, label: "K" });
     expect(brandMark("  ")).toMatchObject({ known: false, label: "?" });
+  });
+  it("knows common accounts for saved passwords", () => {
+    expect(brandMark("Gmail work").path).toMatch(/^[Mm]/);
+    expect(findBrand("Facebook")?.name).toBe("Facebook");
+    expect(findBrand("Google Workspace")?.name).toBe("Google Workspace");
+    expect(findBrand("twitter")?.name).toBe("X (Twitter)");
+    expect(findBrand("x")).toBeNull();
+    expect(brandMark("BDO savings").known).toBe(false);
   });
   it("lifts near-black brands off a dark page", () => {
     expect(brandMark("Notion").bg).toBe("#2a2830");

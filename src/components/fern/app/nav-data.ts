@@ -45,6 +45,7 @@ export function useNavData() {
     pages: pageCount || "",
     briefings: briefingCount,
     vault: vaultCount,
+    passwords: "",
     tasks: open.length,
     calendar: todayEv(s).length,
     flow: "",

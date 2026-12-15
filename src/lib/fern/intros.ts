@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** The pages that have a first-visit intro, in sidebar order. Also the allowlist for `Preference.introsSeen`. */
-export const INTRO_PAGES = ["today", "tasks", "calendar", "pages", "briefings", "vault", "flow", "habits", "sleep", "money"] as const;
+export const INTRO_PAGES = ["today", "tasks", "calendar", "pages", "briefings", "vault", "passwords", "flow", "habits", "sleep", "money"] as const;
 export type IntroPage = (typeof INTRO_PAGES)[number];
 
 /** One spotlight stop. `target` matches a `data-tour` attribute on the page; `optional` stops need data a new account lacks. */
@@ -16,6 +16,14 @@ export type Intro = {
 
 /** Every word of the intro cards and spotlight tours, in one place. */
 export const INTROS: Record<IntroPage, Intro> = {
+  passwords: {
+    summary: "Passwords encrypted in your browser, with a master password and recovery key.",
+    title: "These are your Passwords",
+    body: "Save a name and password, then copy it when you need it. Choose a master password and keep your recovery key somewhere safe outside Fern. Lose both and Fern cannot recover your saved passwords.",
+    stops: [
+      { target: "passwords", title: "A separate place for passwords", body: "It locks when you leave this page and after five idle minutes. Keep your recovery key somewhere safe outside Fern." },
+    ],
+  },
   today: {
     summary: "Your day at a glance: events, tasks due, habits and bills.",
     title: "This is Today",

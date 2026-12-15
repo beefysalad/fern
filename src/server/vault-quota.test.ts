@@ -8,6 +8,18 @@ beforeEach(resetDb);
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe("takeQuota", () => {
+  it("limits password reset attempts to five per 15-minute window per account", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-14T10:00:10Z") });
+    const a = await makeUser(), b = await makeUser();
+    for (let i = 0; i < 5; i++) expect(await takeQuota(a.id, "pwreset")).toBe(true);
+    expect(await takeQuota(a.id, "pwreset")).toBe(false);
+    expect(await takeQuota(b.id, "pwreset")).toBe(true);
+    vi.setSystemTime(new Date("2026-12-14T10:14:59Z"));
+    expect(await takeQuota(a.id, "pwreset")).toBe(false);
+    vi.setSystemTime(new Date("2026-12-14T10:15:00Z"));
+    expect(await takeQuota(a.id, "pwreset")).toBe(true);
+  });
+
   it("refuses the 31st tmdb call in a minute and leaves another user unaffected", async () => {
     const a = await makeUser();
     const b = await makeUser();
