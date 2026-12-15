@@ -1146,7 +1146,7 @@ button.lp:disabled{opacity:.5;cursor:not-allowed}
 .td-side{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
 @container td (min-width:536px){.td-side{grid-template-columns:1fr 1fr}.td-side>:first-child{grid-column:1/-1}}
 @container td (min-width:960px){.td-grid{grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr)}.td-side{grid-template-columns:minmax(0,1fr)}.td-side>:first-child{grid-column:auto}}
-.td-card{border:1px solid var(--line);border-radius:14px;background:var(--bg);overflow:hidden;animation:rise .5s cubic-bezier(.2,.7,.2,1) both}
+.td-card{container:tdcard / inline-size;border:1px solid var(--line);border-radius:14px;background:var(--bg);overflow:hidden;animation:rise .5s cubic-bezier(.2,.7,.2,1) both}
 .td-ch{display:flex;align-items:center;gap:8px;padding:14px 18px 10px}
 .td-ch svg{width:17px;height:17px;color:var(--text-2)}
 .td-ch h3{font-size:15px;font-weight:600;letter-spacing:-.01em;margin:0}
@@ -2376,6 +2376,7 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
   .cal-gut span{right:6px}
   .cev{min-height:28px}
 }
+@container tdcard (max-width:440px){.trow .tfocus,.trow .tact{display:none}.trow .tmore{display:grid;place-items:center;flex:none;align-self:center;width:44px;height:44px;margin-right:-6px;border-radius:12px;color:var(--text-2)}.trow .tmore svg{width:20px;height:20px}.trow.focusing .tmore{color:var(--accent)}}
 
 /* Phone: touch-sized controls on Habits, Sleep, Money, Pages and Settings (Briefings and Flow keep their own sizing). */
 @media (max-width:640px){

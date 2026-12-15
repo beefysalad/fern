@@ -47,3 +47,16 @@ describe("Today layout", () => {
   });
   it("leaves the timeline rail alone", () => expect(decl(css, ".td-rail", "width")).toBe("12px"));
 });
+
+describe("Today task rows", () => {
+  const CQ = "@container tdcard (max-width:440px)";
+  it("makes each card a named size container", () => {
+    expect(decl(css, ".td-card", "container")).toBe("tdcard / inline-size");
+  });
+  it("uses the compact menu in narrow cards", () => {
+    expect(decl(css, ".trow .tfocus", "display", CQ)).toBe("none");
+    expect(decl(css, ".trow .tact", "display", CQ)).toBe("none");
+    expect(decl(css, ".trow .tmore", "display", CQ)).toBe("grid");
+    expect(decl(css, ".trow .tmore", "width", CQ)).toBe("44px");
+  });
+});
