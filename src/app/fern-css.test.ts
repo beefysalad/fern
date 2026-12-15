@@ -22,3 +22,28 @@ describe("Flow controls", () => {
     expect(decl(css, ".fl-next-row", "justify-content")).toBe("center");
   });
 });
+
+describe("Today layout", () => {
+  const C536 = "@container td (min-width:536px)";
+  const C960 = "@container td (min-width:960px)";
+  it("makes the page a size container, wide", () => {
+    expect(decl(css, ".page.td", "max-width")).toBe("1320px");
+    expect(decl(css, ".page.td", "container")).toBe("td / inline-size");
+  });
+  it("is one column by default, two on wide containers", () => {
+    expect(decl(css, ".td-grid", "display")).toBe("grid");
+    expect(decl(css, ".td-grid", "grid-template-columns")).toBe("minmax(0,1fr)");
+    expect(decl(css, ".td-grid", "grid-template-columns", C960)).toBe("minmax(0,1.6fr) minmax(300px,1fr)");
+  });
+  it("lays the side cards out in a grid", () => {
+    expect(decl(css, ".td-side", "display")).toBe("grid");
+    expect(decl(css, ".td-side", "grid-template-columns", C536)).toBe("1fr 1fr");
+    expect(decl(css, ".td-side>:first-child", "grid-column", C536)).toBe("1/-1");
+    expect(decl(css, ".td-side", "grid-template-columns", C960)).toBe("minmax(0,1fr)");
+  });
+  it("drops the old tile row and rail column", () => {
+    expect(ruleCount(css, ".td-tiles")).toBe(0);
+    expect(ruleCount(css, ".td-rail-col")).toBe(0);
+  });
+  it("leaves the timeline rail alone", () => expect(decl(css, ".td-rail", "width")).toBe("12px"));
+});

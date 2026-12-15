@@ -77,7 +77,7 @@ function TimelineRow({ e, today, isNext, rules }: { e: TimelineEntry; today: str
       <span className="td-tt">{fmt(e.minutes)}</span>
       <span className="td-rail"><i /></span>
       <div className={"td-it" + (e.done ? " done" : "") + (isNext ? " next" : "")}>
-        {check && <button className={"td-ck" + (e.done ? " on" : "")} aria-label={e.done ? `${e.title} done. Undo` : e.addStep ? `Add to ${e.title}` : `Mark ${e.title} done`} onClick={onCheck} />}
+        {check && <button type="button" className={"td-ck" + (e.done ? " on" : "")} aria-label={e.done ? `${e.title} done. Undo` : e.addStep ? `Add to ${e.title}` : `Mark ${e.title} done`} onClick={onCheck} />}
         <div className="td-bd">
           <b>{e.title}</b>
           <small>{e.sub}</small>
@@ -115,7 +115,7 @@ function FocusCard() {
     <Card title="Focus" icon="tasks" extra={`${done} of ${list.length} done`}>
       <div className="td-pad">
         <div className="bar"><i style={{ width: `${list.length ? Math.round((done / list.length) * 100) : 0}%` }} /></div>
-        {list.length ? list.map((t) => <TaskRow key={t.id} t={t} />) : <div className="empty">Nothing due today.</div>}
+        {list.map((t) => <TaskRow key={t.id} t={t} />)}
         <button className="addrow addbtn" type="button" id="focusAdd" onClick={() => openTaskDialog()}>
           <Icon n="plus" />
           New task
@@ -131,9 +131,8 @@ function HabitsCard({ today }: { today: string }) {
   const rows = [...due].sort((x, y) => Number(x.doneToday) - Number(y.doneToday) || (x.timeMinutes ?? 1e4) - (y.timeMinutes ?? 1e4) || x.position - y.position);
   if (rows.length === 0) return <Tile title="Habits today" big="None due" note="Nothing due today" action="Open" onAction={() => goView("habits")} />;
   return (
-    <Card title="Habits today" icon="flame" extra={<span className="hw-extra">{due.length ? `${doneCount} of ${due.length} done` : ""}<button className="link" onClick={() => goView("habits")}>Open</button></span>}>
+    <Card title="Habits today" icon="flame" extra={<span className="hw-extra">{due.length ? `${doneCount} of ${due.length} done` : ""}<button type="button" className="link" onClick={() => goView("habits")}>Open</button></span>}>
       <div className="td-pad hw">
-        {rows.length === 0 && <div className="empty">Nothing due today.</div>}
         {rows.map((h) => {
           const hasAmount = h.target != null;
           const pct = hasAmount ? Math.min(100, ((h.amountToday ?? 0) / h.target!) * 100) : 0;
@@ -142,13 +141,14 @@ function HabitsCard({ today }: { today: string }) {
           return (
             <div className={"hw-row" + (h.doneToday ? " done" : "")} key={h.id} style={{ "--c": h.color } as CSSProperties}>
               <button
+                type="button"
                 className={"hw-ck" + (h.doneToday ? " on" : "")}
                 style={hasAmount && !h.doneToday && pct > 0 ? { background: `conic-gradient(${h.color} ${pct}%, transparent 0)` } : undefined}
                 onClick={tap}
                 aria-label={hasAmount && !h.doneToday ? `Add ${formatAmount(h.step ?? 1, h.unit)} to ${h.name}` : h.doneToday ? `${h.name} done. Undo` : `Mark ${h.name} done`}
               />
               <div className="hw-nm">{h.name}<small>{sub}</small></div>
-              {hasAmount && !h.doneToday ? <button className="hw-add" onClick={tap}>+{formatAmount(h.step ?? 1, h.unit)}</button> : h.timeMinutes != null && <span className="hw-tm">{fmt(h.timeMinutes)}</span>}
+              {hasAmount && !h.doneToday ? <button type="button" className="hw-add" onClick={tap}>+{formatAmount(h.step ?? 1, h.unit)}</button> : h.timeMinutes != null && <span className="hw-tm">{fmt(h.timeMinutes)}</span>}
             </div>
           );
         })}
@@ -163,9 +163,8 @@ function DueSoonCard({ now, rulesFor }: { now: number; rulesFor: (t: RemindType,
   const soon = money.commitments.filter((c) => c.days >= 0 && c.days <= 7).slice(0, 4);
   if (soon.length === 0) return <Tile title="Due soon" big={usd(money.weekTotal, false)} note={money.overdueCount ? `${usd(money.overdueTotal, false)} overdue` : "Nothing due this week"} action="Open" onAction={() => goView("money")} />;
   return (
-    <Card title="Due soon" icon="money" extra={<button className="link" onClick={() => goView("money")}>Open</button>}>
+    <Card title="Due soon" icon="money" extra={<button type="button" className="link" onClick={() => goView("money")}>Open</button>}>
       <div className="td-pad">
-        {soon.length === 0 && <div className="empty">Nothing due this week.</div>}
         {soon.map((c) => {
           const rules = rulesFor(c.kind === "bill" ? "BILL" : "SUBSCRIPTION", c.id);
           const next = rules.map((r) => fireAt(r, { ymd: c.ymd, minutes: null })).filter((w) => w > now).sort((a, b) => a - b)[0];
@@ -230,24 +229,24 @@ function WrapUp({ today, onTimeline }: { today: string; onTimeline: () => void }
           <b>{total ? `You finished ${finished} of ${total} things today` : "Nothing was planned today"}</b>
           <p>{openTasks.length + openHabits.length ? `${openTasks.length} task${openTasks.length === 1 ? "" : "s"} and ${openHabits.length} habit${openHabits.length === 1 ? "" : "s"} are still open. Move them, or tick them off now.` : "Everything is done. Enjoy your evening."}</p>
         </div>
-        <button className="btn btn-s btn-sm" onClick={onTimeline}>See today&apos;s timeline</button>
+        <button type="button" className="btn btn-s btn-sm" onClick={onTimeline}>See today&apos;s timeline</button>
       </div>
       <Card title="Still open" icon="tasks" extra="Move to tomorrow, or finish tonight">
         <div className="td-pad">
           {openTasks.length + openHabits.length === 0 && <div className="empty">Nothing left open.</div>}
           {openTasks.map((t) => (
             <div className="td-line" key={t.id}>
-              <button className="td-ck" aria-label={`Mark ${t.title} done`} onClick={() => toggleTask(t.id)} />
+              <button type="button" className="td-ck" aria-label={`Mark ${t.title} done`} onClick={() => toggleTask(t.id)} />
               <div className="td-bd"><b>{t.title}</b><small>Task · {t.due! < 0 ? "overdue" : "was due today"}</small></div>
-              <button className="btn btn-s btn-sm" onClick={() => rescheduleTask(t.id, 1)}>Tomorrow</button>
-              <button className="btn btn-s btn-sm" onClick={() => toggleTask(t.id)}>Done</button>
+              <button type="button" className="btn btn-s btn-sm" onClick={() => rescheduleTask(t.id, 1)}>Tomorrow</button>
+              <button type="button" className="btn btn-s btn-sm" onClick={() => toggleTask(t.id)}>Done</button>
             </div>
           ))}
           {openHabits.map((h) => (
             <div className="td-line" key={h.id}>
               <span className="td-ck" style={{ cursor: "default", borderColor: h.color }} aria-hidden="true" />
               <div className="td-bd"><b>{h.name}</b><small>{h.target != null ? `${formatAmount(h.amountToday ?? 0, h.unit)} of ${formatAmount(h.target, h.unit)}` : `Habit${h.timeMinutes != null ? " · " + fmt(h.timeMinutes) : ""}${h.streak > 0 ? " · " + streakLabel(h) : ""}`}</small></div>
-              {h.target != null ? <button className="btn btn-s btn-sm" onClick={() => add(h.id, today, h.step ?? 1)}>+{formatAmount(h.step ?? 1, h.unit)}</button> : <button className="btn btn-a btn-sm" onClick={() => toggle(h.id, today)}>Mark done</button>}
+              {h.target != null ? <button type="button" className="btn btn-s btn-sm" onClick={() => add(h.id, today, h.step ?? 1)}>+{formatAmount(h.step ?? 1, h.unit)}</button> : <button type="button" className="btn btn-a btn-sm" onClick={() => toggle(h.id, today)}>Mark done</button>}
             </div>
           ))}
         </div>
@@ -312,8 +311,8 @@ export function TodayView({ briefingHello = null }: { briefingHello?: ReactNode 
         </div>
         {m >= EVENING_FROM && (
           <div className="seg" role="group" aria-label="Today view">
-            <button className={evening ? "on" : ""} aria-pressed={evening} onClick={() => setTimeline(false)}>Wrap-up</button>
-            <button className={!evening ? "on" : ""} aria-pressed={!evening} onClick={() => setTimeline(true)}>Timeline</button>
+            <button type="button" className={evening ? "on" : ""} aria-pressed={evening} onClick={() => setTimeline(false)}>Wrap-up</button>
+            <button type="button" className={!evening ? "on" : ""} aria-pressed={!evening} onClick={() => setTimeline(true)}>Timeline</button>
           </div>
         )}
       </div>
@@ -344,7 +343,7 @@ export function TodayView({ briefingHello = null }: { briefingHello?: ReactNode 
                     {billsToday.map((c) => (
                       <span className="td-chip sm" key={c.key}>
                         {c.name} {usd(c.amt, false)}
-                        <button className="link" onClick={() => pay(c.id)} aria-label={`Mark ${c.name} as paid`}>Mark paid</button>
+                        <button type="button" className="link" onClick={() => pay(c.id)} aria-label={`Mark ${c.name} as paid`}>Mark paid</button>
                       </span>
                     ))}
                   </div>
@@ -352,7 +351,7 @@ export function TodayView({ briefingHello = null }: { briefingHello?: ReactNode 
                 {entries.length === 0 && (
                   <div className="empty" style={{ padding: "8px 18px 18px" }}>
                     Nothing is scheduled for today.
-                    <button className="link" onClick={() => openTaskDialog()}> Add a task</button>
+                    <button type="button" className="link" onClick={() => openTaskDialog()}> Add a task</button>
                   </div>
                 )}
                 {entries.map((e, i) => (
@@ -365,13 +364,13 @@ export function TodayView({ briefingHello = null }: { briefingHello?: ReactNode 
               </Card>
             </>
           )}
-          <div className="td-tiles">
-            <FocusCard />
-            <HabitsCard today={today} />
-            <DueSoonCard now={now.wall} rulesFor={rulesFor} />
-          </div>
-          <PinnedPagesCard />
         </div>
+        <aside className="td-side" aria-label="At a glance">
+          <FocusCard />
+          <HabitsCard today={today} />
+          <DueSoonCard now={now.wall} rulesFor={rulesFor} />
+          <PinnedPagesCard />
+        </aside>
       </div>
     </div>
   );
@@ -380,7 +379,7 @@ export function TodayView({ briefingHello = null }: { briefingHello?: ReactNode 
 function ChipTask({ id, title }: { id: string; title: string }) {
   const { toggleTask } = useFern();
   return (
-    <button className="td-chip sm btn-chip" onClick={() => toggleTask(id)} aria-label={`Mark ${title} done`}>
+    <button type="button" className="td-chip sm btn-chip" onClick={() => toggleTask(id)} aria-label={`Mark ${title} done`}>
       <span className="td-ck mini" aria-hidden="true" />
       {title}
     </button>

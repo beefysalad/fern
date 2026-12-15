@@ -1140,9 +1140,12 @@ button.lp:disabled{opacity:.5;cursor:not-allowed}
 .td-chip.sm{height:28px;font-size:13px;padding:0 10px}
 .td-chip.btn-chip{cursor:pointer;transition:background .2s,border-color .2s}
 .td-chip.btn-chip:hover{background:var(--bg-hover);border-color:var(--accent)}
-.td-grid{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
-.td-main{flex:999 1 560px;min-width:0;display:flex;flex-direction:column;gap:16px}
-.td-rail-col{flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:16px}
+.page.td{max-width:1320px;container:td / inline-size}
+.td-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;align-items:start}
+.td-main{min-width:0;display:flex;flex-direction:column;gap:16px}
+.td-side{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
+@container td (min-width:536px){.td-side{grid-template-columns:1fr 1fr}.td-side>:first-child{grid-column:1/-1}}
+@container td (min-width:960px){.td-grid{grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr)}.td-side{grid-template-columns:minmax(0,1fr)}.td-side>:first-child{grid-column:auto}}
 .td-card{border:1px solid var(--line);border-radius:14px;background:var(--bg);overflow:hidden;animation:rise .5s cubic-bezier(.2,.7,.2,1) both}
 .td-ch{display:flex;align-items:center;gap:8px;padding:14px 18px 10px}
 .td-ch svg{width:17px;height:17px;color:var(--text-2)}
@@ -1761,7 +1764,6 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 @media (max-width:520px){.pg-doc h1{font-size:28px}}
 
 /* Today: one column; empty widgets shrink to tiles */
-.td-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;align-items:start}
 .td-tile{border:1px solid var(--line);border-radius:14px;background:var(--bg);padding:14px 18px;display:flex;flex-direction:column;gap:2px;animation:rise .5s cubic-bezier(.2,.7,.2,1) both}
 .td-tile header{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:var(--text-2)}
 .td-tile b{font-size:22px;font-weight:600;letter-spacing:-.02em;margin-top:6px}
