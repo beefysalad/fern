@@ -16,6 +16,7 @@ export function createSnapshotGate(refresh: () => void) {
   let applied = false; // a first snapshot has been applied; before that a dialog cannot hold one back
   let awaiting = false; // a refresh was sent and no payload has been offered since
   let retries = 0;
+  let disposed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const discarded = new WeakSet<object>();
 
@@ -26,13 +27,14 @@ export function createSnapshotGate(refresh: () => void) {
     if (retries >= RETRY_DELAYS_MS.length) return;
     timer = setTimeout(() => {
       timer = undefined;
-      if (!awaiting) return;
+      if (disposed || !awaiting) return;
       retries++;
       if (idle()) run();
       else queued = true;
     }, RETRY_DELAYS_MS[retries]);
   };
   const run = () => {
+    if (disposed) return;
     queued = false;
     refreshEpoch = epoch;
     awaiting = true;
@@ -44,6 +46,16 @@ export function createSnapshotGate(refresh: () => void) {
   };
 
   return {
+    /** The owner unmounted: drop the pending retry timer and make every later refresh a no-op. */
+    /** Re-enable after a dispose (React strict mode remounts effects on the same gate). */
+    activate() {
+      disposed = false;
+    },
+    dispose() {
+      disposed = true;
+      clearTimeout(timer);
+      timer = undefined;
+    },
     beginWrite() {
       pending++;
       epoch++;

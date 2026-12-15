@@ -154,6 +154,10 @@ export function FernProvider({ children }: { children: ReactNode }) {
   const hydrated = useHydrated();
   const [gate] = useState(() => createSnapshotGate(() => router.refresh()));
   const requestRefresh = useCallback(() => gate.requestRefresh(), [gate]);
+  useEffect(() => {
+    gate.activate();
+    return () => gate.dispose();
+  }, [gate]);
   const retryRefresh = useCallback(() => gate.retryIfAwaiting(), [gate]);
   const [appliedToday, setAppliedToday] = useState("");
   const [ledger] = useState(() => createLedger<TaskFields>());

@@ -145,6 +145,17 @@ describe("createSnapshotGate", () => {
       expect(refresh).toHaveBeenCalledTimes(2);
     });
 
+    it("fires no refresh after dispose, from the timer or a route change or a request", () => {
+      const { g, refresh } = timed();
+      g.requestRefresh();
+      g.dispose();
+      vi.advanceTimersByTime(120_000);
+      g.retryIfAwaiting();
+      g.requestRefresh();
+      g.endWrite(false);
+      expect(refresh).toHaveBeenCalledTimes(1);
+    });
+
     it("does not retry once a payload was offered", () => {
       const { g, refresh } = timed();
       g.requestRefresh();

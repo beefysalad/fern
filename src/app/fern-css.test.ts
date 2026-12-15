@@ -29,6 +29,11 @@ describe("Flow controls", () => {
     expect(decl(css, ".fl-full .fl-next-row", "margin-top", short)).toBe("0");
     expect(decl(css, ".fl-full", "overflow-y", short)).toBe("auto");
   });
+  it("centres the ring, not the absolutely positioned Back button, on short screens", () => {
+    const short = "@media (max-height:560px)";
+    expect(decl(css, ".fl-full>.fl-ring", "margin-top", short)).toBe("auto");
+    expect(decl(css, ".fl-full>:first-child", "margin-top", short)).toBeUndefined();
+  });
   it("centres the Start next row", () => {
     expect(decl(css, ".fl-next-row", "justify-content")).toBe("center");
   });
