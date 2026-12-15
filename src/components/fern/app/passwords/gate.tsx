@@ -448,7 +448,8 @@ export function ResetPanel({ ctx, vaultId, onClose, onDone }: { ctx: GateCtx; va
       sent.current = true;
       setSentNow(true); // from here the delete is on its way, so closing the panel no longer cancels it
       const result = await resetPasswords({ grant: grant.grant, vaultId });
-      if (!still()) return;
+      // The delete is committed: finish even if the panel was replaced meanwhile, as long as the session is the same one.
+      if (!watching()) return;
       if (result === "ok") return onDone();
       setError("Could not delete. Reload the page and try again.");
     } catch {

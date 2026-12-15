@@ -2091,7 +2091,7 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 .fl-pill.paused>i{animation:none;opacity:.4}
 .cnt.fl-live{color:var(--accent);font-family:var(--mono);font-variant-numeric:tabular-nums}
 @keyframes fl-pulse{50%{opacity:.35}}
-@media (prefers-reduced-motion:reduce){.fl-pill>i,.fl-chip i,.fl-full{animation:none}.fl-bar-track i,.fl-row-bar i{transition:none}.fl-timer *,.fl-full *{transition:none!important;animation:none!important}.fl-timer .fl-preset:active,.fl-timer .fl-main:active,.fl-timer .fl-sub:active{transform:none!important}}
+@media (prefers-reduced-motion:reduce){.fl-pill>i,.fl-chip i,.fl-full{animation:none}.fl-bar-track i,.fl-row-bar i{transition:none}.fl-timer *,.fl-full *{transition:none!important;animation:none!important}.fl-timer .fl-preset:active,.fl-timer .fl-main:active,.fl-timer .fl-sub:active,.fl-full .fl-main:active,.fl-full .fl-sub:active{transform:none!important}}
 @media (max-width:820px){.fl-grid{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:640px){.fl-working{grid-template-columns:minmax(0,1fr)}.fl-big{font-size:52px}.fl-tiles,.fl-bars,.fl-stats{padding-left:12px;padding-right:12px}}
 .fl-row{display:flex;align-items:center;gap:12px;padding:10px 14px;margin:0 0 14px;border:1px solid var(--line);border-radius:14px;background:var(--bg);font-size:14px}
@@ -2948,3 +2948,4 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
   html[data-pw-print] .pw-key-v{color:#000}
   html[data-pw-print] .pw-key-print{display:block;margin-top:12px;font-size:12px}
 }
+.pw-section .pw-back:disabled,.pw-section .vault-ghost:disabled{opacity:.45;cursor:default;pointer-events:none}

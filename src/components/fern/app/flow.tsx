@@ -241,6 +241,14 @@ function TimerCard(props: {
   const showWork = !open && phase !== "break";
   const goal = s.prefs.dailyGoal, done = s.todaySessions.length;
 
+  // When the row folds (a session started) with focus still inside it, hand focus to the main control instead of losing it.
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (showWork) return;
+    const el = card.current;
+    if (el?.querySelector(".fl-work-wrap")?.contains(document.activeElement)) el.querySelector<HTMLElement>(".fl-main")?.focus();
+  }, [showWork]);
+
   // The highlight slides under whichever length is on. Set on the element directly so a layout pass never re-renders.
   const strip = useRef<HTMLDivElement>(null);
   const thumb = useRef<HTMLSpanElement>(null);
@@ -263,7 +271,7 @@ function TimerCard(props: {
     return () => ro.disconnect();
   });
   return (
-    <div className={"mn-card fl-timer" + (phase === "break" ? " brk" : "")} data-tour="flow-timer">
+    <div ref={card} className={"mn-card fl-timer" + (phase === "break" ? " brk" : "")} data-tour="flow-timer">
       <div className="fl-timer-top">
         <div ref={strip} className="fl-presets sl" role="group" aria-label="Session length">
           <span ref={thumb} className="fl-thumb" aria-hidden="true" />
@@ -306,12 +314,7 @@ function TimerCard(props: {
         <div className="fl-working">
           <Input
             className="h-9" aria-label="Working on" placeholder="What are you working on?" maxLength={120} value={label} onChange={(e) => setLabel(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter") return;
-              // The row folds away and goes inert, so hand focus to the main control before it does.
-              e.currentTarget.closest<HTMLElement>(".fl-timer")?.querySelector<HTMLElement>(".fl-main")?.focus();
-              onBegin();
-            }}
+            onKeyDown={(e) => e.key === "Enter" && onBegin()}
           />
           {/* Unmounted while folded: its popup is portalled to the body, outside the inert row. */}
           {showWork && <Choice ariaLabel="Link a task" className="h-9 w-full" value={taskId} onChange={setTaskId} options={[{ value: "", label: "No task" }, ...tasks.map((t) => ({ value: t.id, label: t.title }))]} />}
