@@ -3,9 +3,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { addPage, bringBackPage, eraseTrashedPage, fetchPage, fetchPageTree, fetchTrash, relocatePage, removePage, setPagePinned, sortPages } from "@/app/actions/pages";
+import { runOptimistic } from "@/components/optimistic";
 import { qk } from "@/components/query-keys";
 import { authClient } from "@/lib/auth-client";
+import { createLedger } from "@/lib/fern/optimistic-ledger";
+import type { TreeRow } from "@/lib/fern/page-tree";
+import { restoreRows, setPinned, withoutSubtree } from "@/lib/fern/page-tree-optimistic";
 import { useFern } from "../store";
+
+const pinLedger = createLedger<boolean>();
+const trashLedger = createLedger<TreeRow[]>();
 
 function useUserId() {
   const { data } = authClient.useSession();
@@ -45,8 +52,30 @@ export function usePageActions() {
   });
   const move = useMutation({ mutationFn: ({ id, parentId, position }: { id: string; parentId: string | null; position: number }) => relocatePage(id, { parentId, position }), onSuccess: refresh, onError: fail("Could not move the page.") });
   const reorder = useMutation({ mutationFn: ({ parentId, ids }: { parentId: string | null; ids: string[] }) => sortPages(parentId, ids), onSuccess: refresh, onError: fail("Could not reorder the pages.") });
-  const pin = useMutation({ mutationFn: ({ id, pinned }: { id: string; pinned: boolean }) => setPagePinned(id, pinned), onSuccess: async (_d, v) => { await refresh(); toast(v.pinned ? "Pinned to Today" : "Unpinned from Today"); }, onError: fail("Could not change the pin.") });
-  const trash = useMutation({ mutationFn: removePage, onSuccess: async () => { await refresh(); toast("Moved to Trash"); }, onError: fail("Could not move the page to Trash.") });
+  const pin = useMutation({
+    mutationFn: ({ id, pinned }: { id: string; pinned: boolean }) =>
+      runOptimistic<TreeRow[], boolean, void>({
+        client, ledger: pinLedger, queryKey: qk.pageTree(userId), itemKey: `${userId}:${id}`,
+        read: (rows) => rows.find((r) => r.id === id)?.pinnedToday,
+        write: (rows, v) => setPinned(rows, id, v),
+        apply: () => pinned,
+        send: () => setPagePinned(id, pinned),
+      }),
+    onSuccess: (_d, v) => { client.invalidateQueries({ queryKey: qk.pageTrash(userId) }); toast(v.pinned ? "Pinned to Today" : "Unpinned from Today"); },
+    onError: fail("Could not change the pin."),
+  });
+  const trash = useMutation({
+    mutationFn: (id: string) =>
+      runOptimistic<TreeRow[], TreeRow[], void>({
+        client, ledger: trashLedger, queryKey: qk.pageTree(userId), itemKey: `${userId}:${id}`,
+        read: (rows) => { const { removed } = withoutSubtree(rows, id); return removed.length ? removed : undefined; },
+        write: (rows, v) => (v.length ? restoreRows(rows, v) : withoutSubtree(rows, id).rows),
+        apply: () => [],
+        send: () => removePage(id),
+      }),
+    onSuccess: () => { client.invalidateQueries({ queryKey: qk.pageTrash(userId) }); toast("Moved to Trash"); },
+    onError: fail("Could not move the page to Trash."),
+  });
   const restore = useMutation({ mutationFn: bringBackPage, onSuccess: async () => { await refresh(); toast("Page restored"); }, onError: fail("Could not restore the page.") });
   const erase = useMutation({ mutationFn: eraseTrashedPage, onSuccess: async () => { await refresh(); toast("Deleted for good"); }, onError: fail("Could not delete the page.") });
 
