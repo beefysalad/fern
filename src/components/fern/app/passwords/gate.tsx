@@ -155,12 +155,15 @@ export function SetupGate({ ctx }: { ctx: GateCtx }) {
   const [first, setFirst] = useState("");
   const [second, setSecond] = useState("");
   const [prepared, setPrepared] = useState<Prepared | null>(null);
+  // The password the keys were made from. Confirming always commits this one, whatever the fields say by then.
+  const submitted = useRef("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const start = async (e: FormEvent) => {
     e.preventDefault();
     if (busy || !masterReady(first, second)) return;
+    submitted.current = first;
     const still = ctx.watch();
     setBusy(true);
     setError("");
@@ -177,7 +180,7 @@ export function SetupGate({ ctx }: { ctx: GateCtx }) {
   };
   const confirm = async (typed: string): Promise<string | null> => {
     if (!prepared) return null;
-    return finishRekey(ctx, prepared, typed, first, "Passwords is ready. Keep your recovery key safe.", SETUP_LOCKED);
+    return finishRekey(ctx, prepared, typed, submitted.current, "Passwords is ready. Keep your recovery key safe.", SETUP_LOCKED);
   };
 
   if (prepared) {
@@ -212,6 +215,8 @@ export function UnlockGate({ ctx, vault, onReset }: { ctx: GateCtx; vault: Vault
   const [first, setFirst] = useState("");
   const [second, setSecond] = useState("");
   const [prepared, setPrepared] = useState<Prepared | null>(null);
+  // The password the keys were made from. Confirming always commits this one, whatever the fields say by then.
+  const submitted = useRef("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const keyTypo = key.replace(/[\s-]/g, "").length >= 36 && !isWholeKey(key);
@@ -229,6 +234,7 @@ export function UnlockGate({ ctx, vault, onReset }: { ctx: GateCtx; vault: Vault
     if (busy) return;
     if (!isWholeKey(key)) return setError(keyTypo ? KEY_TYPO : "Type or paste the whole recovery key, all 9 groups.");
     if (!masterReady(first, second)) return;
+    submitted.current = first;
     const still = ctx.watch();
     setBusy(true);
     setError("");
@@ -256,6 +262,7 @@ export function UnlockGate({ ctx, vault, onReset }: { ctx: GateCtx; vault: Vault
     setBusy(false);
   };
   const switchMode = (next: "password" | "recover") => {
+    if (busy) return; // keys for the submitted password are still being made
     setMode(next);
     setError("");
     setPassword("");
@@ -269,7 +276,7 @@ export function UnlockGate({ ctx, vault, onReset }: { ctx: GateCtx; vault: Vault
       <GateCard title="Save your new recovery key">
         <RecoveryKeyStep
           recoveryKey={prepared.recoveryKey} action="Save new password" onCancel={() => setPrepared(null)} live={ctx.live} watch={ctx.watch}
-          onConfirm={(typed) => finishRekey(ctx, prepared, typed, first, "Master password changed. Keep the new recovery key safe.", CHANGED_LOCKED)}
+          onConfirm={(typed) => finishRekey(ctx, prepared, typed, submitted.current, "Master password changed. Keep the new recovery key safe.", CHANGED_LOCKED)}
           intro="Your old recovery key stops working once you confirm this one. Copy it or print it, and keep it somewhere safe outside Fern."
         />
       </GateCard>
@@ -292,7 +299,7 @@ export function UnlockGate({ ctx, vault, onReset }: { ctx: GateCtx; vault: Vault
           {error && <p className="vault-field-err" role="alert">{error}</p>}
           <button type="submit" className="pw-btn pw-btn-p pw-wide" disabled={busy || !masterReady(first, second) || !key}>{busy ? "Checking" : "Continue"}</button>
           <div className="pw-links">
-            <button type="button" className="pw-link" onClick={() => switchMode("password")}>Use my master password</button>
+            <button type="button" className="pw-link" disabled={busy} onClick={() => switchMode("password")}>Use my master password</button>
           </div>
         </form>
       </GateCard>
@@ -312,7 +319,7 @@ export function UnlockGate({ ctx, vault, onReset }: { ctx: GateCtx; vault: Vault
         {error && <p className="vault-field-err" id={uid + "-pe"} role="alert">{error}</p>}
         <button type="submit" className="pw-btn pw-btn-p pw-wide" disabled={busy || !password}>{busy ? "Unlocking" : "Unlock"}</button>
         <div className="pw-links">
-          <button type="button" className="pw-link" onClick={() => switchMode("recover")}>Forgot it? Use your recovery key</button>
+          <button type="button" className="pw-link" disabled={busy} onClick={() => switchMode("recover")}>Forgot it? Use your recovery key</button>
           <button type="button" className="pw-link pw-link-bad" onClick={onReset}>Lost both? Delete everything and start over</button>
         </div>
       </form>
@@ -345,6 +352,8 @@ export function ChangeMasterPanel({ ctx, current, onClose }: { ctx: GateCtx; cur
   const [first, setFirst] = useState("");
   const [second, setSecond] = useState("");
   const [prepared, setPrepared] = useState<Prepared | null>(null);
+  // The password the keys were made from. Confirming always commits this one, whatever the fields say by then.
+  const submitted = useRef("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -353,6 +362,7 @@ export function ChangeMasterPanel({ ctx, current, onClose }: { ctx: GateCtx; cur
     if (busy || !old || !masterReady(first, second)) return;
     const unlocked = current();
     if (!unlocked) return;
+    submitted.current = first;
     const still = ctx.watch();
     setBusy(true);
     setError("");
@@ -381,7 +391,7 @@ export function ChangeMasterPanel({ ctx, current, onClose }: { ctx: GateCtx; cur
       {prepared ? (
         <RecoveryKeyStep
           recoveryKey={prepared.recoveryKey} action="Save new password" onCancel={() => setPrepared(null)} live={live} watch={ctx.watch}
-          onConfirm={(typed) => finishRekey(ctx, prepared, typed, first, "Master password changed. Keep the new recovery key safe.", CHANGED_LOCKED)}
+          onConfirm={(typed) => finishRekey(ctx, prepared, typed, submitted.current, "Master password changed. Keep the new recovery key safe.", CHANGED_LOCKED)}
           intro="Your old password and old recovery key stop working once you confirm this key. Copy it or print it."
         />
       ) : (
