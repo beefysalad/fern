@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { toDbDate, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
 import { allPresets, clockLabel, FLOW_PRESET_LIMITS, samePreset } from "@/lib/fern/flow";
@@ -21,17 +21,49 @@ import { useFern } from "../store";
 const localTime = (iso: string, tz: string) => fmt(utcToZoned(new Date(iso), tz).minutes);
 const weekday = (ymd: string) => toDbDate(ymd).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short" });
 
-/** The ring: progress of the session (or break) as a stroke around the countdown. */
-function Ring({ share, onBreak, children }: { share: number; onBreak: boolean; children: React.ReactNode }) {
+/** The ring: progress of the session (or break) as a thin line with a small head riding its end. */
+function Ring({ share, onBreak, idle, children }: { share: number; onBreak: boolean; idle: boolean; children: React.ReactNode }) {
   const r = 92, c = 2 * Math.PI * r;
+  const p = Math.min(1, Math.max(0, share));
   return (
-    <div className={"fl-ring" + (onBreak ? " brk" : "")}>
+    <div className={"fl-ring" + (onBreak ? " brk" : "") + (idle ? " idle" : "")}>
       <svg viewBox="0 0 200 200" aria-hidden="true">
         <circle cx="100" cy="100" r={r} className="fl-ring-bg" />
-        <circle cx="100" cy="100" r={r} className="fl-ring-fg" strokeDasharray={c} strokeDashoffset={c * (1 - Math.min(1, Math.max(0, share)))} />
+        <circle cx="100" cy="100" r={r} className="fl-ring-fg" strokeDasharray={c} strokeDashoffset={c * (1 - p)} />
       </svg>
+      <div className="fl-tip" aria-hidden="true" style={{ transform: `rotate(${p * 360 - 90}deg)` }}><i /></div>
       <div className="fl-ring-in">{children}</div>
     </div>
+  );
+}
+
+const DIGITS = Array.from({ length: 10 }, (_, d) => <span key={d}>{d}</span>);
+
+/** The countdown. Each digit is a column that slides to its number, keyed from the right so the seconds keep their place. */
+function Clock({ ms }: { ms: number }) {
+  const text = clockLabel(ms);
+  const chars = [...text];
+  return (
+    <div className="fl-big" role="timer" aria-live="off" aria-label={text}>
+      {chars.map((ch, i) => {
+        const key = chars.length - i;
+        return ch === ":"
+          ? <span key={key} className="fl-colon" aria-hidden="true">:</span>
+          : <span key={key} className="fl-dg" aria-hidden="true"><span className="fl-col" style={{ transform: `translateY(-${ch}em)` }}>{DIGITS}</span></span>;
+      })}
+    </div>
+  );
+}
+
+/** What sits inside the ring: a status chip, the countdown and what it is for. */
+function Face({ phase, remaining, what }: { phase: Timer["phase"]; remaining: number; what: string }) {
+  const status = phase === "idle" ? "Ready" : phase === "running" ? "Focusing" : phase === "paused" ? "Paused" : "Break";
+  return (
+    <>
+      <span className={"fl-chip " + phase}><i aria-hidden="true" />{status}</span>
+      <Clock ms={remaining} />
+      <div className="fl-what">{what}</div>
+    </>
   );
 }
 
@@ -145,9 +177,8 @@ export function FlowView() {
       {full && s && createPortal(
         <div className="fl-full" role="dialog" aria-modal="true" aria-label="Flow, full screen">
           <button type="button" className="btn btn-s btn-sm fl-full-x" onClick={() => setFull(false)}>Back</button>
-          <Ring share={phase === "idle" ? 0 : 1 - remaining / total} onBreak={phase === "break"}>
-            <div className="fl-big">{clockLabel(remaining)}</div>
-            <div className="fl-what">{phase === "break" ? "Break" : s.active?.label || "Flow session"}</div>
+          <Ring share={phase === "idle" ? 0 : 1 - remaining / total} onBreak={phase === "break"} idle={phase === "idle"}>
+            <Face phase={phase} remaining={remaining} what={phase === "break" ? "Rest your eyes" : s.active?.label || "Flow session"} />
           </Ring>
           <Controls s={s} flow={flow} onBegin={begin} />
         </div>,
@@ -161,35 +192,35 @@ export function FlowView() {
 
 type Timer = ReturnType<typeof useFlowTimer>;
 
+const SVG = { width: 20, height: 20, viewBox: "0 0 24 24", "aria-hidden": true } as const;
+
 function Controls({ s, flow, onBegin }: { s: FlowSummary; flow: Timer; onBegin: () => void }) {
   const { phase } = flow;
-  if (phase === "break") {
-    return (
-      <div className="fl-ctrls">
-        <button type="button" className="btn btn-s" onClick={flow.skip}>Skip break</button>
-      </div>
-    );
-  }
-  if (phase === "idle") {
-    const next = s.last && s.last.endedAt && flow.now - Date.parse(s.last.endedAt) < 3 * 3_600_000 ? s.last : null;
-    return (
-      <div className="fl-ctrls">
-        <button type="button" className="btn btn-a fl-go" onClick={onBegin}><Icon n="play" />Start</button>
-        {next && (
-          <button type="button" className="btn btn-s" onClick={() => flow.start({ label: next.label, taskId: next.taskId, listId: next.listId })}>
-            Start next{next.label ? `: ${next.label}` : ""}
-          </button>
-        )}
-      </div>
-    );
-  }
+  const idle = phase === "idle", brk = phase === "break", active = phase === "running" || phase === "paused";
+  const next = idle && s.last && s.last.endedAt && flow.now - Date.parse(s.last.endedAt) < 3 * 3_600_000 ? s.last : null;
+  const label = idle ? "Start" : phase === "running" ? "Pause" : phase === "paused" ? "Resume" : "Skip break";
+  const press = idle ? onBegin : phase === "running" ? flow.pause : phase === "paused" ? flow.resume : flow.skip;
   return (
     <div className="fl-ctrls">
-      {phase === "paused"
-        ? <button type="button" className="btn btn-a fl-go" onClick={flow.resume}><Icon n="play" />Resume</button>
-        : <button type="button" className="btn btn-a fl-go" onClick={flow.pause}><Icon n="pause" />Pause</button>}
-      <button type="button" className="btn btn-s" onClick={flow.finish}>Finish early</button>
-      <button type="button" className="btn btn-s fl-discard" onClick={flow.discard}>Discard</button>
+      <button type="button" className="fl-sub" aria-label="Discard session" disabled={!active} onClick={flow.discard}>
+        <svg className="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+      </button>
+      <button type="button" className={"fl-main" + (idle || brk ? " wide" : "") + (brk ? " brk" : "")} aria-label={label} onClick={press}>
+        <span className="fl-ico">
+          <svg {...SVG} className="fl-i" data-on={idle || phase === "paused"} fill="currentColor"><path d="M8 5.5v13l11-6.5z" /></svg>
+          <svg {...SVG} className="fl-i" data-on={phase === "running"} fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1.2" /><rect x="13.5" y="5" width="4" height="14" rx="1.2" /></svg>
+          <svg {...SVG} className="fl-i" data-on={brk} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 5l9 7-9 7zM19 5v14" /></svg>
+        </span>
+        <span className="fl-lbl" data-on={idle || brk}>{brk ? "Skip break" : "Start"}</span>
+      </button>
+      <button type="button" className="fl-sub" aria-label="Finish early" disabled={!active} onClick={flow.finish}>
+        <svg className="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+      </button>
+      {next && (
+        <button type="button" className="btn btn-s fl-next" onClick={() => flow.start({ label: next.label, taskId: next.taskId, listId: next.listId })}>
+          Start next{next.label ? `: ${next.label}` : ""}
+        </button>
+      )}
     </div>
   );
 }
@@ -206,11 +237,36 @@ function TimerCard(props: {
   const current = { focus: s.prefs.focusMinutes, break: s.prefs.breakMinutes };
   const onPreset = presets.some((p) => samePreset(p, current));
   const choose = (p: { focus: number; break: number }) => flow.settings({ focusMinutes: p.focus, breakMinutes: p.break, dailyGoal: s.prefs.dailyGoal });
-  const what = phase === "break" ? "Break" : s.active ? s.active.label || "Flow session" : "Ready when you are";
+  const what = phase === "break" ? "Rest your eyes" : s.active ? s.active.label || "Flow session" : "Ready when you are";
+  const showWork = !open && phase !== "break";
+  const goal = s.prefs.dailyGoal, done = s.todaySessions.length;
+
+  // The highlight slides under whichever length is on. Set on the element directly so a layout pass never re-renders.
+  const strip = useRef<HTMLDivElement>(null);
+  const thumb = useRef<HTMLSpanElement>(null);
+  const placed = useRef(false);
+  useLayoutEffect(() => {
+    const box = strip.current, t = thumb.current;
+    if (!box || !t) return;
+    const place = () => {
+      const on = box.querySelector<HTMLElement>(".fl-preset.on");
+      t.style.opacity = on ? "1" : "0";
+      if (!on) return;
+      t.style.width = `${on.offsetWidth}px`;
+      t.style.height = `${on.offsetHeight}px`;
+      t.style.transform = `translate(${on.offsetLeft}px, ${on.offsetTop}px)`;
+      if (!placed.current) { placed.current = true; requestAnimationFrame(() => t.classList.add("ready")); }
+    };
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(box);
+    return () => ro.disconnect();
+  });
   return (
     <div className={"mn-card fl-timer" + (phase === "break" ? " brk" : "")} data-tour="flow-timer">
       <div className="fl-timer-top">
-        <div className="fl-presets" role="group" aria-label="Session length">
+        <div ref={strip} className="fl-presets sl" role="group" aria-label="Session length">
+          <span ref={thumb} className="fl-thumb" aria-hidden="true" />
           {presets.map((p) => {
             const on = samePreset(p, current);
             return (
@@ -243,18 +299,22 @@ function TimerCard(props: {
       {customOpen && !s.active && s.prefs.presets.length >= FLOW_PRESET_LIMITS.max && (
         <p className="fl-hint">You have saved {FLOW_PRESET_LIMITS.max} presets. Remove one in Settings to save another.</p>
       )}
-      <Ring share={phase === "idle" ? 0 : 1 - remaining / total} onBreak={phase === "break"}>
-        <div className="fl-big" aria-live="off">{clockLabel(remaining)}</div>
-        <div className="fl-what">{what}{phase === "paused" ? " · paused" : ""}</div>
+      <Ring share={phase === "idle" ? 0 : 1 - remaining / total} onBreak={phase === "break"} idle={phase === "idle"}>
+        <Face phase={phase} remaining={remaining} what={what} />
       </Ring>
-      {!open && phase !== "break" && (
+      <div className="fl-work-wrap" data-open={showWork} inert={!showWork}>
         <div className="fl-working">
           <Input className="h-9" aria-label="Working on" placeholder="What are you working on?" maxLength={120} value={label} onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => e.key === "Enter" && onBegin()} />
           <Choice ariaLabel="Link a task" className="h-9 w-full" value={taskId} onChange={setTaskId} options={[{ value: "", label: "No task" }, ...tasks.map((t) => ({ value: t.id, label: t.title }))]} />
         </div>
-      )}
+      </div>
       <Controls s={s} flow={flow} onBegin={onBegin} />
-      <p className="fl-hint">{s.prefs.focusMinutes} min focus, then a {s.prefs.breakMinutes} min break.</p>
+      <div className="fl-foot">
+        <p className="fl-hint">{s.prefs.focusMinutes} min focus, then a {s.prefs.breakMinutes} min break.</p>
+        <span className="fl-goaldots" role="img" aria-label={`${done} of ${goal} sessions today`}>
+          {Array.from({ length: goal }, (_, i) => <i key={i} className={i < done ? "on" : ""} />)}
+        </span>
+      </div>
     </div>
   );
 }
