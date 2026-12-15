@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { focusManager, QueryObserver } from "@tanstack/react-query";
-import { createQueryClient, PREFERENCES_POLL_MS, QUERY_STALE_MS } from "./query-client";
+import { createQueryClient, PREFERENCES_POLL_MS, QUERY_STALE_MS, seedIfEmpty } from "./query-client";
 
 const key = ["probe"];
 let client: ReturnType<typeof createQueryClient>;
@@ -53,5 +53,38 @@ describe("createQueryClient", () => {
     await Promise.resolve();
     expect(queryFn).toHaveBeenCalledTimes(1);
     unsub();
+  });
+});
+
+describe("seedIfEmpty", () => {
+  it("seeds an empty key so a new observer does not fetch", async () => {
+    client = createQueryClient();
+    expect(seedIfEmpty(client, key, "seed")).toBe(true);
+    const queryFn = vi.fn().mockResolvedValue("x");
+    const observer = new QueryObserver(client, { queryKey: key, queryFn });
+    const unsub = observer.subscribe(() => {});
+    await Promise.resolve();
+    expect(queryFn).not.toHaveBeenCalled();
+    expect(client.getQueryData(key)).toBe("seed");
+    unsub();
+  });
+
+  it("does not write while a fetch is in flight", async () => {
+    client = createQueryClient();
+    let resolve!: (v: string) => void;
+    const queryFn = vi.fn(() => new Promise<string>((r) => (resolve = r)));
+    const observer = new QueryObserver(client, { queryKey: key, queryFn });
+    const unsub = observer.subscribe(() => {});
+    expect(seedIfEmpty(client, key, "seed")).toBe(false);
+    resolve("fetched");
+    await vi.waitFor(() => expect(client.getQueryData(key)).toBe("fetched"));
+    unsub();
+  });
+
+  it("leaves existing data alone", () => {
+    client = createQueryClient();
+    client.setQueryData(key, "d");
+    expect(seedIfEmpty(client, key, "seed")).toBe(false);
+    expect(client.getQueryData(key)).toBe("d");
   });
 });

@@ -7,6 +7,7 @@ import { ActivityPing } from "@/components/fern/activity-ping";
 import { CalendarAutoSync } from "@/components/fern/calendar-sync";
 import { EventsSync } from "@/components/fern/events-sync";
 import { TasksSync } from "@/components/fern/tasks-sync";
+import { PreferencesSeed } from "@/components/fern/preferences-seed";
 import { PreferenceSync } from "@/components/fern/preference-sync";
 import { SleepReminder } from "@/components/fern/sleep-reminder";
 import { FlowClock } from "@/components/fern/flow-clock";
@@ -24,15 +25,16 @@ import { requireUser } from "@/server/session";
 // children render unconditionally; the guards (SidebarUser, Guard) redirect signed-out visitors.
 // One preference read per request, shared by Guard and Theme below.
 // With no preference row there is nothing to onboard into, so treat the user as onboarded (avoids a /today <-> /welcome loop).
+const loadRealPrefs = cache((userId: string) => getPreferences(userId).catch(() => null));
 const loadPrefs = cache(async (userId: string) =>
-  getPreferences(userId).catch(() => ({
+  (await loadRealPrefs(userId)) ?? {
     theme: "SYSTEM" as const,
     widgetOrder: [] as string[],
     timeZone: "UTC",
     accent: "violet" as const,
     palette: "fern" as const,
     onboardedAt: new Date() as Date | null,
-  })),
+  },
 );
 
 // Rendered outside AppShell's hydration-gated children so the accent is in the first HTML (no violet flash)
@@ -47,11 +49,13 @@ async function Theme() {
 async function Guard() {
   const user = await requireUser();
   const prefs = await loadPrefs(user.id);
+  const real = await loadRealPrefs(user.id);
   const today = todayIn(prefs.timeZone);
   const window = calendarWindow(today, prefs.timeZone);
   const [tasks, lists, events] = await Promise.all([listTasks(user.id), listLists(user.id), listEvents(user.id, window)]);
   return (
     <>
+      {real ? <PreferencesSeed userId={user.id} prefs={real} /> : null}
       <TimeZoneSync />
       <ActivityPing />
       <SleepReminder />
