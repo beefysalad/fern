@@ -60,3 +60,10 @@ describe("Today task rows", () => {
     expect(decl(css, ".trow .tmore", "width", CQ)).toBe("44px");
   });
 });
+
+describe("Pages search focus", () => {
+  it("shows an accent border and halo on keyboard focus", () => {
+    expect(decl(css, ".pg-search:focus-within", "border-color")).toBe("var(--accent)");
+    expect(decl(css, ".pg-search:focus-within", "box-shadow")).toBe("0 0 0 3px var(--accent-soft)");
+  });
+});

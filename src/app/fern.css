@@ -1407,6 +1407,7 @@ button.rv-star{cursor:pointer}button.rv-star:hover{transform:scale(1.12)}
 .pg-tree-head{display:flex;align-items:center;justify-content:space-between;padding:0 6px;font-size:13px;color:var(--text-2)}
 .pg-tree-head b{font-weight:600;color:var(--text)}
 .pg-search{display:flex;align-items:center;gap:8px;margin:0 4px;padding:0 10px;height:32px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text-3)}
+.pg-search:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 .pg-search .i{width:15px;height:15px;flex:none}
 .pg-search input{flex:1;min-width:0;background:none;border:0;outline:0;font-size:13.5px}
 .pg-rows{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:1px;padding:2px 0}
