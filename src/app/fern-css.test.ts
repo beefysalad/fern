@@ -23,8 +23,28 @@ describe("Flow controls", () => {
     expect(decl(css, ".fl-full .fl-next-row", "margin-top")).toBe("-20px");
     expect(decl(css, ".fl-full .fl-next-row", "align-items")).toBe("flex-start");
   });
+  it("keeps Start next reachable on short screens by reserving its height in the flow", () => {
+    const short = "@media (max-height:560px)";
+    expect(decl(css, ".fl-full .fl-next-row", "height", short)).toBe("auto");
+    expect(decl(css, ".fl-full .fl-next-row", "margin-top", short)).toBe("0");
+    expect(decl(css, ".fl-full", "overflow-y", short)).toBe("auto");
+  });
   it("centres the Start next row", () => {
     expect(decl(css, ".fl-next-row", "justify-content")).toBe("center");
+  });
+});
+
+describe("Pending Flow controls keep focus", () => {
+  const AD = '[aria-disabled="true"]';
+  it("show the disabled look for aria-disabled buttons", () => {
+    expect(decl(css, ".btn" + AD, "opacity")).toBe(decl(css, ".btn:disabled", "opacity"));
+    expect(decl(css, ".btn" + AD, "cursor")).toBe("default");
+    expect(decl(css, ".tfocus" + AD, "opacity")).toBe(decl(css, ".tfocus:disabled", "opacity"));
+    expect(decl(css, ".fl-main" + AD, "opacity")).toBe(".5");
+    expect(decl(css, ".fl-sub" + AD, "opacity")).toBe(".5");
+  });
+  it("do not hover-highlight while aria-disabled", () => {
+    expect(ruleCount(css, ".tfocus:hover:not(:disabled):not(" + AD + ")")).toBe(1);
   });
 });
 
