@@ -100,14 +100,10 @@ interface Ctx {
   blockTask: (id: string) => void;
   /** Moves a task to another day (days from today), keeping its time. */
   rescheduleTask: (id: string, due: number) => void;
-  /** Loads this account's tasks from the server (replaces whatever is in memory). */
-  loadTasks: (tasks: Task[], ctx: TaskContext) => void;
-  /** Loads this account's calendar events from the server (replaces whatever is in memory). */
-  loadEvents: (events: CalEvent[]) => void;
+  /** Loads one server snapshot (tasks, events and context) as a whole, or not at all if a write makes it stale. */
+  loadSnapshot: (snap: { tasks: Task[]; events: CalEvent[]; ctx: TaskContext }) => void;
   /** Asks for a fresh server snapshot; it runs now if no task or event write is pending, else once they settle. */
   requestRefresh: () => void;
-  /** True while a task or event write is pending or a dialog holds refreshes. */
-  snapshotBusy: boolean;
   // calendar
   setWk: (d: number) => void;
   evDraft: (EventDraft & { isNew: boolean }) | null;
@@ -153,7 +149,6 @@ export function FernProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const hydrated = useHydrated();
   const [gate] = useState(() => createSnapshotGate(() => router.refresh()));
-  const snapshotBusy = useSyncExternalStore(gate.subscribe, gate.busy, () => false);
   const requestRefresh = useCallback(() => gate.requestRefresh(), [gate]);
   const [ledger] = useState(() => createLedger<TaskFields>());
   const [s, setS] = useState<FernState>(() => ({ ...createInitialState(), habits: [], money: { tx: [], bills: [], subs: [] } }));
@@ -214,12 +209,13 @@ export function FernProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     sRef.current = s;
   }, [s]);
-  const loadTasks = useCallback(
-    (tasks: Task[], ctx: TaskContext) => {
-      // A write was pending or started after this snapshot was asked for: it may undo that write, so a fresh one is requested instead.
-      if (gate.offerSnapshot() === "discard") return;
-      taskCtx.current = ctx;
-      setS((p) => ({ ...p, tasks }));
+  const loadSnapshot = useCallback(
+    (snap: { tasks: Task[]; events: CalEvent[]; ctx: TaskContext }) => {
+      // A write was pending or started after this snapshot was asked for, or a dialog is open: it may undo that write
+      // or swap the page under the dialog, so a fresh one is requested instead. Tasks, events and context go together.
+      if (gate.offerSnapshot(snap.tasks) === "discard") return;
+      taskCtx.current = snap.ctx;
+      setS((p) => ({ ...p, tasks: snap.tasks, events: snap.events }));
     },
     [gate],
   );
@@ -449,13 +445,6 @@ export function FernProvider({ children }: { children: ReactNode }) {
   const newEvent = useCallback(() => {
     setEvDraft({ day: 0, start: nextSlot(sRef.current) ?? 540, dur: 60, kind: "meeting", title: "", isNew: true, baseToday: taskCtx.current.today });
   }, []);
-  const loadEvents = useCallback(
-    (events: CalEvent[]) => {
-      if (gate.offerSnapshot() === "discard") return;
-      setS((p) => ({ ...p, events }));
-    },
-    [gate],
-  );
   // An open task or event dialog holds refreshes so a snapshot cannot swap the page under it.
   const dialogOpen = !!taskDraft || !!evDraft;
   useEffect(() => {
@@ -591,11 +580,11 @@ export function FernProvider({ children }: { children: ReactNode }) {
       s, hydrated, toast, sideOpen, setSideOpen, goView, leaveForView, goList, setTab,
       addTask, taskDraft, openTaskDialog, openTaskEdit, closeTaskDialog, saveTaskDialog, toggleTask, setTaskStatus, delTask, blockTask, rescheduleTask,
       setWk, evDraft, openEvent, closeEvent, saveEvent, deleteEvent,
-      newEvent, reorder, setOrder, loadTasks, loadEvents, requestRefresh, snapshotBusy, palOpen, openPal, closePal, palRun,
+      newEvent, reorder, setOrder, loadSnapshot, requestRefresh, palOpen, openPal, closePal, palRun,
     }),
     [s, hydrated, toast, sideOpen, goView, leaveForView, goList, setTab, addTask, taskDraft, openTaskDialog, openTaskEdit, closeTaskDialog, saveTaskDialog, toggleTask, setTaskStatus,
       delTask, blockTask, rescheduleTask, setWk, evDraft,
-      openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, loadTasks, loadEvents, requestRefresh, snapshotBusy, palOpen, openPal, closePal, palRun],
+      openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, loadSnapshot, requestRefresh, palOpen, openPal, closePal, palRun],
   );
 
   const toastState = useMemo(() => ({ msg: toastMsg, show: toastShow }), [toastMsg, toastShow]);

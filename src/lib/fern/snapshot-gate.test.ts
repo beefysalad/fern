@@ -9,30 +9,48 @@ const make = () => {
 describe("createSnapshotGate", () => {
   it("applies the first snapshot when nothing was requested and no write ran", () => {
     const { g, refresh } = make();
-    expect(g.offerSnapshot()).toBe("apply");
+    expect(g.offerSnapshot({})).toBe("apply");
     expect(refresh).not.toHaveBeenCalled();
   });
 
-  it("discards an older snapshot when a create settled after the refresh was requested", () => {
+  it("discards an older snapshot when a create settled after the refresh was requested, however often that payload is offered", () => {
     const { g, refresh } = make();
     g.requestRefresh();
     expect(refresh).toHaveBeenCalledTimes(1);
     g.beginWrite();
     g.endWrite(true);
-    expect(g.offerSnapshot()).toBe("discard");
+    const stale = {};
+    expect(g.offerSnapshot(stale)).toBe("discard");
     expect(refresh).toHaveBeenCalledTimes(2);
-    expect(g.offerSnapshot()).toBe("apply");
+    // The same payload is offered again (the events half of one layout render): still stale.
+    expect(g.offerSnapshot(stale)).toBe("discard");
+    expect(refresh).toHaveBeenCalledTimes(2);
+    // The payload the queued refresh brings is new, so it is applied.
+    expect(g.offerSnapshot({})).toBe("apply");
+  });
+
+  it("discards a snapshot that arrives under an open dialog and applies the one after it closes", () => {
+    const { g, refresh } = make();
+    g.requestRefresh();
+    g.hold(true);
+    const inFlight = {};
+    expect(g.offerSnapshot(inFlight)).toBe("discard");
+    expect(g.offerSnapshot(inFlight)).toBe("discard");
+    expect(refresh).toHaveBeenCalledTimes(1);
+    g.hold(false);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(g.offerSnapshot({})).toBe("apply");
   });
 
   it("discards a snapshot that arrives while a delete is pending, then refreshes once it settles", () => {
     const { g, refresh } = make();
     g.requestRefresh();
     g.beginWrite();
-    expect(g.offerSnapshot()).toBe("discard");
+    expect(g.offerSnapshot({})).toBe("discard");
     expect(refresh).toHaveBeenCalledTimes(1);
     g.endWrite(true);
     expect(refresh).toHaveBeenCalledTimes(2);
-    expect(g.offerSnapshot()).toBe("apply");
+    expect(g.offerSnapshot({})).toBe("apply");
   });
 
   it("applies the snapshot when the write began and ended before the refresh was requested", () => {
@@ -41,7 +59,7 @@ describe("createSnapshotGate", () => {
     g.endWrite(true);
     g.requestRefresh();
     expect(refresh).toHaveBeenCalledTimes(1);
-    expect(g.offerSnapshot()).toBe("apply");
+    expect(g.offerSnapshot({})).toBe("apply");
   });
 
   it("waits for the write to settle and sends one refresh for two requests", () => {
@@ -52,7 +70,7 @@ describe("createSnapshotGate", () => {
     expect(refresh).not.toHaveBeenCalled();
     g.endWrite(true);
     expect(refresh).toHaveBeenCalledTimes(1);
-    expect(g.offerSnapshot()).toBe("apply");
+    expect(g.offerSnapshot({})).toBe("apply");
   });
 
   it("waits for every pending write", () => {

@@ -9,6 +9,7 @@ export function createSnapshotGate(refresh: () => void) {
   let refreshEpoch = 0; // epoch when refresh() was last called
   let queued = false;
   let held = false;
+  const discarded = new WeakSet<object>();
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((l) => l());
 
@@ -44,8 +45,14 @@ export function createSnapshotGate(refresh: () => void) {
       queued = true;
       flush();
     },
-    offerSnapshot(): "apply" | "discard" {
-      if (pending === 0 && epoch === refreshEpoch) return "apply";
+    /**
+     * `payload` identifies one server snapshot. A payload that was discarded stays discarded however often it is
+     * offered again, so the halves of one snapshot always get the same answer.
+     */
+    offerSnapshot(payload: object): "apply" | "discard" {
+      if (discarded.has(payload)) return "discard";
+      if (pending === 0 && !held && epoch === refreshEpoch) return "apply";
+      discarded.add(payload);
       queued = true;
       flush();
       return "discard";
