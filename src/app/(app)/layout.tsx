@@ -6,6 +6,7 @@ import { SidebarUser } from "@/components/fern/app/sidebar-user";
 import { ActivityPing } from "@/components/fern/activity-ping";
 import { CalendarAutoSync } from "@/components/fern/calendar-sync";
 import { EventsSync } from "@/components/fern/events-sync";
+import { FreshnessSync } from "@/components/fern/freshness-sync";
 import { TasksSync } from "@/components/fern/tasks-sync";
 import { PreferencesSeed } from "@/components/fern/preferences-seed";
 import { PreferenceSync } from "@/components/fern/preference-sync";
@@ -62,6 +63,7 @@ async function Guard() {
       <FlowClock />
       <PreferenceSync theme={prefs.theme} widgetOrder={prefs.widgetOrder} />
       <TasksSync tasks={toClientTasks(tasks, today)} today={today} timeZone={prefs.timeZone} listIds={listIdsByName(lists)} />
+      <FreshnessSync today={today} />
       <EventsSync events={toClientEvents(events, today, prefs.timeZone)} />
       <CalendarAutoSync />
     </>
