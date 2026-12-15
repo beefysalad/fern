@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decl, loadFernCss, ruleCount } from "@/test/css";
+import { decl, loadFernCss, ruleCount, selectorsUsing } from "@/test/css";
 
 const css = loadFernCss();
 
@@ -65,5 +65,20 @@ describe("Pages search focus", () => {
   it("shows an accent border and halo on keyboard focus", () => {
     expect(decl(css, ".pg-search:focus-within", "border-color")).toBe("var(--accent)");
     expect(decl(css, ".pg-search:focus-within", "box-shadow")).toBe("0 0 0 3px var(--accent-soft)");
+  });
+});
+
+describe("dead css", () => {
+  const dead: Record<string, string[]> = {
+    "unused dashboard widget": ["wb", "wc-4", "wc-6", "wc-12", "wh", "w3"],
+  };
+  for (const [group, names] of Object.entries(dead)) {
+    it(`has no ${group} selectors`, () => {
+      for (const n of names) expect(selectorsUsing(css, n), n).toEqual([]);
+    });
+  }
+  it("keeps the live review and briefing siblings", () => {
+    expect(ruleCount(css, ".rv-set .rv-form")).toBeGreaterThan(0);
+    expect(ruleCount(css, ".bf-body")).toBeGreaterThan(0);
   });
 });
