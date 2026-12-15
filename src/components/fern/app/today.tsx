@@ -67,9 +67,10 @@ function RemindTag({ rules, ymd, minutes }: { rules: ReminderRule[]; ymd: string
 
 const TYPE_OF: Partial<Record<TimelineEntry["kind"], RemindType>> = { event: "EVENT", task: "TASK", habit: "HABIT" };
 
-function TimelineRow({ e, today, isNext, rules }: { e: TimelineEntry; today: string; isNext: boolean; rules: ReminderRule[] }) {
+type HabitActions = Pick<ReturnType<typeof useHabits>, "toggle" | "add">;
+
+function TimelineRow({ e, today, isNext, rules, toggle, add }: { e: TimelineEntry; today: string; isNext: boolean; rules: ReminderRule[] } & HabitActions) {
   const { toggleTask } = useFern();
-  const { toggle, add } = useHabits();
   const check = e.kind !== "event" && e.kind !== "flow";
   const onCheck = () => (e.kind === "task" ? toggleTask(e.id) : e.addStep && !e.done ? add(e.id, today, e.addStep) : toggle(e.id, today));
   return (
@@ -275,7 +276,7 @@ function WrapUp({ today, onTimeline }: { today: string; onTimeline: () => void }
 export function TodayView({ briefingHello = null }: { briefingHello?: ReactNode }) {
   const { s, openTaskDialog } = useFern();
   const { today, now } = useAccountDay();
-  const { habits, due, doneCount } = useHabits();
+  const { habits, due, doneCount, toggle, add } = useHabits();
   const { money, pay } = useMoney();
   const sleep = useSleep();
   const flow = useFlow();
@@ -357,7 +358,7 @@ export function TodayView({ briefingHello = null }: { briefingHello?: ReactNode 
                 {entries.map((e, i) => (
                   <div key={e.key}>
                     {i === nowAt && <div className="td-now"><span>{fmt(m)}</span><div /></div>}
-                    <TimelineRow e={e} today={today} isNext={e.key === nextKey} rules={TYPE_OF[e.kind] ? rulesFor(TYPE_OF[e.kind]!, e.id) : []} />
+                    <TimelineRow e={e} today={today} isNext={e.key === nextKey} toggle={toggle} add={add} rules={TYPE_OF[e.kind] ? rulesFor(TYPE_OF[e.kind]!, e.id) : []} />
                   </div>
                 ))}
                 {entries.length > 0 && nowAt === -1 && <div className="td-now"><span>{fmt(m)}</span><div /></div>}
