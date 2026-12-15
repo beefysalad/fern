@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
   addPassword, editPassword, fetchPasswordVault, rekeyPasswords, removePassword, requestPasswordReset, resetPasswords, setupPasswords,
 } from "@/app/actions/passwords";
@@ -411,11 +411,20 @@ export function ResetPanel({ ctx, vaultId, onClose, onDone }: { ctx: GateCtx; va
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const ready = typed === "DELETE";
+  // Closing the panel (Cancel, Back, Escape) must stop a reset that is still waiting to be sent.
+  const open = useRef(true);
+  const sent = useRef(false);
+  const close = () => { if (!sent.current) onClose(); };
+  useEffect(() => {
+    open.current = true;
+    return () => { open.current = false; };
+  }, []);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy || !ready) return;
-    const still = ctx.watch();
+    const watching = ctx.watch();
+    const still = () => open.current && watching();
     setBusy(true);
     setError("");
     try {
@@ -430,6 +439,7 @@ export function ResetPanel({ ctx, vaultId, onClose, onDone }: { ctx: GateCtx; va
         setBusy(false);
         return;
       }
+      sent.current = true; // from here the delete is on its way, so closing the panel no longer cancels it
       const result = await resetPasswords({ grant: grant.grant, vaultId });
       if (!still()) return;
       if (result === "ok") return onDone();
@@ -437,11 +447,12 @@ export function ResetPanel({ ctx, vaultId, onClose, onDone }: { ctx: GateCtx; va
     } catch {
       if (still()) setError(OFFLINE);
     }
+    sent.current = false;
     setBusy(false);
   };
 
   return (
-    <Section title="Delete everything and start over" onClose={onClose}>
+    <Section title="Delete everything and start over" onClose={close}>
       <form className="pw-gate-f" onSubmit={submit} noValidate>
         <p className="pw-warn pw-warn-bad" role="note">
           <PwIcon n="alert" />
@@ -466,7 +477,7 @@ export function ResetPanel({ ctx, vaultId, onClose, onDone }: { ctx: GateCtx; va
         </div>
         {error && <p className="vault-field-err" role="alert">{error}</p>}
         <div className="vault-sheet-act">
-          <button type="button" className="vault-ghost" onClick={onClose}>Cancel</button>
+          <button type="button" className="vault-ghost" onClick={close}>Cancel</button>
           <button type="submit" className="pw-danger" disabled={busy || !ready}>{busy ? "Deleting" : "Delete everything"}</button>
         </div>
       </form>

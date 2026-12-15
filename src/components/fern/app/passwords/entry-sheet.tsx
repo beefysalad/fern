@@ -103,6 +103,9 @@ export function EntryForm({ row, alive, onSave, onCancel, returnFocus, id }: {
   const uid = useId();
   const box = useRef<HTMLFormElement>(null);
   const [newId] = useState(() => crypto.randomUUID());
+  // The row as it was when this form opened. Saving sends this revision, so a list refresh that lands
+  // while the form is open can never pair old field values with a newer revision.
+  const [base] = useState(row);
   const [name, setName] = useState(row?.name ?? "");
   const [password, setPassword] = useState(row?.password ?? "");
   const [show, setShow] = useState(false);
@@ -120,10 +123,10 @@ export function EntryForm({ row, alive, onSave, onCancel, returnFocus, id }: {
     e.preventDefault();
     if (busy) return;
     if (problem) return setError(entryMessage(problem));
-    if (row && entry.name === row.name && entry.password === row.password) return onCancel();
+    if (base && entry.name === base.name && entry.password === base.password) return onCancel();
     setBusy(true);
     setError("");
-    const message = await onSave(entry, row, newId);
+    const message = await onSave(entry, base, newId);
     if (message) {
       setError(message);
       setBusy(false);

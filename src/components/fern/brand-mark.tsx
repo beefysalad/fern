@@ -8,7 +8,7 @@ export function BrandMark({ name, size = 36 }: { name: string; size?: number }) 
     return (
       <span className="brand-mark brand-mark-logo" aria-hidden="true" style={{ width: size, height: size }}>
         {/* eslint-disable-next-line @next/next/no-img-element -- a small local SVG; nothing to optimise */}
-        <img src={mark.logo} alt="" width={size * 0.82} height={size * 0.82} />
+        <img src={mark.logo} data-logo={mark.logoKey ?? undefined} alt="" width={size * 0.82} height={size * 0.82} />
       </span>
     );
   }

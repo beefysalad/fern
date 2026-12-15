@@ -1,6 +1,6 @@
-import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { BRANDS, LOGOS, brandMark, findBrand } from "./brands";
+import { LOGO_DATA } from "./brand-logos";
+import { BRANDS, brandMark, findBrand } from "./brands";
 
 describe("findBrand", () => {
   it("matches names and aliases regardless of case, spacing and punctuation", () => {
@@ -30,11 +30,14 @@ describe("findBrand", () => {
 });
 
 describe("colour logos", () => {
-  it("every mapped logo belongs to a catalogue brand and its file exists", () => {
-    for (const [name, file] of Object.entries(LOGOS)) {
+  it("every embedded logo belongs to a catalogue brand and is a self-contained SVG", () => {
+    for (const [name, uri] of Object.entries(LOGO_DATA)) {
       expect(findBrand(name)?.name).toBe(name);
-      expect(existsSync(`public/brands/${file}.svg`)).toBe(true);
-      expect(brandMark(name).logo).toBe(`/brands/${file}.svg`);
+      expect(uri.startsWith("data:image/svg+xml;base64,")).toBe(true);
+      const svg = Buffer.from(uri.split(",")[1], "base64").toString();
+      expect(svg).not.toMatch(/<script|\bhref=|url\(["']?https?:/i);
+      expect(brandMark(name).logo).toBe(uri);
+      expect(brandMark(name).logoKey).toBe(name);
     }
   });
   it("has none for a custom name", () => expect(brandMark("BDO savings").logo).toBeNull());

@@ -1,4 +1,5 @@
 import { BRANDS, type BrandEntry } from "./brand-data";
+import { LOGO_DATA } from "./brand-logos";
 
 export { BRANDS };
 export type { BrandEntry };
@@ -9,8 +10,9 @@ export type BrandMarkData = {
   /** SVG path for a 24x24 viewBox, or null to draw the initial instead. */
   path: string | null;
   label: string;
-  /** Full-colour logo under public/brands, or null to draw the path or initial. */
+  /** Embedded full-colour logo (a data URI) and its key for styling, or null to draw the path or initial. */
   logo: string | null;
+  logoKey: string | null;
   bg: string;
   ink: string;
 };
@@ -20,12 +22,6 @@ const KEYS = BRANDS.map((brand) => ({ brand, keys: [brand.name, ...brand.aliases
 /** Brands that look right with their own tile colours instead of the default brand-colour fill. */
 const TILES: Record<string, { bg: string; ink: string }> = {
   Netflix: { bg: "#000000", ink: "#E50914" },
-};
-/** Brands with a full-colour logo file, by catalogue name. */
-export const LOGOS: Record<string, string> = {
-  Gmail: "google-gmail", Google: "google-icon", Facebook: "facebook", Messenger: "messenger", 
-  TikTok: "tiktok-icon", Discord: "discord-icon", PayPal: "paypal", "X (Twitter)": "x", Netflix: "netflix-icon",
-  Spotify: "spotify-icon", GitHub: "github-icon",
 };
 const PALETTE = ["7A2FC2", "0F7B6C", "B7791F", "D44C47", "2383E2", "9065B0", "D9730D", "4A9EF0"];
 
@@ -57,7 +53,8 @@ export function brandMark(name: string): BrandMarkData {
   return {
     known: !!brand,
     path: brand?.path ?? null,
-    logo: brand && LOGOS[brand.name] ? `/brands/${LOGOS[brand.name]}.svg` : null,
+    logo: brand ? LOGO_DATA[brand.name] ?? null : null,
+    logoKey: brand && LOGO_DATA[brand.name] ? brand.name : null,
     label: brand ? (brand.mark ?? brand.name[0].toUpperCase()) : initial,
     // Near-black brands (Notion, Vercel) would vanish on a dark page, so they get a lifted tile.
     bg: tile?.bg ?? (lum < 0.08 ? "#2a2830" : "#" + hex),
