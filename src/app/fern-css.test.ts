@@ -70,6 +70,7 @@ describe("Pages search focus", () => {
 
 describe("dead css", () => {
   const dead: Record<string, string[]> = {
+    "misc unused": ["atl", "auth-note", "banner", "bigadd", "callout", "dh", "does-ic", "ev-join", "fld", "foot", "frow", "hab", "hc", "hcard", "hcard-h", "hr", "is-handled", "legend", "menu-btn", "mny", "newtask", "nt-hint", "ob-opt", "ob-opt-ic", "ob-opts", "opt", "remrow", "sp-mail", "tl", "tm", "vault-select"],
     "old briefing list": ["bf-item", "bf-item-body", "bf-item-meta", "bf-item-text", "bf-list", "bf-acts", "bf-add", "bf-all", "bf-chip", "bf-done", "bf-foot", "bf-from", "bf-more", "bf-src", "bf-stale"],
     "old review": ["rvw", "rv-card", "rv-grid", "rv-lead", "rv-side", "rv-list", "rv-avg", "rv-bars", "rv-c", "rv-cm", "rv-eyebrow", "rv-when"],
     "old landing": ["why-grid", "why-copy", "why-name", "faq-wrap", "faq-item", "faq-chev"],
@@ -84,5 +85,8 @@ describe("dead css", () => {
   it("keeps the live review and briefing siblings", () => {
     expect(ruleCount(css, ".rv-set .rv-form")).toBeGreaterThan(0);
     expect(ruleCount(css, ".bf-body")).toBeGreaterThan(0);
+  });
+  it("keeps the live widget grid selectors", () => {
+    for (const sel of [".grid", ".w", ".grip"]) expect(ruleCount(css, sel), sel).toBeGreaterThan(0);
   });
 });
