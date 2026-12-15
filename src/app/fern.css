@@ -239,25 +239,10 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
 .nav-links a:hover,.nav-links a.on{background:var(--bg-hover);color:var(--text)}
 .sec h1{font-size:clamp(40px,7vw,72px);line-height:1.02;letter-spacing:-.045em}
 .about-top{padding-top:150px}
-.about-grid{display:grid;grid-template-columns:1.1fr 1fr;gap:56px;margin-top:48px;align-items:start}
-.about-copy p{color:var(--text-2);font-size:17px;line-height:1.7;margin-bottom:16px;max-width:520px}
-.about-copy p b{color:var(--text);font-weight:500}
-.about-id{display:flex;align-items:center;gap:14px;margin-bottom:22px}
-.about-av{width:52px;height:52px;border-radius:14px;background:var(--text);color:var(--bg);display:grid;place-items:center;box-shadow:var(--shadow)}
-.about-av svg{width:26px;height:26px;stroke-width:2.4}
-.about-id b{display:block;font-weight:600;font-size:16px;letter-spacing:-.02em}
-.about-id small{color:var(--text-3);font-size:13.5px}
-.about-quote{margin-top:24px;padding:14px 16px;border-left:3px solid var(--accent);background:var(--accent-soft);border-radius:0 10px 10px 0;font-size:15.5px;color:var(--text);max-width:520px}
-.about-side{display:flex;flex-direction:column;gap:16px}
 .acard{border:1px solid var(--line);border-radius:16px;padding:22px;background:var(--bg);transition:transform .35s cubic-bezier(.2,.7,.2,1),box-shadow .35s}
 .acard:hover{transform:translateY(-3px);box-shadow:var(--shadow)}
 .acard h3{font-size:15px;letter-spacing:-.01em;margin-bottom:12px;display:flex;align-items:center;gap:8px}
 .acard h3 svg{color:var(--accent)}
-.now-list{list-style:none;display:flex;flex-direction:column}
-.now-list li{display:flex;gap:12px;align-items:baseline;padding:9px 0;border-top:1px solid var(--line);font-size:14.5px;color:var(--text-2)}
-.now-list li:first-child{border-top:0}
-.now-list .k{font-family:var(--mono);font-size:11.5px;color:var(--text-3);min-width:74px;flex:none}
-.now-list b{color:var(--text);font-weight:500}
 .atl{list-style:none;position:relative;margin-left:5px}
 .atl::before{content:'';position:absolute;left:3px;top:6px;bottom:6px;width:1px;background:var(--line)}
 .atl li{position:relative;padding:0 0 16px 24px;font-size:14.5px;color:var(--text-2)}
@@ -691,7 +676,6 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
   .mock{height:440px}
   .m-body{grid-template-columns:1fr}.m-side{display:none}
   .nav-links{display:none}
-  .about-grid{grid-template-columns:1fr;gap:32px}
 }
 @media (max-width:900px){
   #app{grid-template-columns:1fr}
@@ -809,7 +793,6 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
 .faq-item[open] .faq-chev{transform:rotate(90deg);color:var(--accent)}
 .faq-item p{color:var(--text-2);font-size:15.5px;line-height:1.7;padding:0 40px 22px 4px;animation:faqIn .3s cubic-bezier(.2,.7,.2,1)}
 @keyframes faqIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
-.about-dev{margin-top:8px}
 @media(max-width:900px){
   .does-grid{grid-template-columns:repeat(2,1fr)}
   .why-grid{grid-template-columns:1fr;gap:28px}

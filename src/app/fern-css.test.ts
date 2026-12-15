@@ -70,6 +70,7 @@ describe("Pages search focus", () => {
 
 describe("dead css", () => {
   const dead: Record<string, string[]> = {
+    "old about": ["about-grid", "about-copy", "about-id", "about-av", "about-quote", "about-side", "about-dev", "now-list"],
     "unused dashboard widget": ["wb", "wc-4", "wc-6", "wc-12", "wh", "w3"],
   };
   for (const [group, names] of Object.entries(dead)) {
