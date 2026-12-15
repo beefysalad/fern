@@ -203,10 +203,10 @@ function Controls({ s, flow, onBegin }: { s: FlowSummary; flow: Timer; onBegin: 
   return (
     <>
     <div className="fl-ctrls">
-      <button type="button" className="fl-sub" aria-label="Discard session" disabled={!active} onClick={flow.discard}>
+      <button type="button" className="fl-sub" aria-label="Discard session" disabled={!active || flow.locked} onClick={flow.discard}>
         <svg className="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
       </button>
-      <button type="button" className={"fl-main" + (idle || brk ? " wide" : "") + (brk ? " brk" : "")} aria-label={label} onClick={press}>
+      <button type="button" className={"fl-main" + (idle || brk ? " wide" : "") + (brk ? " brk" : "")} aria-label={label} disabled={flow.locked} onClick={press}>
         <span className="fl-ico">
           <svg {...SVG} className="fl-i" data-on={idle || phase === "paused"} fill="currentColor"><path d="M8 5.5v13l11-6.5z" /></svg>
           <svg {...SVG} className="fl-i" data-on={phase === "running"} fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1.2" /><rect x="13.5" y="5" width="4" height="14" rx="1.2" /></svg>
@@ -214,13 +214,13 @@ function Controls({ s, flow, onBegin }: { s: FlowSummary; flow: Timer; onBegin: 
         </span>
         <span className="fl-lbl" data-on={idle || brk}>{brk ? "Skip break" : "Start"}</span>
       </button>
-      <button type="button" className="fl-sub" aria-label="Finish early" disabled={!active} onClick={flow.finish}>
+      <button type="button" className="fl-sub" aria-label="Finish early" disabled={!active || flow.locked} onClick={flow.finish}>
         <svg className="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
       </button>
     </div>
     {next && (
       <div className="fl-next-row">
-        <button type="button" className="btn btn-s" onClick={() => flow.start({ label: next.label, taskId: next.taskId, listId: next.listId })}>
+        <button type="button" className="btn btn-s" disabled={flow.locked} onClick={() => flow.start({ label: next.label, taskId: next.taskId, listId: next.listId })}>
           Start next{next.label ? `: ${next.label}` : ""}
         </button>
       </div>
