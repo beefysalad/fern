@@ -18,6 +18,11 @@ describe("Flow controls", () => {
     expect(ruleCount(css, ".fl-next")).toBe(0);
     expect(ruleCount(css, ".fl-grid>.mn-card:last-child")).toBe(0);
   });
+  it("keeps the full-screen Start next row close to the controls without shifting the stack", () => {
+    expect(decl(css, ".fl-full .fl-next-row", "height")).toBe("0");
+    expect(decl(css, ".fl-full .fl-next-row", "margin-top")).toBe("-20px");
+    expect(decl(css, ".fl-full .fl-next-row", "align-items")).toBe("flex-start");
+  });
   it("centres the Start next row", () => {
     expect(decl(css, ".fl-next-row", "justify-content")).toBe("center");
   });
@@ -41,6 +46,12 @@ describe("Today layout", () => {
     expect(decl(css, ".td-side>:first-child", "grid-column", C536)).toBe("1/-1");
     expect(decl(css, ".td-side", "grid-template-columns", C960)).toBe("minmax(0,1fr)");
   });
+  it("leaves no holes in the side grid between 536 and 959px", () => {
+    expect(decl(css, ".td-side", "align-items", C536)).toBe("stretch");
+    expect(decl(css, ".td-side>:last-child", "grid-column", C536)).toBe("1/-1");
+    expect(decl(css, ".td-side>:last-child", "grid-column", C960)).toBe("auto");
+    expect(decl(css, ".td-side", "align-items", C960)).toBe("start");
+  });
   it("drops the old tile row and rail column", () => {
     expect(ruleCount(css, ".td-tiles")).toBe(0);
     expect(ruleCount(css, ".td-rail-col")).toBe(0);
@@ -58,6 +69,7 @@ describe("Today task rows", () => {
     expect(decl(css, ".trow .tact", "display", CQ)).toBe("none");
     expect(decl(css, ".trow .tmore", "display", CQ)).toBe("grid");
     expect(decl(css, ".trow .tmore", "width", CQ)).toBe("44px");
+    expect(decl(css, ".trow .tmore:active", "background", CQ)).toBe("var(--bg-hover)");
   });
 });
 
