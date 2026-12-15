@@ -319,14 +319,14 @@ export function UnlockGate({ ctx, vault, onReset }: { ctx: GateCtx; vault: Vault
 }
 
 /** A section that takes the list's place (no modal), with a way back. Escape goes back too. */
-function Section({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+function Section({ title, onClose, locked, children }: { title: string; onClose: () => void; locked?: boolean; children: React.ReactNode }) {
   const uid = useId();
   const box = useRef<HTMLElement>(null);
   useInlineFocus(box, "input");
   return (
     <section ref={box} className="pw-section" aria-labelledby={uid} onKeyDown={escapeCloses(onClose)}>
       <div className="pw-section-head">
-        <button type="button" className="pw-back" onClick={onClose}><Icon n="chevl" />Back</button>
+        <button type="button" className="pw-back" onClick={onClose} disabled={locked}><Icon n="chevl" />Back</button>
         <h2 id={uid}>{title}</h2>
       </div>
       {children}
@@ -414,7 +414,13 @@ export function ResetPanel({ ctx, vaultId, onClose, onDone }: { ctx: GateCtx; va
   // Closing the panel (Cancel, Back, Escape) must stop a reset that is still waiting to be sent.
   const open = useRef(true);
   const sent = useRef(false);
-  const close = () => { if (!sent.current) onClose(); };
+  const [sentNow, setSentNow] = useState(false);
+  // Invalidate before closing, not in the passive cleanup, so a grant that resolves in between cannot send the delete.
+  const close = () => {
+    if (sent.current) return;
+    open.current = false;
+    onClose();
+  };
   useEffect(() => {
     open.current = true;
     return () => { open.current = false; };
@@ -439,7 +445,8 @@ export function ResetPanel({ ctx, vaultId, onClose, onDone }: { ctx: GateCtx; va
         setBusy(false);
         return;
       }
-      sent.current = true; // from here the delete is on its way, so closing the panel no longer cancels it
+      sent.current = true;
+      setSentNow(true); // from here the delete is on its way, so closing the panel no longer cancels it
       const result = await resetPasswords({ grant: grant.grant, vaultId });
       if (!still()) return;
       if (result === "ok") return onDone();
@@ -448,11 +455,12 @@ export function ResetPanel({ ctx, vaultId, onClose, onDone }: { ctx: GateCtx; va
       if (still()) setError(OFFLINE);
     }
     sent.current = false;
+    setSentNow(false);
     setBusy(false);
   };
 
   return (
-    <Section title="Delete everything and start over" onClose={close}>
+    <Section title="Delete everything and start over" onClose={close} locked={sentNow}>
       <form className="pw-gate-f" onSubmit={submit} noValidate>
         <p className="pw-warn pw-warn-bad" role="note">
           <PwIcon n="alert" />
@@ -477,7 +485,7 @@ export function ResetPanel({ ctx, vaultId, onClose, onDone }: { ctx: GateCtx; va
         </div>
         {error && <p className="vault-field-err" role="alert">{error}</p>}
         <div className="vault-sheet-act">
-          <button type="button" className="vault-ghost" onClick={close}>Cancel</button>
+          <button type="button" className="vault-ghost" onClick={close} disabled={sentNow}>Cancel</button>
           <button type="submit" className="pw-danger" disabled={busy || !ready}>{busy ? "Deleting" : "Delete everything"}</button>
         </div>
       </form>

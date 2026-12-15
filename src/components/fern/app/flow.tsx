@@ -304,8 +304,17 @@ function TimerCard(props: {
       </Ring>
       <div className="fl-work-wrap" data-open={showWork} inert={!showWork}>
         <div className="fl-working">
-          <Input className="h-9" aria-label="Working on" placeholder="What are you working on?" maxLength={120} value={label} onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => e.key === "Enter" && onBegin()} />
-          <Choice ariaLabel="Link a task" className="h-9 w-full" value={taskId} onChange={setTaskId} options={[{ value: "", label: "No task" }, ...tasks.map((t) => ({ value: t.id, label: t.title }))]} />
+          <Input
+            className="h-9" aria-label="Working on" placeholder="What are you working on?" maxLength={120} value={label} onChange={(e) => setLabel(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              // The row folds away and goes inert, so hand focus to the main control before it does.
+              e.currentTarget.closest<HTMLElement>(".fl-timer")?.querySelector<HTMLElement>(".fl-main")?.focus();
+              onBegin();
+            }}
+          />
+          {/* Unmounted while folded: its popup is portalled to the body, outside the inert row. */}
+          {showWork && <Choice ariaLabel="Link a task" className="h-9 w-full" value={taskId} onChange={setTaskId} options={[{ value: "", label: "No task" }, ...tasks.map((t) => ({ value: t.id, label: t.title }))]} />}
         </div>
       </div>
       <Controls s={s} flow={flow} onBegin={onBegin} />
