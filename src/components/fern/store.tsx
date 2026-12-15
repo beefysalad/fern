@@ -15,8 +15,11 @@ import {
 import { saveWidgetOrder } from "@/app/actions/preferences";
 import { blockTimeForTaskAction, deleteEventAction, saveEventAction } from "@/app/actions/events";
 import { createTaskAction, deleteTaskAction, setTaskDoneAction, setTaskStatusAction, updateTaskAction, updateTaskDueAction } from "@/app/actions/tasks";
+import { createLedger } from "@/lib/fern/optimistic-ledger";
+import { createSnapshotGate } from "@/lib/fern/snapshot-gate";
+import { eventWindowFor, reinsertAt } from "@/lib/fern/task-reconcile";
 import { createInitialState, DEFAULT_ORDER } from "@/lib/fern/data";
-import { addDays, diffDays, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
+import { addDays, diffDays, utcToZoned } from "@/lib/fern/dates";
 import type { CalEvent, EventDraft, FernState, ListName, RepeatKind, Task, TaskStatus, TabKey, ViewKey, WidgetKey } from "@/lib/fern/types";
 import { fmt, nextSlot } from "@/lib/fern/utils";
 import { toClientEvents } from "@/lib/fern/event-view";
@@ -140,6 +143,10 @@ interface Ctx {
   loadTasks: (tasks: Task[], ctx: TaskContext) => void;
   /** Loads this account's calendar events from the server (replaces whatever is in memory). */
   loadEvents: (events: CalEvent[]) => void;
+  /** Asks for a fresh server snapshot; it runs now if no task or event write is pending, else once they settle. */
+  requestRefresh: () => void;
+  /** True while a task or event write is pending or a dialog holds refreshes. */
+  snapshotBusy: boolean;
   // calendar
   setWk: (d: number) => void;
   evDraft: (EventDraft & { isNew: boolean }) | null;
@@ -174,11 +181,20 @@ export function useFern() {
   return c;
 }
 
+const KIND_UP = { meeting: "MEETING", focus: "FOCUS", personal: "PERSONAL" } as const;
+
+type TaskFields = Pick<Task, "done" | "status" | "due" | "time" | "title" | "description" | "list">;
+const taskFieldsOf = (t: Task): TaskFields => ({ done: t.done, status: t.status, due: t.due, time: t.time, title: t.title, description: t.description, list: t.list });
+
 type EventFields = { title: string; start: number; dur: number; kind: EventDraft["kind"]; url?: string; repeat?: RepeatKind; until?: string };
 
 export function FernProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const hydrated = useHydrated();
+  const [gate] = useState(() => createSnapshotGate(() => router.refresh()));
+  const snapshotBusy = useSyncExternalStore(gate.subscribe, gate.busy, () => false);
+  const requestRefresh = useCallback(() => gate.requestRefresh(), [gate]);
+  const [ledger] = useState(() => createLedger<TaskFields>());
   const [s, setS] = useState<FernState>(() => ({ ...createInitialState(), habits: [], money: { tx: [], bills: [], subs: [] } }));
   const uid = useRef(100);
   const nextId = () => ++uid.current;
@@ -237,14 +253,41 @@ export function FernProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     sRef.current = s;
   }, [s]);
-  const loadTasks = useCallback((tasks: Task[], ctx: TaskContext) => {
-    taskCtx.current = ctx;
-    setS((p) => ({ ...p, tasks }));
-  }, []);
+  const loadTasks = useCallback(
+    (tasks: Task[], ctx: TaskContext) => {
+      // A write was pending or started after this snapshot was asked for: it may undo that write, so a fresh one is requested instead.
+      if (gate.offerSnapshot() === "discard") return;
+      taskCtx.current = ctx;
+      setS((p) => ({ ...p, tasks }));
+    },
+    [gate],
+  );
 
   const patchTask = useCallback((id: string, patch: Partial<Task>) => {
     setS((p) => ({ ...p, tasks: p.tasks.map((x) => (x.id === id ? { ...x, ...patch } : x)) }));
   }, []);
+  /** Patches a saved task now and sends `send`. When the last overlapping write for the task settles it shows what the server holds (failed writes undone, successful ones kept). */
+  const writeTask = useCallback(
+    (t: Task, patch: Partial<TaskFields>, send: Promise<unknown>, failMsg: string, onOk?: () => void) => {
+      const token = ledger.begin(t.id, taskFieldsOf(t), (v) => ({ ...v, ...patch }));
+      gate.beginWrite();
+      patchTask(t.id, patch);
+      const settle = (ok: boolean) => {
+        const r = ledger.settle(token, ok);
+        gate.endWrite(ok);
+        if (r) patchTask(t.id, r.value);
+        if (!ok) toast(failMsg);
+      };
+      send.then(
+        () => {
+          settle(true);
+          onOk?.();
+        },
+        () => settle(false),
+      );
+    },
+    [gate, ledger, patchTask, toast],
+  );
   /** The day a task is saved on, in days from today: a time with no day means today. */
   const dueOffset = (t: Pick<Task, "due" | "time">) => (t.time != null && t.due == null ? 0 : t.due);
   const dueDateOf = (due: number | null) => (due == null || !taskCtx.current.today ? undefined : addDays(taskCtx.current.today, due));
@@ -256,6 +299,8 @@ export function FernProvider({ children }: { children: ReactNode }) {
       const task: Task = { done: false, status: "NOT_STARTED", time: null, due: null, list: "Personal", ...o, id: tmp };
       setS((p) => ({ ...p, tasks: [task, ...p.tasks] }));
       const due = dueOffset(task);
+      let ok = true;
+      gate.beginWrite();
       void createTaskAction({
         title: task.title,
         description: task.description,
@@ -281,12 +326,14 @@ export function FernProvider({ children }: { children: ReactNode }) {
           }
         })
         .catch(() => {
+          ok = false;
           setS((p) => ({ ...p, tasks: p.tasks.filter((x) => x.id !== tmp) }));
           toast("Could not save the task. Try again.");
           if (!created) onFail?.();
-        });
+        })
+        .finally(() => gate.endWrite(ok));
     },
-    [toast],
+    [gate, toast],
   );
   const [taskDraft, setTaskDraft] = useState<TaskDraft | null>(null);
   const openTaskDialog = useCallback((title = "") => setTaskDraft({ title }), []);
@@ -320,65 +367,69 @@ export function FernProvider({ children }: { children: ReactNode }) {
       }
       const before = sRef.current.tasks.find((x) => x.id === editing);
       if (!before) return;
-      patchTask(editing, { title, description, due, time, list: o.list, status: o.status, done: o.status === "DONE" });
       toast("Task updated");
-      void updateTaskAction(editing, {
-        title,
-        description: description ?? null,
-        dueDate: o.date,
-        dueTime: time,
-        listId: taskCtx.current.listIds[o.list] ?? null,
-        status: o.status,
-      })
-        .then(() => after?.(editing)) // only once the task itself has saved
-        .catch(() => {
-          patchTask(editing, before);
-          toast("Could not update the task. Try again.");
-        });
+      writeTask(
+        before,
+        { title, description, due, time, list: o.list, status: o.status, done: o.status === "DONE" },
+        updateTaskAction(editing, {
+          title,
+          description: description ?? null,
+          dueDate: o.date,
+          dueTime: time,
+          listId: taskCtx.current.listIds[o.list] ?? null,
+          status: o.status,
+        }),
+        "Could not update the task. Try again.",
+        () => after?.(editing), // only once the task itself has saved
+      );
     },
-    [addTask, patchTask, taskDraft, toast],
+    [addTask, taskDraft, toast, writeTask],
   );
   const toggleTask = useCallback(
     (id: string) => {
       const t = sRef.current.tasks.find((x) => x.id === id);
       if (!t) return;
       const next: TaskStatus = t.done ? "NOT_STARTED" : "DONE";
-      patchTask(id, { done: !t.done, status: next });
       if (!t.done) toast("Task completed");
-      if (id.startsWith("tmp-")) return; // reconciled when its save finishes
-      void setTaskDoneAction(id, !t.done).catch(() => {
-        patchTask(id, { done: t.done, status: t.status });
-        toast("Could not update the task. Try again.");
-      });
+      if (id.startsWith("tmp-")) {
+        patchTask(id, { done: !t.done, status: next }); // reconciled when its save finishes
+        return;
+      }
+      writeTask(t, { done: !t.done, status: next }, setTaskDoneAction(id, !t.done), "Could not update the task. Try again.");
     },
-    [patchTask, toast],
+    [patchTask, toast, writeTask],
   );
   /** Moves a task to a board column. The checkbox follows: Done is checked, the others are not. */
   const setTaskStatus = useCallback(
     (id: string, status: TaskStatus) => {
       const t = sRef.current.tasks.find((x) => x.id === id);
       if (!t || t.status === status) return;
-      patchTask(id, { status, done: status === "DONE" });
-      if (id.startsWith("tmp-")) return; // reconciled when its save finishes
-      void setTaskStatusAction(id, status).catch(() => {
-        patchTask(id, { status: t.status, done: t.done });
-        toast("Could not move the task. Try again.");
-      });
+      if (id.startsWith("tmp-")) {
+        patchTask(id, { status, done: status === "DONE" }); // reconciled when its save finishes
+        return;
+      }
+      writeTask(t, { status, done: status === "DONE" }, setTaskStatusAction(id, status), "Could not move the task. Try again.");
     },
-    [patchTask, toast],
+    [patchTask, writeTask],
   );
   const delTask = useCallback(
     (id: string) => {
-      const t = sRef.current.tasks.find((x) => x.id === id);
+      const index = sRef.current.tasks.findIndex((x) => x.id === id);
+      const t = sRef.current.tasks[index];
       setS((p) => ({ ...p, tasks: p.tasks.filter((x) => x.id !== id) }));
       toast("Task deleted");
       if (!t || id.startsWith("tmp-")) return;
-      void deleteTaskAction(id).catch(() => {
-        setS((p) => ({ ...p, tasks: [t, ...p.tasks] }));
-        toast("Could not delete the task. Try again.");
-      });
+      gate.beginWrite();
+      deleteTaskAction(id).then(
+        () => gate.endWrite(true),
+        () => {
+          setS((p) => ({ ...p, tasks: reinsertAt(p.tasks, t, index) }));
+          toast("Could not delete the task. Try again.");
+          gate.endWrite(false);
+        },
+      );
     },
-    [toast],
+    [gate, toast],
   );
   const blockTask = useCallback(
     (id: string) => {
@@ -387,6 +438,8 @@ export function FernProvider({ children }: { children: ReactNode }) {
         toast("Still saving this task. Try again in a moment.");
         return;
       }
+      let ok = true;
+      gate.beginWrite();
       void blockTimeForTaskAction(id)
         .then((saved) => {
           const { today, timeZone } = taskCtx.current;
@@ -396,24 +449,25 @@ export function FernProvider({ children }: { children: ReactNode }) {
           toast("Blocked " + fmt(start.minutes) + " for this task");
         })
         .catch((e: unknown) => {
+          ok = false;
           toast(e instanceof Error && /slot/i.test(e.message) ? "No free 30 minute slot left today" : "Could not block time. Try again.");
-        });
+        })
+        .finally(() => gate.endWrite(ok));
     },
-    [toast],
+    [gate, toast],
   );
   const rescheduleTask = useCallback(
     (id: string, due: number) => {
       const t = sRef.current.tasks.find((x) => x.id === id);
       if (!t) return;
-      patchTask(id, { due });
       toast(due === 1 ? "Moved to tomorrow" : "Task rescheduled");
-      if (id.startsWith("tmp-")) return; // reconciled when its save finishes
-      void updateTaskDueAction(id, { dueDate: dueDateOf(due) ?? null, dueTime: t.time }).catch(() => {
-        patchTask(id, { due: t.due });
-        toast("Could not move the task. Try again.");
-      });
+      if (id.startsWith("tmp-")) {
+        patchTask(id, { due }); // reconciled when its save finishes
+        return;
+      }
+      writeTask(t, { due }, updateTaskDueAction(id, { dueDate: dueDateOf(due) ?? null, dueTime: t.time }), "Could not move the task. Try again.");
     },
-    [patchTask, toast],
+    [patchTask, toast, writeTask],
   );
 
   /* ----- calendar ----- */
@@ -426,22 +480,26 @@ export function FernProvider({ children }: { children: ReactNode }) {
         toast("Still saving this event. Try again in a moment.");
         return;
       }
-      setEvDraft(d);
+      setEvDraft({ ...d, baseToday: d.baseToday ?? taskCtx.current.today });
     },
     [toast],
   );
   const closeEvent = useCallback(() => setEvDraft(null), []);
   const newEvent = useCallback(() => {
-    setEvDraft({ day: 0, start: nextSlot(sRef.current) ?? 540, dur: 60, kind: "meeting", title: "", isNew: true });
+    setEvDraft({ day: 0, start: nextSlot(sRef.current) ?? 540, dur: 60, kind: "meeting", title: "", isNew: true, baseToday: taskCtx.current.today });
   }, []);
-  const loadEvents = useCallback((events: CalEvent[]) => setS((p) => ({ ...p, events })), []);
-  const KIND_UP = { meeting: "MEETING", focus: "FOCUS", personal: "PERSONAL" } as const;
-  /** The saved start and end instants for an event shown on `day` (days from today) at `start` minutes. */
-  const eventWindow = (day: number, start: number, dur: number) => {
-    const { today, timeZone } = taskCtx.current;
-    const ymd = addDays(today, day);
-    return { startsAt: zonedTimeToUtc(ymd, start, timeZone).toISOString(), endsAt: zonedTimeToUtc(ymd, start + dur, timeZone).toISOString() };
-  };
+  const loadEvents = useCallback(
+    (events: CalEvent[]) => {
+      if (gate.offerSnapshot() === "discard") return;
+      setS((p) => ({ ...p, events }));
+    },
+    [gate],
+  );
+  // An open task or event dialog holds refreshes so a snapshot cannot swap the page under it.
+  const dialogOpen = !!taskDraft || !!evDraft;
+  useEffect(() => {
+    gate.hold(dialogOpen);
+  }, [gate, dialogOpen]);
   const saveEvent = useCallback(
     (o: EventFields, after?: (id: string) => void) => {
       if (!evDraft || evDraft.readOnly || !taskCtx.current.today) return;
@@ -451,7 +509,8 @@ export function FernProvider({ children }: { children: ReactNode }) {
       const repeat = o.repeat ?? "none";
       const url = o.url?.trim() || undefined;
       // A series is always saved against the day it was first scheduled, never the occurrence that was clicked.
-      const win = eventWindow(draft.anchor ?? draft.day, o.start, o.dur);
+      // It is measured from the day the draft was opened on, so a rollover while it was open cannot move it.
+      const win = eventWindowFor(draft.baseToday ?? taskCtx.current.today, draft.anchor ?? draft.day, o.start, o.dur, taskCtx.current.timeZone);
       const body = {
         title: o.title,
         kind: KIND_UP[o.kind],
@@ -467,33 +526,40 @@ export function FernProvider({ children }: { children: ReactNode }) {
       if (draft.isNew) {
         const tmp = "tmp-e" + nextId();
         setS((p) => ({ ...p, events: [...p.events, { id: tmp, day: draft.day, anchor: draft.day, title: o.title, start: o.start, dur: o.dur, kind: o.kind, repeat: "none", ...(url ? { url } : {}) }] }));
+        let ok = true;
+        gate.beginWrite();
         void saveEventAction(body)
           .then((saved) => {
             replaceSeries(tmp, [saved]);
             after?.(saved.id);
           })
           .catch(() => {
+            ok = false;
             setS((p) => ({ ...p, events: p.events.filter((v) => v.id !== tmp) }));
             toast("Could not save the event. Try again.");
-          });
+          })
+          .finally(() => gate.endWrite(ok));
         return;
       }
       const before = sRef.current.events.filter((v) => v.id === draft.id);
       setS((p) => ({ ...p, events: p.events.map((v) => (v.id === draft.id ? { ...v, title: o.title, start: o.start, dur: o.dur, kind: o.kind, url } : v)) }));
       if (!draft.id || draft.id.startsWith("tmp-")) return;
       const id = draft.id;
+      let ok = true;
+      gate.beginWrite();
       void saveEventAction({ id, ...body })
         .then((saved) => {
           replaceSeries(id, [saved]);
           after?.(id); // only once the event itself has saved
         })
         .catch(() => {
+          ok = false;
           setS((p) => ({ ...p, events: [...p.events.filter((v) => v.id !== id), ...before] }));
           toast("Could not update the event. Try again.");
-        });
+        })
+        .finally(() => gate.endWrite(ok));
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- eventWindow only reads a ref
-    [evDraft, toast],
+    [evDraft, gate, toast],
   );
   const deleteEvent = useCallback(() => {
     if (!evDraft || evDraft.readOnly) return;
@@ -504,11 +570,16 @@ export function FernProvider({ children }: { children: ReactNode }) {
     setEvDraft(null);
     toast(gone.length > 1 ? "Repeating event deleted" : "Event deleted");
     if (!gone.length || !draft.id || draft.id.startsWith("tmp-")) return;
-    void deleteEventAction(draft.id).catch(() => {
-      setS((p) => ({ ...p, events: [...p.events, ...gone] }));
-      toast("Could not delete the event. Try again.");
-    });
-  }, [evDraft, toast]);
+    gate.beginWrite();
+    deleteEventAction(draft.id).then(
+      () => gate.endWrite(true),
+      () => {
+        setS((p) => ({ ...p, events: [...p.events, ...gone] }));
+        toast("Could not delete the event. Try again.");
+        gate.endWrite(false);
+      },
+    );
+  }, [evDraft, gate, toast]);
 
   /* ----- widgets ----- */
   const reorder = useCallback((from: WidgetKey, to: WidgetKey) => {
@@ -559,11 +630,11 @@ export function FernProvider({ children }: { children: ReactNode }) {
       s, hydrated, toast, sideOpen, setSideOpen, goView, leaveForView, goList, setTab,
       addTask, taskDraft, openTaskDialog, openTaskEdit, closeTaskDialog, saveTaskDialog, toggleTask, setTaskStatus, delTask, blockTask, rescheduleTask,
       setWk, evDraft, openEvent, closeEvent, saveEvent, deleteEvent,
-      newEvent, reorder, setOrder, loadTasks, loadEvents, palOpen, openPal, closePal, palRun,
+      newEvent, reorder, setOrder, loadTasks, loadEvents, requestRefresh, snapshotBusy, palOpen, openPal, closePal, palRun,
     }),
     [s, hydrated, toast, sideOpen, goView, leaveForView, goList, setTab, addTask, taskDraft, openTaskDialog, openTaskEdit, closeTaskDialog, saveTaskDialog, toggleTask, setTaskStatus,
       delTask, blockTask, rescheduleTask, setWk, evDraft,
-      openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, loadTasks, loadEvents, palOpen, openPal, closePal, palRun],
+      openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, loadTasks, loadEvents, requestRefresh, snapshotBusy, palOpen, openPal, closePal, palRun],
   );
 
   const toastState = useMemo(() => ({ msg: toastMsg, show: toastShow }), [toastMsg, toastShow]);

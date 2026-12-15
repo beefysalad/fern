@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { connectCalendarAction, disconnectCalendarAction, getCalendarStatusAction, syncNowAction } from "@/app/actions/calendar-sync";
 import { authClient } from "@/lib/auth-client";
 import { GOOGLE_CALENDAR_SCOPE } from "@/lib/fern/calendar-sync/constants";
@@ -13,13 +12,13 @@ const SYNC_EVERY_MS = 5 * 60_000;
 
 /** Keeps connected calendars in step while the app is open: once on load, then every few minutes while the tab is visible. */
 export function CalendarAutoSync() {
-  const router = useRouter();
+  const { requestRefresh } = useFern();
   useEffect(() => {
     const run = async () => {
       if (document.visibilityState !== "visible") return;
       try {
         const r = await syncNowAction();
-        if (r.changed) router.refresh();
+        if (r.changed) requestRefresh();
       } catch {
         // a failed sync is shown in Settings; never interrupt the page
       }
@@ -27,7 +26,7 @@ export function CalendarAutoSync() {
     void run();
     const t = setInterval(run, SYNC_EVERY_MS);
     return () => clearInterval(t);
-  }, [router]);
+  }, [requestRefresh]);
   return null;
 }
 
@@ -41,8 +40,7 @@ function ago(iso: string | null): string {
 
 /** The "Calendars" section of Settings: connect, sync now and disconnect Google Calendar. */
 export function CalendarSettings() {
-  const { toast } = useFern();
-  const router = useRouter();
+  const { toast, requestRefresh } = useFern();
   const [status, setStatus] = useState<CalendarStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const returned = useRef(false);
@@ -61,7 +59,7 @@ export function CalendarSettings() {
         .then((r) => {
           setStatus(r.status[0]);
           toast("Google Calendar connected");
-          router.refresh();
+          requestRefresh();
         })
         .catch(() => toast("Could not connect Google Calendar. Please try again."))
         .finally(() => setBusy(false));
@@ -70,7 +68,7 @@ export function CalendarSettings() {
     if (flag === "error") toast(`Google did not connect${reason ? ` (${reason.slice(0, 60)})` : ""}. Please try again.`);
     /* eslint-enable react-hooks/set-state-in-effect */
     getCalendarStatusAction().then((s) => setStatus(s[0])).catch(() => {});
-  }, [router, toast]);
+  }, [requestRefresh, toast]);
 
   const connect = async () => {
     setBusy(true);
@@ -93,7 +91,7 @@ export function CalendarSettings() {
       .then((r) => {
         setStatus(r.status[0]);
         toast(r.status[0].lastError ? "Sync had a problem" : r.changed ? "Calendar updated" : "Already up to date");
-        if (r.changed) router.refresh();
+        if (r.changed) requestRefresh();
       })
       .catch(() => toast("Could not sync. Please try again."))
       .finally(() => setBusy(false));
@@ -104,7 +102,7 @@ export function CalendarSettings() {
       .then(() => {
         setStatus((s) => (s ? { ...s, status: "NOT_CONNECTED", lastError: null } : s));
         toast("Disconnected. Your events stay in Fern.");
-        router.refresh();
+        requestRefresh();
       })
       .catch(() => toast("Could not disconnect. Please try again."))
       .finally(() => setBusy(false));
