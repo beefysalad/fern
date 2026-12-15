@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Task } from "./types";
-import { eventWindowFor, reinsertAt } from "./task-reconcile";
+import { baseDayOf, eventWindowFor, reinsertAt } from "./task-reconcile";
 import { zonedTimeToUtc } from "./dates";
 
 const t = (id: string): Task => ({ id, title: id, done: false, status: "NOT_STARTED", time: null, due: null, list: "Personal" });
@@ -30,5 +30,14 @@ describe("reinsertAt", () => {
   });
   it("does not duplicate a task that is already present", () => {
     expect(reinsertAt(list, t("b"), 0)).toBe(list);
+  });
+});
+
+describe("baseDayOf", () => {
+  it("never lets an empty draft day through, so eventWindowFor always gets a real date", () => {
+    expect(baseDayOf("", "2026-12-16")).toBe("2026-12-16");
+    expect(baseDayOf(undefined, "2026-12-16")).toBe("2026-12-16");
+    expect(baseDayOf("2026-12-15", "2026-12-16")).toBe("2026-12-15");
+    expect(baseDayOf("", "")).toBe("");
   });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSnapshotGate } from "./snapshot-gate";
 
 const make = () => {
@@ -31,6 +31,7 @@ describe("createSnapshotGate", () => {
 
   it("discards a snapshot that arrives under an open dialog and applies the one after it closes", () => {
     const { g, refresh } = make();
+    g.offerSnapshot({});
     g.requestRefresh();
     g.hold(true);
     const inFlight = {};
@@ -104,13 +105,11 @@ describe("createSnapshotGate", () => {
   it("holds requests while a dialog is open and sends one when it closes", () => {
     const { g, refresh } = make();
     g.hold(true);
-    expect(g.busy()).toBe(true);
     g.requestRefresh();
     g.requestRefresh();
     expect(refresh).not.toHaveBeenCalled();
     g.hold(false);
     expect(refresh).toHaveBeenCalledTimes(1);
-    expect(g.busy()).toBe(false);
   });
 
   it("a held write failure refreshes only after the hold ends", () => {
@@ -123,14 +122,75 @@ describe("createSnapshotGate", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
-  it("busy is true while a write is pending and subscribers hear changes", () => {
-    const { g } = make();
-    const cb = vi.fn();
-    g.subscribe(cb);
-    g.beginWrite();
-    expect(g.busy()).toBe(true);
-    g.endWrite(true);
-    expect(g.busy()).toBe(false);
-    expect(cb).toHaveBeenCalledTimes(2);
+  it("applies the first snapshot even when a dialog is already open, then holds later ones", () => {
+    const { g, refresh } = make();
+    g.hold(true);
+    expect(g.offerSnapshot({})).toBe("apply");
+    expect(refresh).not.toHaveBeenCalled();
+    g.requestRefresh();
+    expect(g.offerSnapshot({})).toBe("discard");
+  });
+
+  describe("a refresh that Next dropped", () => {
+    const timed = () => {
+      vi.useFakeTimers();
+      return make();
+    };
+    afterEach(() => vi.useRealTimers());
+
+    it("retries on a route change while no payload has arrived", () => {
+      const { g, refresh } = timed();
+      g.requestRefresh();
+      g.retryIfAwaiting();
+      expect(refresh).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not retry once a payload was offered", () => {
+      const { g, refresh } = timed();
+      g.requestRefresh();
+      g.offerSnapshot({});
+      g.retryIfAwaiting();
+      vi.advanceTimersByTime(120_000);
+      expect(refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not retry on a route change while a write is pending", () => {
+      const { g, refresh } = timed();
+      g.requestRefresh();
+      g.beginWrite();
+      g.retryIfAwaiting();
+      expect(refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it("retries after a timeout with backoff and stops after a bounded number of tries", () => {
+      const { g, refresh } = timed();
+      g.requestRefresh();
+      vi.advanceTimersByTime(5_000);
+      expect(refresh).toHaveBeenCalledTimes(2);
+      vi.advanceTimersByTime(10_000);
+      expect(refresh).toHaveBeenCalledTimes(3);
+      vi.advanceTimersByTime(20_000);
+      expect(refresh).toHaveBeenCalledTimes(4);
+      vi.advanceTimersByTime(10 * 60_000);
+      expect(refresh).toHaveBeenCalledTimes(4);
+    });
+
+    it("a payload arriving cancels the pending retry", () => {
+      const { g, refresh } = timed();
+      g.requestRefresh();
+      g.offerSnapshot({});
+      vi.advanceTimersByTime(60_000);
+      expect(refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it("a timeout that fires during a write waits for it instead of refreshing", () => {
+      const { g, refresh } = timed();
+      g.requestRefresh();
+      g.beginWrite();
+      vi.advanceTimersByTime(5_000);
+      expect(refresh).toHaveBeenCalledTimes(1);
+      g.endWrite(true);
+      expect(refresh).toHaveBeenCalledTimes(2);
+    });
   });
 });

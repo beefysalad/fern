@@ -17,7 +17,7 @@ import { blockTimeForTaskAction, deleteEventAction, saveEventAction } from "@/ap
 import { createTaskAction, deleteTaskAction, setTaskDoneAction, setTaskStatusAction, updateTaskAction, updateTaskDueAction } from "@/app/actions/tasks";
 import { createLedger } from "@/lib/fern/optimistic-ledger";
 import { createSnapshotGate } from "@/lib/fern/snapshot-gate";
-import { eventWindowFor, reinsertAt } from "@/lib/fern/task-reconcile";
+import { baseDayOf, eventWindowFor, reinsertAt } from "@/lib/fern/task-reconcile";
 import { createInitialState, DEFAULT_ORDER } from "@/lib/fern/data";
 import { addDays, diffDays, utcToZoned } from "@/lib/fern/dates";
 import type { CalEvent, EventDraft, FernState, ListName, RepeatKind, Task, TaskStatus, TabKey, ViewKey, WidgetKey } from "@/lib/fern/types";
@@ -104,6 +104,10 @@ interface Ctx {
   loadSnapshot: (snap: { tasks: Task[]; events: CalEvent[]; ctx: TaskContext }) => void;
   /** Asks for a fresh server snapshot; it runs now if no task or event write is pending, else once they settle. */
   requestRefresh: () => void;
+  /** Asks again if the last refresh never produced a payload (Next drops a refresh when a navigation starts). */
+  retryRefresh: () => void;
+  /** The account day of the snapshot that was last applied ("" before the first). */
+  appliedToday: string;
   // calendar
   setWk: (d: number) => void;
   evDraft: (EventDraft & { isNew: boolean }) | null;
@@ -150,6 +154,8 @@ export function FernProvider({ children }: { children: ReactNode }) {
   const hydrated = useHydrated();
   const [gate] = useState(() => createSnapshotGate(() => router.refresh()));
   const requestRefresh = useCallback(() => gate.requestRefresh(), [gate]);
+  const retryRefresh = useCallback(() => gate.retryIfAwaiting(), [gate]);
+  const [appliedToday, setAppliedToday] = useState("");
   const [ledger] = useState(() => createLedger<TaskFields>());
   const [s, setS] = useState<FernState>(() => ({ ...createInitialState(), habits: [], money: { tx: [], bills: [], subs: [] } }));
   const uid = useRef(100);
@@ -215,6 +221,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
       // or swap the page under the dialog, so a fresh one is requested instead. Tasks, events and context go together.
       if (gate.offerSnapshot(snap.tasks) === "discard") return;
       taskCtx.current = snap.ctx;
+      setAppliedToday(snap.ctx.today);
       setS((p) => ({ ...p, tasks: snap.tasks, events: snap.events }));
     },
     [gate],
@@ -437,7 +444,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
         toast("Still saving this event. Try again in a moment.");
         return;
       }
-      setEvDraft({ ...d, baseToday: d.baseToday ?? taskCtx.current.today });
+      setEvDraft({ ...d, baseToday: baseDayOf(d.baseToday, taskCtx.current.today) });
     },
     [toast],
   );
@@ -452,7 +459,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
   }, [gate, dialogOpen]);
   const saveEvent = useCallback(
     (o: EventFields, after?: (id: string) => void) => {
-      if (!evDraft || evDraft.readOnly || !taskCtx.current.today) return;
+      if (!evDraft || evDraft.readOnly || !baseDayOf(evDraft.baseToday, taskCtx.current.today)) return;
       const draft = evDraft;
       setEvDraft(null);
       toast(draft.isNew ? "Event added" : "Event updated");
@@ -460,7 +467,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
       const url = o.url?.trim() || undefined;
       // A series is always saved against the day it was first scheduled, never the occurrence that was clicked.
       // It is measured from the day the draft was opened on, so a rollover while it was open cannot move it.
-      const win = eventWindowFor(draft.baseToday ?? taskCtx.current.today, draft.anchor ?? draft.day, o.start, o.dur, taskCtx.current.timeZone);
+      const win = eventWindowFor(baseDayOf(draft.baseToday, taskCtx.current.today), draft.anchor ?? draft.day, o.start, o.dur, taskCtx.current.timeZone);
       const body = {
         title: o.title,
         kind: KIND_UP[o.kind],
@@ -580,11 +587,11 @@ export function FernProvider({ children }: { children: ReactNode }) {
       s, hydrated, toast, sideOpen, setSideOpen, goView, leaveForView, goList, setTab,
       addTask, taskDraft, openTaskDialog, openTaskEdit, closeTaskDialog, saveTaskDialog, toggleTask, setTaskStatus, delTask, blockTask, rescheduleTask,
       setWk, evDraft, openEvent, closeEvent, saveEvent, deleteEvent,
-      newEvent, reorder, setOrder, loadSnapshot, requestRefresh, palOpen, openPal, closePal, palRun,
+      newEvent, reorder, setOrder, loadSnapshot, requestRefresh, retryRefresh, appliedToday, palOpen, openPal, closePal, palRun,
     }),
     [s, hydrated, toast, sideOpen, goView, leaveForView, goList, setTab, addTask, taskDraft, openTaskDialog, openTaskEdit, closeTaskDialog, saveTaskDialog, toggleTask, setTaskStatus,
       delTask, blockTask, rescheduleTask, setWk, evDraft,
-      openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, loadSnapshot, requestRefresh, palOpen, openPal, closePal, palRun],
+      openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, loadSnapshot, requestRefresh, retryRefresh, appliedToday, palOpen, openPal, closePal, palRun],
   );
 
   const toastState = useMemo(() => ({ msg: toastMsg, show: toastShow }), [toastMsg, toastShow]);

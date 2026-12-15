@@ -1,6 +1,9 @@
 import { addDays, zonedTimeToUtc } from "./dates";
 import type { Task } from "./types";
 
+/** The day an event dialog is measured from: the day it was opened on, else the current one. An empty string counts as missing. */
+export const baseDayOf = (draftBase: string | undefined, current: string): string => draftBase || current;
+
 /** The saved start and end instants for an event on `day` (days from `baseToday`), starting `start` minutes in. */
 export function eventWindowFor(baseToday: string, day: number, start: number, dur: number, timeZone: string): { startsAt: string; endsAt: string } {
   const ymd = addDays(baseToday, day);
