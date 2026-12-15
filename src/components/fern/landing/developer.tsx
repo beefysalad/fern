@@ -6,8 +6,6 @@ import { ScrollFx } from "./scroll-fx";
 import { AboutNav } from "./site-nav";
 import { SiteFooter } from "./site-footer";
 
-const SITE = "https://patr1ck.dev";
-
 const FACTS: [string, string][] = [
   ["Role", "Software engineer"],
   ["Studied", "Computer engineering"],
@@ -58,9 +56,6 @@ export function DeveloperPage() {
             <Rv as="p" className="ab-lead" always>
               I build small tools that make an ordinary Tuesday a bit lighter, then I give them away. Fern is the biggest one so far.
             </Rv>
-            <Rv className="ab-row" always>
-              <a className="btn btn-p ab-btn" href={SITE} target="_blank" rel="noopener noreferrer">See my website <Icon n="arrow" /></a>
-            </Rv>
           </div>
           <Rv className="ab-facts-wrap" always>
             <div className="ab-card ab-facts" data-par="0.04">
@@ -70,10 +65,6 @@ export function DeveloperPage() {
                   <b>{v}</b>
                 </div>
               ))}
-              <div>
-                <span>Website</span>
-                <a href={SITE} target="_blank" rel="noopener noreferrer">patr1ck.dev</a>
-              </div>
             </div>
           </Rv>
         </div>
