@@ -1,5 +1,7 @@
 import { Suspense, cache, type ReactNode } from "react";
 import { redirect } from "next/navigation";
+import { FernProvider } from "@/components/fern/store";
+import { Overlays } from "@/components/fern/overlays";
 import { AccentStyle } from "@/components/fern/accent-style";
 import { AppShell } from "@/components/fern/app/shell";
 import { SidebarUser } from "@/components/fern/app/sidebar-user";
@@ -72,7 +74,7 @@ async function Guard() {
 
 export default function AppLayout({ children }: { children: ReactNode }) {
   return (
-    <>
+    <FernProvider>
     <Suspense fallback={null}>
       <Theme />
     </Suspense>
@@ -88,6 +90,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
       </Suspense>
       {children}
     </AppShell>
-    </>
+    <Overlays />
+    </FernProvider>
   );
 }

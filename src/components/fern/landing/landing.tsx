@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { clamp } from "@/lib/fern/utils";
 import { Icon } from "../icon";
 import { ThemeToggle } from "../theme";
-import { originOf, setTheme } from "../store";
+import { originOf, setTheme } from "../theme-dom";
 import { Rv } from "./reveal";
 import { TourVideo } from "./tour-video";
 import { VaultDemo } from "./vault-demo";
