@@ -2018,19 +2018,17 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 .fl-work-wrap{align-self:stretch;display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .55s cubic-bezier(.3,1,.4,1),opacity .3s}
 .fl-work-wrap[data-open="true"]{grid-template-rows:1fr;opacity:1}
 .fl-work-wrap>.fl-working{min-height:0;overflow:hidden;padding:3px}
-.fl-ctrls{--ease:cubic-bezier(.3,1,.4,1);align-items:center;gap:0}
-.fl-main{height:60px;width:60px;border-radius:30px;display:inline-flex;align-items:center;justify-content:center;gap:10px;flex:none;overflow:hidden;background:var(--text);color:var(--bg);font-size:15.5px;font-weight:500;letter-spacing:-.01em;white-space:nowrap;transition:width .6s var(--ease),background .5s,transform .2s}
+.fl-main{height:60px;width:60px;border-radius:30px;display:inline-flex;align-items:center;justify-content:center;gap:0;flex:none;overflow:hidden;background:var(--text);color:var(--bg);font-size:15.5px;font-weight:500;letter-spacing:-.01em;white-space:nowrap;transition:width .6s var(--ease),background .5s,transform .2s}
 .fl-main.wide{width:176px}
 .fl-main.brk{background:var(--good);color:#fff}
 .fl-main:active,.fl-sub:active:not(:disabled){transform:scale(.94)}
 .fl-ico{position:relative;display:block;width:20px;height:20px;flex:none}
 .fl-i{position:absolute;inset:0;opacity:0;transform:scale(.4) rotate(-90deg);transition:opacity .25s,transform .45s cubic-bezier(.3,1.3,.5,1)}
 .fl-i[data-on="true"]{opacity:1;transform:none}
-.fl-lbl{display:block;overflow:hidden;max-width:0;opacity:0;transition:max-width .5s var(--ease),opacity .25s}
-.fl-lbl[data-on="true"]{max-width:110px;opacity:1}
+.fl-lbl{display:block;overflow:hidden;max-width:0;margin-left:0;opacity:0;transition:max-width .5s var(--ease),opacity .25s,margin .5s var(--ease)}
+.fl-lbl[data-on="true"]{max-width:110px;opacity:1;margin-left:10px}
 .fl-sub{width:44px;height:44px;margin:0 5px;border-radius:22px;display:grid;place-items:center;flex:none;overflow:hidden;background:var(--bg-soft);color:var(--text);transition:width .5s var(--ease),margin .5s var(--ease),opacity .3s,transform .5s var(--ease)}
 .fl-sub:disabled{width:0;margin:0;opacity:0;transform:scale(.5);pointer-events:none}
-.fl-next{margin-left:10px}
 .fl-foot{align-self:stretch;display:flex;justify-content:space-between;align-items:center;padding:0 6px}
 .fl-goaldots{display:inline-flex;align-items:center;gap:6px}
 .fl-goaldots i{width:6px;height:6px;border-radius:3px;background:var(--line);transition:width .6s cubic-bezier(.3,1,.4,1),background .5s}
@@ -2041,9 +2039,8 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 .fl-working{align-self:stretch;display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:8px}
 .fl-working input,.fl-working select{font:inherit;font-size:14px;border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:var(--bg);color:var(--text);min-width:0}
 .fl-working input:focus,.fl-working select:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
-.fl-ctrls{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
-.fl-go svg{width:16px;height:16px}
-.fl-discard{color:var(--text-2)}
+.fl-ctrls{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;--ease:cubic-bezier(.3,1,.4,1)}
+.fl-next-row{display:flex;justify-content:center;margin-top:-4px}
 .fl-hint{color:var(--text-3);font-size:12.5px}
 .fl-timer.brk{background:var(--good-soft);--fl-dot:var(--good)}
 .fl-head{display:flex;justify-content:space-between;align-items:center}
@@ -2130,7 +2127,7 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 
 /* Cards in a column: the last one grows to the column's height, so no gap is left under it. */
 .mn-card{container-type:inline-size;display:flex;flex-direction:column}
-.col>.mn-card:last-child,.fl-side>.mn-card:last-child,.fl-grid>.mn-card:last-child{flex:1}
+.col>.mn-card:last-child,.fl-side>.mn-card:last-child{flex:1}
 .mn-card>.mn-empty,.mn-card>.mn-none{flex:1;justify-content:center}
 .mn-card>.mn-none{display:flex;align-items:center}
 @container (max-width:620px){

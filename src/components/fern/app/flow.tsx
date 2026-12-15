@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { toDbDate, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
-import { allPresets, clockLabel, FLOW_PRESET_LIMITS, samePreset } from "@/lib/fern/flow";
+import { allPresets, clockLabel, FLOW_PRESET_LIMITS, samePreset, startNextFor } from "@/lib/fern/flow";
 import { fmtDuration } from "@/lib/fern/sleep";
 import { fmt, openTasks } from "@/lib/fern/utils";
 import type { FlowSummary } from "@/server/flow";
@@ -197,10 +197,11 @@ const SVG = { width: 20, height: 20, viewBox: "0 0 24 24", "aria-hidden": true }
 function Controls({ s, flow, onBegin }: { s: FlowSummary; flow: Timer; onBegin: () => void }) {
   const { phase } = flow;
   const idle = phase === "idle", brk = phase === "break", active = phase === "running" || phase === "paused";
-  const next = idle && s.last && s.last.endedAt && flow.now - Date.parse(s.last.endedAt) < 3 * 3_600_000 ? s.last : null;
+  const next = startNextFor(s.last, idle, flow.now);
   const label = idle ? "Start" : phase === "running" ? "Pause" : phase === "paused" ? "Resume" : "Skip break";
   const press = idle ? onBegin : phase === "running" ? flow.pause : phase === "paused" ? flow.resume : flow.skip;
   return (
+    <>
     <div className="fl-ctrls">
       <button type="button" className="fl-sub" aria-label="Discard session" disabled={!active} onClick={flow.discard}>
         <svg className="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
@@ -216,12 +217,15 @@ function Controls({ s, flow, onBegin }: { s: FlowSummary; flow: Timer; onBegin: 
       <button type="button" className="fl-sub" aria-label="Finish early" disabled={!active} onClick={flow.finish}>
         <svg className="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
       </button>
-      {next && (
-        <button type="button" className="btn btn-s fl-next" onClick={() => flow.start({ label: next.label, taskId: next.taskId, listId: next.listId })}>
+    </div>
+    {next && (
+      <div className="fl-next-row">
+        <button type="button" className="btn btn-s" onClick={() => flow.start({ label: next.label, taskId: next.taskId, listId: next.listId })}>
           Start next{next.label ? `: ${next.label}` : ""}
         </button>
-      )}
-    </div>
+      </div>
+    )}
+    </>
   );
 }
 
