@@ -121,4 +121,29 @@ describe("runFlowAction through the shared gate", () => {
     await run("discard");
     expect(client.getQueryData<{ summary: FlowSummary }>(key)!.summary.active?.id).toBe("real-1");
   });
+  it("a newer idle response before the start settles installs no session", async () => {
+    const d = deferred();
+    m.start.mockReturnValue(d.promise);
+    const { run, client } = setup();
+    const saved = { ...optimisticStart(idle, {}, iso).active!, id: "real-1" };
+    const p = run("start");
+    await new Promise((r) => setTimeout(r, 0));
+    client.setQueryData(key, { summary: idle, fetchedAt: t0 + 1 });
+    d.resolve(saved);
+    await p;
+    expect(client.getQueryData<{ summary: FlowSummary }>(key)!.summary.active).toBeNull();
+  });
+  it("a newer idle response before a discard is rejected is not overwritten with the old session", async () => {
+    const d = deferred();
+    m.discard.mockReturnValue(d.promise);
+    const { run, client } = setup();
+    const live = optimisticStart(idle, {}, iso);
+    client.setQueryData(key, { summary: { ...live, active: { ...live.active!, id: "real-1" } }, fetchedAt: t0 });
+    const p = run("discard");
+    await new Promise((r) => setTimeout(r, 0));
+    client.setQueryData(key, { summary: idle, fetchedAt: t0 + 1 });
+    d.reject(new Error("no"));
+    await p;
+    expect(client.getQueryData<{ summary: FlowSummary }>(key)!.summary.active).toBeNull();
+  });
 });

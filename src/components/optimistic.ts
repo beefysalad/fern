@@ -61,9 +61,9 @@ export async function runOptimistic<L, T, R>(o: {
     const current = data === undefined ? undefined : o.read(data);
     if (current === undefined) return await o.send();
     const token = ledger.begin(itemKey, current, o.apply);
-    client.setQueryData<L>(queryKey, (d) => (d === undefined ? d : o.write(d, o.apply(current))));
     let ok = false;
     try {
+      client.setQueryData<L>(queryKey, (d) => (d === undefined ? d : o.write(d, o.apply(current))));
       const result = await o.send();
       ok = true;
       return result;

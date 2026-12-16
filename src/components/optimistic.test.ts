@@ -135,4 +135,19 @@ describe("runOptimistic", () => {
       expect(keys).toContain(JSON.stringify(dayB));
     });
   });
+  it("a throwing patch settles its ledger token and does not strand later writes", async () => {
+    const { client, ledger } = setup([{ id: 1, done: false }]);
+    let calls = 0;
+    const run = () => runOptimistic<Item[], Item, unknown>({
+      client, ledger, queryKey: key, itemKey: "u:1",
+      read: (d) => d.find((i) => i.id === 1),
+      write: (d, v) => d.map((i) => (i.id === 1 ? v : i)),
+      apply: (v) => { if (calls++ === 0) throw new Error("boom"); return toggle(v); },
+      send: async () => "ok",
+    });
+    await expect(run()).rejects.toThrow("boom");
+    expect(ledger.pendingTotal()).toBe(0);
+    await run();
+    expect(ledger.pendingTotal()).toBe(0);
+  });
 });

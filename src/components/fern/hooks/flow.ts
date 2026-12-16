@@ -120,24 +120,29 @@ export async function runFlowAction(o: {
     client.setQueryData<FlowData>(key, (d) => (d ? { ...d, summary: fn(d.summary) } : d));
   let failed = false;
   const before = client.getQueryData<FlowData>(key)?.summary;
+  let mine: FlowData | undefined; // the cache entry this action's own optimistic patch produced
   try {
     if (kind !== "finish") {
       await client.cancelQueries({ queryKey: qk.flow(userId) });
       patch((s) => (kind === "start" ? optimisticStart(s, o.input ?? {}, o.nowIso) : optimisticDiscard(s)));
+      mine = client.getQueryData<FlowData>(key);
     }
     try {
       if (kind === "start") {
         const saved = await startFlowAction(o.input ?? {});
-        // The saved session replaces the provisional one now, so controls unlock even if the follow-up read fails.
-        if (saved?.id) patch((s) => (s.active === null || s.active.id === PROVISIONAL_ID ? { ...s, active: saved } : s));
+        // The saved session replaces this action's provisional one now, so controls unlock even if the follow-up read
+        // fails. If a newer response already replaced it (even with idle), that response wins.
+        if (saved?.id) patch((s) => (s.active?.id === PROVISIONAL_ID ? { ...s, active: saved } : s));
       }
       else if (kind === "finish") await finishFlowAction();
       else await discardFlowAction();
     } catch {
       failed = true;
+      // Only undo the optimistic removal if nothing newer has replaced it since.
+      const untouched = !!mine && client.getQueryData<FlowData>(key) === mine;
       patch(dropProvisional);
       // A rejected discard: the session is still live on the server, so show it again until the read says otherwise.
-      if (kind === "discard" && before?.active) patch((s) => (s.active ? s : { ...s, active: before.active, breakEndsAt: before.breakEndsAt }));
+      if (kind === "discard" && before?.active && untouched) patch((s) => (s.active ? s : { ...s, active: before.active, breakEndsAt: before.breakEndsAt }));
     }
     await client.invalidateQueries({ queryKey: qk.flow(userId) }).catch(() => {});
     if (failed) {

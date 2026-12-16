@@ -84,11 +84,12 @@ export function createSnapshotGate(refresh: () => void) {
      * offered again, so the halves of one snapshot always get the same answer.
      */
     offerSnapshot(payload: object): "apply" | "discard" {
+      // A payload already judged and discarded is a pure no-op: it must not clear the watchdog or retry state.
+      if (discarded.has(payload)) return "discard";
       awaiting = false;
       retries = 0;
       clearTimeout(timer);
       timer = undefined;
-      if (discarded.has(payload)) return "discard";
       let own: number;
       if (requests.length > 1) own = requests.shift()!;
       else {

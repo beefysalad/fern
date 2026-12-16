@@ -218,4 +218,20 @@ describe("createSnapshotGate", () => {
       expect(g.offerSnapshot(b)).toBe("apply");
     });
   });
+  it("a discarded payload offered again does not reset the retry state", () => {
+    vi.useFakeTimers();
+    try {
+      const refresh = vi.fn();
+      const g = createSnapshotGate(refresh);
+      g.requestRefresh();
+      g.beginWrite();
+      const p = {};
+      expect(g.offerSnapshot(p)).toBe("discard");
+      g.endWrite(true);
+      expect(refresh).toHaveBeenCalledTimes(2); // the queued refresh after the discard; now awaiting again
+      expect(g.offerSnapshot(p)).toBe("discard"); // duplicate: a no-op
+      vi.advanceTimersByTime(5_000); // the watchdog must still be armed
+      expect(refresh).toHaveBeenCalledTimes(3);
+    } finally { vi.useRealTimers(); }
+  });
 });
