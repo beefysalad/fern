@@ -34,6 +34,11 @@ describe("Flow controls", () => {
     expect(decl(css, ".fl-full>.fl-ring", "margin-top", short)).toBe("auto");
     expect(decl(css, ".fl-full>:first-child", "margin-top", short)).toBeUndefined();
   });
+  it("scales the full-screen digits with the shrunken ring on short screens", () => {
+    const short = "@media (max-height:560px)";
+    expect(decl(css, ".fl-full .fl-big", "font-size")).toBe("84px");
+    expect(decl(css, ".fl-full .fl-big", "font-size", short)).toBe("min(84px,11.6vh)");
+  });
   it("centres the Start next row", () => {
     expect(decl(css, ".fl-next-row", "justify-content")).toBe("center");
   });
