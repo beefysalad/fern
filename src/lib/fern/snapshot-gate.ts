@@ -10,7 +10,10 @@ const RETRY_DELAYS_MS = [5_000, 10_000, 20_000];
 export function createSnapshotGate(refresh: () => void) {
   let pending = 0;
   let epoch = 0; // counts writes started
-  let refreshEpoch = 0; // epoch when refresh() was last called
+  // Epochs at which each outstanding refresh was requested, oldest first. Payloads arrive in request order, so each
+  // one is judged against its own request, not the latest. `consumed` means the last entry already judged a payload.
+  let requests: number[] = [];
+  let consumed = false;
   let queued = false;
   let held = false;
   let applied = false; // a first snapshot has been applied; before that a dialog cannot hold one back
@@ -36,7 +39,9 @@ export function createSnapshotGate(refresh: () => void) {
   const run = () => {
     if (disposed) return;
     queued = false;
-    refreshEpoch = epoch;
+    if (consumed) requests = [];
+    consumed = false;
+    requests.push(epoch);
     awaiting = true;
     arm();
     refresh();
@@ -84,7 +89,13 @@ export function createSnapshotGate(refresh: () => void) {
       clearTimeout(timer);
       timer = undefined;
       if (discarded.has(payload)) return "discard";
-      if (pending === 0 && (!held || !applied) && epoch === refreshEpoch) {
+      let own: number;
+      if (requests.length > 1) own = requests.shift()!;
+      else {
+        own = requests[0] ?? 0;
+        consumed = true;
+      }
+      if (pending === 0 && (!held || !applied) && epoch === own) {
         applied = true;
         return "apply";
       }

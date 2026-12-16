@@ -204,4 +204,18 @@ describe("createSnapshotGate", () => {
       expect(refresh).toHaveBeenCalledTimes(2);
     });
   });
+  describe("payloads are judged against their own request", () => {
+    it("a write between two refreshes makes the older payload stale and the newer one fresh", () => {
+      const refresh = vi.fn();
+      const g = createSnapshotGate(refresh);
+      g.requestRefresh(); // refresh A, before the write
+      g.beginWrite();
+      g.endWrite(true); // the write settles; this queues nothing yet
+      g.requestRefresh(); // refresh B, after the write
+      const a = {};
+      const b = {};
+      expect(g.offerSnapshot(a)).toBe("discard");
+      expect(g.offerSnapshot(b)).toBe("apply");
+    });
+  });
 });
