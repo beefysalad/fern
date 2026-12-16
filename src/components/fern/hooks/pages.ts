@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { addPage, bringBackPage, eraseTrashedPage, fetchPage, fetchPageTree, fetchTrash, relocatePage, removePage, setPagePinned, sortPages } from "@/app/actions/pages";
-import { runOptimistic } from "@/components/optimistic";
+import { createPendingGroup, invalidateWhenIdle, runOptimistic } from "@/components/optimistic";
 import { qk } from "@/components/query-keys";
 import { authClient } from "@/lib/auth-client";
 import { createLedger } from "@/lib/fern/optimistic-ledger";
@@ -13,6 +13,8 @@ import { useFern } from "../store";
 
 const pinLedger = createLedger<boolean>();
 const trashLedger = createLedger<TreeRow[]>();
+/** Pin and trash patch the same tree, so a refetch waits for both. */
+const treeGroup = createPendingGroup();
 
 function useUserId() {
   const { data } = authClient.useSession();
@@ -42,7 +44,7 @@ export function usePageActions() {
   const client = useQueryClient();
   const router = useRouter();
   const { toast } = useFern();
-  const refresh = () => Promise.all([client.invalidateQueries({ queryKey: qk.pageTree(userId) }), client.invalidateQueries({ queryKey: qk.pageTrash(userId) })]);
+  const refresh = () => Promise.all([invalidateWhenIdle(client, treeGroup, qk.pageTree(userId)), client.invalidateQueries({ queryKey: qk.pageTrash(userId) })]);
   const fail = (message: string) => (error: unknown) => toast(error instanceof Error && /level|limit|inside itself/i.test(error.message) ? error.message : message);
 
   const create = useMutation({
@@ -55,7 +57,7 @@ export function usePageActions() {
   const pin = useMutation({
     mutationFn: ({ id, pinned }: { id: string; pinned: boolean }) =>
       runOptimistic<TreeRow[], boolean, void>({
-        client, ledger: pinLedger, queryKey: qk.pageTree(userId), itemKey: `${userId}:${id}`,
+        client, ledger: pinLedger, group: treeGroup, queryKey: qk.pageTree(userId), itemKey: `${userId}:${id}`,
         read: (rows) => rows.find((r) => r.id === id)?.pinnedToday,
         write: (rows, v) => setPinned(rows, id, v),
         apply: () => pinned,
@@ -67,7 +69,7 @@ export function usePageActions() {
   const trash = useMutation({
     mutationFn: (id: string) =>
       runOptimistic<TreeRow[], TreeRow[], void>({
-        client, ledger: trashLedger, queryKey: qk.pageTree(userId), itemKey: `${userId}:${id}`,
+        client, ledger: trashLedger, group: treeGroup, queryKey: qk.pageTree(userId), itemKey: `${userId}:${id}`,
         read: (rows) => { const { removed } = withoutSubtree(rows, id); return removed.length ? removed : undefined; },
         write: (rows, v) => (v.length ? restoreRows(rows, v) : withoutSubtree(rows, id).rows),
         apply: () => [],

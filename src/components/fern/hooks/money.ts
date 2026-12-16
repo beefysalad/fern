@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createBill, createSubscription, deleteBill, deleteSubscription, fetchMoney, markBillPaid, recordExpense } from "@/app/actions/money";
-import { runOptimistic } from "@/components/optimistic";
+import { createPendingGroup, invalidateWhenIdle, runOptimistic } from "@/components/optimistic";
 import { qk } from "@/components/query-keys";
 import { parseExpenseInput } from "@/lib/fern/money-input";
 import { addExpenseTx, dropTx, markPaid } from "@/lib/fern/money-optimistic";
@@ -15,6 +15,8 @@ import { useAccountDay } from "./account";
 
 const paidLedger = createLedger<string | null>();
 const txLedger = createLedger<boolean>();
+/** Pay and expense patch one cache, so a refetch waits for both. */
+const moneyGroup = createPendingGroup();
 
 const empty = { spent: 0, subscriptionTotal: 0, tx: [], bills: [], subs: [], commitments: [], ...summarize([], [], "1970-01-01") } as ReturnType<typeof moneyForView>;
 
@@ -25,32 +27,32 @@ export function useMoney() {
   const client = useQueryClient();
   const key = [...qk.money(userId, month), today];
   const query = useQuery({ queryKey: key, queryFn: () => fetchMoney(month), enabled: !!userId && !!today });
-  const refresh = () => client.invalidateQueries({ queryKey: ["money", userId] });
+  const moneyKey = ["money", userId] as const;
+  const refresh = () => invalidateWhenIdle(client, moneyGroup, moneyKey);
   const expense = useMutation({
     mutationFn: (input: Parameters<typeof recordExpense>[0]) => {
       const tempId = crypto.randomUUID();
       return runOptimistic<MoneyOverview, boolean, Awaited<ReturnType<typeof recordExpense>>>({
-        client, ledger: txLedger, queryKey: key, itemKey: "tx:" + tempId,
+        client, ledger: txLedger, group: moneyGroup, invalidate: moneyKey, queryKey: key, itemKey: "tx:" + tempId,
         read: () => false,
         write: (d, present) => (present ? addExpenseTx(d, input, tempId) : dropTx(d, tempId)),
         apply: () => true,
         send: () => recordExpense(input),
       });
     },
-    onSuccess: async (_, input) => { await refresh(); toast("Added " + usd(input.amountCents / 100) + " to " + input.category[0] + input.category.slice(1).toLowerCase()); },
+    onSuccess: (_, input) => { toast("Added " + usd(input.amountCents / 100) + " to " + input.category[0] + input.category.slice(1).toLowerCase()); },
     onError: () => toast("Could not save the expense. Please try again."),
   });
   const payment = useMutation({
     mutationFn: (billId: string) =>
       runOptimistic<MoneyOverview, string | null, Awaited<ReturnType<typeof markBillPaid>>>({
-        client, ledger: paidLedger, queryKey: key, itemKey: `${userId}:${billId}`,
+        client, ledger: paidLedger, group: moneyGroup, invalidate: moneyKey, queryKey: key, itemKey: `${userId}:${billId}`,
         read: (d) => { const b = d.bills.find((x) => x.id === billId); return b ? b.paidAt : undefined; },
         write: (d, paidAt) => (paidAt ? markPaid(d, billId, new Date(paidAt)) : { ...d, bills: d.bills.map((b) => (b.id === billId ? { ...b, paidAt } : b)) }),
         apply: (v) => v ?? new Date().toISOString(),
         send: () => markBillPaid(billId),
       }),
-    onSuccess: async (result) => {
-      await refresh();
+    onSuccess: (result) => {
       requestRefresh(); // the bill may have completed a linked task, which the page state reloads from the server
       toast(result.status === "paid" ? "Bill marked as paid" : "Bill already paid");
     },

@@ -14,10 +14,17 @@ vi.mock("@tanstack/react-query", async (orig) => {
     ...real,
     useQueryClient: () => m.client,
     useQuery: () => ({ data: undefined }),
-    useMutation: (o: { mutationFn: (v: unknown) => Promise<unknown> }) => ({
-      mutate: (v: unknown) => { m.pending.push(o.mutationFn(v).catch(() => {})); },
-      mutateAsync: (v: unknown) => o.mutationFn(v),
-    }),
+    // Runs onSuccess/onError like react-query, so the real settle path is exercised.
+    useMutation: (o: { mutationFn: (v: unknown) => Promise<unknown>; onSuccess?: (r: unknown, v: unknown) => unknown; onError?: (e: unknown) => unknown }) => {
+      const run = (v: unknown) => o.mutationFn(v).then(
+        async (r) => { await o.onSuccess?.(r, v); return r; },
+        (e) => { o.onError?.(e); throw e; },
+      );
+      return {
+        mutate: (v: unknown) => { m.pending.push(run(v).catch(() => {})); },
+        mutateAsync: run,
+      };
+    },
   };
 });
 vi.mock("@/app/actions/money", () => ({
@@ -89,5 +96,28 @@ describe("useMoney optimistic paths", () => {
     expect(data().spentCents).toBe(0);
     send.resolve({});
     expect(await done).toBe(true);
+  });
+
+  it("refetches money once, after every pending write has settled", async () => {
+    const { client } = setup();
+    const spy = vi.spyOn(client, "invalidateQueries");
+    const pay = deferred();
+    const spend = deferred();
+    m.markBillPaid.mockReturnValue(pay.promise);
+    m.recordExpense.mockReturnValue(spend.promise);
+    const hook = useMoney();
+    hook.pay("b1");
+    const added = hook.addExpense("coffee 4.50");
+    await tick();
+    pay.resolve({ status: "paid" });
+    await tick();
+    await tick();
+    // The expense is still pending: a refetch now would overwrite its patch.
+    expect(spy).not.toHaveBeenCalled();
+    spend.resolve({});
+    expect(await added).toBe(true);
+    await Promise.all(m.pending);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0][0]).toEqual({ queryKey: ["money", "u"] });
   });
 });
