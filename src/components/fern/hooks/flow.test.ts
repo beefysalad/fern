@@ -106,4 +106,19 @@ describe("runFlowAction through the shared gate", () => {
     df.resolve();
     await f;
   });
+  it("replaces the provisional session with the saved one even when no follow-up read lands", async () => {
+    const saved = { ...optimisticStart(idle, {}, iso).active!, id: "real-1" };
+    m.start.mockResolvedValue(saved);
+    const { run, client } = setup();
+    await run("start");
+    expect(client.getQueryData<{ summary: FlowSummary }>(key)!.summary.active?.id).toBe("real-1");
+  });
+  it("a rejected discard puts the previous session back", async () => {
+    m.discard.mockRejectedValue(new Error("no"));
+    const { run, client } = setup();
+    const live = optimisticStart(idle, {}, iso);
+    client.setQueryData(key, { summary: { ...live, active: { ...live.active!, id: "real-1" } }, fetchedAt: t0 });
+    await run("discard");
+    expect(client.getQueryData<{ summary: FlowSummary }>(key)!.summary.active?.id).toBe("real-1");
+  });
 });

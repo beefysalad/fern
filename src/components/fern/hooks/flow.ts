@@ -10,7 +10,7 @@ import { runOptimistic } from "@/components/optimistic";
 import { qk } from "@/components/query-keys";
 import { remainingMs, type FlowPreset } from "@/lib/fern/flow";
 import { createFlowGate, type FlowGateKind } from "@/lib/fern/flow-gate";
-import { dropProvisional, flowControlsLocked, optimisticDiscard, optimisticPresets, optimisticSettings, optimisticStart } from "@/lib/fern/flow-optimistic";
+import { PROVISIONAL_ID, dropProvisional, flowControlsLocked, optimisticDiscard, optimisticPresets, optimisticSettings, optimisticStart } from "@/lib/fern/flow-optimistic";
 import { createLedger } from "@/lib/fern/optimistic-ledger";
 import type { FlowSettingsInput, FlowStartInput, FlowSummary } from "@/server/flow";
 import { useFern } from "../store";
@@ -119,18 +119,25 @@ export async function runFlowAction(o: {
   const patch = (fn: (s: FlowSummary) => FlowSummary) =>
     client.setQueryData<FlowData>(key, (d) => (d ? { ...d, summary: fn(d.summary) } : d));
   let failed = false;
+  const before = client.getQueryData<FlowData>(key)?.summary;
   try {
     if (kind !== "finish") {
       await client.cancelQueries({ queryKey: qk.flow(userId) });
       patch((s) => (kind === "start" ? optimisticStart(s, o.input ?? {}, o.nowIso) : optimisticDiscard(s)));
     }
     try {
-      if (kind === "start") await startFlowAction(o.input ?? {});
+      if (kind === "start") {
+        const saved = await startFlowAction(o.input ?? {});
+        // The saved session replaces the provisional one now, so controls unlock even if the follow-up read fails.
+        if (saved?.id) patch((s) => (s.active === null || s.active.id === PROVISIONAL_ID ? { ...s, active: saved } : s));
+      }
       else if (kind === "finish") await finishFlowAction();
       else await discardFlowAction();
     } catch {
       failed = true;
       patch(dropProvisional);
+      // A rejected discard: the session is still live on the server, so show it again until the read says otherwise.
+      if (kind === "discard" && before?.active) patch((s) => (s.active ? s : { ...s, active: before.active, breakEndsAt: before.breakEndsAt }));
     }
     await client.invalidateQueries({ queryKey: qk.flow(userId) }).catch(() => {});
     if (failed) {
