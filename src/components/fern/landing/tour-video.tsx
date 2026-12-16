@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 
 /**
  * Click-to-play product tour. Nothing downloads until the visitor presses play
- * (`preload="none"`), and it never autoplays because the video has narration.
+ * (the <video> only mounts then, so `preload="auto"` is safe), and it never autoplays because the video has narration.
  */
 export function TourVideo() {
   const [started, setStarted] = useState(false);

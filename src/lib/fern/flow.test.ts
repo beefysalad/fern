@@ -1,5 +1,6 @@
+import type { FlowSessionView } from "@/server/flow";
 import { describe, expect, it } from "vitest";
-import { addAnswered, askDoneAbout, mergeAnswered, ASK_DONE_WINDOW_MS, clockLabel, focusTally, wasAnswered, completeIfDue, elapsedMs, finishEarly, remainingMs, weekStats, type FlowTimes, allPresets, cleanPresets, FLOW_PRESET_LIMITS, FLOW_PRESETS, isFlowPreset } from "./flow";
+import { addAnswered, askDoneAbout, mergeAnswered, ASK_DONE_WINDOW_MS, clockLabel, focusTally, wasAnswered, completeIfDue, elapsedMs, finishEarly, remainingMs, weekStats, type FlowTimes, allPresets, cleanPresets, FLOW_PRESET_LIMITS, FLOW_PRESETS, isFlowPreset, startNextFor } from "./flow";
 
 const MIN = 60_000;
 const at = (hhmm: string) => new Date(`2026-12-08T${hhmm}:00.000Z`);
@@ -168,5 +169,21 @@ describe("mergeAnswered", () => {
   it("returns the same text for the same answers, so subscribers see no change", () => {
     expect(mergeAnswered('["a"]', '["a"]')).toBe(mergeAnswered('["a"]', '["a"]'));
     expect(mergeAnswered(null, "")).toBe("[]");
+  });
+});
+
+describe("startNextFor", () => {
+  const H = 3_600_000;
+  const now = Date.parse("2026-12-08T12:00:00.000Z");
+  const last = (endedAt: string | null) => ({ endedAt }) as unknown as FlowSessionView;
+  it("returns last when idle and under 3h", () => {
+    const l = last(new Date(now - (3 * H - MIN)).toISOString());
+    expect(startNextFor(l, true, now)).toBe(l);
+  });
+  it("is null at exactly 3h", () => expect(startNextFor(last(new Date(now - 3 * H).toISOString()), true, now)).toBeNull());
+  it("is null when not idle", () => expect(startNextFor(last(new Date(now - MIN).toISOString()), false, now)).toBeNull());
+  it("is null without a finished last session", () => {
+    expect(startNextFor(null, true, now)).toBeNull();
+    expect(startNextFor(last(null), true, now)).toBeNull();
   });
 });

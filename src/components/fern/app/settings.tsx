@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { saveHiddenPagesAction, saveAccentAction, savePaletteAction, saveTheme, saveTimeZone, saveUseForAction, saveWidgetOrder } from "@/app/actions/preferences";
+import { saveHiddenPagesAction, saveAccentAction, savePaletteAction, saveTheme, saveTimeZone, saveUseForAction } from "@/app/actions/preferences";
 import { HIDEABLE_PAGES, sidebarSections, type SidebarKey } from "@/lib/fern/sidebar";
 import { ACCENT_KEYS, ACCENTS, LIST_OF, USE_FOR, type AccentKey, type UseFor } from "@/lib/fern/onboarding";
 import { PALETTE_KEYS, PALETTES, type PaletteKey } from "@/lib/fern/palettes";
@@ -12,7 +12,6 @@ import { useFlow } from "../hooks/flow";
 import { PresetForm } from "./flow-presets";
 import { FLOW_PRESET_LIMITS } from "@/lib/fern/flow";
 import { authClient } from "@/lib/auth-client";
-import { DEFAULT_ORDER } from "@/lib/fern/data";
 import { fetchMyFeedback } from "@/app/actions/feedback";
 import type { MyFeedback } from "@/server/feedback";
 import Link from "next/link";
@@ -84,7 +83,7 @@ function FeedbackCard() {
 }
 
 export function SettingsView() {
-  const { s, toast, setOrder } = useFern();
+  const { toast } = useFern();
   const qc = useQueryClient();
   const { userId, preferences } = useAccountDay();
   const { data: session } = authClient.useSession();
@@ -187,14 +186,6 @@ export function SettingsView() {
   const pickTab = (next: SettingsTab) => {
     window.history.replaceState(null, "", settingsTabHref(next));
     window.dispatchEvent(new Event(TAB_EVENT));
-  };
-
-  const isDefaultOrder = s.order.join() === DEFAULT_ORDER.join();
-  const resetLayout = () => {
-    setOrder([...DEFAULT_ORDER]);
-    saveWidgetOrder([...DEFAULT_ORDER])
-      .then(() => toast("Dashboard layout reset"))
-      .catch(() => toast("Couldn't reset the layout. Please try again."));
   };
 
   return (
@@ -399,12 +390,6 @@ export function SettingsView() {
             </div>
           </Section>
 
-          <Section title="Dashboard" hint="Drag cards on Today to reorder them. Reset puts them back.">
-            <button className="btn btn-s btn-sm" disabled={isDefaultOrder} onClick={resetLayout}>
-              <Icon n="back" />
-              Reset layout
-            </button>
-          </Section>
           <Section title="Page tips" hint="Each page shows a short intro the first time you open it. Use the ? in the top bar to tour a page again.">
             <button className="btn btn-s btn-sm" disabled={resetting || !intros.seen?.length} onClick={replayTips}>
               <Icon n="help" />

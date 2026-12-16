@@ -1,5 +1,13 @@
 import type { NextConfig } from "next";
 
+// Every route: no framing, no MIME sniffing, and only the origin in the Referer on cross-site requests.
+const globalSecurityHeaders = [
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+];
+
 const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
@@ -7,6 +15,8 @@ const nextConfig: NextConfig = {
   // The reset link carries a secret token in its address, so keep it out of any Referer header.
   async headers() {
     return [
+      // First: for a repeated header the last matching rule wins, so the specific rules below can override these.
+      { source: "/:path*", headers: globalSecurityHeaders },
       { source: "/auth/reset", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
       {
         source: "/passwords/:path*",

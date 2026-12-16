@@ -101,7 +101,7 @@ export function useSignOut() {
         toast("Could not sign you out. Check your connection and try again.");
         return;
       }
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Full reload resets the root FernProvider's private in-memory state.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Full reload resets the app layout's FernProvider's private in-memory state.
       window.location.assign("/");
     })();
   };

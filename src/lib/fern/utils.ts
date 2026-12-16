@@ -1,7 +1,6 @@
-import type { Bill, Category, FernState, Task } from "./types";
+import type { Category, FernState, Task } from "./types";
 
 export const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-export const FULL = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
 export const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
@@ -59,15 +58,6 @@ export const evCls = (k: string) => (k === "focus" ? "g" : k === "personal" ? "w
 
 export const openTasks = (s: FernState): Task[] => s.tasks.filter((t) => !t.done);
 export const todayEv = (s: FernState) => s.events.filter((v) => v.day === 0);
-export const spent = (s: FernState) => s.money.tx.reduce((a, t) => a + t.amt, 0);
-export const byCat = (s: FernState): [Category, number][] => {
-  const o: Partial<Record<Category, number>> = {};
-  s.money.tx.forEach((t) => (o[t.cat] = (o[t.cat] || 0) + t.amt));
-  return (Object.entries(o) as [Category, number][]).sort((a, b) => b[1] - a[1]);
-};
-export const billsDue = (s: FernState): Bill[] => s.money.bills.filter((b) => !b.paid).sort((a, b) => a.due - b.due);
-export const txDay = (d: number) =>
-  d === 0 ? "Today" : d === -1 ? "Yesterday" : dateOf(d).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
 export function streak(d: number[]) {
   let i = d.length - 1;
@@ -75,15 +65,6 @@ export function streak(d: number[]) {
   let c = 0;
   for (; i >= 0 && d[i]; i--) c++;
   return c;
-}
-export function bestStreak(d: number[]) {
-  let b = 0;
-  let c = 0;
-  d.forEach((v) => {
-    c = v ? c + 1 : 0;
-    b = Math.max(b, c);
-  });
-  return b;
 }
 
 export function nextSlot(s: FernState): number | null {

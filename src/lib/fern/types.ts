@@ -96,6 +96,8 @@ export interface EventDraft {
   until?: string;
   /** Day the series was first scheduled (days from today); edits save against this, not the clicked day */
   anchor?: number;
+  /** The store's `today` when the draft was opened; its day offsets count from here, so a rollover cannot move the saved day */
+  baseToday?: string;
   readOnly?: boolean;
   source?: "google" | "outlook";
   /** id of the event being edited; absent for a new event */

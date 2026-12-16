@@ -1,12 +1,11 @@
 "use client";
 
-import type { Bill, Task } from "@/lib/fern/types";
+import type { Task } from "@/lib/fern/types";
 import { LISTS } from "@/lib/fern/data";
-import { dueLabel, fmt, usd } from "@/lib/fern/utils";
-import { useState, type ReactNode } from "react";
+import { dueLabel, fmt } from "@/lib/fern/utils";
+import { useCallback, useState, type ReactNode } from "react";
 import { Icon } from "../icon";
 import { useFern } from "../store";
-import { useMoney } from "../hooks/money";
 import { isStarterTask } from "@/lib/fern/starter";
 import { focusTally } from "@/lib/fern/flow";
 import { motion } from "framer-motion";
@@ -21,6 +20,7 @@ export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
   // Draw the check only when you tick this row yourself, not each time an already finished row appears.
   const [ticked, setTicked] = useState(false);
   const [menu, setMenu] = useState(false);
+  const closeMenu = useCallback(() => setMenu(false), []); // stable: the sheet's focus effect depends on it
   const live = focus.activeTaskId === t.id;
   return (
     <motion.div layout="position" transition={{ type: "spring", stiffness: 420, damping: 36 }} className={"trow" + (t.done ? " done" : "") + (live ? " focusing" : "")} data-tour={!t.done && isStarterTask(t.title) ? "tasks-example" : undefined}>
@@ -67,7 +67,7 @@ export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
         </div>
       </div>
       {!t.done && (
-        <button className="tfocus" disabled={focus.busy} aria-label={(live ? "Focusing on " : "Focus on ") + t.title} title={focus.busy && !live ? "A session is already running" : undefined} onClick={() => focus.start(t.id)}>
+        <button className="tfocus" aria-disabled={focus.busy || undefined} aria-label={(live ? "Focusing on " : "Focus on ") + t.title} title={focus.busy && !live ? "A session is already running" : undefined} onClick={() => !focus.busy && focus.start(t.id)}>
           <Icon n="play" />
           <span>{live ? "Focusing" : "Focus"}</span>
         </button>
@@ -75,7 +75,7 @@ export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
       <button type="button" className="tmore" aria-label={"Actions for " + t.title} aria-haspopup="dialog" onClick={() => setMenu(true)}>
         <Icon n="dots" />
       </button>
-      {menu && <TaskActions t={t} block={block} live={live} onClose={() => setMenu(false)} />}
+      {menu && <TaskActions t={t} block={block} live={live} onClose={closeMenu} />}
       <div className="tact">
         {block && !t.done && (
           <button aria-label="Block time on calendar" title="Block time" onClick={() => blockTask(t.id)}>
@@ -87,26 +87,6 @@ export function TaskRow({ t, block = true }: { t: Task; block?: boolean }) {
         </button>
       </div>
     </motion.div>
-  );
-}
-
-export function BillRow({ b }: { b: Bill }) {
-  const { pay } = useMoney();
-  return (
-    <div className={"brow" + (b.paid ? " paid" : "")}>
-      <div className="t">
-        {b.name}
-        <small style={!b.paid && b.due < 0 ? { color: "var(--bad)" } : undefined}>
-          {b.paid ? "Paid" : b.due < 0 ? "Overdue" : "Due " + dueLabel(b.due)}
-        </small>
-      </div>
-      <span className="amt">{usd(b.amt)}</span>
-      {!b.paid && (
-        <button className="link" onClick={() => pay(b.id)}>
-          Pay
-        </button>
-      )}
-    </div>
   );
 }
 

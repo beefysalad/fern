@@ -53,7 +53,7 @@ export function FlowBar() {
         <span className="fl-row-clock">{clockLabel(remaining)}</span>
         <span className="fl-row-what">Break · back to it when the clock runs out</span>
         <div className="fl-row-acts">
-          <button type="button" className="btn btn-s btn-sm" onClick={flow.skip}>Skip</button>
+          <button type="button" className="btn btn-s btn-sm" aria-disabled={flow.locked || undefined} onClick={flow.locked ? undefined : flow.skip}>Skip</button>
         </div>
       </Frame>
     );
@@ -68,10 +68,10 @@ export function FlowBar() {
         </span>
         <div className="fl-row-acts">
           {phase === "paused"
-            ? <button type="button" className="btn btn-a btn-sm" onClick={flow.resume}>Resume</button>
-            : <button type="button" className="btn btn-s btn-sm" onClick={flow.pause}>Pause</button>}
+            ? <button type="button" className="btn btn-a btn-sm" aria-disabled={flow.locked || undefined} onClick={flow.locked ? undefined : flow.resume}>Resume</button>
+            : <button type="button" className="btn btn-s btn-sm" aria-disabled={flow.locked || undefined} onClick={flow.locked ? undefined : flow.pause}>Pause</button>}
           <Link href="/flow" className="btn btn-s btn-sm">Open</Link>
-          <button type="button" className="btn btn-s btn-sm" onClick={flow.finish}>Finish</button>
+          <button type="button" className="btn btn-s btn-sm" aria-disabled={flow.locked || undefined} onClick={flow.locked ? undefined : flow.finish}>Finish</button>
         </div>
       </Frame>
     );
@@ -93,7 +93,7 @@ export function FlowBar() {
             );
           })}
         </span>
-        <button type="button" className="btn btn-a btn-sm" onClick={() => flow.start({})}>Start</button>
+        <button type="button" className="btn btn-a btn-sm" aria-disabled={flow.locked || undefined} onClick={() => !flow.locked && flow.start({})}>Start</button>
       </Frame>
     );
   }

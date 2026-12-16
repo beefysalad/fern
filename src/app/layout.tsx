@@ -3,8 +3,6 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import "./fern.css";
 import { Providers } from "@/components/providers";
-import { FernProvider } from "@/components/fern/store";
-import { Overlays } from "@/components/fern/overlays";
 import { ServiceWorker } from "@/components/fern/service-worker";
 
 const geistSans = Geist({
@@ -48,10 +46,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body>
         <Providers>
-          <FernProvider>
-            {children}
-            <Overlays />
-          </FernProvider>
+          {children}
           <ServiceWorker />
         </Providers>
       </body>

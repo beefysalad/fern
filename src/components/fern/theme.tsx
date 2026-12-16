@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { Icon } from "./icon";
-import { curTheme, originOf, setTheme } from "./store";
+import { curTheme, originOf, setTheme } from "./theme-dom";
 
 function subscribe(cb: () => void) {
   const mo = new MutationObserver(cb);

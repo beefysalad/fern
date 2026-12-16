@@ -1,3 +1,4 @@
+import type { FlowSessionView } from "@/server/flow";
 import { addDays, diffDays, utcToZoned } from "./dates";
 import { mondayOf } from "./habit-rules";
 import { fmtDuration } from "./sleep";
@@ -156,4 +157,10 @@ export function mergeAnswered(stored: string | null, memory: string | null): str
 export function addAnswered(stored: string | null, sessionId: string): string {
   const list = answeredList(stored).filter((id) => id !== sessionId);
   return JSON.stringify([...list, sessionId].slice(-ANSWERED_KEEP));
+}
+
+/** The finished session "Start next" offers: only while idle and within 3 hours of its end. */
+export function startNextFor(last: FlowSessionView | null, idle: boolean, now: number): FlowSessionView | null {
+  if (!idle || !last || !last.endedAt) return null;
+  return now - Date.parse(last.endedAt) < 3 * 3_600_000 ? last : null;
 }

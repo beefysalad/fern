@@ -1,13 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
   deleteFlowAction, discardFlowAction, fetchFlow, fetchTaskFocus, finishFlowAction, logFlowAction, pauseFlowAction, resumeFlowAction,
   saveFlowPresets, saveFlowSettings, skipBreakAction, startFlowAction, type FlowLogForm,
 } from "@/app/actions/flow";
+import { runOptimistic } from "@/components/optimistic";
 import { qk } from "@/components/query-keys";
 import { remainingMs, type FlowPreset } from "@/lib/fern/flow";
+import { createFlowGate, type FlowGateKind } from "@/lib/fern/flow-gate";
+import { PROVISIONAL_ID, dropProvisional, flowControlsLocked, optimisticDiscard, optimisticPresets, optimisticSettings, optimisticStart } from "@/lib/fern/flow-optimistic";
+import { createLedger } from "@/lib/fern/optimistic-ledger";
 import type { FlowSettingsInput, FlowStartInput, FlowSummary } from "@/server/flow";
 import { useFern } from "../store";
 import { useAccountDay } from "./account";
@@ -95,19 +99,81 @@ function flowQueryOptions(userId: string, today: string | null) {
   };
 }
 
+type FlowData = { summary: FlowSummary; fetchedAt: number };
+
+/** The one gate every start, finish and discard goes through, so two of them are never in flight (R7). */
+export const flowGate = createFlowGate();
+const useGateBusy = () => useSyncExternalStore(flowGate.subscribe, flowGate.busy, () => false);
+const prefsLedger = createLedger<FlowSummary["prefs"]>();
+
+/**
+ * Start, finish or discard, one at a time. The gate is taken synchronously, before any await; a second call while one is
+ * in flight does nothing. Start and discard show at once; finish waits for the server (spec R8). The gate is released
+ * after the server answered and the Flow query was invalidated.
+ */
+export async function runFlowAction(o: {
+  client: QueryClient; userId: string; key: readonly unknown[]; kind: FlowGateKind; input?: FlowStartInput; nowIso: string; toast: (m: string) => void;
+}): Promise<void> {
+  const { client, userId, key, kind } = o;
+  if (!flowGate.tryBegin(kind)) return;
+  const patch = (fn: (s: FlowSummary) => FlowSummary) =>
+    client.setQueryData<FlowData>(key, (d) => (d ? { ...d, summary: fn(d.summary) } : d));
+  let failed = false;
+  const before = client.getQueryData<FlowData>(key)?.summary;
+  let mine: FlowData | undefined; // the cache entry this action's own optimistic patch produced
+  try {
+    if (kind !== "finish") {
+      await client.cancelQueries({ queryKey: qk.flow(userId) });
+      patch((s) => (kind === "start" ? optimisticStart(s, o.input ?? {}, o.nowIso) : optimisticDiscard(s)));
+      mine = client.getQueryData<FlowData>(key);
+    }
+    try {
+      if (kind === "start") {
+        const saved = await startFlowAction(o.input ?? {});
+        // The saved session replaces this action's provisional one now, so controls unlock even if the follow-up read
+        // fails. If a newer response already replaced it (even with idle), that response wins.
+        if (saved?.id) patch((s) => (s.active?.id === PROVISIONAL_ID ? { ...s, active: saved } : s));
+      }
+      else if (kind === "finish") await finishFlowAction();
+      else await discardFlowAction();
+    } catch {
+      failed = true;
+      // Only undo the optimistic removal if nothing newer has replaced it since.
+      const untouched = !!mine && client.getQueryData<FlowData>(key) === mine;
+      patch(dropProvisional);
+      // A rejected discard: the session is still live on the server, so show it again until the read says otherwise.
+      if (kind === "discard" && before?.active && untouched) patch((s) => (s.active ? s : { ...s, active: before.active, breakEndsAt: before.breakEndsAt }));
+    }
+    await client.invalidateQueries({ queryKey: qk.flow(userId) }).catch(() => {});
+    if (failed) {
+      // Most often another tab already started one: show that session rather than an error.
+      const hasActive = client.getQueryData<FlowData>(key)?.summary.active;
+      if (kind !== "start" || !hasActive) o.toast(kind === "start" ? "Could not start Flow. Please try again." : "Could not update Flow. Please try again.");
+    }
+  } finally {
+    flowGate.end();
+  }
+}
+
+const offsetOf = (d: FlowData | undefined) => (d ? Date.parse(d.summary.now) - d.fetchedAt : 0);
+
 /** What a task row needs to offer Focus: whether a session is already live, which task it is on, and a way to start one. */
 export function useFocusStart() {
   const { userId, today } = useAccountDay();
   const { toast } = useFern();
   const client = useQueryClient();
   const { data } = useQuery(flowQueryOptions(userId, today));
-  const begin = useMutation({
-    mutationFn: startFlowAction,
-    onSettled: () => client.invalidateQueries({ queryKey: qk.flow(userId) }),
-    onError: () => toast("Could not start a focus session. Please try again."),
-  });
+  const gateBusy = useGateBusy();
+  const key = [...qk.flow(userId), today];
   const active = data?.summary.active ?? null;
-  return { busy: !!active || begin.isPending, activeTaskId: active?.taskId ?? null, start: (taskId: string) => begin.mutate({ taskId }) };
+  return {
+    busy: !!active || gateBusy,
+    activeTaskId: active?.taskId ?? null,
+    start: (taskId: string) => void runFlowAction({
+      client, userId, key, kind: "start", input: { taskId }, toast,
+      nowIso: new Date(Date.now() + offsetOf(client.getQueryData<FlowData>(key))).toISOString(),
+    }),
+  };
 }
 
 export function useFlow() {
@@ -117,62 +183,79 @@ export function useFlow() {
   const key = [...qk.flow(userId), today];
   const query = useQuery(flowQueryOptions(userId, today));
   const summary = query.data?.summary ?? null;
+  const gateBusy = useGateBusy();
+  const locked = flowControlsLocked(summary, gateBusy);
   // The server's clock minus ours, so every tab and device counts down to the same second.
   const offsetMs = query.data ? Date.parse(query.data.summary.now) - query.data.fetchedAt : 0;
 
   const refresh = useCallback(() => client.invalidateQueries({ queryKey: qk.flow(userId) }), [client, userId]);
   const onError = () => { void refresh(); toast("Could not update Flow. Please try again."); };
   const patch = (fn: (s: FlowSummary) => FlowSummary) => {
-    const prev = client.getQueryData<{ summary: FlowSummary; fetchedAt: number }>(key);
+    const prev = client.getQueryData<FlowData>(key);
     if (prev) client.setQueryData(key, { ...prev, summary: fn(prev.summary) });
     return prev;
   };
   const serverNow = () => new Date(Date.now() + offsetMs).toISOString();
+  // Read at call time, not from the render, so a double click in one frame is still caught.
+  const lockedNow = () => flowControlsLocked(client.getQueryData<FlowData>(key)?.summary ?? null, flowGate.busy());
+  const cancel = () => client.cancelQueries({ queryKey: qk.flow(userId) });
 
-  const start = useMutation({
-    mutationFn: startFlowAction,
-    onSuccess: refresh,
-    // Most often another tab already started one: show that session rather than an error.
-    onError: async () => {
-      await refresh();
-      const now = client.getQueryData<{ summary: FlowSummary }>(key);
-      if (!now?.summary.active) toast("Could not start Flow. Please try again.");
-    },
-  });
   const pause = useMutation({
     mutationFn: pauseFlowAction,
-    onMutate: () => patch((s) => (s.active ? { ...s, active: { ...s.active, pausedAt: serverNow() } } : s)),
+    onMutate: async () => { await cancel(); return patch((s) => (s.active ? { ...s, active: { ...s.active, pausedAt: serverNow() } } : s)); },
     onSettled: refresh,
     onError,
   });
   const resume = useMutation({
     mutationFn: resumeFlowAction,
-    onMutate: () => patch((s) => {
-      const a = s.active;
-      if (!a?.pausedAt) return s;
-      return { ...s, active: { ...a, pausedAt: null, pausedMs: a.pausedMs + Math.max(0, Date.parse(serverNow()) - Date.parse(a.pausedAt)) } };
-    }),
+    onMutate: async () => {
+      await cancel();
+      return patch((s) => {
+        const a = s.active;
+        if (!a?.pausedAt) return s;
+        return { ...s, active: { ...a, pausedAt: null, pausedMs: a.pausedMs + Math.max(0, Date.parse(serverNow()) - Date.parse(a.pausedAt)) } };
+      });
+    },
     onSettled: refresh,
     onError,
   });
-  const skip = useMutation({ mutationFn: skipBreakAction, onMutate: () => patch((s) => ({ ...s, breakEndsAt: null })), onSettled: refresh, onError });
-  const finish = useMutation({ mutationFn: finishFlowAction, onSuccess: refresh, onError });
-  const discard = useMutation({ mutationFn: discardFlowAction, onSuccess: refresh, onError });
+  const skip = useMutation({
+    mutationFn: skipBreakAction,
+    onMutate: async () => { await cancel(); return patch((s) => ({ ...s, breakEndsAt: null })); },
+    onSettled: refresh,
+    onError,
+  });
   const log = useMutation({ mutationFn: logFlowAction, onSuccess: refresh });
   const remove = useMutation({ mutationFn: deleteFlowAction, onSuccess: refresh, onError });
-  const settings = useMutation({ mutationFn: saveFlowSettings, onSuccess: refresh, onError });
-  const presets = useMutation({ mutationFn: saveFlowPresets, onSettled: refresh, onError });
+  const prefsWrite = (fn: (s: FlowSummary) => FlowSummary, send: () => Promise<void>) =>
+    runOptimistic<FlowData, FlowSummary["prefs"], void>({
+      client, ledger: prefsLedger, queryKey: key, itemKey: `${userId}:prefs`,
+      read: (d) => d.summary.prefs,
+      write: (d, prefs) => ({ ...d, summary: { ...d.summary, prefs } }),
+      apply: (prefs) => {
+        const cur = client.getQueryData<FlowData>(key)?.summary;
+        return cur ? fn({ ...cur, prefs }).prefs : prefs;
+      },
+      send,
+    });
+  const settings = useMutation({ mutationFn: (input: FlowSettingsInput) => prefsWrite((s) => optimisticSettings(s, input), () => saveFlowSettings(input)), onError });
+  const presets = useMutation({ mutationFn: (list: FlowPreset[]) => prefsWrite((s) => optimisticPresets(s, list), () => saveFlowPresets(list)), onError });
+
+  const dispatch = (kind: FlowGateKind, input?: FlowStartInput) =>
+    void runFlowAction({ client, userId, key, kind, input, nowIso: serverNow(), toast });
 
   return {
     summary,
     offsetMs,
     refresh,
-    start: (input: FlowStartInput = {}) => start.mutate(input),
-    pause: () => pause.mutate(),
-    resume: () => resume.mutate(),
-    finish: () => finish.mutate(),
-    discard: () => discard.mutate(),
-    skip: () => skip.mutate(),
+    /** True while a start, finish or discard is in flight or the session is only provisional: every session control is off. */
+    locked,
+    start: (input: FlowStartInput = {}) => dispatch("start", input),
+    pause: () => { if (!lockedNow()) pause.mutate(); },
+    resume: () => { if (!lockedNow()) resume.mutate(); },
+    finish: () => dispatch("finish"),
+    discard: () => dispatch("discard"),
+    skip: () => { if (!lockedNow()) skip.mutate(); },
     log: (input: FlowLogForm) => log.mutateAsync(input).then(() => true, () => false),
     remove: (id: string) => remove.mutate(id),
     settings: (input: FlowSettingsInput) => settings.mutate(input),
