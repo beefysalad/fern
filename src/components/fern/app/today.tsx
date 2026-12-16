@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { addDays, toDbDate } from "@/lib/fern/dates";
 import { formatAmount, scheduleLabel, streakLabel } from "@/lib/fern/habit-ui";
-import { buildTimeline, countdown, durationLabel, EVENT_COLOR, flowEntries, type TimelineEntry } from "@/lib/fern/today-ui";
+import { buildTimeline, countdown, dayStrip, durationLabel, EVENT_COLOR, flowEntries, type TimelineEntry } from "@/lib/fern/today-ui";
 import { fireAt, leadLabel, wallParts, type ReminderItem, type ReminderRule, type RemindType } from "@/lib/fern/reminders";
 import { fmt, usd } from "@/lib/fern/utils";
 import { whenLabel } from "@/lib/fern/money-ui";
@@ -109,20 +109,57 @@ function NextUp({ ev, now, rules, today }: { ev: CalEvent; now: number; rules: R
 
 function FocusCard() {
   const { s, openTaskDialog } = useFern();
-  const list = s.tasks.filter((t) => t.due != null && t.due <= 0).sort((a, b) => Number(a.done) - Number(b.done) || (a.time ?? 9999) - (b.time ?? 9999));
-  const done = list.filter((t) => t.done).length;
+  const list = s.tasks.filter((t) => t.due != null && t.due <= 0).sort((a, b) => (a.time ?? 9999) - (b.time ?? 9999));
+  const open = list.filter((t) => !t.done);
+  const finished = list.filter((t) => t.done);
+  const overdue = open.filter((t) => t.due! < 0);
+  const dueToday = open.filter((t) => t.due === 0);
   if (list.length === 0) return <Tile title="Focus" big="Clear" note="Nothing due today" action="New task" onAction={() => openTaskDialog()} />;
   return (
-    <Card title="Focus" icon="tasks" extra={`${done} of ${list.length} done`}>
+    <Card title="Focus" icon="tasks" extra={`${finished.length} of ${list.length} done`}>
       <div className="td-pad">
-        <div className="bar"><i style={{ width: `${list.length ? Math.round((done / list.length) * 100) : 0}%` }} /></div>
-        {list.map((t) => <TaskRow key={t.id} t={t} />)}
+        <div className="bar"><i style={{ width: `${Math.round((finished.length / list.length) * 100)}%` }} /></div>
+        {overdue.length > 0 && <div className="td-grp bad">Overdue · {overdue.length}</div>}
+        {overdue.map((t) => <TaskRow key={t.id} t={t} />)}
+        {overdue.length > 0 && dueToday.length > 0 && <div className="td-grp">Today · {dueToday.length}</div>}
+        {dueToday.map((t) => <TaskRow key={t.id} t={t} />)}
+        {open.length === 0 && <div className="empty">All done. Nothing left for today.</div>}
+        {finished.length > 0 && (
+          <details className="td-done">
+            <summary>Done today · {finished.length}</summary>
+            {finished.map((t) => <TaskRow key={t.id} t={t} />)}
+          </details>
+        )}
         <button className="addrow addbtn" type="button" id="focusAdd" onClick={() => openTaskDialog()}>
           <Icon n="plus" />
           New task
         </button>
       </div>
     </Card>
+  );
+}
+
+/** Marks the strip puts under its axis: every three hours. */
+const STRIP_TICKS = [0, 3, 6, 9, 12, 15, 18, 21, 24];
+const tickLabel = (h: number) => (h === 0 || h === 24 ? "12 AM" : h === 12 ? "12 PM" : String(h % 12));
+
+function DayStrip({ entries, now }: { entries: TimelineEntry[]; now: number }) {
+  const { marks, nowPct, restOfDayFree } = dayStrip(entries, now);
+  const summary = entries.length === 0 ? "Nothing scheduled yet today" : `${entries.length} item${entries.length === 1 ? "" : "s"} today, now ${fmt(now)}`;
+  return (
+    <div className="td-strip" role="img" aria-label={summary}>
+      <div className="td-axis" />
+      {restOfDayFree && <div className="td-free" style={{ left: `${nowPct}%` }} />}
+      {marks.map((m) => (
+        <span key={m.key}>
+          <i className={`td-mk ${m.kind}`} title={m.label} style={{ left: `${m.left}%`, width: `${m.width}%`, "--c": m.color } as CSSProperties} />
+          {m.lane != null && <span className={`td-sl l${m.lane}`} style={{ left: `${m.left}%`, "--c": m.color } as CSSProperties}>{m.label}</span>}
+        </span>
+      ))}
+      <div className="td-nowl" style={{ left: `${nowPct}%` }}><span>{fmt(now)}</span></div>
+      {restOfDayFree && <span className="td-freet" style={{ left: `${Math.min(nowPct + 3, 84)}%` }}>{entries.length ? "Nothing else today" : "Nothing scheduled"}</span>}
+      <div className="td-ticks" aria-hidden="true">{STRIP_TICKS.map((h) => <span key={h}>{tickLabel(h)}</span>)}</div>
+    </div>
   );
 }
 
@@ -274,7 +311,7 @@ function WrapUp({ today, onTimeline }: { today: string; onTimeline: () => void }
 }
 
 export function TodayView({ briefingHello = null }: { briefingHello?: ReactNode }) {
-  const { s, openTaskDialog } = useFern();
+  const { s } = useFern();
   const { today, now } = useAccountDay();
   const { habits, due, doneCount, toggle, add } = useHabits();
   const { money, pay } = useMoney();
@@ -299,7 +336,9 @@ export function TodayView({ briefingHello = null }: { briefingHello?: ReactNode 
   const habitsToGo = due.length - doneCount;
   const focusEvent = [...eventsLeft].sort((a, b) => a.start - b.start)[0];
   const nextKey = entries.find((e) => !e.done && e.minutes >= m)?.key;
-  const nowAt = entries.findIndex((e) => e.minutes > m);
+  // Finished Flow sessions live on the strip alone; every other entry is still a row you can act on.
+  const rows = entries.filter((e) => e.kind !== "flow");
+  const nowAt = rows.findIndex((e) => e.minutes > m);
   const lastNight = sleep.summary?.lastNight;
 
   return (
@@ -310,6 +349,14 @@ export function TodayView({ briefingHello = null }: { briefingHello?: ReactNode 
           <h1>{hello}</h1>
           <div className="date">{date}</div>
         </div>
+        <div className="td-chips" data-tour="today-chips">
+          <span className="td-chip"><b>{eventsLeft.length}</b> event{eventsLeft.length === 1 ? "" : "s"} left</span>
+          <span className="td-chip"><b>{tasksDue}</b> task{tasksDue === 1 ? "" : "s"} due</span>
+          {billsToday.length > 0 && <span className="td-chip"><b>{billsToday.length === 1 ? usd(billsToday[0].amt, false) : billsToday.length}</b> {billsToday.length === 1 ? "bill today" : "bills today"}</span>}
+          <span className="td-chip"><b>{Math.max(0, habitsToGo)}</b> habit{habitsToGo === 1 ? "" : "s"} to go</span>
+          {lastNight && <span className="td-chip"><b>{fmtDuration(lastNight.minutes)}</b> slept</span>}
+          {(flow.summary?.todayMinutes ?? 0) > 0 && <span className="td-chip"><b>{fmtDuration(flow.summary!.todayMinutes)}</b> in flow</span>}
+        </div>
         {m >= EVENING_FROM && (
           <div className="seg" role="group" aria-label="Today view">
             <button type="button" className={evening ? "on" : ""} aria-pressed={evening} onClick={() => setTimeline(false)}>Wrap-up</button>
@@ -317,60 +364,49 @@ export function TodayView({ briefingHello = null }: { briefingHello?: ReactNode 
           </div>
         )}
       </div>
-      <div className="td-chips" data-tour="today-chips">
-        <span className="td-chip"><b>{eventsLeft.length}</b> event{eventsLeft.length === 1 ? "" : "s"} left</span>
-        <span className="td-chip"><b>{tasksDue}</b> task{tasksDue === 1 ? "" : "s"} due</span>
-        {billsToday.length > 0 && <span className="td-chip"><b>{billsToday.length === 1 ? usd(billsToday[0].amt, false) : billsToday.length}</b> {billsToday.length === 1 ? "bill today" : "bills today"}</span>}
-        <span className="td-chip"><b>{Math.max(0, habitsToGo)}</b> habit{habitsToGo === 1 ? "" : "s"} to go</span>
-        {lastNight && <span className="td-chip"><b>{fmtDuration(lastNight.minutes)}</b> slept</span>}
-        {(flow.summary?.todayMinutes ?? 0) > 0 && <span className="td-chip"><b>{fmtDuration(flow.summary!.todayMinutes)}</b> in flow</span>}
-      </div>
       <SleepToday />
 
-      <div className="td-grid">
-        <div className="td-main">
-          <BriefingCard hello={briefingHello} />
-          <FlowBar />
-          {evening ? (
-            <WrapUp today={today} onTimeline={() => setTimeline(true)} />
-          ) : (
-            <>
-              {focusEvent && <NextUp ev={focusEvent} now={m} today={today} rules={rulesFor("EVENT", focusEvent.id)} />}
-              <Card title="Your day" icon="clock" extra="Events, tasks and habits in order">
-                {(anytime.length > 0 || billsToday.length > 0) && (
-                  <div className="td-any">
-                    <span>Anytime today</span>
-                    {anytime.map((t) => <ChipTask key={t.id} id={t.id} title={t.title} />)}
-                    {billsToday.map((c) => (
-                      <span className="td-chip sm" key={c.key}>
-                        {c.name} {usd(c.amt, false)}
-                        <button type="button" className="link" onClick={() => pay(c.id)} aria-label={`Mark ${c.name} as paid`}>Mark paid</button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-                {entries.length === 0 && (
-                  <div className="empty" style={{ padding: "8px 18px 18px" }}>
-                    Nothing is scheduled for today.
-                    <button type="button" className="link" onClick={() => openTaskDialog()}> Add a task</button>
-                  </div>
-                )}
-                {entries.map((e, i) => (
-                  <div key={e.key}>
-                    {i === nowAt && <div className="td-now"><span>{fmt(m)}</span><div /></div>}
-                    <TimelineRow e={e} today={today} isNext={e.key === nextKey} toggle={toggle} add={add} rules={TYPE_OF[e.kind] ? rulesFor(TYPE_OF[e.kind]!, e.id) : []} />
-                  </div>
-                ))}
-                {entries.length > 0 && nowAt === -1 && <div className="td-now"><span>{fmt(m)}</span><div /></div>}
-              </Card>
-            </>
-          )}
-        </div>
+      <div className="td-main">
+        <BriefingCard hello={briefingHello} />
+        <FlowBar />
+        {evening ? (
+          <WrapUp today={today} onTimeline={() => setTimeline(true)} />
+        ) : (
+          <>
+            {focusEvent && <NextUp ev={focusEvent} now={m} today={today} rules={rulesFor("EVENT", focusEvent.id)} />}
+            <Card title="Your day" icon="clock" extra="The whole day at a glance">
+              <DayStrip entries={entries} now={m} />
+              {(anytime.length > 0 || billsToday.length > 0) && (
+                <div className="td-any">
+                  <span>Anytime today</span>
+                  {anytime.map((t) => <ChipTask key={t.id} id={t.id} title={t.title} />)}
+                  {billsToday.map((c) => (
+                    <span className="td-chip sm" key={c.key}>
+                      {c.name} {usd(c.amt, false)}
+                      <button type="button" className="link" onClick={() => pay(c.id)} aria-label={`Mark ${c.name} as paid`}>Mark paid</button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              {rows.map((e, i) => (
+                <div key={e.key}>
+                  {i === nowAt && <div className="td-now"><span>{fmt(m)}</span><div /></div>}
+                  <TimelineRow e={e} today={today} isNext={e.key === nextKey} toggle={toggle} add={add} rules={TYPE_OF[e.kind] ? rulesFor(TYPE_OF[e.kind]!, e.id) : []} />
+                </div>
+              ))}
+              {rows.length > 0 && nowAt === -1 && <div className="td-now"><span>{fmt(m)}</span><div /></div>}
+            </Card>
+          </>
+        )}
+      </div>
+      <div className="td-cols">
+        <FocusCard />
         <aside className="td-side" aria-label="At a glance">
-          <FocusCard />
           <HabitsCard today={today} />
-          <DueSoonCard now={now.wall} rulesFor={rulesFor} />
-          <PinnedPagesCard />
+          <div className="td-pair">
+            <DueSoonCard now={now.wall} rulesFor={rulesFor} />
+            <PinnedPagesCard />
+          </div>
         </aside>
       </div>
     </div>

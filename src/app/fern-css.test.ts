@@ -65,22 +65,30 @@ describe("Today layout", () => {
     expect(decl(css, ".page.td", "max-width")).toBe("1320px");
     expect(decl(css, ".page.td", "container")).toBe("td / inline-size");
   });
-  it("is one column by default, two on wide containers", () => {
-    expect(decl(css, ".td-grid", "display")).toBe("grid");
-    expect(decl(css, ".td-grid", "grid-template-columns")).toBe("minmax(0,1fr)");
-    expect(decl(css, ".td-grid", "grid-template-columns", C960)).toBe("minmax(0,1.6fr) minmax(300px,1fr)");
+  it("stacks the cards in one column by default and splits Focus from the side cards on wide containers", () => {
+    expect(decl(css, ".td-cols", "display")).toBe("grid");
+    expect(decl(css, ".td-cols", "grid-template-columns")).toBe("minmax(0,1fr)");
+    expect(decl(css, ".td-cols", "grid-template-columns", C960)).toBe("minmax(0,7fr) minmax(0,5fr)");
+    expect(decl(css, ".td-cols", "align-items", C960)).toBe("start");
   });
-  it("lays the side cards out in a grid", () => {
-    expect(decl(css, ".td-side", "display")).toBe("grid");
-    expect(decl(css, ".td-side", "grid-template-columns", C536)).toBe("1fr 1fr");
-    expect(decl(css, ".td-side>:first-child", "grid-column", C536)).toBe("1/-1");
-    expect(decl(css, ".td-side", "grid-template-columns", C960)).toBe("minmax(0,1fr)");
+  it("puts Due soon and Pages side by side from 536px", () => {
+    expect(decl(css, ".td-pair", "grid-template-columns")).toBe("minmax(0,1fr)");
+    expect(decl(css, ".td-pair", "grid-template-columns", C536)).toBe("repeat(2,minmax(0,1fr))");
   });
-  it("leaves no holes in the side grid between 536 and 959px", () => {
-    expect(decl(css, ".td-side", "align-items", C536)).toBe("stretch");
-    expect(decl(css, ".td-side>:last-child", "grid-column", C536)).toBe("1/-1");
-    expect(decl(css, ".td-side>:last-child", "grid-column", C960)).toBe("auto");
-    expect(decl(css, ".td-side", "align-items", C960)).toBe("start");
+  it("keeps the old two-column page grid gone", () => {
+    expect(ruleCount(css, ".td-grid")).toBe(0);
+  });
+  it("draws the day strip with a full-width axis and a now line", () => {
+    expect(decl(css, ".td-strip", "position")).toBe("relative");
+    expect(decl(css, ".td-nowl", "position")).toBe("absolute");
+    expect(decl(css, ".td-mk", "position")).toBe("absolute");
+  });
+  it("hides the strip labels on narrow containers, where they cannot fit", () => {
+    expect(decl(css, ".td-sl", "display", "@container td (max-width:639px)")).toBe("none");
+  });
+  it("folds finished tasks into a disclosure", () => {
+    expect(ruleCount(css, ".td-done")).toBeGreaterThan(0);
+    expect(ruleCount(css, ".td-grp")).toBeGreaterThan(0);
   });
   it("drops the old tile row and rail column", () => {
     expect(ruleCount(css, ".td-tiles")).toBe(0);
