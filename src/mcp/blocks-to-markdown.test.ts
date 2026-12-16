@@ -32,7 +32,7 @@ describe("blocksToMarkdown", () => {
     expect(markdownToBlocks(md)).toEqual(blocks);
   });
 
-  it("degrades unknown blocks and tables to plain text", () => {
+  it("degrades unknown blocks to plain text and writes a table as a GFM table", () => {
     const md = blocksToMarkdown([
       { id: "a", type: "mystery", content: [{ type: "text", text: "hello", styles: {} }] },
       { id: "b", type: "table", content: { type: "tableContent", rows: [{ cells: [[{ type: "text", text: "x", styles: {} }], [{ type: "text", text: "y", styles: {} }]] }] } },
@@ -40,8 +40,21 @@ describe("blocksToMarkdown", () => {
       { id: "d", type: "quote", content: [{ type: "text", text: "wise", styles: {} }] },
     ]);
     expect(md).toContain("hello");
-    expect(md).toContain("x | y");
+    expect(md).toContain("| x | y |\n| --- | --- |");
     expect(md).toContain("---");
     expect(md).toContain("> wise");
+  });
+
+  it("round-trips a table, escaping pipes and filling merged cells", () => {
+    const md = "| A | B |\n| --- | --- |\n| `c` | a \\| b |";
+    const blocks = markdownToBlocks(md);
+    expect(blocksToMarkdown(blocks)).toBe(md);
+    const merged = blocksToMarkdown([
+      { id: "t", type: "table", content: { type: "tableContent", columnWidths: [null, null], headerRows: 1, rows: [
+        { cells: [{ type: "tableCell", props: { colspan: 2 }, content: [{ type: "text", text: "wide", styles: {} }] }] },
+        { cells: [[{ type: "text", text: "1", styles: {} }], [{ type: "text", text: "2", styles: {} }]] },
+      ] } },
+    ]);
+    expect(merged).toBe("| wide |  |\n| --- | --- |\n| 1 | 2 |");
   });
 });

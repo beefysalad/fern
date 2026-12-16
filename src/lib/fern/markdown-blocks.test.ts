@@ -211,4 +211,42 @@ describe("markdownToBlocks", () => {
       expect(() => parsePageDoc(blocks)).not.toThrow();
     });
   });
+
+  describe("tables", () => {
+    const cellText = (c: unknown) => (c as { content: { text: string }[] }).content.map((i) => i.text).join("");
+    const grid = (b: PageBlock) =>
+      (b.content as { rows: { cells: unknown[] }[] }).rows.map((r) => r.cells.map(cellText));
+
+    it("turns a GFM pipe table into a table block with a header row", () => {
+      const blocks = valid("Plain table:\n\n| A | B |\n|---|---|\n| one | two |\n| three | four |\n");
+      expect(blocks.map((b) => b.type)).toEqual(["paragraph", "table"]);
+      const table = blocks[1];
+      expect((table.content as { headerRows: number }).headerRows).toBe(1);
+      expect(grid(table)).toEqual([["A", "B"], ["one", "two"], ["three", "four"]]);
+    });
+
+    it("keeps inline formatting, escaped pipes and pads or trims ragged rows", () => {
+      const [table] = valid("| H1 | H2 |\n| :-- | --: |\n| `code` | a \\| b |\n| only |\n| x | y | extra |");
+      expect(grid(table)).toEqual([["H1", "H2"], ["code", "a | b"], ["only", ""], ["x", "y"]]);
+      const cell = (table.content as { rows: { cells: { content: { styles: Record<string, true> }[] }[] }[] }).rows[1].cells[0];
+      expect(cell.content[0].styles).toEqual({ code: true });
+    });
+
+    it("ends the table at a blank line and keeps what follows", () => {
+      const blocks = valid("| A |\n|---|\n| 1 |\n\nafter\n- item");
+      expect(blocks.map((b) => b.type)).toEqual(["table", "paragraph", "bulletListItem"]);
+    });
+
+    it("does not treat pipes without a delimiter row as a table", () => {
+      expect(valid("a | b\nc | d").map((b) => b.type)).toEqual(["paragraph"]);
+      expect(valid("| a | b |").map((b) => b.type)).toEqual(["paragraph"]);
+    });
+
+    it("falls back to text for a table too wide or too long for the editor", () => {
+      const wide = "|" + Array(51).fill(" a ").join("|") + "|\n|" + Array(51).fill("---").join("|") + "|\n";
+      expect(valid(wide).some((b) => b.type === "table")).toBe(false);
+      const long = "| A |\n|---|\n" + Array(200).fill("| x |").join("\n");
+      expect(valid(long).some((b) => b.type === "table")).toBe(false);
+    });
+  });
 });

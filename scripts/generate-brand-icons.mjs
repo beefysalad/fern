@@ -4,7 +4,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import sharp from "sharp";
 
 const mark = await readFile("public/brand/fern-mark.svg", "utf8");
-for (const size of [512, 32, 16]) {
+// Include the square 120px upload for Google OAuth branding.
+for (const size of [512, 120, 32, 16]) {
   await sharp(Buffer.from(mark), { density: 1536 })
     .resize(size, size).png().toFile(`public/brand/preview-${size}.png`);
 }

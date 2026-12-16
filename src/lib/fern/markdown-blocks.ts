@@ -2,8 +2,8 @@ import { PAGE_LIMITS, dropMarksOnCode, type PageBlock } from "./page-doc";
 
 /**
  * A small line-based Markdown reader for agent-written pages. It understands headings, paragraphs (one per
- * non-blank line), bullet / numbered / check lists with indentation, fenced code, and inline bold, italic,
- * code and links. Everything else is kept as plain text. Raw HTML is never interpreted: it is just text.
+ * non-blank line), bullet / numbered / check lists with indentation, fenced code, GFM pipe tables, and inline
+ * bold, italic, code and links. Everything else is kept as plain text. Raw HTML is never interpreted: it is just text.
  */
 
 type Styles = Record<string, true>;
@@ -122,10 +122,28 @@ function headingText(text: string): string {
   return end < text.length && end > 0 && /[ \t]/.test(text[end - 1]) ? text.slice(0, end).trimEnd() : text;
 }
 
+const MAX_TABLE_COLUMNS = 50;
+const MAX_TABLE_ROWS = 200;
+const DELIMITER_CELL = /^:?-+:?$/;
+
+/** The cells of one pipe-table row: outer pipes are optional and `\|` is a literal pipe. */
+function tableCells(line: string): string[] {
+  const text = line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "");
+  return text.split(/(?<!\\)\|/).map((cell) => cell.replaceAll("\\|", "|").trim());
+}
+
+/** A GFM delimiter row (`| --- | :-: |`), which must carry as many cells as the header above it. */
+function isDelimiterRow(line: string | undefined, width: number): boolean {
+  if (line === undefined || !line.includes("|")) return false;
+  const cells = tableCells(line);
+  return cells.length === width && cells.every((cell) => DELIMITER_CELL.test(cell));
+}
+
 export function markdownToBlocks(markdown: string): PageBlock[] {
   if (markdown.length > PAGE_LIMITS.bytes) throw tooLarge();
   const roots: PageBlock[] = [];
   let count = 0;
+  let tableCellCount = 0;
   const make = (type: string, props: Record<string, unknown> | undefined, content: unknown): PageBlock => {
     if (++count > PAGE_LIMITS.blocks) throw tooLarge();
     return { id: `m${count}`, type, ...(props ? { props } : {}), content, children: [] };
@@ -153,6 +171,33 @@ export function markdownToBlocks(markdown: string): PageBlock[] {
       roots.push(make("codeBlock", fence[1] ? { language: fence[1].slice(0, 40) } : undefined, text ? [{ type: "text", text, styles: {} }] : []));
       stack = [];
       continue;
+    }
+
+    if (line.includes("|") && isDelimiterRow(lines[n + 1], tableCells(line).length)) {
+      const header = tableCells(line);
+      const width = header.length;
+      const body: string[][] = [];
+      let end = n + 1;
+      while (end + 1 < lines.length && lines[end + 1].trim() && lines[end + 1].includes("|")) {
+        // A row shorter than the header is padded and a longer one is cut, as GFM does.
+        const cells = tableCells(lines[++end]);
+        body.push(Array.from({ length: width }, (_, i) => cells[i] ?? ""));
+      }
+      const rows = [header, ...body];
+      // Over the editor's limits the table stays plain text rather than make the whole page unsavable.
+      if (width <= MAX_TABLE_COLUMNS && rows.length <= MAX_TABLE_ROWS && tableCellCount + rows.length * width <= PAGE_LIMITS.cells) {
+        flush();
+        stack = [];
+        tableCellCount += rows.length * width;
+        roots.push(make("table", undefined, {
+          type: "tableContent",
+          columnWidths: Array(width).fill(null),
+          headerRows: 1,
+          rows: rows.map((row) => ({ cells: row.map((cell) => ({ type: "tableCell", props: {}, content: inline(cell) })) })),
+        }));
+        n = end;
+        continue;
+      }
     }
 
     const list = LIST.exec(line);
