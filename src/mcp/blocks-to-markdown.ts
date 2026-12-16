@@ -23,11 +23,22 @@ function plainInline(items: unknown): string {
   return (items as Inline[]).map((i) => i.text ?? plainInline(i.content)).join("");
 }
 
+/** A table as a GFM pipe table. The first row is the header, since Markdown has no table without one. */
 function tableText(content: unknown): string {
   const rows = (content as { rows?: { cells: unknown[] }[] } | undefined)?.rows ?? [];
-  return rows
-    .map((row) => row.cells.map((c) => plainInline(Array.isArray(c) ? c : (c as { content?: unknown }).content)).join(" | "))
-    .join("\n");
+  const lines = rows.map((row) => {
+    const cells = row.cells.flatMap((c) => {
+      const props = Array.isArray(c) ? undefined : (c as { props?: { colspan?: number } }).props;
+      const text = inlineToMarkdown(Array.isArray(c) ? c : (c as { content?: unknown }).content)
+        .replace(/\s*\n\s*/g, " ").replaceAll("|", "\\|");
+      // A merged cell keeps its text in the first column; the columns it covers are left empty.
+      return [text, ...Array(Math.max(0, (props?.colspan ?? 1) - 1)).fill("")];
+    });
+    return `| ${cells.join(" | ")} |`;
+  });
+  if (!lines.length) return "";
+  const columns = Math.max(1, lines[0].split(/(?<!\\)\|/).length - 2);
+  return [lines[0], `| ${Array(columns).fill("---").join(" | ")} |`, ...lines.slice(1)].join("\n");
 }
 
 function render(blocks: PageBlock[], depth: number, out: string[]) {
