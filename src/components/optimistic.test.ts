@@ -100,4 +100,39 @@ describe("runOptimistic", () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(spy).toHaveBeenCalledTimes(1);
   });
+
+  describe("several query keys on one ledger", () => {
+    it("scopes one item id per query key and invalidates every key that was written", async () => {
+      const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+      const dayA = ["habits", "a"] as const;
+      const dayB = ["habits", "b"] as const;
+      client.setQueryData(dayA, [{ id: 1, done: false }]);
+      client.setQueryData(dayB, [{ id: 1, done: true }]);
+      const spy = vi.spyOn(client, "invalidateQueries");
+      const ledger = createLedger<Item>();
+      const run = (queryKey: readonly unknown[], send: () => Promise<unknown>) =>
+        runOptimistic<Item[], Item, unknown>({
+          client, ledger, queryKey, itemKey: "u:1",
+          read: (d) => d.find((i) => i.id === 1),
+          write: (d, v) => d.map((i) => (i.id === 1 ? v : i)),
+          apply: toggle, send,
+        });
+      const a = deferred();
+      const b = deferred();
+      const pa = run(dayA, () => a.promise);
+      const pb = run(dayB, () => b.promise);
+      await tick();
+      a.resolve();
+      await pa;
+      // A settled while B is pending: nothing is reconciled yet, and A keeps its own value (not B's).
+      expect(client.getQueryData<Item[]>(dayA)![0].done).toBe(true);
+      expect(spy).not.toHaveBeenCalled();
+      b.resolve();
+      await pb;
+      expect(client.getQueryData<Item[]>(dayB)![0].done).toBe(false);
+      const keys = spy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
+      expect(keys).toContain(JSON.stringify(dayA));
+      expect(keys).toContain(JSON.stringify(dayB));
+    });
+  });
 });
