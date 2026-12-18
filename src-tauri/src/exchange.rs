@@ -37,9 +37,9 @@ pub(crate) fn cookie_from_set_cookie(header: &str, host: &str) -> Result<Session
     if !SESSION_COOKIE_NAMES.contains(&name) || value.is_empty() || host.is_empty() {
         return Err(ExchangeError::Rejected);
     }
-    let (mut secure, mut http_only, mut same_site, mut expires) = (false, false, None, None);
+    let (mut secure, mut http_only, mut same_site, mut expires, mut has_expires_attribute) = (false, false, None, None, false);
     for attribute in parts {
-        let (key, val) = attribute.split_once('=').map_or((attribute, ""), |(k, v)| (k, v));
+        let (key, val) = attribute.split_once('=').map_or((attribute.trim(), ""), |(k, v)| (k.trim(), v.trim()));
         match key.to_ascii_lowercase().as_str() {
             "domain" => return Err(ExchangeError::Rejected),
             "secure" => secure = true,
@@ -50,12 +50,14 @@ pub(crate) fn cookie_from_set_cookie(header: &str, host: &str) -> Result<Session
                 if seconds <= 0 {
                     return Err(ExchangeError::Rejected);
                 }
-                expires = Some(OffsetDateTime::now_utc() + time::Duration::seconds(seconds));
+                expires = Some(OffsetDateTime::now_utc().checked_add(time::Duration::seconds(seconds)).ok_or(ExchangeError::Rejected)?);
             }
+            "expires" => has_expires_attribute = true,
             _ => {}
         }
     }
-    if name.starts_with("__Secure-") && !secure {
+    // An HTTP-date `Expires` is not parsed here; without a `Max-Age` it would silently become a session cookie, so refuse it.
+    if name.starts_with("__Secure-") && !secure || !http_only || (has_expires_attribute && expires.is_none()) {
         return Err(ExchangeError::Rejected);
     }
     Ok(SessionCookie { name: name.into(), value: value.into(), host: host.into(), path: "/".into(), secure, http_only, same_site, expires })
@@ -90,7 +92,16 @@ async fn redeem_within(origin: &Url, code: &str, state: &str, verifier: &str, ti
         let header = header.to_str().map_err(|_| ExchangeError::Rejected)?;
         cookies.push(cookie_from_set_cookie(header, host)?);
     }
-    if cookies.is_empty() { Err(ExchangeError::Rejected) } else { Ok(cookies) }
+    // Exactly one session cookie: several would leave it ambiguous which one is installed.
+    match cookies.as_slice() {
+        [only] if is_acceptable_for_origin(only, origin) => Ok(cookies),
+        _ => Err(ExchangeError::Rejected),
+    }
+}
+
+/// On an https origin the session cookie must be `Secure`; the plain-http development origin cannot carry one.
+fn is_acceptable_for_origin(cookie: &SessionCookie, origin: &Url) -> bool {
+    origin.scheme() != "https" || cookie.secure
 }
 
 /// True when Fern answers its health route with 200 in time. No cookies, no redirects.
@@ -169,14 +180,59 @@ mod tests {
             "better-auth.session_data=v; Path=/",
             "better-auth.session_token=; Path=/",
             "better-auth.session_token; Path=/",
-            "__Secure-better-auth.session_token=v; Path=/",
-            "better-auth.session_token=v; Max-Age=0",
-            "better-auth.session_token=v; Max-Age=-5",
-            "better-auth.session_token=v; Max-Age=soon",
+            "__Secure-better-auth.session_token=v; Path=/; HttpOnly",
+            "better-auth.session_token=v; HttpOnly; Max-Age=0",
+            "better-auth.session_token=v; HttpOnly; Max-Age=-5",
+            "better-auth.session_token=v; HttpOnly; Max-Age=soon",
             "",
         ] {
             assert_eq!(cookie_from_set_cookie(header, "fernlife.site"), Err(ExchangeError::Rejected), "{header}");
         }
+    }
+
+    #[test]
+    fn cookie_parsing_ignores_spacing_around_attributes_and_rejects_unreadable_expiry() {
+        for header in [
+            "better-auth.session_token=v; Domain =fernlife.site; HttpOnly",
+            "better-auth.session_token=v; Domain= fernlife.site; HttpOnly",
+            "better-auth.session_token=v; HttpOnly; Max-Age =0",
+            "better-auth.session_token=v; HttpOnly; Max-Age= -1",
+            // Expires without Max-Age cannot be honored here, so it must not silently become a session cookie.
+            "better-auth.session_token=v; HttpOnly; Expires=Wed, 21 Oct 2015 07:28:00 GMT",
+            "better-auth.session_token=v; HttpOnly; Max-Age=9223372036854775807",
+            "better-auth.session_token=v; HttpOnly; Max-Age=99999999999999999999",
+            // HttpOnly is required: a session cookie that page scripts can read is refused.
+            "better-auth.session_token=v; Path=/; Max-Age=60",
+        ] {
+            assert_eq!(cookie_from_set_cookie(header, "fernlife.site"), Err(ExchangeError::Rejected), "{header}");
+        }
+        let both = cookie_from_set_cookie("better-auth.session_token=v; HttpOnly; Max-Age = 60 ; Expires=Wed, 21 Oct 2015 07:28:00 GMT", "fernlife.site").unwrap();
+        assert!(both.expires.unwrap() > OffsetDateTime::now_utc(), "Max-Age wins over Expires");
+    }
+
+    fn respond_with(set_cookies: &[&str]) -> &'static str {
+        let lines: String = set_cookies.iter().map(|c| format!("Set-Cookie: {c}\r\n")).collect();
+        Box::leak(format!("HTTP/1.1 200 OK\r\n{lines}Content-Length: 11\r\nConnection: close\r\n\r\n{{\"ok\":true}}").into_boxed_str())
+    }
+
+    #[test]
+    fn several_session_cookies_are_refused_rather_than_guessed_between() {
+        let two = respond_with(&["better-auth.session_token=a; HttpOnly; Max-Age=60", "better-auth.session_token=b; HttpOnly; Max-Age=60"]);
+        let (origin, _) = serve(vec![(two, 0)]);
+        assert_eq!(run(redeem(&origin, "c", "s", "v")), Err(ExchangeError::Rejected));
+        let mixed = respond_with(&["better-auth.session_token=a; HttpOnly; Max-Age=60", "__Secure-better-auth.session_token=b; Secure; HttpOnly; Max-Age=60"]);
+        let (origin, _) = serve(vec![(mixed, 0)]);
+        assert_eq!(run(redeem(&origin, "c", "s", "v")), Err(ExchangeError::Rejected));
+    }
+
+    #[test]
+    fn a_secure_cookie_is_required_on_https_only() {
+        // Plain-http development origin: Secure is not required (a Secure cookie would not even be sent back over http).
+        let (dev, _) = serve(vec![(respond_with(&["better-auth.session_token=a; HttpOnly; Max-Age=60"]), 0)]);
+        assert_eq!(run(redeem(&dev, "c", "s", "v")).map(|c| c.len()), Ok(1));
+        assert!(!is_acceptable_for_origin(&cookie_from_set_cookie("better-auth.session_token=a; HttpOnly; Max-Age=60", "fernlife.site").unwrap(), &Url::parse("https://fernlife.site").unwrap()));
+        assert!(is_acceptable_for_origin(&cookie_from_set_cookie("__Secure-better-auth.session_token=a; Secure; HttpOnly; Max-Age=60", "fernlife.site").unwrap(), &Url::parse("https://fernlife.site").unwrap()));
+        assert!(is_acceptable_for_origin(&cookie_from_set_cookie("better-auth.session_token=a; HttpOnly; Max-Age=60", "localhost").unwrap(), &Url::parse("http://localhost:3000").unwrap()));
     }
 
     #[test]
@@ -198,7 +254,7 @@ mod tests {
     fn an_ok_answer_without_a_valid_cookie_is_an_error() {
         let none = "HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}";
         let wrong = "HTTP/1.1 200 OK\r\nSet-Cookie: tracking=1; Path=/\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}";
-        let domain = "HTTP/1.1 200 OK\r\nSet-Cookie: better-auth.session_token=v; Domain=fernlife.site\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}";
+        let domain = "HTTP/1.1 200 OK\r\nSet-Cookie: better-auth.session_token=v; HttpOnly; Domain=fernlife.site\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}";
         for response in [none, wrong, domain] {
             let (origin, _) = serve(vec![(response, 0)]);
             assert_eq!(run(redeem(&origin, "c", "s", "v")), Err(ExchangeError::Rejected), "{response}");

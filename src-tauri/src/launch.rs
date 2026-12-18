@@ -1,9 +1,11 @@
 use crate::exchange;
 use crate::origin;
+use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
 use url::Url;
 
 pub(crate) const OFFLINE_LABEL: &str = "offline";
+pub(crate) const MAIN_LABEL: &str = "main";
 const OFFLINE_SCHEME: &str = "fern-offline";
 const OFFLINE_HTML: &str = include_str!("../offline/index.html");
 
@@ -19,7 +21,7 @@ pub(crate) fn offline_url() -> Url {
 
 fn is_offline_page_for(url: &Url, windows: bool) -> bool {
     let want = offline_url_for(windows);
-    url.scheme() == want.scheme() && url.host_str() == want.host_str() && url.port().is_none() && url.username().is_empty() && url.password().is_none() && url.path() == "/"
+    url.scheme() == want.scheme() && url.host_str() == want.host_str() && url.port().is_none() && url.username().is_empty() && url.password().is_none() && url.path() == "/" && url.query().is_none() && url.fragment().is_none()
 }
 
 /// True only for the bundled offline page on this platform: exact scheme, host and path, no port.
@@ -51,35 +53,103 @@ pub(crate) async fn retry_launch<R: Runtime>(window: tauri::WebviewWindow<R>, ap
     if !caller_allowed(window.label(), window.url().ok().as_ref()) {
         return Err("not allowed".into());
     }
-    open_main_or_offline(&app, Some(&window)).await.map_err(|_| "offline".to_string())
+    open_main_or_offline(&app).await.map_err(|e| match e {
+        LaunchError::Unreachable => "offline".to_string(),
+        LaunchError::Window(_) => "window".to_string(),
+    })
 }
 
-/// Opens the Fern window when Fern answers, and closes `offline` if it was open. When Fern does not answer, shows the offline window (once).
-async fn open_main_or_offline<R: Runtime>(app: &AppHandle<R>, offline: Option<&tauri::WebviewWindow<R>>) -> Result<(), ()> {
-    let origin = origin::configured();
-    if exchange::probe(&origin).await {
-        crate::create_main_window(app, &origin).map_err(|_| ())?;
-        if let Some(window) = offline.cloned().or_else(|| app.get_webview_window(OFFLINE_LABEL)) {
-            let _ = window.close();
-        }
-        Ok(())
-    } else {
-        if offline.is_none() && app.get_webview_window(OFFLINE_LABEL).is_none() {
-            let _ = WebviewWindowBuilder::new(app, OFFLINE_LABEL, WebviewUrl::CustomProtocol(offline_url()))
-                .title("Fern")
-                .inner_size(480.0, 360.0)
-                .resizable(false)
-                .build();
-        }
-        Err(())
+/// Why a launch attempt did not end with the Fern window open.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum LaunchError {
+    /// Fern did not answer; the offline window is showing.
+    Unreachable,
+    /// A window could not be built.
+    Window(String),
+}
+
+/// What one launch attempt does, given what exists right now.
+#[derive(Debug, PartialEq, Eq)]
+enum LaunchStep {
+    /// A Fern window is already open: reuse it (and close the offline window), never build a second `main`.
+    UseMain,
+    CreateMain,
+    ShowOffline,
+    /// Already offline and still unreachable: leave the one offline window alone.
+    KeepOffline,
+}
+
+fn plan_launch(reachable: bool, has_main: bool, has_offline: bool) -> LaunchStep {
+    match (has_main, reachable, has_offline) {
+        (true, _, _) => LaunchStep::UseMain,
+        (false, true, _) => LaunchStep::CreateMain,
+        (false, false, false) => LaunchStep::ShowOffline,
+        (false, false, true) => LaunchStep::KeepOffline,
     }
 }
 
-/// Startup: the same path as Retry, so the two cannot differ.
+/// Only one launch attempt runs at a time, from the probe through creating the window, so startup and Retry (or two Retries) cannot both build one.
+static LAUNCH_LOCK: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::const_new(());
+
+async fn serialized<T>(attempt: impl std::future::Future<Output = T>) -> T {
+    let _turn = LAUNCH_LOCK.lock().await;
+    attempt.await
+}
+
+fn show_offline_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    WebviewWindowBuilder::new(app, OFFLINE_LABEL, WebviewUrl::CustomProtocol(offline_url()))
+        .title("Fern")
+        .inner_size(480.0, 360.0)
+        .resizable(false)
+        // This window shows only the bundled page: nothing else may load in it and it may not open windows.
+        .on_navigation(is_offline_page)
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .build()
+        .map(|_| ())
+}
+
+/// Opens the Fern window when Fern answers (closing the offline window), or shows the offline window once when it does not.
+async fn open_main_or_offline<R: Runtime>(app: &AppHandle<R>) -> Result<(), LaunchError> {
+    serialized(async {
+        let origin = origin::configured();
+        let reachable = exchange::probe(&origin).await;
+        let main = app.get_webview_window(MAIN_LABEL);
+        let offline = app.get_webview_window(OFFLINE_LABEL);
+        match plan_launch(reachable, main.is_some(), offline.is_some()) {
+            LaunchStep::UseMain => {
+                if let Some(main) = main {
+                    let _ = main.show();
+                    let _ = main.set_focus();
+                }
+                if let Some(offline) = offline {
+                    let _ = offline.close();
+                }
+                Ok(())
+            }
+            LaunchStep::CreateMain => {
+                crate::create_main_window(app, &origin).map_err(|e| LaunchError::Window(e.to_string()))?;
+                if let Some(offline) = offline {
+                    let _ = offline.close();
+                }
+                Ok(())
+            }
+            LaunchStep::ShowOffline => {
+                show_offline_window(app).map_err(|e| LaunchError::Window(e.to_string()))?;
+                Err(LaunchError::Unreachable)
+            }
+            LaunchStep::KeepOffline => Err(LaunchError::Unreachable),
+        }
+    })
+    .await
+}
+
+/// Startup: the same path as Retry, so the two cannot differ. A window that cannot be built is reported, not swallowed.
 pub(crate) fn start<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let _ = open_main_or_offline(&app, None).await;
+        if let Err(LaunchError::Window(reason)) = open_main_or_offline(&app).await {
+            eprintln!("Fern could not open its window: {reason}");
+        }
     });
 }
 
@@ -104,6 +174,55 @@ mod tests {
         for bad in ["http://evil.localhost/", "http://fern-offline.localhost:3000/", "http://fern-offline.localhost/index.html", "https://fern-offline.localhost/"] {
             assert!(!is_offline_page_for(&u(bad), true), "windows {bad}");
         }
+    }
+
+    #[test]
+    fn the_offline_page_check_ignores_nothing_in_the_url() {
+        for bad in ["fern-offline://localhost/?x=1", "fern-offline://localhost/#top", "fern-offline://localhost.evil.example/", "fern-offline://localhost//"] {
+            assert!(!is_offline_page_for(&u(bad), false), "mac {bad}");
+        }
+        for bad in ["http://fern-offline.localhost/?x=1", "http://fern-offline.localhost/#top", "http://fern-offline.localhost.evil.example/", "http://evil.example/", "http://localhost/"] {
+            assert!(!is_offline_page_for(&u(bad), true), "windows {bad}");
+        }
+    }
+
+    #[test]
+    fn a_launch_attempt_reuses_a_live_window_and_never_builds_a_second() {
+        assert_eq!(plan_launch(true, true, false), LaunchStep::UseMain);
+        assert_eq!(plan_launch(false, true, true), LaunchStep::UseMain);
+        assert_eq!(plan_launch(true, false, false), LaunchStep::CreateMain);
+        assert_eq!(plan_launch(true, false, true), LaunchStep::CreateMain);
+        assert_eq!(plan_launch(false, false, false), LaunchStep::ShowOffline);
+        assert_eq!(plan_launch(false, false, true), LaunchStep::KeepOffline);
+    }
+
+    #[test]
+    fn launch_attempts_run_one_at_a_time() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let active = Arc::new(AtomicUsize::new(0));
+        let overlapped = Arc::new(AtomicUsize::new(0));
+        let tasks: Vec<_> = (0..4)
+            .map(|_| {
+                let (active, overlapped) = (active.clone(), overlapped.clone());
+                tauri::async_runtime::spawn(async move {
+                    serialized(async {
+                        if active.fetch_add(1, Ordering::SeqCst) != 0 {
+                            overlapped.fetch_add(1, Ordering::SeqCst);
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(40));
+                        active.fetch_sub(1, Ordering::SeqCst);
+                    })
+                    .await
+                })
+            })
+            .collect();
+        tauri::async_runtime::block_on(async {
+            for task in tasks {
+                task.await.unwrap();
+            }
+        });
+        assert_eq!(overlapped.load(Ordering::SeqCst), 0);
     }
 
     #[test]

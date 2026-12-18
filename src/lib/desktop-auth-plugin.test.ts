@@ -54,6 +54,14 @@ describe("desktop exchange endpoint", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
     expect(response.headers.get("cache-control")).toContain("no-store");
+    // The desktop shell accepts exactly one host-only, HttpOnly session cookie with a Max-Age; pin that contract here.
+    const setCookies = response.headers.getSetCookie();
+    expect(setCookies).toHaveLength(1);
+    expect(setCookies[0]).toMatch(/^(__Secure-)?better-auth\.session_token=/);
+    expect(setCookies[0]).toMatch(/;\s*HttpOnly/i);
+    expect(setCookies[0]).toMatch(/;\s*Max-Age=\d+/i);
+    expect(setCookies[0]).toMatch(/;\s*Path=\//i);
+    expect(setCookies[0]).not.toMatch(/;\s*Domain=/i);
     const desktop = sessionCookie(response);
     expect(desktop.get("cookie")).toContain("session_token=");
     expect((await auth.api.getSession({ headers: desktop }))?.user.id).toBe(userId);
