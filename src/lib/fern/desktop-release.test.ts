@@ -75,7 +75,7 @@ describe("fetchDesktopRelease", () => {
   it("keeps following next links past ten pages", async () => {
     const fetchMock = vi.fn(async (url: string) => {
       const n = Number(new URL(String(url)).searchParams.get("page") ?? 1);
-      const link = n < 11 ? { link: `<https://api.github.com/repositories/1/releases?page=${n + 1}>; rel="next"` } : {};
+      const link: Record<string, string> = n < 11 ? { link: `<https://api.github.com/repositories/1/releases?page=${n + 1}>; rel="next"` } : {};
       return new Response(JSON.stringify(n === 11 ? [complete("2.0.0")] : [complete("0.1.0")]), { headers: link });
     });
     vi.stubGlobal("fetch", fetchMock);
