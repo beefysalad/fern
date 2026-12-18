@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { desktopUrl, getFernDesktop, googleClickAction, shouldIntercept, type FernDesktop } from "./desktop";
+import { desktopUrl, getFernDesktop, googleActionNow, googleClickAction, shouldIntercept, type FernDesktop } from "./desktop";
 
 const ready: FernDesktop = { version: "0.1.0", ready: true, token: "TESTTOKEN" };
 const ORIGIN = "https://fernlife.site";
@@ -23,6 +23,28 @@ describe("desktopUrl", () => {
     expect(() => desktopUrl("/desktop/start-google", {}, { version: "1", ready: false }, ORIGIN)).toThrow();
     expect(() => desktopUrl("/desktop/start-google", {}, { version: "1", ready: true }, ORIGIN)).toThrow();
     expect(() => desktopUrl("/desktop/start-google", {}, { version: "1", ready: true, token: "" }, ORIGIN)).toThrow();
+  });
+
+  it("only builds the three sentinel paths, never an arbitrary destination", () => {
+    for (const path of ["/today", "//example.test/foo", "https://example.test/foo", "/desktop/open/", "/desktop/confirm", "desktop/open", "/desktop/open?x=1", "", "/DESKTOP/OPEN"]) {
+      expect(() => desktopUrl(path, {}, ready, ORIGIN), path).toThrow();
+    }
+    for (const path of ["/desktop/start-google", "/desktop/connect-calendar", "/desktop/open"]) {
+      expect(() => desktopUrl(path, {}, ready, ORIGIN), path).not.toThrow();
+    }
+  });
+
+  it("refuses an origin override that is not this page's origin when run in a browser", () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", { value: { location: { origin: "https://fernlife.site" } }, configurable: true });
+    try {
+      expect(() => desktopUrl("/desktop/start-google", {}, ready, "https://evil.example")).toThrow();
+      expect(desktopUrl("/desktop/start-google", {}, ready, "https://fernlife.site")).toContain("https://fernlife.site/");
+      expect(desktopUrl("/desktop/start-google", {}, ready)).toContain("https://fernlife.site/");
+    } finally {
+      if (original) Object.defineProperty(globalThis, "window", original);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
   });
 
   it("produces exactly the URLs the Rust parser's fixture lists", () => {
@@ -54,6 +76,26 @@ describe("googleClickAction", () => {
   });
   it("waits while the shell is present but not ready", () => {
     expect(googleClickAction({ present: true, ready: false })).toBe("wait");
+  });
+});
+
+describe("googleActionNow", () => {
+  const withMarker = (marker: FernDesktop | undefined, run: () => void) => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", { value: { fernDesktop: marker }, configurable: true });
+    try {
+      run();
+    } finally {
+      if (original) Object.defineProperty(globalThis, "window", original);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
+  };
+
+  it("reads the live marker, so a stale render cannot start the browser flow in the app", () => {
+    withMarker({ version: "1", ready: false }, () => expect(googleActionNow()).toBe("wait"));
+    withMarker({ version: "1", ready: true }, () => expect(googleActionNow()).toBe("wait"));
+    withMarker({ version: "1", ready: true, token: "T" }, () => expect(googleActionNow()).toBe("desktop"));
+    withMarker(undefined, () => expect(googleActionNow()).toBe("browser"));
   });
 });
 

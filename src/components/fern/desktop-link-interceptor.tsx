@@ -15,8 +15,8 @@ export function DesktopLinkInterceptor() {
       const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
       if (!(anchor instanceof HTMLAnchorElement)) return;
       if (!shouldIntercept({ href: anchor.href, target: anchor.target }, window.location.origin)) return;
+      // Only cancel the browser default. Let the link's own handlers (marking a reminder read, closing a panel) still run.
       event.preventDefault();
-      event.stopPropagation();
       window.location.assign(desktopUrl("/desktop/open", { url: anchor.href }, desktop));
     };
     document.addEventListener("click", onClick, true);

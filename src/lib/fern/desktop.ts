@@ -20,9 +20,18 @@ export function getFernDesktop(): FernDesktop | null {
  * never assemble one by hand. The shell loads none of them: it reads the URL, checks the token, and does the thing.
  * Rust parses these in `sentinel.rs`, and `src-tauri/tests/fixtures/sentinel-urls.json` pins both sides to the same bytes.
  */
-export function desktopUrl(path: string, params: Record<string, string>, desktop: FernDesktop, origin: string = window.location.origin): string {
+const SENTINEL_PATHS: readonly string[] = ["/desktop/start-google", "/desktop/connect-calendar", "/desktop/open"];
+
+export function desktopUrl(path: string, params: Record<string, string>, desktop: FernDesktop, origin?: string): string {
   if (!desktop.ready || !desktop.token) throw new Error("The desktop shell is not ready");
-  const url = new URL(path, origin);
+  // The token goes only on the three paths the shell acts on, never on an arbitrary destination.
+  if (!SENTINEL_PATHS.includes(path)) throw new Error("Not a desktop sentinel path");
+  // In a browser the base is this page's origin; an override is for tests and must not point anywhere else.
+  const here = typeof window === "undefined" ? undefined : window.location.origin;
+  if (here !== undefined && origin !== undefined && origin !== here) throw new Error("Wrong origin for a desktop URL");
+  const base = origin ?? here;
+  if (!base) throw new Error("No origin for a desktop URL");
+  const url = new URL(path, base);
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
   url.searchParams.set("t", desktop.token);
   return url.toString();
@@ -32,6 +41,12 @@ export function desktopUrl(path: string, params: Record<string, string>, desktop
 export function googleClickAction(desktop: { present: boolean; ready: boolean }): "browser" | "desktop" | "wait" {
   if (!desktop.present) return "browser";
   return desktop.ready ? "desktop" : "wait";
+}
+
+/** The same decision as `googleClickAction`, from the live marker at click time rather than from render state, which can lag behind during hydration. */
+export function googleActionNow(): "browser" | "desktop" | "wait" {
+  const shell = getFernDesktop();
+  return googleClickAction({ present: shell !== null, ready: shell !== null && shell.ready && !!shell.token });
 }
 
 /** True for a link the app window must not follow itself: another origin, a new window, or anything that is not a readable web URL. */

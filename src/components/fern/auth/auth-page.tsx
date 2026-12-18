@@ -11,7 +11,7 @@ import { ThemeToggle } from "../theme";
 import { TurnstileWidget } from "./turnstile-widget";
 import { googleSignInErrorMessage } from "./errors";
 import { safeNext } from "@/lib/fern/safe-next";
-import { desktopUrl, getFernDesktop, googleClickAction, useFernDesktop } from "@/lib/fern/desktop";
+import { desktopUrl, getFernDesktop, googleActionNow, googleClickAction, useFernDesktop } from "@/lib/fern/desktop";
 
 const ease = [0.2, 0.7, 0.2, 1] as const;
 
@@ -242,8 +242,10 @@ export function AuthPage() {
   const google = async () => {
     setOauthSeen(true);
     setErrs({});
-    if (googleAction === "wait") return;
-    if (googleAction === "desktop") {
+    // Decide from the live marker, not render state: a click replayed during hydration must not start the browser flow in the app window.
+    const action = googleActionNow();
+    if (action === "wait") return;
+    if (action === "desktop") {
       // Google refuses embedded webviews, so the shell opens the system browser and signs this window in when it comes back.
       const shell = getFernDesktop();
       if (shell) window.location.assign(desktopUrl("/desktop/start-google", {}, shell));
