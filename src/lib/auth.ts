@@ -12,6 +12,7 @@ import { existingAccountEmail, resetPasswordEmail, verifyEmail } from "@/server/
 import { mcpResource, OAUTH_SCOPES } from "@/server/mcp-oauth";
 import { guardClientRegistration } from "@/server/oauth-registration";
 import { forceConsentPrompt } from "@/server/oauth-consent";
+import { desktopExchange } from "@/lib/desktop-auth-plugin";
 
 const secret = process.env.BETTER_AUTH_SECRET;
 const baseURL = process.env.BETTER_AUTH_URL;
@@ -119,6 +120,8 @@ export const auth = betterAuth({
       resources: [{ identifier: mcpResource(), name: "Fern MCP", allowedScopes: OAUTH_SCOPES }],
       clientRegistrationDefaultResources: [mcpResource()],
     }),
+    // The Fern desktop app trades a one-time code for its own session (see the desktop app design spec).
+    desktopExchange(),
     nextCookies(), // stays last
   ],
 });
