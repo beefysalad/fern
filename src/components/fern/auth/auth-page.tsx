@@ -45,12 +45,13 @@ function FieldError({ msg }: { msg?: string }) {
   );
 }
 
-function CheckInbox({ email, returning, onBack }: { email: string; returning: boolean; onBack: () => void }) {
+/** `next` is the already validated place to land after confirming, the same one the first email used. */
+function CheckInbox({ email, returning, next, onBack }: { email: string; returning: boolean; next: string; onBack: () => void }) {
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const resend = async () => {
     setState("sending");
     try {
-      const res = await authClient.sendVerificationEmail({ email, callbackURL: "/today" });
+      const res = await authClient.sendVerificationEmail({ email, callbackURL: next });
       setState(res.error ? "error" : "sent");
     } catch { setState("error"); }
   };
@@ -310,7 +311,7 @@ export function AuthPage() {
         </div>
       <motion.div className="auth-card" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, ease }}>
         {view === "check" ? (
-          <CheckInbox email={email.trim()} returning={mode === "in"} onBack={() => { setView("form"); setMode("in"); setPw(""); }} />
+          <CheckInbox email={email.trim()} returning={mode === "in"} next={next} onBack={() => { setView("form"); setMode("in"); setPw(""); }} />
         ) : view === "forgot" ? (
           <ForgotPassword initialEmail={email} onBack={() => setView("form")} />
         ) : (
