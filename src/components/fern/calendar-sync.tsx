@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { connectCalendarAction, disconnectCalendarAction, getCalendarStatusAction, syncNowAction } from "@/app/actions/calendar-sync";
 import { authClient } from "@/lib/auth-client";
+import { connectMessage } from "@/lib/fern/calendar-sync/connect-message";
 import { GOOGLE_CALENDAR_SCOPE } from "@/lib/fern/calendar-sync/constants";
 import { settingsTabHref } from "@/lib/fern/settings-tabs";
 import type { CalendarStatus } from "@/server/calendar-sync-runner";
@@ -62,10 +63,14 @@ export function CalendarSettings() {
       connectCalendarAction()
         .then((r) => {
           setStatus(r.status[0]);
-          toast("Google Calendar connected");
+          toast(connectMessage(r.status[0]));
           requestRefresh();
         })
-        .catch(() => toast("Could not connect Google Calendar. Please try again."))
+        .catch(() => {
+          toast("Could not connect Google Calendar. Please try again.");
+          // Load the real status so the buttons come back (Connect stays disabled until a status is known).
+          getCalendarStatusAction().then((s) => setStatus(s[0])).catch(() => {});
+        })
         .finally(() => setBusy(false));
       return;
     }
