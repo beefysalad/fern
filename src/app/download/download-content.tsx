@@ -16,7 +16,7 @@ export function DownloadContent({ status, version, platform }: Props) {
           <Link className={platform === "mac" ? "btn btn-p" : "btn"} href="/download/mac">Download for Mac</Link>{" "}
           <Link className={platform === "windows" ? "btn btn-p" : "btn"} href="/download/windows">Download for Windows</Link>
           <br />
-          <span className="legal-date">Version {version}. macOS 12 or later (Apple silicon and Intel), or Windows 10/11 (64-bit).</span>
+          <span className="legal-date">Version {version}. For Mac (Apple silicon and Intel) and Windows (x64).</span>
         </p>
       )}
       {status === "empty" && <p>The desktop app is coming soon. For now, Fern works in any browser.</p>}
@@ -31,16 +31,15 @@ export function DownloadContent({ status, version, platform }: Props) {
 
       <h2>First launch on a Mac</h2>
       <ol>
-        <li>Open the downloaded .dmg and drag Fern into Applications.</li>
-        <li>Open Fern. macOS says it cannot verify the app. Click Done.</li>
-        <li>Open System Settings, then Privacy &amp; Security. Scroll to the message about Fern and click Open Anyway.</li>
-        <li>Confirm, and Fern opens. You only do this once.</li>
+        <li>Open the downloaded .dmg and drag Fern into Applications. If you got a .app.zip instead, unzip it and move Fern into Applications.</li>
+        <li>Open Fern. If macOS says it cannot verify the app, click Done.</li>
+        <li>Open System Settings, then Privacy &amp; Security. Scroll to the message about Fern and click Open Anyway, then confirm. You only do this once.</li>
       </ol>
 
       <h2>First launch on Windows</h2>
       <ol>
-        <li>Run the downloaded setup file. SmartScreen says Windows protected your PC. Click More info, then Run anyway.</li>
-        <li>If Smart App Control is on, Windows may block the installer outright with no Run anyway button. Smart App Control cannot be turned back on once it is off, so if you would rather not, use Fern in your browser instead.</li>
+        <li>Run the downloaded setup file. If SmartScreen says Windows protected your PC, click More info, then Run anyway.</li>
+        <li>If Smart App Control is on, Windows may block the installer with no Run anyway button. In that case, use Fern in your browser instead.</li>
       </ol>
     </>
   );

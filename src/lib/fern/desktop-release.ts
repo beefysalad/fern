@@ -2,8 +2,8 @@ import { cacheLife } from "next/cache";
 
 const REPO = "beefysalad/fern";
 const FIRST_PAGE = `https://api.github.com/repos/${REPO}/releases?per_page=100`;
-const MAX_PAGES = 10;
-const TAG = /^desktop-v(\d+)\.(\d+)\.(\d+)$/;
+// No leading zeros: desktop-v09.0.0 is not a valid version and must not win as 9.0.0.
+const TAG = /^desktop-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 export type GhAsset = { name: string; browser_download_url: string };
 export type GhRelease = { tag_name: string; draft: boolean; prerelease: boolean; assets: GhAsset[] };
@@ -27,8 +27,8 @@ export function pickLatestDesktopRelease(releases: GhRelease[]): DesktopRelease 
     const v = parts(r.tag_name);
     if (!v || r.draft || r.prerelease) continue;
     const url = (re: RegExp) => r.assets.find((a) => re.test(a.name))?.browser_download_url;
-    const mac = url(/_universal\.dmg$/) ?? url(/_universal\.app\.zip$/);
-    const windows = url(/_x64-setup\.exe$/);
+    const mac = url(/\.dmg$/) ?? url(/\.app\.zip$/);
+    const windows = url(/-setup\.exe$/);
     if (!mac || !windows || !r.assets.some((a) => a.name === "SHA256SUMS")) continue;
     if (!best || newer(v, best.v)) best = { v, release: { version: v.join("."), mac, windows } };
   }
@@ -40,13 +40,16 @@ function nextLink(header: string | null): string | null {
   return m ? m[1] : null;
 }
 
-/** Reads every page of releases. Throws on any failure, so a failure is never cached. */
+/** Reads every page of releases until GitHub stops offering a next one. Throws on any failure or a repeated page, so a partial or failed read is never cached. */
 async function loadReleases(): Promise<GhRelease[]> {
   "use cache";
   cacheLife({ stale: 60, revalidate: 300, expire: 3600 });
   const all: GhRelease[] = [];
+  const seen = new Set<string>();
   let url: string | null = FIRST_PAGE;
-  for (let i = 0; url && i < MAX_PAGES; i++) {
+  while (url) {
+    if (seen.has(url)) throw new Error("GitHub release pages loop");
+    seen.add(url);
     const res = await fetch(url, { headers: { Accept: "application/vnd.github+json" } });
     if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
     all.push(...((await res.json()) as GhRelease[]));

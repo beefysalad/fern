@@ -40,9 +40,14 @@ describe("pickLatestDesktopRelease", () => {
     expect(pickLatestDesktopRelease([noMac, noWin, noSums, complete("0.1.0")])?.version).toBe("0.1.0");
   });
 
-  it("accepts a zipped app for macOS", () => {
-    const zipped = complete("0.2.0", "Fern_0.2.0_universal.app.zip");
-    expect(pickLatestDesktopRelease([zipped])?.mac).toBe("https://example.test/dl/Fern_0.2.0_universal.app.zip");
+  it("accepts a zipped app for macOS, under any file name", () => {
+    const zipped = complete("0.2.0", "Fern.app.zip");
+    expect(pickLatestDesktopRelease([zipped])?.mac).toBe("https://example.test/dl/Fern.app.zip");
+  });
+
+  it("rejects versions with leading zeros instead of reading them as higher ones", () => {
+    const bad = { ...complete("9.0.0"), tag_name: "desktop-v09.0.0" };
+    expect(pickLatestDesktopRelease([bad, complete("0.1.0")])?.version).toBe("0.1.0");
   });
 
   it("returns null for an empty list and for only website releases", () => {
@@ -65,6 +70,25 @@ describe("fetchDesktopRelease", () => {
     const result = await fetchDesktopRelease();
     expect(result).toMatchObject({ status: "ok", release: { version: "0.4.0" } });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps following next links past ten pages", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      const n = Number(new URL(String(url)).searchParams.get("page") ?? 1);
+      const link = n < 11 ? { link: `<https://api.github.com/repositories/1/releases?page=${n + 1}>; rel="next"` } : {};
+      return new Response(JSON.stringify(n === 11 ? [complete("2.0.0")] : [complete("0.1.0")]), { headers: link });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await fetchDesktopRelease()).toMatchObject({ status: "ok", release: { version: "2.0.0" } });
+    expect(fetchMock).toHaveBeenCalledTimes(11);
+  });
+
+  it("reports an error when a later page fails or the pages loop", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (String(url).includes("page=2") ? new Response("no", { status: 502 }) : page([complete("0.1.0")], true))));
+    expect(await fetchDesktopRelease()).toEqual({ status: "error" });
+    const loop = '<https://api.github.com/repos/beefysalad/fern/releases?per_page=100>; rel="next"';
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("[]", { headers: { link: loop } })));
+    expect(await fetchDesktopRelease()).toEqual({ status: "error" });
   });
 
   it("reports empty when GitHub answers but no desktop release exists", async () => {

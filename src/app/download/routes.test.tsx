@@ -46,6 +46,8 @@ describe("download content", () => {
     expect(html).toContain("Open Anyway");
     expect(html).toContain("Run anyway");
     expect(html).toContain("Smart App Control");
+    expect(html).toContain("app.zip");
+    expect(html).not.toContain("cannot be turned back on");
     expect(html).toContain("0.2.0");
   });
 
