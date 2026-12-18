@@ -1,0 +1,11 @@
+{
+  "origin": "https://fernlife.site",
+  "token": "TESTTOKEN",
+  "note": "Exactly what desktopUrl(path, params, desktop) produces: URL + searchParams.set for each param in order, then t last. Rust (sentinel.rs) and the web test (desktop.test.ts) both read this file.",
+  "urls": [
+    { "path": "/desktop/start-google", "params": {}, "url": "https://fernlife.site/desktop/start-google?t=TESTTOKEN", "action": "StartGoogle" },
+    { "path": "/desktop/connect-calendar", "params": { "intent": "Zk3nQ9vXw2LmT8aRb5YcUe1HdGfJ7pSoNiK4yVxA0qE" }, "url": "https://fernlife.site/desktop/connect-calendar?intent=Zk3nQ9vXw2LmT8aRb5YcUe1HdGfJ7pSoNiK4yVxA0qE&t=TESTTOKEN", "action": "ConnectCalendar", "intent": "Zk3nQ9vXw2LmT8aRb5YcUe1HdGfJ7pSoNiK4yVxA0qE" },
+    { "path": "/desktop/open", "params": { "url": "https://example.com/a?b=1&c=2" }, "url": "https://fernlife.site/desktop/open?url=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1%26c%3D2&t=TESTTOKEN", "action": "Open", "open_url": "https://example.com/a?b=1&c=2" },
+    { "path": "/desktop/open", "params": { "url": "https://fernlife.site/terms" }, "url": "https://fernlife.site/desktop/open?url=https%3A%2F%2Ffernlife.site%2Fterms&t=TESTTOKEN", "action": "Open", "open_url": "https://fernlife.site/terms" }
+  ]
+}
