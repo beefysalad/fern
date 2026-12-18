@@ -92,7 +92,9 @@ export async function disconnectCalendar(userId: string, provider: ProviderName)
   const c = await findConnection(userId, provider);
   if (!c) return;
   await db.$transaction([
-    db.event.updateMany({ where: { connectionId: c.id }, data: { readOnly: false } }),
+    // Raw so updatedAt stays as it is: Prisma would stamp it "now", and after a reconnect every event would then look
+    // edited in Fern later than any change made in the provider meanwhile, so Fern's old copy would be pushed over it.
+    db.$executeRaw`UPDATE "Event" SET "readOnly" = false WHERE "connectionId" = ${c.id}`,
     db.calendarConnection.delete({ where: { id: c.id } }),
   ]);
 }
@@ -122,9 +124,11 @@ async function applyUpsert(userId: string, conn: Connection, e: ExternalEvent): 
   const update = async (): Promise<"updated" | "same"> => {
     const existing = await db.event.findUnique({ where });
     if (!existing) return "same";
-    if (existing.externalEtag === e.etag) return "same"; // the version we already have, including our own pushes coming back
     const editedHere = existing.externalUpdatedAt !== null && existing.updatedAt > existing.externalUpdatedAt;
-    if (editedHere && existing.updatedAt >= remoteAt) return "same"; // the later edit wins; the push pass sends ours
+    // An event managed in the provider can only have been edited here while disconnected; the provider's copy wins.
+    const providerWins = e.readOnly && editedHere;
+    if (existing.externalEtag === e.etag && !providerWins) return "same"; // the version we already have, including our own pushes coming back
+    if (editedHere && !providerWins && existing.updatedAt >= remoteAt) return "same"; // the later edit wins; the push pass sends ours
     // Only if nobody saved the event since it was read: a save in between is newer, and the push pass sends it.
     const { count } = await db.event.updateMany({ where: { id: existing.id, updatedAt: existing.updatedAt }, data });
     return count ? "updated" : "same";
@@ -132,8 +136,9 @@ async function applyUpsert(userId: string, conn: Connection, e: ExternalEvent): 
 
   if (!(await db.event.findUnique({ where, select: { id: true } }))) {
     // Left over from an earlier connection (disconnected, now connecting again): take it back instead of importing a copy.
-    const adoptable = await db.event.findFirst({ where: { userId, connectionId: null, externalId: e.externalId }, select: { id: true } });
-    if (adoptable) await db.event.update({ where: { id: adoptable.id }, data: { connectionId: conn.id } });
+    // updatedAt is kept, so taking it back is not an edit; readOnly comes back from the provider, even when nothing changed there.
+    const adoptable = await db.event.findFirst({ where: { userId, connectionId: null, externalId: e.externalId }, select: { id: true, updatedAt: true } });
+    if (adoptable) await db.event.update({ where: { id: adoptable.id }, data: { connectionId: conn.id, readOnly: e.readOnly, updatedAt: adoptable.updatedAt } });
   }
   if (await db.event.findUnique({ where, select: { id: true } })) return update();
   try {

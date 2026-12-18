@@ -423,6 +423,52 @@ describe("sync hardening", () => {
     expect(cal.size).toBe(3);
   });
 
+  it("a reconnect takes a Google edit made while disconnected, and does not push the old copy back", async () => {
+    const u = await person();
+    const cal = new FakeCalendar(oldClock);
+    cal.put({ externalId: "a", title: "original" });
+    await connectCalendar(u, "GOOGLE");
+    await pullChanges(u, "GOOGLE", cal);
+    await disconnectCalendar(u, "GOOGLE");
+    // Edited in Google after the import, before Fern connects again.
+    cal.put({ externalId: "a", title: "changed" }, new Date(Date.now() - 60_000).toISOString());
+    const updates = cal.calls.update;
+    await connectCalendar(u, "GOOGLE");
+    await pullChanges(u, "GOOGLE", cal);
+    expect((await rows(u)).map((e) => e.title)).toEqual(["changed"]);
+    expect(cal.calls.update).toBe(updates);
+    expect(cal.get("a")?.title).toBe("changed");
+  });
+
+  it("a reconnect makes a provider-managed event read-only again, even when Google did not change it", async () => {
+    const u = await person();
+    const cal = new FakeCalendar(oldClock);
+    cal.put({ externalId: "a", readOnly: true });
+    await connectCalendar(u, "GOOGLE");
+    await pullChanges(u, "GOOGLE", cal);
+    await disconnectCalendar(u, "GOOGLE");
+    expect((await rows(u))[0].readOnly).toBe(false);
+    await connectCalendar(u, "GOOGLE");
+    await pullChanges(u, "GOOGLE", cal);
+    expect((await rows(u))[0]).toMatchObject({ readOnly: true });
+    expect(cal.calls.update).toBe(0);
+  });
+
+  it("a Fern edit made while disconnected is still sent after reconnecting", async () => {
+    const u = await person();
+    const cal = new FakeCalendar(oldClock);
+    cal.put({ externalId: "a", title: "original" });
+    await connectCalendar(u, "GOOGLE");
+    await pullChanges(u, "GOOGLE", cal);
+    await disconnectCalendar(u, "GOOGLE");
+    const ev = (await rows(u))[0];
+    await saveEvent(u, { ...base, id: ev.id, title: "edited in Fern", startsAt: ev.startsAt, endsAt: ev.endsAt });
+    await connectCalendar(u, "GOOGLE");
+    await pullChanges(u, "GOOGLE", cal);
+    expect(cal.get("a")?.title).toBe("edited in Fern");
+    expect((await rows(u))[0].title).toBe("edited in Fern");
+  });
+
   it("writes only title and time back to events that came from Google, and Fern's own events in full", async () => {
     const u = await person();
     const cal = new FakeCalendar(oldClock);

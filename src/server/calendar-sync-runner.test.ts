@@ -7,7 +7,7 @@ vi.mock("./google-calendar", async (orig) => ({ ...(await orig<typeof import("./
 vi.mock("@/lib/auth", () => ({ auth: { api: {} } }));
 
 import { FakeCalendar } from "@/lib/fern/calendar-sync/fake-adapter";
-import { SyncAuthError } from "@/lib/fern/calendar-sync/types";
+import { SyncAuthError, SyncTokenError } from "@/lib/fern/calendar-sync/types";
 import { afterEventDeleted, afterEventSaved, calendarStatus, connectGoogle, disconnectGoogle, syncNow } from "./calendar-sync-runner";
 import { connectCalendar, linkOf } from "./calendar-sync";
 import { CALENDAR_SCOPE } from "./google-calendar";
@@ -89,6 +89,31 @@ describe("calendar sync runner", () => {
     const e2 = await saveEvent(u, base);
     await expect(afterEventSaved(u, e2.id)).resolves.toBeUndefined();
     await expect(afterEventDeleted(u, { provider: "GOOGLE", externalId: "x" })).resolves.toBeUndefined();
+  });
+
+  it("a new event whose push could not even start (token failure) is still created by the next sync", async () => {
+    const u = await person();
+    const cal = new FakeCalendar(oldClock);
+    googleAdapterFor.mockResolvedValue(cal);
+    await connectGoogle(u);
+    const ev = await saveEvent(u, base);
+    googleAdapterFor.mockRejectedValueOnce(new SyncTokenError("no token"));
+    await afterEventSaved(u, ev.id);
+    expect(cal.calls.create).toBe(0);
+    const r = await syncNow(u);
+    expect(r.status[0]).toMatchObject({ status: "ACTIVE", lastError: null });
+    expect(cal.calls.create).toBe(1);
+    expect(cal.size).toBe(1);
+  });
+
+  it("events made before connecting stay in Fern only", async () => {
+    const u = await person();
+    await saveEvent(u, base);
+    const cal = new FakeCalendar(oldClock);
+    googleAdapterFor.mockResolvedValue(cal);
+    await connectGoogle(u);
+    await syncNow(u);
+    expect(cal.calls.create).toBe(0);
   });
 
   it("does nothing after a save for someone who has not connected", async () => {

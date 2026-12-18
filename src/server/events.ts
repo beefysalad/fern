@@ -123,7 +123,12 @@ export async function saveEvent(userId: string, input: EventInput, client: Clien
     repeatUntil = until;
   }
   const data = { title, startsAt, endsAt, kind: input.kind, taskId: input.taskId ?? null, url, repeat, repeatUntil };
-  if (!input.id) return toServerEvent(await client.event.create({ data: { ...data, userId }, include: WITH_SOURCE }));
+  if (!input.id) {
+    // A new event joins the connected calendar now, so a push that fails before it starts (no token) is still sent by
+    // the next sync. Events made before connecting have no connection and stay in Fern only.
+    const conn = await client.calendarConnection.findFirst({ where: { userId, provider: "GOOGLE", status: "ACTIVE" }, select: { id: true } });
+    return toServerEvent(await client.event.create({ data: { ...data, userId, connectionId: conn?.id ?? null }, include: WITH_SOURCE }));
+  }
   await assertWritable(userId, input.id, client);
   const { count } = await client.event.updateMany({ where: { id: input.id, userId }, data });
   if (count !== 1) throw new Error("Event not found");
