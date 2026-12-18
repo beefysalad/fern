@@ -75,32 +75,34 @@ model User {
   sessions      Session[]
   accounts      Account[]
 
-  lists               List[]
-  tasks               Task[]
-  events              Event[]
-  calendarConnections CalendarConnection[]
-  habits              Habit[]
-  habitLogs           HabitLog[]
-  sleepNights         SleepNight[]
-  sleepSignals        SleepSignal[]
-  flowSessions        FlowSession[]
-  apiTokens           ApiToken[]
-  transactions        Transaction[]
-  bills               Bill[]
-  subscriptions       Subscription[]
-  reminders           Reminder[]
-  feedback            Feedback?
-  vaultItems          VaultItem[]
-  vaultUsage          VaultUsage[]
-  passwordVault       PasswordVault?
-  passwordItems       PasswordItem[]
-  pages               Page[]
-  preference          Preference?
-  oauthClients        OauthClient[]
-  oauthAccessTokens   OauthAccessToken[]
-  oauthRefreshTokens  OauthRefreshToken[]
-  oauthConsents       OauthConsent[]
-  briefings           Briefing[]
+  lists                  List[]
+  tasks                  Task[]
+  events                 Event[]
+  calendarConnections    CalendarConnection[]
+  habits                 Habit[]
+  habitLogs              HabitLog[]
+  sleepNights            SleepNight[]
+  sleepSignals           SleepSignal[]
+  flowSessions           FlowSession[]
+  apiTokens              ApiToken[]
+  transactions           Transaction[]
+  bills                  Bill[]
+  subscriptions          Subscription[]
+  reminders              Reminder[]
+  feedback               Feedback?
+  vaultItems             VaultItem[]
+  vaultUsage             VaultUsage[]
+  passwordVault          PasswordVault?
+  passwordItems          PasswordItem[]
+  pages                  Page[]
+  preference             Preference?
+  oauthClients           OauthClient[]
+  oauthAccessTokens      OauthAccessToken[]
+  oauthRefreshTokens     OauthRefreshToken[]
+  oauthConsents          OauthConsent[]
+  briefings              Briefing[]
+  desktopAuthCodes       DesktopAuthCode[]
+  desktopCalendarIntents DesktopCalendarIntent[]
 
   @@unique([email])
   @@map("user")
@@ -899,26 +901,26 @@ model McpClientRegistration {
 }
 
 model Briefing {
-  id          String    @id @default(uuid())
-  userId      String
-  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id           String    @id @default(uuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// DAILY, WEEKLY or CUSTOM (CHECK in the migration).
-  kind        String
+  kind         String
   /// daily:<date>, weekly:<monday> or custom:<uuid>; one row per slot.
-  slot        String
-  forDate     DateTime  @db.Date
-  title       String
-  summary     String
+  slot         String
+  forDate      DateTime  @db.Date
+  title        String
+  summary      String
   /// [{ id, heading, group, items: [{ id, text, source?, url? }] }], ids assigned by the server.
-  sections    Json
-  sources     String[]
-  dismissedAt DateTime? @db.Timestamptz(3)
+  sections     Json
+  sources      String[]
+  dismissedAt  DateTime? @db.Timestamptz(3)
   /// Ids of items already added as tasks.
-  taskedItems String[]
+  taskedItems  String[]
   /// Ids of items the person marked handled, which then leave the Today card.
-  handledItems String[] @default([])
-  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+  handledItems String[]  @default([])
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(3)
 
   @@unique([userId, slot])
   @@index([userId, forDate])
@@ -929,4 +931,34 @@ model SiteLike {
   id        String   @id @default(uuid())
   ipHash    String   @unique
   createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+/// A one-time code the Fern desktop app trades for its own session. Only the SHA-256 of the code is stored.
+model DesktopAuthCode {
+  id         String    @id @default(uuid())
+  codeHash   String    @unique
+  userId     String
+  challenge  String
+  state      String
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("desktop_auth_code")
+}
+
+/// An expiring, single-use token that ties a Calendar connect started in the desktop app to its signed-in user.
+model DesktopCalendarIntent {
+  id         String    @id @default(uuid())
+  intentHash String    @unique
+  userId     String
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("desktop_calendar_intent")
 }
