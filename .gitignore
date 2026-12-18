@@ -47,3 +47,7 @@ next-env.d.ts
 
 # local agent workspace
 .superpowers/
+
+# Tauri build outputs
+/src-tauri/target/
+/src-tauri/gen/
