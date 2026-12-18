@@ -17,7 +17,7 @@ import { blockTimeForTaskAction, deleteEventAction, saveEventAction } from "@/ap
 import { createTaskAction, deleteTaskAction, setTaskDoneAction, setTaskStatusAction, updateTaskAction, updateTaskDueAction } from "@/app/actions/tasks";
 import { createLedger } from "@/lib/fern/optimistic-ledger";
 import { createSnapshotGate } from "@/lib/fern/snapshot-gate";
-import { baseDayOf, eventWindowFor, reinsertAt } from "@/lib/fern/task-reconcile";
+import { baseDayOf, eventWindowFor, reinsertAt, savedDuration } from "@/lib/fern/task-reconcile";
 import { createInitialState, DEFAULT_ORDER } from "@/lib/fern/data";
 import { addDays, diffDays, utcToZoned } from "@/lib/fern/dates";
 import type { CalEvent, EventDraft, FernState, ListName, RepeatKind, Task, TaskStatus, TabKey, ViewKey, WidgetKey } from "@/lib/fern/types";
@@ -471,7 +471,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
       const url = o.url?.trim() || undefined;
       // A series is always saved against the day it was first scheduled, never the occurrence that was clicked.
       // It is measured from the day the draft was opened on, so a rollover while it was open cannot move it.
-      const win = eventWindowFor(baseDayOf(draft.baseToday, taskCtx.current.today), draft.anchor ?? draft.day, o.start, o.dur, taskCtx.current.timeZone);
+      const win = eventWindowFor(baseDayOf(draft.baseToday, taskCtx.current.today), draft.anchor ?? draft.day, o.start, savedDuration(draft, o.dur), taskCtx.current.timeZone);
       const body = {
         title: o.title,
         kind: KIND_UP[o.kind],

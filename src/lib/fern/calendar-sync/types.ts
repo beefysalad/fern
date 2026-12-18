@@ -48,3 +48,10 @@ export class SyncTokenError extends SyncRetryError {}
 
 /** The id Fern gives an event it creates at a provider: its own id as lowercase hex (valid for Google, unique per event). */
 export const fernExternalId = (eventId: string): string => eventId.replace(/-/g, "").toLowerCase();
+
+/**
+ * True for an event that came from the outside calendar (not one Fern created there). Only its title and times are
+ * written back, so its link and repeat belong to the outside calendar and are not changed in Fern.
+ */
+export const isImportedEvent = (e: { id: string; connectionId: string | null; externalId: string | null }): boolean =>
+  e.connectionId !== null && e.externalId !== null && e.externalId !== fernExternalId(e.id);

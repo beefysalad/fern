@@ -3,6 +3,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { lockLinkedEvent } from "./calendar-lock";
 import { dayRangeUtc, fromDbDate, todayIn, toDbDate, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
+import { isImportedEvent } from "@/lib/fern/calendar-sync/types";
 import { parseEventUrl } from "@/lib/fern/event-link";
 import { expandOccurrences, REPEATS, type Repeat } from "@/lib/fern/recurrence";
 
@@ -24,6 +25,8 @@ export type ServerEvent = {
   readOnly: boolean;
   /** The outside calendar this event is synced with, if any. */
   source: "GOOGLE" | "OUTLOOK" | null;
+  /** Came from the outside calendar: only title and times can change in Fern; link and repeat stay as they are there. */
+  imported: boolean;
 };
 export type EventInput = {
   id?: string;
@@ -47,7 +50,7 @@ const DAY_END = 19 * 60;
 /** The database, or a transaction to run inside so the work shares its connection and locks. */
 type Client = typeof db | Prisma.TransactionClient;
 
-type Row = { id: string; title: string; startsAt: Date; endsAt: Date; kind: EventKindValue; taskId: string | null; url: string | null; repeat: Repeat; repeatUntil: Date | null; timeZone: string | null; readOnly: boolean; connection: { provider: "GOOGLE" | "OUTLOOK" } | null };
+type Row = { id: string; title: string; startsAt: Date; endsAt: Date; kind: EventKindValue; taskId: string | null; url: string | null; repeat: Repeat; repeatUntil: Date | null; timeZone: string | null; readOnly: boolean; connectionId: string | null; externalId: string | null; connection: { provider: "GOOGLE" | "OUTLOOK" } | null };
 const WITH_SOURCE = { connection: { select: { provider: true } } } as const;
 
 const toServerEvent = (r: Row): ServerEvent => ({
@@ -63,6 +66,7 @@ const toServerEvent = (r: Row): ServerEvent => ({
   timeZone: r.timeZone,
   readOnly: r.readOnly,
   source: r.connection?.provider ?? null,
+  imported: isImportedEvent(r),
 });
 
 /**
@@ -90,10 +94,11 @@ export async function listEvents(userId: string, range: { from: Date; to: Date }
   return rows.map(toServerEvent);
 }
 
-/** Imported events Fern cannot represent are edited only in the outside calendar. */
-async function assertWritable(userId: string, eventId: string, client: Client = db): Promise<void> {
-  const e = await client.event.findFirst({ where: { id: eventId, userId }, select: { readOnly: true } });
+/** Imported events Fern cannot represent are edited only in the outside calendar. Returns the event, if found. */
+async function assertWritable(userId: string, eventId: string, client: Client = db) {
+  const e = await client.event.findFirst({ where: { id: eventId, userId }, select: { id: true, readOnly: true, connectionId: true, externalId: true } });
   if (e?.readOnly) throw new Error("This event is managed in an outside calendar");
+  return e;
 }
 
 export async function saveEvent(userId: string, input: EventInput, client: Client = db): Promise<ServerEvent> {
@@ -122,10 +127,19 @@ export async function saveEvent(userId: string, input: EventInput, client: Clien
     if (input.repeatUntil < utcToZoned(startsAt, pref?.timeZone ?? "UTC").ymd) throw new Error("The until date is before the event starts");
     repeatUntil = until;
   }
-  const data = { title, startsAt, endsAt, kind: input.kind, taskId: input.taskId ?? null, url, repeat, repeatUntil };
-  if (!input.id) return toServerEvent(await client.event.create({ data: { ...data, userId }, include: WITH_SOURCE }));
-  await assertWritable(userId, input.id, client);
-  const { count } = await client.event.updateMany({ where: { id: input.id, userId }, data });
+  // An edit that leaves taskId out keeps the event's task link (the calendar's dialog never sends it); null clears it.
+  const data = { title, startsAt, endsAt, kind: input.kind, ...(input.id && input.taskId === undefined ? {} : { taskId: input.taskId ?? null }), url, repeat, repeatUntil };
+  if (!input.id) {
+    // A new event joins the connected calendar now, so a push that fails before it starts (no token) is still sent by
+    // the next sync. Events made before connecting have no connection and stay in Fern only.
+    const conn = await client.calendarConnection.findFirst({ where: { userId, provider: "GOOGLE", status: "ACTIVE" }, select: { id: true } });
+    return toServerEvent(await client.event.create({ data: { ...data, userId, connectionId: conn?.id ?? null }, include: WITH_SOURCE }));
+  }
+  const existing = await assertWritable(userId, input.id, client);
+  // Only title and times of an imported event reach the outside calendar; its link and repeat are kept, so they never
+  // differ between the two without anyone seeing it.
+  const writable = existing && isImportedEvent(existing) ? { title, startsAt, endsAt, kind: data.kind, ...("taskId" in data ? { taskId: data.taskId } : {}) } : data;
+  const { count } = await client.event.updateMany({ where: { id: input.id, userId }, data: writable });
   if (count !== 1) throw new Error("Event not found");
   return toServerEvent(await client.event.findFirstOrThrow({ where: { id: input.id, userId }, include: WITH_SOURCE }));
 }

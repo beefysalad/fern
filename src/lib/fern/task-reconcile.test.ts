@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Task } from "./types";
-import { baseDayOf, eventWindowFor, reinsertAt } from "./task-reconcile";
+import { baseDayOf, eventWindowFor, reinsertAt, savedDuration } from "./task-reconcile";
 import { zonedTimeToUtc } from "./dates";
 
 const t = (id: string): Task => ({ id, title: id, done: false, status: "NOT_STARTED", time: null, due: null, list: "Personal" });
@@ -17,6 +17,21 @@ describe("eventWindowFor", () => {
     // opened on the 16th at offset 1 (the 17th); the store has since rolled to the 17th
     const w = eventWindowFor("2026-12-16", 1, 600, 30, tz);
     expect(w.startsAt).toBe(zonedTimeToUtc("2026-12-17", 600, tz).toISOString());
+  });
+});
+
+describe("savedDuration", () => {
+  it("keeps an overnight event's full length when only the title changed", () => {
+    // UTC 23:30-01:00 is shown as 23:30-00:00 (30 min); its real length is 90 min.
+    expect(savedDuration({ dur: 30, fullDur: 90 }, 30)).toBe(90);
+    const w = eventWindowFor("2026-12-07", 0, 1410, savedDuration({ dur: 30, fullDur: 90 }, 30), "UTC");
+    expect(w).toEqual({ startsAt: "2026-12-07T23:30:00.000Z", endsAt: "2026-12-08T01:00:00.000Z" });
+  });
+  it("uses the chosen length when the person changed it", () => {
+    expect(savedDuration({ dur: 30, fullDur: 90 }, 60)).toBe(60);
+  });
+  it("uses the shown length for events that fit in their day", () => {
+    expect(savedDuration({ dur: 45 }, 45)).toBe(45);
   });
 });
 

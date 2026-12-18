@@ -3,12 +3,17 @@
 import { useEffect, useRef, useState } from "react";
 import { connectCalendarAction, disconnectCalendarAction, getCalendarStatusAction, syncNowAction } from "@/app/actions/calendar-sync";
 import { authClient } from "@/lib/auth-client";
+import { connectMessage } from "@/lib/fern/calendar-sync/connect-message";
 import { GOOGLE_CALENDAR_SCOPE } from "@/lib/fern/calendar-sync/constants";
+import { settingsTabHref } from "@/lib/fern/settings-tabs";
 import type { CalendarStatus } from "@/server/calendar-sync-runner";
 import { Icon } from "./icon";
 import { useFern } from "./store";
 
 const SYNC_EVERY_MS = 5 * 60_000;
+// Google sends the person back here. It must name the Connections tab: this component only renders there, and
+// on any other tab the return would never be seen and the connection never finished.
+const RETURN_TO = settingsTabHref("connections");
 
 /** Keeps connected calendars in step while the app is open: once on load, then every few minutes while the tab is visible. */
 export function CalendarAutoSync() {
@@ -51,17 +56,21 @@ export function CalendarSettings() {
     const params = new URLSearchParams(window.location.search);
     const flag = params.get("calendar");
     const reason = params.get("error");
-    if (flag) window.history.replaceState(null, "", window.location.pathname);
+    if (flag) window.history.replaceState(null, "", RETURN_TO); // drop the flag, stay on this tab
     /* eslint-disable react-hooks/set-state-in-effect -- load the saved status, or finish connecting when Google sends the person back */
     if (flag === "connected") {
       setBusy(true);
       connectCalendarAction()
         .then((r) => {
           setStatus(r.status[0]);
-          toast("Google Calendar connected");
+          toast(connectMessage(r.status[0]));
           requestRefresh();
         })
-        .catch(() => toast("Could not connect Google Calendar. Please try again."))
+        .catch(() => {
+          toast("Could not connect Google Calendar. Please try again.");
+          // Load the real status so the buttons come back (Connect stays disabled until a status is known).
+          getCalendarStatusAction().then((s) => setStatus(s[0])).catch(() => {});
+        })
         .finally(() => setBusy(false));
       return;
     }
@@ -77,8 +86,8 @@ export function CalendarSettings() {
       provider: "google",
       scopes: [GOOGLE_CALENDAR_SCOPE],
       additionalParams: { access_type: "offline", prompt: "consent" },
-      callbackURL: "/settings?calendar=connected",
-      errorCallbackURL: "/settings?calendar=error",
+      callbackURL: `${RETURN_TO}&calendar=connected`,
+      errorCallbackURL: `${RETURN_TO}&calendar=error`,
     }).catch((e: unknown) => ({ error: e }));
     if (error) {
       setBusy(false);

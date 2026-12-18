@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
 import { toDbDate, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
 import { allPresets, clockLabel, FLOW_PRESET_LIMITS, samePreset, startNextFor } from "@/lib/fern/flow";
@@ -67,6 +68,24 @@ function Face({ phase, remaining, what }: { phase: Timer["phase"]; remaining: nu
   );
 }
 
+/**
+ * /flow?start=1 (from Quick find) starts a session. Read reactively in its own Suspense boundary, so Quick find also
+ * works while Flow is already open: each navigation's query is used once, then dropped with router.replace, which
+ * makes the next ?start=1 a new navigation.
+ */
+function QuickStart({ ready, active, start }: { ready: boolean; active: boolean; start: () => void }) {
+  const params = useSearchParams();
+  const router = useRouter();
+  const used = useRef<URLSearchParams | null>(null);
+  useEffect(() => {
+    if (!ready || params.get("start") !== "1" || used.current === params) return;
+    used.current = params;
+    if (!active) start();
+    router.replace("/flow");
+  }, [params, ready, active, start, router]);
+  return null;
+}
+
 export function FlowView() {
   const flow = useFlowTimer();
   const { summary: s, phase, remaining, total, start } = flow;
@@ -76,15 +95,6 @@ export function FlowView() {
   const [full, setFull] = useState(false);
   const [logging, setLogging] = useState(false);
   const closeLog = useCallback(() => setLogging(false), []);
-
-  // /flow?start=1 (from Quick find): start once, then drop the query.
-  const started = useRef(false);
-  useEffect(() => {
-    if (started.current || !s || new URLSearchParams(window.location.search).get("start") !== "1") return;
-    started.current = true;
-    if (!s.active) start({});
-    window.history.replaceState(null, "", "/flow");
-  }, [s, start]);
 
   useEffect(() => {
     if (!full) return;
@@ -96,12 +106,14 @@ export function FlowView() {
   const tasks = openTasks(fern);
   const tz = s?.prefs.timeZone ?? "UTC";
   const begin = () => start({ label: label.trim() || null, taskId: taskId || null });
+  const quickStart = useCallback(() => start({}), [start]);
 
   const timer = s && <TimerCard s={s} flow={flow} label={label} setLabel={setLabel} taskId={taskId} setTaskId={setTaskId} tasks={tasks} onBegin={begin} onFull={() => setFull(true)} />;
 
   return (
     <div className="page mn fl">
       <PageIntro page="flow" />
+      <Suspense fallback={null}><QuickStart ready={!!s} active={!!s?.active} start={quickStart} /></Suspense>
       <PageHeader title="Flow" sub={s ? (s.todaySessions.length ? `${fmtDuration(s.todayMinutes)} in flow today` : "No sessions yet today") : " "} />
 
       {s && (
