@@ -20,6 +20,15 @@ describe("events", () => {
   beforeEach(resetDb);
   afterAll(() => testDb.$disconnect());
 
+  it("keeps an event's task link when an edit leaves taskId out, and clears it only when asked", async () => {
+    const a = await person();
+    const task = await createTask(a, { title: "Write report" });
+    const e = await saveEvent(a, { title: "Focus", taskId: task.id, startsAt: at("2026-12-07T09:00:00Z"), endsAt: at("2026-12-07T10:00:00Z"), kind: "FOCUS" });
+    // The calendar's edit dialog sends no taskId.
+    expect(await saveEvent(a, { id: e.id, title: "Focus, renamed", startsAt: at("2026-12-07T09:00:00Z"), endsAt: at("2026-12-07T10:00:00Z"), kind: "FOCUS" })).toMatchObject({ taskId: task.id });
+    expect(await saveEvent(a, { id: e.id, title: "Unlinked", taskId: null, startsAt: at("2026-12-07T09:00:00Z"), endsAt: at("2026-12-07T10:00:00Z"), kind: "FOCUS" })).toMatchObject({ taskId: null });
+  });
+
   it("saves an event and lists it", async () => {
     const a = await person();
     const e = await saveEvent(a, { title: "  Standup ", startsAt: at("2026-12-07T09:30:00Z"), endsAt: at("2026-12-07T10:00:00Z"), kind: "MEETING" });

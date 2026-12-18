@@ -16,7 +16,11 @@ describe("toClientEvents", () => {
 
   it("cuts an overnight event off at midnight of its first day", () => {
     const [e] = toClientEvents([ev({ startsAt: "2026-12-07T22:00:00.000Z", endsAt: "2026-12-08T02:00:00.000Z" })], "2026-12-07", "UTC");
-    expect(e).toMatchObject({ day: 0, start: 1320, dur: 120 });
+    expect(e).toMatchObject({ day: 0, start: 1320, dur: 120, fullDur: 240 });
+  });
+  it("keeps no separate full length when the event fits in its day", () => {
+    const [e] = toClientEvents([ev({})], "2026-12-07", "UTC");
+    expect(e.fullDur).toBeUndefined();
   });
   it("carries the link and repeat rule through", () => {
     const [e] = toClientEvents([ev({ url: "https://meet.google.com/abc", repeat: "WEEKLY", repeatUntil: "2027-01-31" })], "2026-12-07", "UTC");

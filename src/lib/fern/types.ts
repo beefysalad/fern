@@ -23,7 +23,10 @@ export interface CalEvent {
   id: string;
   title: string;
   start: number;
+  /** Minutes shown on the day, cut off at midnight. */
   dur: number;
+  /** The real length in minutes, only when it is longer than `dur` (the event runs past midnight). Saves use this. */
+  fullDur?: number;
   day: number;
   kind: EventKind;
   /** Optional meeting link (http or https). */
@@ -89,6 +92,8 @@ export interface EventDraft {
   day: number;
   start: number;
   dur: number;
+  /** See CalEvent.fullDur. */
+  fullDur?: number;
   kind: EventKind;
   title: string;
   url?: string;

@@ -25,16 +25,18 @@ export function toClientEvents(events: ServerEvent[], today: string, timeZone: s
     return expandOccurrences(e, window, timeZone).map((o) => {
       const s = utcToZoned(new Date(o.startsAt), timeZone);
       const minutes = Math.round((Date.parse(o.endsAt) - Date.parse(o.startsAt)) / 60_000);
+      const dur = Math.max(1, Math.min(minutes, 1440 - s.minutes));
       const ev: CalEvent = {
         id: e.id,
         title: e.title,
         start: s.minutes,
-        dur: Math.max(1, Math.min(minutes, 1440 - s.minutes)),
+        dur,
         day: diffDays(s.ymd, today),
         kind: e.kind.toLowerCase() as CalEvent["kind"],
         repeat: e.repeat.toLowerCase() as CalEvent["repeat"],
         anchor,
       };
+      if (minutes > dur) ev.fullDur = minutes; // shown cut off at midnight; saves keep the real length
       if (e.url) ev.url = e.url;
       if (e.repeatUntil) ev.until = e.repeatUntil;
       if (e.readOnly) ev.readOnly = true;

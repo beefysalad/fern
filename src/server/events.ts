@@ -122,7 +122,8 @@ export async function saveEvent(userId: string, input: EventInput, client: Clien
     if (input.repeatUntil < utcToZoned(startsAt, pref?.timeZone ?? "UTC").ymd) throw new Error("The until date is before the event starts");
     repeatUntil = until;
   }
-  const data = { title, startsAt, endsAt, kind: input.kind, taskId: input.taskId ?? null, url, repeat, repeatUntil };
+  // An edit that leaves taskId out keeps the event's task link (the calendar's dialog never sends it); null clears it.
+  const data = { title, startsAt, endsAt, kind: input.kind, ...(input.id && input.taskId === undefined ? {} : { taskId: input.taskId ?? null }), url, repeat, repeatUntil };
   if (!input.id) {
     // A new event joins the connected calendar now, so a push that fails before it starts (no token) is still sent by
     // the next sync. Events made before connecting have no connection and stay in Fern only.
