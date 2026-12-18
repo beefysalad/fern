@@ -12,6 +12,7 @@ import { useTrash, usePageActions, usePageTree } from "../hooks/pages";
 import { PageView } from "./page-view";
 import { PageHeader } from "./shared";
 import { PageIntro } from "../intro/page-intro";
+import { requestRename } from "@/lib/fern/page-rename";
 
 const EXPANDED_KEY = "fern.pages.expanded";
 const readExpanded = (): Set<string> => {
@@ -118,7 +119,7 @@ function PageTree({ activeId, trashActive, onNavigate }: { activeId?: string; tr
                   </>
                 ) : (
                   <>
-                    <button role="menuitem" type="button" onClick={() => { router.push(`/pages/${node.id}#rename`); setMenu(null); onNavigate(); }}>Rename</button>
+                    <button role="menuitem" type="button" onClick={() => { if (node.id === activeId) requestRename(node.id); else router.push(`/pages/${node.id}#rename`); setMenu(null); onNavigate(); }}>Rename</button>
                     <button role="menuitem" type="button" onClick={() => { actions.pin(node.id, !node.pinnedToday); setMenu(null); }}>{node.pinnedToday ? "Unpin from Today" : "Pin to Today"}</button>
                     <button role="menuitem" type="button" onClick={() => setMenu({ id: node.id, moving: true })}>Move to…</button>
                     <button role="menuitem" type="button" disabled={siblingsOf(menuRow)[0]?.id === node.id} onClick={() => { shift(menuRow, -1); setMenu(null); }}>Move up</button>

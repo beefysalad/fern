@@ -17,6 +17,7 @@ import type { PageFull } from "@/server/pages";
 import { Icon } from "../icon";
 import { useFern } from "../store";
 import { usePage, usePageActions, usePageTree } from "../hooks/pages";
+import { onRenameRequest } from "@/lib/fern/page-rename";
 
 const PageEditor = dynamic(() => import("./page-editor"), { ssr: false, loading: () => <div className="pg-skel" aria-label="Loading editor" /> });
 
@@ -168,9 +169,18 @@ function Editing({ page, base, onReload }: { page: PageFull; base: Base; onReloa
     if (found) setOffer({ ...found, mode: found.draft.baseRevision === base.revision ? "restore" : "copy" });
   }, [userId, page.id, tabId, base.title, base.doc, base.revision]);
 
+  // Rename from another page lands here with #rename; Rename on this page, already open, asks directly.
   useEffect(() => {
-    if (location.hash === "#rename") titleInput.current?.focus();
-  }, []);
+    const focus = () => {
+      titleInput.current?.focus();
+      titleInput.current?.select();
+    };
+    if (location.hash === "#rename") {
+      focus();
+      history.replaceState(history.state, "", location.pathname + location.search); // a reload does not focus it again
+    }
+    return onRenameRequest(page.id, focus);
+  }, [page.id]);
 
   const onTitle = (value: string) => {
     const next = value.replace(/\n/g, " ").slice(0, 200);
