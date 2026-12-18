@@ -40,6 +40,8 @@ export interface CalEvent {
   readOnly?: boolean;
   /** The outside calendar this event is synced with. */
   source?: "google" | "outlook";
+  /** Came from the outside calendar: link and repeat are changed there, not in Fern. */
+  imported?: boolean;
 }
 
 export interface Habit {
@@ -105,6 +107,7 @@ export interface EventDraft {
   baseToday?: string;
   readOnly?: boolean;
   source?: "google" | "outlook";
+  imported?: boolean;
   /** id of the event being edited; absent for a new event */
   id?: string;
 }

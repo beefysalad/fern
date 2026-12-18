@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { addDays, fromDbDate, todayIn, toDbDate, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
-import { fernExternalId } from "@/lib/fern/calendar-sync/types";
+import { isImportedEvent } from "@/lib/fern/calendar-sync/types";
 import { expenseCategories } from "@/lib/fern/money-input";
 import { markdownToBlocks } from "@/lib/fern/markdown-blocks";
 import { PAGE_LIMITS } from "@/lib/fern/page-doc";
@@ -219,7 +219,7 @@ export const writeTools: ToolDef[] = [
       if (!e) throw new Error("Event not found");
       if (e.readOnly || e.timeZone) throw new Error("This event comes from an outside calendar, so change it in its source calendar");
       // Imported events are pushed back as title and time only, so any other outside-calendar field would revert on the next import.
-      const imported = e.connectionId !== null && e.externalId !== null && e.externalId !== fernExternalId(e.id);
+      const imported = isImportedEvent(e);
       if (imported && (patch.url !== undefined || patch.repeat !== undefined || patch.repeatUntil !== undefined)) throw new Error("Change that on the outside calendar.");
       if (e.repeat !== "NONE" && patch.date !== undefined) throw new Error("Change a repeating event's day in the Fern app");
       let { startsAt, endsAt } = e;

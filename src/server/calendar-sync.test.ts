@@ -469,6 +469,21 @@ describe("sync hardening", () => {
     expect((await rows(u))[0].title).toBe("edited in Fern");
   });
 
+  it("an event imported from Google keeps its link and repeat when edited in Fern; Fern's own synced events change in full", async () => {
+    const u = await person();
+    const cal = new FakeCalendar(oldClock);
+    cal.put({ externalId: "g1", title: "Imported", url: "https://meet.google.com/abc" });
+    await connectCalendar(u, "GOOGLE");
+    await pullChanges(u, "GOOGLE", cal);
+    const imported = (await rows(u))[0];
+    const saved = await saveEvent(u, { ...base, id: imported.id, title: "Renamed", url: "https://example.com/other", repeat: "WEEKLY" });
+    expect(saved).toMatchObject({ title: "Renamed", url: "https://meet.google.com/abc", repeat: "NONE", imported: true });
+
+    const mine = await saveEvent(u, { ...base, title: "Mine" });
+    await pushSaved(u, "GOOGLE", mine.id, cal);
+    expect(await saveEvent(u, { ...base, id: mine.id, url: "https://example.com/x", repeat: "WEEKLY" })).toMatchObject({ url: "https://example.com/x", repeat: "WEEKLY", imported: false });
+  });
+
   it("writes only title and time back to events that came from Google, and Fern's own events in full", async () => {
     const u = await person();
     const cal = new FakeCalendar(oldClock);

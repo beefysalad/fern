@@ -226,19 +226,20 @@ function EventDialog() {
               </div>
             </div>
           </div>
+          {evDraft?.imported && <p className="hint">Link and repeat come from {evDraft.source === "outlook" ? "Outlook" : "Google Calendar"}; change them there.</p>}
           <MoreOptions summary={[url ? "link" : "no link", repeat === "none" ? "does not repeat" : (REPEAT_OPTIONS.find((o) => o.value === repeat)?.label ?? "").toLowerCase()].join(" · ")} defaultOpen={!!url || repeat !== "none"}>
             <div className="nt-row">
               <label className="nt-k" htmlFor="evUrl"><Icon n="link" />Link</label>
-              <div className="nt-v"><input id="evUrl" className="nt-in" inputMode="url" autoComplete="off" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="meet.google.com/abc-defg-hij" /></div>
+              <div className="nt-v"><input id="evUrl" className="nt-in" disabled={evDraft?.imported} inputMode="url" autoComplete="off" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="meet.google.com/abc-defg-hij" /></div>
             </div>
             <div className="nt-row">
               <label className="nt-k" htmlFor="evRepeat"><Icon n="repeat" />Repeat</label>
-              <div className="nt-v"><Choice<RepeatKind> id="evRepeat" value={repeat} onChange={setRepeat} options={REPEAT_OPTIONS} /></div>
+              <div className="nt-v"><Choice<RepeatKind> id="evRepeat" value={repeat} onChange={setRepeat} options={REPEAT_OPTIONS} disabled={evDraft?.imported} /></div>
             </div>
             {repeat !== "none" && (
               <div className="nt-row">
                 <label className="nt-k" htmlFor="evUntil"><Icon n="cal" />Until</label>
-                <div className="nt-v"><DateChoice id="evUntil" clearable value={until} onChange={setUntil} placeholder="No end" /></div>
+                <div className="nt-v"><DateChoice id="evUntil" clearable value={until} onChange={setUntil} placeholder="No end" disabled={evDraft?.imported} /></div>
               </div>
             )}
           </MoreOptions>
