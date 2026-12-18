@@ -32,7 +32,17 @@
       "debugApplicationIdSuffix": ".debug"
     },
     "macOS": {
-      "signingIdentity": "-"
+      "signingIdentity": "-",
+      "minimumSystemVersion": "14.0"
+    }
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": [
+          "fern"
+        ]
+      }
     }
   }
 }
