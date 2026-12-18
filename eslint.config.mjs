@@ -13,6 +13,9 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     "src/generated/prisma/**",
+    // Tauri build output (generated JS and Rust artifacts), not Fern source.
+    "src-tauri/target/**",
+    "src-tauri/gen/**",
   ]),
 ]);
 

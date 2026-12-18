@@ -4,6 +4,7 @@ import "./globals.css";
 import "./fern.css";
 import { Providers } from "@/components/providers";
 import { ServiceWorker } from "@/components/fern/service-worker";
+import { DesktopLinkInterceptor } from "@/components/fern/desktop-link-interceptor";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -48,6 +49,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Providers>
           {children}
           <ServiceWorker />
+          <DesktopLinkInterceptor />
         </Providers>
       </body>
     </html>
