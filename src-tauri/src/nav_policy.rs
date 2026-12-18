@@ -13,7 +13,8 @@ pub(crate) enum NavDecision {
 /// A sentinel path on the configured origin never loads: it is acted on (with the right token) or cancelled.
 pub(crate) fn decide(url: &Url, origin: &Url, current_token: Option<&str>, is_offline_page: impl Fn(&Url) -> bool) -> NavDecision {
     let same_origin = sentinel::same_origin(url, origin);
-    if same_origin && sentinel::is_sentinel_path(url.path()) {
+    // A sentinel path is never allowed to load, on any origin; `parse` rejects every origin but Fern's own.
+    if sentinel::is_sentinel_path(url.path()) {
         return match sentinel::parse(url, origin, current_token) {
             Some(action) => NavDecision::Sentinel(action),
             None => NavDecision::Cancel,
@@ -94,6 +95,14 @@ mod tests {
     #[test]
     fn a_sentinel_path_on_another_origin_is_cancelled() {
         assert_eq!(decide_plain("https://evil.example/desktop/start-google?t=TOK"), NavDecision::Cancel);
+    }
+
+    #[test]
+    fn a_sentinel_path_on_the_turnstile_origin_is_cancelled_but_other_turnstile_loads_pass() {
+        for path in ["/desktop/start-google", "/desktop/connect-calendar", "/desktop/open"] {
+            assert_eq!(decide_plain(&format!("https://challenges.cloudflare.com{path}?t=TOK")), NavDecision::Cancel, "{path}");
+        }
+        assert_eq!(decide_plain("https://challenges.cloudflare.com/cdn-cgi/challenge-platform/x"), NavDecision::Allow);
     }
 
     #[test]
