@@ -16,7 +16,7 @@ export function DownloadContent({ status, version, platform }: Props) {
           <Link className={platform === "mac" ? "btn btn-p" : "btn"} href="/download/mac">Download for Mac</Link>{" "}
           <Link className={platform === "windows" ? "btn btn-p" : "btn"} href="/download/windows">Download for Windows</Link>
           <br />
-          <span className="legal-date">Version {version}. For Mac (Apple silicon and Intel) and Windows (x64).</span>
+          <span className="legal-date">Version {version}. For Mac (Apple silicon and Intel, macOS 14 or later) and Windows (x64).</span>
         </p>
       )}
       {status === "empty" && <p>The desktop app is coming soon. For now, Fern works in any browser.</p>}
