@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { desktopUrl, getFernDesktop, googleActionNow, googleClickAction, shouldIntercept, type FernDesktop } from "./desktop";
+import { desktopUrl, getFernDesktop, googleActionNow, googleClickAction, shouldIntercept, signedOutPath, type FernDesktop } from "./desktop";
 
 const ready: FernDesktop = { version: "0.1.0", ready: true, token: "TESTTOKEN" };
 const ORIGIN = "https://fernlife.site";
@@ -128,5 +128,12 @@ describe("shouldIntercept", () => {
     for (const href of ["mailto:a@b.co", "tel:+15555550100", "javascript:alert(1)", "data:text/html,hi", "file:///etc/passwd"]) {
       expect(shouldIntercept({ href }, ORIGIN)).toBe(true);
     }
+  });
+});
+
+describe("signedOutPath", () => {
+  it("sends the desktop app to sign-in and the web to the home page", () => {
+    expect(signedOutPath(ready)).toBe("/auth");
+    expect(signedOutPath(null)).toBe("/");
   });
 });

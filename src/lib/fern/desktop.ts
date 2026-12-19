@@ -75,6 +75,11 @@ function snapshot(): string {
   return !desktop ? "absent" : desktop.ready ? "ready" : "present";
 }
 
+/** Where to go after signing out: the desktop app has no use for the marketing page, so it lands on sign-in. */
+export function signedOutPath(desktop: FernDesktop | null): string {
+  return desktop ? "/auth" : "/";
+}
+
 /** Works whichever loads first, the page or the shell's script: it reads on mount and listens for the shell's ready event. */
 export function useFernDesktop(): { present: boolean; ready: boolean } {
   const state = useSyncExternalStore(subscribe, snapshot, () => "absent");
