@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   VAULT_LIMITS, clipTitle, filterVault, lengthLabel, parseInput, parseLength, posterUrl, readMinutes,
   emptyState, isWatching, matchesSearch, nextUndo, parseProgress, pickOne, progressLabel, restorePatch, sortVault, stepPick, submitPlan, summaryLine, undoAfterDelete, undoPlan, urlKey, latestOnly, youtubeId, type VaultItemView,
-  defaultWatchUrl, imdbTitleId, normalizeWatchUrl, openHref, parseStoredWatchLinks, watchButton, watchLinksSchema, withDefaultLink,
+  defaultWatchUrl, imdbTitleId, normalizeWatchUrl, openHref, parseStoredWatchLinks, parseWatchLinkDrafts, watchButton, watchLinksChanged, watchLinksSchema, withDefaultLink,
 } from "./vault";
 
 const item = (id: string, patch: Partial<VaultItemView> = {}): VaultItemView => ({
@@ -475,5 +475,57 @@ describe("watch links", () => {
     expect(undoPlan(item("a", { tmdbId: 603, watchLinks }))).toMatchObject({ action: "title", watchLinks });
     expect(undoPlan(item("a", { url: "https://x.com/", watchLinks }))).toMatchObject({ action: "link", watchLinks });
     expect(undoPlan(item("a", { watchLinks }))).toMatchObject({ action: "text", watchLinks });
+  });
+});
+
+describe("edit sheet watch link drafts", () => {
+  const snapshot = [link("https://watch.example/episode", "Stream"), link("https://backup.example/")];
+
+  it("keeps watchLinks omitted when only the title is edited and a link changed elsewhere", () => {
+    const draft = snapshot.map((entry) => ({ ...entry }));
+    const liveItem = item("a", { watchLinks: [link("https://watch.example/next", "Stream"), snapshot[1]] });
+    expect(liveItem.watchLinks).not.toEqual(snapshot);
+    expect(watchLinksChanged(snapshot, draft)).toBe(false);
+    const patch = { title: "New title", ...(watchLinksChanged(snapshot, draft) ? { watchLinks: draft } : {}) };
+    expect(patch).toEqual({ title: "New title" });
+  });
+
+  it("compares normalized URL and label values, including trimmed pasted text", () => {
+    const draft = [link(" https://WATCH.example/episode ", " Stream "), link("https://BACKUP.example", "  ")];
+    expect(parseWatchLinkDrafts(draft)).toMatchObject({ success: true, data: snapshot });
+    expect(watchLinksChanged(snapshot, draft)).toBe(false);
+  });
+
+  it("detects URL, label, order, add and remove changes, and sends the full normalized list when changed", () => {
+    for (const draft of [
+      [link("https://watch.example/next", "Stream"), snapshot[1]],
+      [link(snapshot[0].url, "New label"), snapshot[1]],
+      [snapshot[1], snapshot[0]],
+      [snapshot[0]],
+      [...snapshot, link("https://third.example/")],
+      [],
+    ]) expect(watchLinksChanged(snapshot, draft)).toBe(true);
+    const edited = [link(" HTTPS://BACKUP.example ", " Backup "), link("https://watch.example/next#episode", "Stream")];
+    const parsed = parseWatchLinkDrafts(edited);
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) return;
+    const patch = watchLinksChanged(snapshot, edited) ? { watchLinks: parsed.data } : {};
+    expect(patch).toEqual({ watchLinks: [link("https://backup.example/", "Backup"), link("https://watch.example/next#episode", "Stream")] });
+  });
+
+  it("reports per-field errors for invalid URLs, invalid labels, duplicates and empty drafts", () => {
+    const cases = [
+      { draft: [link("https:example.com")], path: [0, "url"] },
+      { draft: [link("   ")], path: [0, "url"] },
+      { draft: [link("https://example.com", "x".repeat(41))], path: [0, "label"] },
+      { draft: [link("https://EXAMPLE.com"), link(" https://example.com/ ")], path: [1, "url"] },
+    ];
+    for (const { draft, path } of cases) {
+      const parsed = parseWatchLinkDrafts(draft);
+      expect(parsed.success).toBe(false);
+      if (!parsed.success) expect(parsed.error.issues[0].path).toEqual(path);
+      expect(watchLinksChanged(snapshot, draft)).toBe(true);
+    }
+    expect(parseWatchLinkDrafts(Array.from({ length: 6 }, (_, i) => link(`https://example.com/${i}`))).success).toBe(false);
   });
 });

@@ -347,6 +347,18 @@ export const watchLinksSchema = z.array(watchLinkSchema).max(VAULT_LIMITS.watchL
     });
   });
 
+/** Field text may have pasted whitespace around a URL. Trim at the field boundary before strict validation. */
+export function parseWatchLinkDrafts(draft: readonly WatchLink[]) {
+  return watchLinksSchema.safeParse(draft.map((link) => ({ ...link, url: link.url.trim() })));
+}
+
+/** The sheet compares its own draft with the opening snapshot, even if the live item's links changed. */
+export function watchLinksChanged(snapshot: readonly WatchLink[], draft: readonly WatchLink[]): boolean {
+  const original = parseWatchLinkDrafts(snapshot);
+  const edited = parseWatchLinkDrafts(draft);
+  return !original.success || !edited.success || JSON.stringify(original.data) !== JSON.stringify(edited.data);
+}
+
 /** What a stored value means; anything that does not parse is no links, so one bad row never breaks the list. */
 export function parseStoredWatchLinks(value: unknown): WatchLink[] {
   const parsed = watchLinksSchema.safeParse(value);

@@ -37,7 +37,7 @@ const KIND_LABEL = { MOVIE: "Movie", SERIES: "Series" } as const;
 const MANUAL_KINDS: [VaultKind, string][] = [["MOVIE", "Movie"], ["SERIES", "Series"], ["VIDEO", "Video"], ["ARTICLE", "Article"]];
 
 /** `inputRef` is the bar's text input, which the page also uses as a safe place for focus. */
-export function VaultAdd({ onSaved, inputRef: input }: { onSaved: (result: CreateResult) => void; inputRef: RefObject<HTMLInputElement | null> }) {
+export function VaultAdd({ onSaved, inputRef: input, track }: { onSaved: (result: CreateResult) => void; inputRef: RefObject<HTMLInputElement | null>; track: <T>(write: () => Promise<T>) => Promise<T> }) {
   const { toast } = useFern();
   const panelId = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -116,19 +116,21 @@ export function VaultAdd({ onSaved, inputRef: input }: { onSaved: (result: Creat
     setSaving(targetKey(target));
     let refocus = false;
     try {
-      const result: SaveOutcome = target.type === "title"
-        ? await saveVaultTitle({ kind: target.hit.kind, tmdbId: target.hit.tmdbId })
-        : target.type === "link" ? await saveVaultLink(target.url) : await saveVaultText(target.title, target.kind);
-      if (result.status === "created" || result.status === "duplicate") {
-        onSaved(result);
-        toast(result.status === "created" ? MESSAGES.created : result.restored ? MESSAGES.restored : MESSAGES.duplicate);
-        setDraft(""); setSearch(null); setOpen(false); setPick(0);
-        // A saved row disappears with the panel; keep focus in the bar rather than losing it to the page.
-        focusInput();
-      } else {
-        toast(MESSAGES[result.status]);
-        refocus = true;
-      }
+      await track(async () => {
+        const result: SaveOutcome = target.type === "title"
+          ? await saveVaultTitle({ kind: target.hit.kind, tmdbId: target.hit.tmdbId })
+          : target.type === "link" ? await saveVaultLink(target.url) : await saveVaultText(target.title, target.kind);
+        if (result.status === "created" || result.status === "duplicate") {
+          onSaved(result);
+          toast(result.status === "created" ? MESSAGES.created : result.restored ? MESSAGES.restored : MESSAGES.duplicate);
+          setDraft(""); setSearch(null); setOpen(false); setPick(0);
+          // A saved row disappears with the panel; keep focus in the bar rather than losing it to the page.
+          focusInput();
+        } else {
+          toast(MESSAGES[result.status]);
+          refocus = true;
+        }
+      });
     } catch {
       toast(MESSAGES.failed);
       refocus = true;
@@ -138,7 +140,7 @@ export function VaultAdd({ onSaved, inputRef: input }: { onSaved: (result: Creat
     }
     // The row or button that was pressed was disabled while saving, which drops focus to the page. Put it back in the bar.
     if (refocus && (document.activeElement === null || document.activeElement === document.body)) focusInput();
-  }, [onSaved, toast, focusInput]);
+  }, [onSaved, toast, focusInput, track]);
 
   useEffect(() => {
     runPlan.current = (plan) => {

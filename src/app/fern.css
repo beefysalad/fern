@@ -2683,6 +2683,30 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 .vault-len-in input[aria-invalid="true"]{border-color:var(--bad)}
 .vault-len-in button{height:34px;padding:0 12px;border-radius:8px;background:var(--text);color:var(--bg);font-size:13px;font-weight:500}
 .vault-len-in button:disabled{opacity:.4}
+.vault-watch-controls{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:2px}
+.vault-watch-controls:empty{display:none}
+.vault-watch-controls .vault-start{margin-top:0}
+.vault-watch-in{flex-wrap:wrap}
+.vault-watch-in input{flex:1 1 120px;min-width:0;max-width:100%}
+.vault-watch-in button{flex:none;padding:0 10px}
+.vault-watch-in .vault-watch-cancel{background:var(--bg-soft);color:var(--text-2)}
+.vault-watch-error{margin:4px 0 0;overflow-wrap:anywhere}
+.vault-other-links{display:flex;flex-direction:column;gap:2px;list-style:none;margin:2px 0 0;min-width:0}
+.vault-other-links[hidden]{display:none}
+.vault-other-links a{display:flex;align-items:center;gap:6px;min-height:30px;color:var(--accent);font-size:13px;overflow-wrap:anywhere}
+.vault-other-links a:hover{text-decoration:underline}
+.vault-other-links a svg.i{width:13px;height:13px;flex:none}
+.vault-foot .vault-act{height:auto;min-height:44px;padding:6px 8px;text-align:center}
+.vault-foot .vault-act span{min-width:0;overflow-wrap:anywhere}
+.vault-foot .vault-act svg.i{flex:none}
+.vault-link-row{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px}
+.vault-link-row-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.vault-link-row-actions .vault-start{margin-top:0}
+.vault-link-default{color:var(--accent);background:var(--accent-soft);font-size:12.5px;font-weight:500;border-radius:99px;padding:5px 10px}
+.vault-link-row-actions .vault-link-remove{margin-left:auto;color:var(--bad)}
+.vault-link-row .vault-text{min-width:0}
+.vault-link-row .vault-field-err{overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){.vault-start,.vault-link-row .vault-text{transition:none}}
 .vault-res.picked{background:var(--bg-soft);box-shadow:inset 3px 0 0 var(--accent)}
 .vault-res.picked .vault-pill{background:var(--accent);color:var(--accent-ink)}
 .vault-pickhint{padding:8px 16px;font-size:12.5px;color:var(--text-3)}
