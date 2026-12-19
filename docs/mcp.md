@@ -65,7 +65,7 @@ Read tools:
 - `get_flow`: focus timer state, today's sessions, planned blocks and goal. It only reads: it never changes or deletes a session, so a session that has run out is shown as finished without being saved as such.
 - `get_sleep` (Sleep): recent nights and sleep settings.
 - `get_money` (Money): spending, bills and subscriptions for one month. Amounts are in cents.
-- `list_vault` (Vault): saved links, movies and series.
+- `list_vault` (Vault): saved links, movies and series. Each item includes `watchLinks`, an ordered list of up to five links with a `label` (text or null) and `url`. The first is the default watch link.
 - `list_pages` (Pages): page ids, parents and titles.
 - `search_pages` (Pages): search pages by title or text, up to 20 hits.
 - `get_page` (Pages): one page as Markdown.
@@ -88,8 +88,9 @@ Write tools (read and write access only). The task and habit tools, `pause_flow`
 - `move_page` (Pages): move a page under another page (`parentId`, `null` for the top level) and/or to a place among its siblings (`position`, 0 is first). Give at least one.
 - `trash_page` (Pages): move a page to the trash. It acts on the whole branch: the page and every page inside it.
 - `restore_page` (Pages): bring a trashed page back, with the pages trashed with it. Take the id from `list_trash`.
-- `add_vault_item` (Vault): save a link, movie, series, video or article.
+- `add_vault_item` (Vault): save a link, movie, series, video or article. An optional `watch_url` saves the first watch link separately from the item's `url`. When the item already exists, its watch links are kept.
 - `set_vault_done` (Vault): mark a Vault item finished (`done: true`) or move it back to the list (`done: false`). Get ids from `list_vault`.
+- `set_vault_watch_link` (Vault): set or replace the default watch link with `{ id, url }`; use `url: null` to clear it and promote the next link, if any. URLs must use HTTP or HTTPS. Returns the item's `id`, `title` and updated `watchLinks`. Get ids from `list_vault`.
 - `log_habit`: log a habit for a day (default today, not in the future). Give exactly one of `done`, `amount` or `skip`. `done: true` sets the whole day to its target (logging it twice leaves one done entry). `amount` adds a whole number to the day, negative to correct; it only works for a habit that has a target, and a negative amount is refused on a skipped day (reopen it with `done: false` first). `done: false` reopens the day by clearing its log. `skip: true` skips the day. The result shows the day's state.
 - `start_flow`: start a focus session, optionally with a label and a `taskId` to work on. Refused (nothing changes) while a session paused for over 12 hours with under a minute of focus is waiting; open Fern to clear it.
 - `finish_flow`: finish the running focus session.
@@ -170,7 +171,7 @@ Going over a limit is an error. Fern never cuts text to make it fit.
 ## Limits
 
 - 120 calls a minute per token, or per connected app. An app's budget is shared by all its access, including access renewed after a refresh. Past that, calls fail with "Rate limit: 120 calls a minute" until the minute passes.
-- Nothing is deleted outright, with one exception: `log_habit` with `done: false`, or a negative `amount` that brings the day to 0, permanently removes that day's log and amount. Pages are different: `trash_page` only moves a page branch to the trash, and `restore_page` brings it back. There is no other removal. An assistant can add things, change tasks, events, pages, nights and habit days, pay bills and finish Vault items. Fern itself, as it does whenever the app opens, closes a Flow session that has sat paused for over 12 hours (under a minute of focus is dropped), and adding a vault item that already exists moves it back from Finished if it was finished.
+- A few tools can permanently clear data. `log_habit` with `done: false`, or a negative `amount` that brings the day to 0, permanently removes that day's log and amount. `set_vault_watch_link` can replace or clear a default watch link. `trash_page` moves a page branch to the trash, and `restore_page` brings it back. An assistant can add things, change tasks, events, pages, nights and habit days, pay bills and finish Vault items. Fern itself, as it does whenever the app opens, closes a Flow session that has sat paused for over 12 hours (under a minute of focus is dropped), and adding a vault item that already exists moves it back from Finished if it was finished.
 - `create_page` and `log_night` only create. `log_night` is refused if a night is already logged for that day (checked atomically, so two simultaneous calls cannot overwrite each other); use `update_night` to change a night. An existing page can be extended, renamed, moved, trashed and restored, but its content cannot be replaced.
 - `finish_flow` refuses a session that has run under a minute, because Fern would discard it. The check is made on the session itself while it is locked, so a session started at the same moment is never discarded. End such a session in the app.
 - Only `list_tasks`, `list_events`, `list_vault` and `list_pages` take a `limit` (default 50, at most 200). `list_lists` and `list_habits` return everything.
@@ -181,7 +182,7 @@ Settings shows each token's and app's last use and, for tokens, under "Recent ac
 
 ## If a token or an app's access leaks
 
-Whoever holds a token, or an app's access, can read everything its areas and the non-area tools cover: tasks, lists, events, habits, focus data, and, if granted, sleep, money, vault and pages. With a read and write token they can also add and change things, and trash pages (which can be restored). They can also permanently clear a habit day's log and amount with `log_habit`, but nothing else is removed. Tokens work from any machine until they expire or are revoked; an app that holds a refresh token keeps access until you revoke it or its newest refresh token expires: each refresh issues a new access and refresh token, and a refresh token lasts 30 days from when it was issued.
+Whoever holds a token, or an app's access, can read everything its areas and the non-area tools cover: tasks, lists, events, habits, focus data, and, if granted, sleep, money, vault and pages. With a read and write token they can also add and change things, and trash pages (which can be restored). They can also permanently clear a habit day's log and amount with `log_habit`, and replace or clear a default watch link with `set_vault_watch_link`. Tokens work from any machine until they expire or are revoked; an app that holds a refresh token keeps access until you revoke it or its newest refresh token expires: each refresh issues a new access and refresh token, and a refresh token lasts 30 days from when it was issued.
 
 Revoke it in Settings (Revoke next to the token or the app). The next call with it is refused with 401. Make a new token, or connect the app again, if you still need access.
 

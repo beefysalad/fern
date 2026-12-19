@@ -5,6 +5,7 @@ vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 import type { McpAuth } from "@/server/api-tokens";
 import { createPage, savePage, trashPage } from "@/server/pages";
 import { allowedTools } from "./server";
+import { writeTools } from "./write-tools";
 import { clamp, readTools } from "./read-tools";
 import { markdownToBlocks } from "@/lib/fern/markdown-blocks";
 import { MCP_AREAS } from "@/lib/fern/api-token-shape";
@@ -303,5 +304,23 @@ describe("list_trash", () => {
     const names = (areas: McpAuth["areas"]) => allowedTools({ userId: "u", canWrite: false, areas, key: { tokenId: "t" } }).map((t) => t.name);
     expect(names(["pages"])).toContain("list_trash");
     expect(names([])).not.toContain("list_trash");
+  });
+});
+
+describe("list_vault watch links", () => {
+  it("reads back the links saved by the Vault write tools", async () => {
+    const u = await person();
+    const auth = { ...authFor(u), canWrite: true };
+    const created = await writeTools.find((t) => t.name === "add_vault_item")!.run(auth, {
+      kind: "SERIES", title: "Series", watch_url: "https://WATCH.example/episode",
+    }) as { id: string };
+    expect(await run("list_vault", u)).toMatchObject([{
+      id: created.id, title: "Series", watchLinks: [{ label: null, url: "https://watch.example/episode" }],
+    }]);
+    await writeTools.find((t) => t.name === "set_vault_watch_link")!.run(auth, { id: created.id, url: "https://watch.example/next" });
+    expect(await run("list_vault", u)).toMatchObject([{
+      id: created.id, watchLinks: [{ label: null, url: "https://watch.example/next" }],
+    }]);
+    expect(await run("list_vault", await person())).toEqual([]);
   });
 });
