@@ -9,7 +9,7 @@ pub(crate) enum NavDecision {
     Sentinel(SentinelAction),
 }
 
-/// One rule for every navigation, from a click or an iframe: allow the configured origin, the Turnstile origin and the offline page; cancel the rest.
+/// One rule for every navigation, from a click or an iframe: allow the configured origin, the Turnstile origin, the empty `about:blank`/`about:srcdoc` frames and the offline page; cancel the rest.
 /// A sentinel path on the configured origin never loads: it is acted on (with the right token) or cancelled.
 pub(crate) fn decide(url: &Url, origin: &Url, current_token: Option<&str>, is_offline_page: impl Fn(&Url) -> bool) -> NavDecision {
     let same_origin = sentinel::same_origin(url, origin);
@@ -20,11 +20,16 @@ pub(crate) fn decide(url: &Url, origin: &Url, current_token: Option<&str>, is_of
             None => NavDecision::Cancel,
         };
     }
-    if same_origin || is_turnstile(url) || is_offline_page(url) {
+    if same_origin || is_turnstile(url) || is_empty_frame(url) || is_offline_page(url) {
         NavDecision::Allow
     } else {
         NavDecision::Cancel
     }
+}
+
+/// The two built-in empty documents. They load nothing from the network, and widgets such as Turnstile build their frames from them.
+fn is_empty_frame(url: &Url) -> bool {
+    matches!(url.as_str(), "about:blank" | "about:srcdoc")
 }
 
 fn is_turnstile(url: &Url) -> bool {
@@ -69,9 +74,17 @@ mod tests {
         for url in [
             "https://example.com/", "http://fernlife.site/today", "https://fernlife.site:8443/today", "https://sub.fernlife.site/", "https://fernlife.site.evil.example/",
             "https://evil.example/@fernlife.site", "https://challenges.cloudflare.com.evil.example/", "http://challenges.cloudflare.com/", "file:///etc/passwd", "data:text/html,hi",
-            "javascript:alert(1)", "about:blank", "ftp://fernlife.site/x", "fern://auth?code=a&state=b", "tauri://localhost/index.html", "blob:https://fernlife.site/uuid",
+            "javascript:alert(1)", "about:config", "about:blank?x=1", "about:blank#x", "about:srcdoc?x=1", "ftp://fernlife.site/x", "fern://auth?code=a&state=b", "tauri://localhost/index.html", "blob:https://fernlife.site/uuid",
         ] {
             assert_eq!(decide_plain(url), NavDecision::Cancel, "{url}");
+        }
+    }
+
+    #[test]
+    fn the_empty_frames_embedded_widgets_are_built_from_are_allowed() {
+        // Turnstile builds its challenge from about:blank and about:srcdoc frames; cancelling them leaves it stuck on error 300031.
+        for url in ["about:blank", "about:srcdoc"] {
+            assert_eq!(decide_plain(url), NavDecision::Allow, "{url}");
         }
     }
 
