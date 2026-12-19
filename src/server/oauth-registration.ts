@@ -4,10 +4,10 @@ import { db } from "@/lib/db";
 import { hashAddress, UNKNOWN_ADDRESS } from "@/server/feedback";
 
 /**
- * Dynamic client registration is open to anyone (Claude Code has no Fern account), so Fern narrows it:
+ * Dynamic client registration is open to MCP clients before a user signs in, so Fern narrows it:
  * only callbacks MCP clients actually use, and a cap per address.
  *
- * Allowed callbacks: http on the exact loopback hosts (CLI tools such as Claude Code listen on a local port,
+ * Allowed callbacks: http on the exact loopback hosts (CLI tools such as Claude Code and Codex listen on a local port,
  * per RFC 8252 and the MCP authorization spec), and Claude's hosted connector callbacks. Everything else,
  * including other https hosts, non-loopback http, javascript:, data: and custom schemes, is refused.
  */
@@ -40,7 +40,7 @@ function assertRedirectUris(uris: unknown, required: boolean): void {
     if (typeof uri !== "string" || !isAllowedRedirectUri(uri)) {
       throw new APIError("BAD_REQUEST", {
         error: "invalid_redirect_uri",
-        error_description: "Only loopback (http://localhost, http://127.0.0.1) and Claude's own callbacks may register",
+        error_description: "Only HTTP loopback addresses and approved hosted MCP callbacks may register",
       });
     }
   }

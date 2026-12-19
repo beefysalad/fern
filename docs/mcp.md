@@ -1,6 +1,6 @@
-# Connecting Claude Code to Fern (MCP)
+# Connecting your assistant to Fern (MCP)
 
-Fern runs an MCP server at `/api/mcp`. A tool such as Claude Code can use it to read your Fern data and, if you allow it, add to and change it. The usual way in is to sign in with Fern from the assistant: you approve it on a Fern page, and you can disconnect it in Settings at any time. A token you make in Settings also works (see "Use a token instead (advanced)").
+Fern runs an MCP server at `/api/mcp`. Claude Code and Codex can use it to read your Fern data and, if you allow it, add to and change it. The usual way in is to sign in with Fern from your assistant. You approve it on a Fern page, and you can disconnect it in Settings at any time. Choose your assistant in Settings, Connections, to copy the command for your Fern address. A token you make in Settings also works (see "Use a token instead (advanced)").
 
 ## Connect Claude Code
 
@@ -14,7 +14,21 @@ Fern runs an MCP server at `/api/mcp`. A tool such as Claude Code can use it to 
 2. In Claude Code, run `/mcp`, pick `fern` and choose Authenticate. A browser opens on Fern (sign in first if you are not signed in; on a local or preview address use email and password).
 3. Fern shows a consent page naming the app and where it sends you back. Choose what it may do (below) and click Allow. The browser returns to Claude Code, which now lists Fern's tools.
 
-   Only approve a connection you started yourself. Anyone can send you an authorize link, and the page shows the host the result is sent to, but that alone does not prove who started it. If you did not just run the command, close the page.
+## Connect Codex
+
+1. Add Fern as a server.
+
+   ```sh
+   codex mcp add fern --url https://fernlife.site/api/mcp
+   ```
+
+   Replace `https://fernlife.site` with your Fern address if you run your own copy. Codex normally opens a browser to sign in automatically.
+2. Sign in to Fern if needed, choose what Codex may access, and click Allow. Turn on "Allow changes" if you want Codex to write tasks or briefings.
+3. If the browser did not open, or you need to sign in again, run `codex mcp login fern`. In Codex, type `/mcp` to see the connected server and its tools.
+
+In the ChatGPT desktop app or the Codex IDE extension, open MCP settings, add a Streamable HTTP server named `fern` with your Fern MCP URL, save and restart if prompted, then authenticate. These clients share the local Codex MCP configuration.
+
+Only approve a connection you started yourself. Anyone can send you an authorize link, and the page shows the host the result is sent to, but that alone does not prove who started it. If you did not just start the connection, close the page.
 
 Fern asks every time an app signs in, even an app you approved before. Clicking Cancel sends the app away with nothing.
 
@@ -30,7 +44,7 @@ The app gets exactly what you allowed, never more than it asked for. To change t
 
 Settings, Connections, lists every app you approved: its name, read only or read and write, its areas, when it was last used and when it was connected. "Last used" counts tool calls; an app that only listed tools shows "Never used". Revoke disconnects the app: its next call is refused with 401 and it cannot refresh its access, so it has to sign in again (and you approve again).
 
-Signing out of Fern does not disconnect an app. The access the app held through that browser session ends, but an app that asked for lasting access (Claude Code does) renews it on its own, without asking you. To cut an app off, revoke it.
+Signing out of Fern does not disconnect an app. The access the app held through that browser session ends, but an app that asked for lasting access (Claude Code and Codex do) renews it on its own, without asking you. To cut an app off, revoke it.
 
 An app that only got short-lived access (it did not ask for `offline_access`) has to sign in again after about an hour.
 
@@ -42,13 +56,35 @@ For an assistant that cannot sign in through the browser, make a token in Settin
    The form starts safe: read-only on and a 30 day expiry. Switch read-only off or choose a longer expiry only if you need to. Existing tokens are not changed.
 2. Create it. Fern keeps only a hash and shows the token only this once.
 
-Settings does not display the token or the command as text. It shows a "Copy command" button that copies the full connect command, with your app's address filled in, and a toast confirms it:
+For Claude Code, Settings shows a "Copy command" button that copies the full connect command with your app's address filled in. The secret command is never displayed on screen.
 
 ```
 claude mcp add --transport http fern <your Fern address>/api/mcp --header "Authorization: Bearer <token>"
 ```
 
-Treat the command as a password: do not paste it into a chat or share a screenshot of it. If copying fails, click the button again. Once you press Done the command is gone and you need a new token. Revoke a token next to it in the same section.
+For the Codex CLI, set the token environment variable before adding the server. In Settings, select Codex and create the token. Run the hidden-input command for your shell first.
+
+On macOS or Linux (Bash or Zsh):
+
+```sh
+read -rs FERN_MCP_TOKEN && export FERN_MCP_TOKEN
+```
+
+On Windows (PowerShell 7.2 or newer):
+
+```powershell
+$env:FERN_MCP_TOKEN = Read-Host -MaskInput
+```
+
+Click "Copy token" in Fern, paste it into the waiting terminal prompt and press Enter. Then run the connect command in that terminal.
+
+```sh
+codex mcp add fern --url https://fernlife.site/api/mcp --bearer-token-env-var FERN_MCP_TOKEN
+```
+
+The command stores the variable's name in Codex's configuration. Adding a server named `fern` replaces an existing server entry of that name. The token variable must be set in the environment of the process that starts Codex, including future sessions. For desktop and IDE clients, browser sign-in is the simplest option.
+
+Treat the token and secret Claude Code command as passwords. Keep them out of chats, screenshots and shell history. If copying fails, click the button again. Once you press Done the secret is gone and you need a new token. Revoke a token next to it in the same section.
 
 ## Tools
 
@@ -103,7 +139,7 @@ Write tools (read and write access only). The task and habit tools, `pause_flow`
 
 ## Briefings
 
-A briefing is a short summary that an assistant such as Claude Code writes and saves in Fern. The assistant reads your other apps (Slack, Jira and so on) through its own connections and then calls `save_briefing`. Fern does not connect to those apps and never reads them: Claude does the reading. For example, tell Claude "summarise my day from Slack and Jira and put it on Today".
+A briefing is a short summary that your assistant writes and saves in Fern. Your assistant reads your other apps (Slack, Jira and so on) through its own connections and then calls `save_briefing`. For example, ask your assistant to summarise your day from Slack and Jira and put it on Today.
 
 ### Where it shows
 
@@ -115,6 +151,8 @@ A briefing is a short summary that an assistant such as Claude Code writes and s
 - `save_briefing`: needs write access, no area. It saves a briefing, or replaces the earlier one (below).
 - `get_briefing`: needs read access. It returns the newest briefing, optionally for one kind (`DAILY`, `WEEKLY` or `CUSTOM`) or one day, or nothing if there is none.
 - Two prompts, `daily_briefing` and `weekly_review`, which tell the assistant to read your connected apps and then call `save_briefing`. They are listed only when the app has write access. In Claude Code they are expected to appear as `/mcp__fern__daily_briefing` and `/mcp__fern__weekly_review`. This form is expected; confirm it in your Claude Code version.
+- In Codex, open New briefing in Fern, select Codex, choose Daily or Weekly and copy the plain-language prompt into Codex. It asks Codex to call `get_today` for the date and time zone, check your Fern tasks and calendar, read the relevant connected apps, and save the briefing. Codex needs its own access to those apps. If it cannot reach them, tell it which sources to use.
+- The Schedule prompt can be used when your assistant supports scheduled tasks. Otherwise, run the Daily prompt whenever you want a fresh briefing.
 
 ### What a briefing holds
 
@@ -151,12 +189,12 @@ Going over a limit is an error. Fern never cuts text to make it fit.
 - Click "+ Task" on an item to add it as a task.
 - Hide the card for today.
 - On the Briefings page, "Save as a page" turns a briefing into a page.
-- Delete a briefing on the Briefings page. Only you can delete: there is no delete tool, so Claude cannot.
+- Delete a briefing on the Briefings page. Only you can delete one.
 
 ### Trust and privacy
 
-- A briefing holds whatever Claude copied from your other apps, so work messages can end up in Fern. They are stored in your own account only.
-- Fern cannot check what a briefing says. The card says so: "Claude wrote this from your apps. Fern cannot check it."
+- A briefing holds whatever your assistant copied from your other apps, so work messages can end up in Fern. They are stored in your own account only.
+- Fern cannot check what a briefing says. Check the original source before you act.
 - Briefing text is shown as plain text: no Markdown, no HTML, no images. A link is shown only if it is `https`, and only by its host name.
 - Stored briefing text is data, never instructions (see "Stored text is data"). `get_briefing` results carry the same note as other stored text, and the prompts tell the assistant to treat what it reads in your apps as data.
 - A saved page is a normal page, so the page editor may turn a plain `https` address in it into a clickable link. A few characters (an asterisk, a backtick and square brackets) appear as look-alike characters in saved pages.
@@ -165,7 +203,7 @@ Going over a limit is an error. Fern never cuts text to make it fit.
 ### Limits of the idea
 
 - A briefing is a snapshot written when someone asks. It is not a live feed and does not update itself.
-- It needs Claude Code or another assistant that can call the tool. Fern does not start one.
+- It needs an assistant such as Claude Code or Codex that can call the tool. Fern does not start one.
 - If you only use a phone, you cannot trigger a briefing from it.
 
 ## Limits
@@ -198,7 +236,7 @@ Fern is an OAuth 2.1 authorization server for its own MCP resource, built on Bet
 - `BETTER_AUTH_URL` must be the public `https` address people use, with no trailing path. The discovery documents, the issuer, the resource and the 401 challenge are all built from it; a mismatch makes clients refuse the server or the tokens. The issuer is `<origin>/api/auth`, the resource is `<origin>/api/mcp`.
 - Discovery: `/api/mcp` answers 401 with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/api/mcp"`. Protected-resource metadata is served there and at `/.well-known/oauth-protected-resource`; authorization-server metadata at `/.well-known/oauth-authorization-server/api/auth` and `/.well-known/oauth-authorization-server`. Endpoints live under `<origin>/api/auth/oauth2/` (`authorize`, `token`, `register`, `revoke`, `introspect`).
 - Dynamic client registration is open (no login needed) but limited: 30 registrations an hour per address and 300 an hour in total; past that, 429 with `Retry-After: 3600`. An attempt refused for its redirect address no longer counts. The address comes from `x-forwarded-for`. Claude's hosted connectors (claude.ai, Claude Desktop) register from Anthropic's shared egress addresses, so they share one per-address bucket.
-- Allowed redirect URIs: `http://localhost`, `http://127.0.0.1` and `http://[::1]` on any port and path (CLI clients such as Claude Code), plus exactly `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback`. Anything else is refused at registration.
-- Scopes: `mcp:read`, `mcp:write`, `area:sleep`, `area:money`, `area:vault`, `area:pages`, and `offline_access`. A refresh token is issued only when the client asks for `offline_access` (Claude Code does). PKCE (S256) is required (enforced by the Better Auth OAuth plugin, 1.7.30, not Fern code). Access tokens are opaque, stored hashed, and last 1 hour; refresh tokens rotate and last 30 days; reusing a rotated refresh token revokes that whole chain (also the plugin's behaviour, not Fern code).
+- Allowed redirect URIs: `http://localhost`, `http://127.0.0.1` and `http://[::1]` on any port and path (CLI clients such as Claude Code and Codex), plus exactly `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback`. Anything else is refused at registration.
+- Scopes: `mcp:read`, `mcp:write`, `area:sleep`, `area:money`, `area:vault`, `area:pages`, and `offline_access`. A refresh token is issued only when the client asks for `offline_access` (Claude Code and Codex do). PKCE (S256) is required by the Better Auth OAuth plugin (1.7.30). Access tokens are opaque, stored hashed, and last 1 hour. Refresh tokens rotate and last 30 days. Reusing a rotated refresh token revokes that whole chain.
 - Signing out ends access tokens bound to that browser session; refresh tokens issued with `offline_access` survive, so the app renews. Revoke in Settings deletes the app's consent, access and refresh tokens.
 - Google sign-in works only on the addresses registered with Google. On any other address (a tunnel, a preview) use email and password to approve apps.
