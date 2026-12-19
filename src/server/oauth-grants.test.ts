@@ -285,21 +285,28 @@ describe("disconnectUnusedGrants", () => {
     expect(await disconnectUnusedGrants(mine.userId, [])).toEqual({ disconnected: 0, kept: 0 });
   });
 
-  it("keeps a connection when another consent for the same user and client is not unused", async () => {
+  it("keeps both when the user has two consents for one client and only one is selected", async () => {
     const g = await obtainOAuthGrant({ scope: "mcp:read offline_access" });
     const grant = await consentFor(g.clientId);
     await age(grant.id, 60);
     await testDb.oauthConsent.create({
-      data: { id: "sibling-recent", clientId: g.clientId, userId: g.userId, scopes: ["mcp:read"], createdAt: daysAgo(1), updatedAt: daysAgo(1) },
+      data: { id: "sibling-old", clientId: g.clientId, userId: g.userId, scopes: ["mcp:read"], createdAt: daysAgo(60), updatedAt: daysAgo(60) },
     });
     expect(await disconnectUnusedGrants(g.userId, [grant.id])).toEqual({ disconnected: 0, kept: 1 });
     expect(await resolveOAuthAccess(g.accessToken)).not.toBeNull();
     expect(await testDb.oauthConsent.count({ where: { clientId: g.clientId } })).toBe(2);
+  });
 
-    // Once the sibling is unused as well, both go together (the tokens are shared).
-    await age("sibling-recent", 60);
-    expect(await disconnectUnusedGrants(g.userId, [grant.id])).toEqual({ disconnected: 1, kept: 0 });
-    expect(await testDb.oauthConsent.count({ where: { clientId: g.clientId } })).toBe(0);
+  it("keeps both when both consents for one client are selected, counting both as kept", async () => {
+    const g = await obtainOAuthGrant({ scope: "mcp:read offline_access" });
+    const grant = await consentFor(g.clientId);
+    await age(grant.id, 60);
+    await testDb.oauthConsent.create({
+      data: { id: "sibling-old", clientId: g.clientId, userId: g.userId, scopes: ["mcp:read"], createdAt: daysAgo(60), updatedAt: daysAgo(60) },
+    });
+    expect(await disconnectUnusedGrants(g.userId, [grant.id, "sibling-old"])).toEqual({ disconnected: 0, kept: 2 });
+    expect(await testDb.oauthConsent.count({ where: { clientId: g.clientId } })).toBe(2);
+    expect(await tokens(g.clientId)).toBeGreaterThan(0);
   });
 
   it("does not undo other ids when one cannot be handled", async () => {

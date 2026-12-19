@@ -149,9 +149,10 @@ type LockedConsent = { id: string; createdAt: Date; updatedAt: Date };
 /**
  * Disconnect the listed connections that are still unused: approved strictly before the 30 day cutoff and with no recorded
  * tool call (successful or not) at or after it. One short transaction per id. It takes the grant's advisory lock (the one a
- * tool call holds while it records itself) and then locks the consent rows, and checks again under both, so a call or a
- * re-approval that got there first keeps the connection. Revoking deletes by user and client, so a sibling consent for the
- * same client that is not itself unused keeps all of them. Foreign, missing and failing ids count as kept and say nothing more.
+ * tool call holds while it records itself) and then locks the consent rows for that user and client, and checks again under
+ * both, so a call or a re-approval that got there first keeps the connection. Revoking deletes by user and client, so a
+ * connection is only disconnected when it is the user's single consent for that client; with any sibling it is kept, and so is
+ * the sibling. Foreign, missing and failing ids count as kept and say nothing more.
  */
 export async function disconnectUnusedGrants(
   userId: string,
@@ -167,20 +168,15 @@ export async function disconnectUnusedGrants(
         async (tx) => {
           const target = await tx.oauthConsent.findFirst({ where: { id, userId }, select: { clientId: true } });
           if (!target) return false;
-          // Every consent this revoke would remove, locked in one fixed order so two disconnects cannot deadlock.
-          const siblings = await tx.oauthConsent.findMany({ where: { userId, clientId: target.clientId }, select: { id: true } });
-          const lockIds = siblings.map((s) => s.id).sort();
-          for (const lockId of lockIds) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${callLockKey({ grantId: lockId })}))`;
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${callLockKey({ grantId: id })}))`;
           const rows = await tx.$queryRaw<LockedConsent[]>`
             SELECT "id", "createdAt", "updatedAt" FROM "oauthConsent"
-            WHERE "userId" = ${userId} AND "clientId" = ${target.clientId} ORDER BY "id" FOR UPDATE`;
-          // Something appeared or vanished since the locks were taken: not safe to judge, so keep.
-          if (rows.length !== lockIds.length || rows.some((r, i) => r.id !== lockIds[i]) || !rows.some((r) => r.id === id)) return false;
-          for (const row of rows) {
-            const approved = Math.max(new Date(row.createdAt).getTime(), new Date(row.updatedAt).getTime());
-            if (approved >= cutoff.getTime()) return false;
-            if ((await tx.mcpCall.count({ where: { oauthGrantId: row.id, at: { gte: cutoff } } })) > 0) return false;
-          }
+            WHERE "userId" = ${userId} AND "clientId" = ${target.clientId} FOR UPDATE`;
+          // Revoking deletes by user and client, so it is only safe when this is the one consent for them.
+          if (rows.length !== 1 || rows[0].id !== id) return false;
+          const approved = Math.max(new Date(rows[0].createdAt).getTime(), new Date(rows[0].updatedAt).getTime());
+          if (approved >= cutoff.getTime()) return false;
+          if ((await tx.mcpCall.count({ where: { oauthGrantId: id, at: { gte: cutoff } } })) > 0) return false;
           await deleteAccess(tx, userId, target.clientId);
           return true;
         },

@@ -69,6 +69,10 @@ describe("usageText", () => {
     expect(usageText(conn({ approvedAt: ago(40), lastUsedAt: ago(35) }), NOW)).toBe("No tool calls in the last 30 days");
     expect(usageText(conn({ approvedAt: ago(5) }), NOW)).toBe("No tool calls yet");
   });
+  it("does not say no calls yet for an old connection approved again recently", () => {
+    expect(usageText(conn({ createdAt: ago(90), approvedAt: ago(2), lastUsedAt: null }), NOW)).toBe("No tool calls in the last 30 days");
+    expect(usageText(conn({ createdAt: idleCutoff(NOW), approvedAt: ago(2), lastUsedAt: null }), NOW)).toBe("No tool calls yet");
+  });
   it("uses the window edge: a call exactly at the cutoff still counts", () => {
     expect(usageText(conn({ approvedAt: ago(60), lastUsedAt: idleCutoff(NOW) }), NOW)).toBe("Last used 30 days ago");
   });

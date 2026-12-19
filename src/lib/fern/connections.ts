@@ -69,7 +69,7 @@ function relative(from: number, now: number): string {
 export function usageText(c: Connection, now: Date): string {
   const cutoff = idleCutoff(now).getTime();
   if (c.lastUsedAt !== null && time(c.lastUsedAt) >= cutoff) return `Last used ${relative(time(c.lastUsedAt), now.getTime())}`;
-  if (c.lastUsedAt !== null || time(c.approvedAt) < cutoff) return `No tool calls in the last ${IDLE_DAYS} days`;
+  if (c.lastUsedAt !== null || time(c.createdAt) < cutoff) return `No tool calls in the last ${IDLE_DAYS} days`;
   return "No tool calls yet";
 }
 
