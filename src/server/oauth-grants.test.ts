@@ -350,4 +350,43 @@ describe("disconnectUnusedGrants", () => {
     expect(await resolveOAuthAccess(g.accessToken)).not.toBeNull();
     expect(await testDb.oauthConsent.count({ where: { id: grant.id } })).toBe(1);
   });
+
+  it("keeps the grant when it is re-approved in an open transaction that holds the consent row lock", async () => {
+    const g = await obtainOAuthGrant({ scope: "mcp:read offline_access" });
+    const grant = await consentFor(g.clientId);
+    await age(grant.id, 90);
+
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const hasLock = new Promise<void>((r) => (locked = r));
+    // The provider re-approves in place: updatedAt moves to now, and the row stays locked until it commits.
+    const reapprove = testDb.$transaction(
+      async (tx) => {
+        await tx.oauthConsent.update({ where: { id: grant.id }, data: { updatedAt: new Date() } });
+        locked();
+        await gate;
+      },
+      { timeout: 15_000 },
+    );
+    await hasLock;
+    let settled = false;
+    const bulk = disconnectUnusedGrants(g.userId, [grant.id]).finally(() => (settled = true));
+    // Wait until some other session is blocked on a row lock (not a fixed sleep), within a limit.
+    let waiting = 0;
+    for (let i = 0; i < 100 && waiting === 0; i++) {
+      const [{ n }] = await testDb.$queryRaw<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted AND locktype = 'transactionid' AND pid <> pg_backend_pid()`;
+      waiting = n;
+      if (waiting === 0) await new Promise((r) => setTimeout(r, 20));
+    }
+    expect(waiting).toBeGreaterThan(0);
+    expect(settled).toBe(false);
+    release();
+    await reapprove;
+    expect(await bulk).toEqual({ disconnected: 0, kept: 1 });
+    expect(await testDb.oauthConsent.count({ where: { id: grant.id } })).toBe(1);
+    expect(await tokens(g.clientId)).toBeGreaterThan(0);
+    expect(await resolveOAuthAccess(g.accessToken)).not.toBeNull();
+  });
 });

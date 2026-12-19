@@ -42,16 +42,18 @@ function subscribeTab(onChange: () => void) {
 }
 
 /** The token UI for assistants that cannot use the sign-in flow. Collapsed, so the OAuth steps lead. */
-function AdvancedTokens() {
+function AdvancedTokens({ onBusyChange }: { onBusyChange: (busy: boolean) => void }) {
   const [open, setOpen] = useState(false);
+  // Mounted on first open, then kept (only hidden) so folding it never loses a token that is waiting for Done.
+  const [opened, setOpened] = useState(false);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <div>
-        <button className="btn btn-s btn-sm" aria-expanded={open} aria-controls="mcp-token-panel" onClick={() => setOpen(!open)}>
+        <button className="btn btn-s btn-sm cx-tap" aria-expanded={open} aria-controls="mcp-token-panel" onClick={() => { setOpen(!open); setOpened(true); }}>
           Access tokens (advanced)
         </button>
       </div>
-      {open && <div id="mcp-token-panel"><McpTokens /></div>}
+      {opened && <div id="mcp-token-panel" hidden={!open}><McpTokens onBusyChange={onBusyChange} /></div>}
     </div>
   );
 }
@@ -172,6 +174,8 @@ export function SettingsView() {
 
   const intros = useIntros();
   const [resetting, setResetting] = useState(false);
+  // True only while a token is being made or waits for Done: keeps the Connections tab alive so it is not lost.
+  const [tokenBusy, setTokenBusy] = useState(false);
   const replayTips = () => {
     setResetting(true);
     intros
@@ -399,7 +403,7 @@ export function SettingsView() {
 
         </TabsContent>
 
-        <TabsContent value="connections">
+        <TabsContent value="connections" keepMounted={tokenBusy}>
           <Section title="Calendars" hint="Two-way sync with your Google Calendar: events show up here, and events you make here show up there.">
             <CalendarSettings />
           </Section>
@@ -407,7 +411,7 @@ export function SettingsView() {
           <Section title="Connect an assistant" hint="Let Claude Code, Codex or another MCP assistant read, and optionally change, parts of your Fern. You approve it on a Fern page and can disconnect it here any time.">
             <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
               <McpApps />
-              <AdvancedTokens />
+              <AdvancedTokens onBusyChange={setTokenBusy} />
             </div>
           </Section>
 

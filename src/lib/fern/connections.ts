@@ -73,6 +73,13 @@ export function usageText(c: Connection, now: Date): string {
   return "No tool calls yet";
 }
 
+/** "through claude.ai", "through claude.ai and this computer"; empty when the app only returns to this computer. */
+export function viaText(via: string[]): string {
+  const hosted = via.filter((v) => v !== THIS_COMPUTER);
+  if (hosted.length === 0) return "";
+  return `through ${hosted.join(", ")}${via.includes(THIS_COMPUTER) ? ` and ${THIS_COMPUTER}` : ""}`;
+}
+
 /** The same for a whole group: "No tool calls yet" only when every connection in it would say so. */
 export function groupUsageText(g: Pick<ConnectionGroup, "connections" | "lastUsedAt">, now: Date): string {
   if (g.lastUsedAt !== null && g.lastUsedAt.getTime() >= idleCutoff(now).getTime()) return `Last used ${relative(g.lastUsedAt.getTime(), now.getTime())}`;

@@ -42,13 +42,15 @@ The app gets exactly what you allowed, never more than it asked for. To change t
 
 ### Connected apps
 
-Settings, Connections, groups the apps you approved into rows, with their newest activity first. Open a row to see its individual connections, their access and areas, when they were last approved, and their recorded tool activity. If you already have a connected app, open "Connect an app" to see the setup commands again.
+Settings, Connections, groups the apps you approved into rows, with their newest activity first. Open a row to see its individual connections, their access and areas, when they were last approved, and their recorded tool activity. The setup steps start closed if you already have a connected app. Use "Connect an app" or "Close" to open and close them yourself.
 
 The names come from the apps themselves. Fern groups matching names by where the app returns after sign-in, such as your computer or a hosted service. The grouped row shows "Can make changes" if any of its connections has write access. Open the row to see the permissions for each connection.
 
 Fern keeps 30 days of tool-call history, including failed calls. "No tool calls in the last 30 days" means that no tool call was recorded in that window. "No tool calls yet" means that a new connection has no recorded calls. Initializing the server, listing tools and refreshing access are not counted.
 
-Disconnect an individual connection from its expanded row. You can also use the button labelled "Disconnect N unused connections" to remove connections last approved more than 30 days ago with no recorded tool calls in the last 30 days. Fern asks for confirmation and checks those connections again on the server. Recently approved connections and connections with recent tool calls are kept. If multiple approval records belong to the same OAuth client, the cleanup keeps them as well. The result reports how many were disconnected and how many were kept.
+Choose Disconnect beside a connection in its expanded row. This disconnects the app's registration, including any other approvals for that same registration on your account.
+
+You can also use the button labelled "Disconnect N unused connections" to remove connections last approved more than 30 days ago with no recorded tool calls in the last 30 days. Fern asks for confirmation and checks those connections again on the server. Recently approved connections, connections with recent tool calls, and multiple approvals that share an app registration are kept. The result reports how many were disconnected and how many were kept.
 
 Disconnecting removes the app's approval and access credentials. Its next request is refused with 401, and it cannot refresh its access. A call already running can still finish. Any app that remains set up on your computer will need to sign in and be approved again.
 
@@ -62,7 +64,7 @@ For an assistant that cannot sign in through the browser, make a token in Settin
 
 1. Give the token a name, choose read-only or read and write, switch on the areas it may reach (Sleep, Money, Vault, Pages), and choose when it expires (30 days, 90 days or never).
    The form starts safe: read-only on and a 30 day expiry. Switch read-only off or choose a longer expiry only if you need to. Existing tokens are not changed.
-2. Create it. Fern keeps only a hash. You can copy the token at creation time, and Fern never displays the secret on screen.
+2. Create it. Fern keeps only a hash. You can copy the token at creation time, and Fern never displays the secret on screen. Copy the token or command and press Done before creating another token.
 
 For Claude Code, Settings shows a "Copy command" button that copies the full connect command with your app's address filled in. The secret command is never displayed on screen.
 

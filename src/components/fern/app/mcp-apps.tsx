@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { disconnectUnusedAction, fetchGrantsAction, revokeGrantAction } from "@/app/actions/oauth-grants";
-import { THIS_COMPUTER, groupConnections, groupUsageText, usageText, type Connection, type ConnectionGroup } from "@/lib/fern/connections";
+import { groupConnections, groupUsageText, usageText, viaText, type Connection, type ConnectionGroup } from "@/lib/fern/connections";
 import type { McpArea } from "@/lib/fern/api-token";
 import { CODEX_LOGIN_COMMAND, mcpOAuthCommand } from "@/lib/fern/mcp-command";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -66,12 +66,6 @@ export function McpConnect() {
   );
 }
 
-/** "through claude.ai" for hosted return addresses; nothing when the app only returns to this computer. */
-function viaText(via: string[]) {
-  const hosted = via.filter((v) => v !== THIS_COMPUTER);
-  return hosted.length ? `through ${hosted.join(", ")}` : "";
-}
-
 function groupMeta(g: ConnectionGroup, now: Date) {
   const usage = groupUsageText(g, now);
   const first = g.connections.length === 1 ? usage : `${g.connections.length} connections, ${usage.charAt(0).toLowerCase()}${usage.slice(1)}`;
@@ -88,16 +82,18 @@ function GroupBody({ g, now, busy, onOne, onUnused }: {
 }) {
   const [all, setAll] = useState(false);
   const showAll = g.connections.length > SHOWN && !all;
+  const firstNew = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (all) firstNew.current?.focus(); }, [all]);
   const shown = all ? g.connections : g.connections.slice(0, SHOWN);
   return (
     <>
-      {shown.map((c) => (
+      {shown.map((c, i) => (
         <div key={c.id} className="cx-line">
           <div className="cx-line-t">
             <b>Connected {day(c.approvedAt)}</b>
             {usageText(c, now)} · {c.canWrite ? "Can make changes" : "Read only"} · {c.areas.length ? c.areas.map((a) => AREA_LABEL[a]).join(", ") : "No extra areas"}
           </div>
-          <button className="btn btn-s btn-sm" disabled={busy} aria-label={`Disconnect ${g.name}, connected ${day(c.approvedAt)}`} onClick={() => onOne(c)}>
+          <button ref={i === SHOWN ? firstNew : undefined} className="btn btn-s btn-sm" disabled={busy} aria-label={`Disconnect ${g.name}, connected ${day(c.approvedAt)}`} onClick={() => onOne(c)}>
             Disconnect
           </button>
         </div>
@@ -129,6 +125,7 @@ export function McpApps() {
   // Setup: whether the page first loaded with something connected decides the start state, once. After that only the person decides.
   const [startOpen, setStartOpen] = useState<boolean | null>(null);
   const [setupChoice, setSetupChoice] = useState<boolean | null>(null);
+  // Set once, from the first successful load. Later loads (and disconnecting the last app) never change it.
   if (startOpen === null && list.isSuccess) setStartOpen(list.data.length === 0);
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -136,7 +133,7 @@ export function McpApps() {
   const now = useMemo(() => new Date(), [data]); // eslint-disable-line react-hooks/exhaustive-deps -- re-read the clock whenever the list reloads
   const groups = useMemo(() => (data ? groupConnections(data, now) : []), [data, now]);
   const empty = list.isSuccess && groups.length === 0;
-  const setupShown = empty || list.isError || (setupChoice ?? startOpen ?? false);
+  const setupShown = setupChoice ?? (list.isError ? true : (startOpen ?? false));
 
   const settled = () => {
     void qc.invalidateQueries({ queryKey: key });
@@ -191,19 +188,19 @@ export function McpApps() {
           Connected apps
           {list.isSuccess && groups.length > 0 && <span className="cx-sub">{plural(groups.length, "app")}, {plural(total, "connection")}</span>}
         </h3>
-        {!list.isPending && !empty && (
+        {!list.isPending && (
           <button className="btn btn-s btn-sm" aria-expanded={setupShown} aria-controls="mcp-connect-panel" onClick={() => setSetupChoice(!setupShown)}>
             {setupShown ? "Close" : "Connect an app"}
           </button>
         )}
       </div>
-      {setupShown && <div id="mcp-connect-panel"><McpConnect /></div>}
+      <div id="mcp-connect-panel" hidden={!setupShown}><McpConnect /></div>
       {list.isError ? (
         <p className="set-err">Could not load your apps. Please refresh.</p>
       ) : list.isPending ? (
         <p className="rv-empty">Loading…</p>
       ) : empty ? (
-        <p className="rv-empty">No apps connected yet. Connect Claude Code or Codex above.</p>
+        <p className="rv-empty">No apps connected yet.</p>
       ) : (
         <ul className="cx-list">
           {groups.map((g, i) => (
@@ -232,7 +229,7 @@ export function McpApps() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Disconnect {one?.name}?</AlertDialogTitle>
-            <AlertDialogDescription>The connection from {one?.date} stops working right away.</AlertDialogDescription>
+            <AlertDialogDescription>This stops this app&apos;s access right away, including any other approvals that share the same registration.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>

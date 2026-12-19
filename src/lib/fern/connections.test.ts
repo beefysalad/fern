@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Connection, groupConnections, idleCutoff, IDLE_DAYS, isUnused, groupUsageText, lastActivity, usageText } from "./connections";
+import { type Connection, groupConnections, idleCutoff, IDLE_DAYS, isUnused, groupUsageText, lastActivity, THIS_COMPUTER, usageText, viaText } from "./connections";
 
 const NOW = new Date("2026-12-20T12:00:00.000Z");
 const DAY = 86_400_000;
@@ -148,5 +148,16 @@ describe("groupUsageText", () => {
   });
   it("describes the newest recent call", () => {
     expect(groupUsageText(g([conn({ id: "a" })], ago(1)), NOW)).toBe("Last used yesterday");
+  });
+});
+
+describe("viaText", () => {
+  it("names hosted addresses and a mix with this computer", () => {
+    expect(viaText(["claude.ai"])).toBe("through claude.ai");
+    expect(viaText(["claude.ai", THIS_COMPUTER])).toBe("through claude.ai and this computer");
+  });
+  it("says nothing for this computer alone", () => {
+    expect(viaText([THIS_COMPUTER])).toBe("");
+    expect(viaText([])).toBe("");
   });
 });

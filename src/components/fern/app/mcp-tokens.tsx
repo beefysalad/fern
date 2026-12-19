@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createTokenAction, listTokensAction, revokeTokenAction, tokenActivityAction } from "@/app/actions/api-tokens";
 import { MCP_AREAS, TOKEN_FORM_DEFAULTS, type McpArea } from "@/lib/fern/api-token-shape";
@@ -54,7 +54,7 @@ function CodeLine({ label, copyLabel, text, onCopy }: { label: string; copyLabel
 }
 
 /** The "Connect an assistant" section: make, list and revoke API tokens for the MCP server. */
-export function McpTokens() {
+export function McpTokens({ onBusyChange }: { onBusyChange?: (busy: boolean) => void } = {}) {
   const { toast } = useFern();
   const qc = useQueryClient();
   const { userId } = useAccountDay();
@@ -73,6 +73,7 @@ export function McpTokens() {
   const [showExpired, setShowExpired] = useState(false);
   const [formChoice, setFormChoice] = useState(false);
 
+  const heading = useRef<HTMLHeadingElement>(null);
   const [confirming, setConfirming] = useState<{ id: string; name: string } | null>(null);
 
   const create = useMutation({
@@ -81,6 +82,7 @@ export function McpTokens() {
     ),
     onSuccess: (r) => {
       setMade({ name: name.trim(), token: r.token });
+      setFormChoice(false);
       queueMicrotask(() => create.reset()); // the plain token now lives only in component state
       setName("");
       void qc.invalidateQueries({ queryKey: key });
@@ -89,9 +91,20 @@ export function McpTokens() {
   });
   const revoke = useMutation({
     mutationFn: (id: string) => revokeTokenAction(id),
-    onSuccess: () => { toast("Token revoked"); void qc.invalidateQueries({ queryKey: key }); },
+    onSuccess: () => {
+      toast("Token revoked");
+      void qc.invalidateQueries({ queryKey: key });
+      requestAnimationFrame(() => heading.current?.focus()); // the row that held the button is gone
+    },
     onError: () => toast("Could not revoke the token. Please try again."),
   });
+
+  // Tells the page only that a token is being made or waiting for Done, so it can keep this panel alive. Never the token.
+  const busy = create.isPending || made !== null;
+  useEffect(() => {
+    onBusyChange?.(busy);
+    return () => onBusyChange?.(false);
+  }, [busy, onBusyChange]);
 
   // The command is only ever copied, never rendered. If the clipboard is unavailable the panel stays open
   // so the user can try again (for example after focusing the window); the token is not shown as a fallback.
@@ -111,7 +124,7 @@ export function McpTokens() {
   const isExpired = (t: { expiresAt: Date | string | null }) => !!t.expiresAt && new Date(t.expiresAt) <= new Date();
   const active = tokens.filter((t) => !isExpired(t));
   const expired = tokens.filter(isExpired);
-  const formShown = (list.isSuccess && tokens.length === 0) || formChoice;
+  const formShown = !made && ((list.isSuccess && tokens.length === 0) || formChoice);
   const toggleRow = (k: string) => setOpenRows((cur) => { const n = new Set(cur); if (!n.delete(k)) n.add(k); return n; });
   const row = (t: (typeof tokens)[number]) => {
     const exp = isExpired(t);
@@ -143,6 +156,7 @@ export function McpTokens() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+      <h3 ref={heading} tabIndex={-1} className="cx-h">Access tokens</h3>
       {made && (
         <div className="rv-set" role="status" aria-label="New token">
           <h3>Token for {made.name}</h3>
@@ -204,11 +218,11 @@ export function McpTokens() {
           {expired.length > 0 && (
             <>
               <div>
-                <button className="btn btn-s btn-sm" aria-expanded={showExpired} aria-controls="mcp-token-expired" onClick={() => setShowExpired(!showExpired)}>
+                <button className="btn btn-s btn-sm cx-tap" aria-expanded={showExpired} aria-controls="mcp-token-expired" onClick={() => setShowExpired(!showExpired)}>
                   {showExpired ? "Hide expired" : `Show ${expired.length} expired`}
                 </button>
               </div>
-              {showExpired && <ul id="mcp-token-expired" className="cx-list">{expired.map(row)}</ul>}
+              <ul id="mcp-token-expired" className="cx-list" hidden={!showExpired}>{expired.map(row)}</ul>
             </>
           )}
         </>
@@ -229,18 +243,20 @@ export function McpTokens() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {tokens.length > 0 && (
+      {tokens.length > 0 && !made && (
         <div>
-          <button className="btn btn-s btn-sm" aria-expanded={formShown} aria-controls="mcp-token-form" onClick={() => setFormChoice(!formChoice)}>
+          <button className="btn btn-s btn-sm cx-tap" aria-expanded={formShown} aria-controls="mcp-token-form" onClick={() => setFormChoice(!formChoice)}>
             {formShown ? "Close" : "New token"}
           </button>
         </div>
       )}
 
-      {formShown && <form
+      <form
         id="mcp-token-form"
-        onSubmit={(e) => { e.preventDefault(); if (name.trim() && !create.isPending) create.mutate(); }}
-        style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 420 }}
+        hidden={!formShown}
+        className="cx-form"
+        onSubmit={(e) => { e.preventDefault(); if (name.trim() && !create.isPending && !made) create.mutate(); }}
+        style={{ display: formShown ? "flex" : "none", flexDirection: "column", gap: 12, maxWidth: 420 }}
       >
         <b style={{ fontSize: 14 }}>New token</b>
         <label htmlFor="mcp-token-name" style={{ fontSize: 13, color: "var(--text-2)" }}>Name</label>
@@ -272,7 +288,7 @@ export function McpTokens() {
         <div>
           <button className="btn btn-a btn-sm" type="submit" disabled={!name.trim() || create.isPending}>Create token</button>
         </div>
-      </form>}
+      </form>
     </div>
   );
 }
