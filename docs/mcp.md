@@ -19,14 +19,14 @@ Fern runs an MCP server at `/api/mcp`. Claude Code and Codex can use it to read 
 1. Add Fern as a server.
 
    ```sh
-   codex mcp add fern --url https://fernlife.site/api/mcp
+   codex mcp add fern --url "<your Fern address>/api/mcp"
    ```
 
-   Replace `https://fernlife.site` with your Fern address if you run your own copy. Codex normally opens a browser to sign in automatically.
+   Copy the connect command from your own Fern's Settings, or replace `<your Fern address>` with your Fern origin (for example, `https://fernlife.site` or `http://localhost:3000`). Codex normally opens a browser to sign in automatically.
 2. Sign in to Fern if needed, choose what Codex may access, and click Allow. Turn on "Allow changes" if you want Codex to write tasks or briefings.
 3. If the browser did not open, or you need to sign in again, run `codex mcp login fern`. In Codex, type `/mcp` to see the connected server and its tools.
 
-In the ChatGPT desktop app or the Codex IDE extension, open MCP settings, add a Streamable HTTP server named `fern` with your Fern MCP URL, save and restart if prompted, then authenticate. These clients share the local Codex MCP configuration.
+For the Codex desktop app or Codex IDE extension, use browser sign-in through the MCP server settings. See the [Codex MCP setup guide](https://developers.openai.com/codex/mcp). Fern's CLI connection has been tested. The desktop and IDE connection steps have not yet been tested with Fern.
 
 Only approve a connection you started yourself. Anyone can send you an authorize link, and the page shows the host the result is sent to, but that alone does not prove who started it. If you did not just start the connection, close the page.
 
@@ -54,7 +54,7 @@ For an assistant that cannot sign in through the browser, make a token in Settin
 
 1. Give the token a name, choose read-only or read and write, switch on the areas it may reach (Sleep, Money, Vault, Pages), and choose when it expires (30 days, 90 days or never).
    The form starts safe: read-only on and a 30 day expiry. Switch read-only off or choose a longer expiry only if you need to. Existing tokens are not changed.
-2. Create it. Fern keeps only a hash and shows the token only this once.
+2. Create it. Fern keeps only a hash. You can copy the token at creation time, and Fern never displays the secret on screen.
 
 For Claude Code, Settings shows a "Copy command" button that copies the full connect command with your app's address filled in. The secret command is never displayed on screen.
 
@@ -79,8 +79,10 @@ $env:FERN_MCP_TOKEN = Read-Host -MaskInput
 Click "Copy token" in Fern, paste it into the waiting terminal prompt and press Enter. Then run the connect command in that terminal.
 
 ```sh
-codex mcp add fern --url https://fernlife.site/api/mcp --bearer-token-env-var FERN_MCP_TOKEN
+codex mcp add fern --url "<your Fern address>/api/mcp" --bearer-token-env-var FERN_MCP_TOKEN
 ```
+
+Copy the connect command from the Settings page where you made the token, or replace `<your Fern address>` with that same Fern origin. Codex sends the token to the address in the command.
 
 The command stores the variable's name in Codex's configuration. Adding a server named `fern` replaces an existing server entry of that name. The token variable must be set in the environment of the process that starts Codex, including future sessions. For desktop and IDE clients, browser sign-in is the simplest option.
 
