@@ -7,6 +7,80 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 
 const LOG: Entry[] = [
   {
+    date: "December 19, 2026",
+    title: "Fern for desktop, and a steadier Google Calendar",
+    points: [
+      "Fern now has an optional desktop app for Mac and Windows: the same Fern in its own window, away from your browser tabs. Get it from the Download page, or the new button on the home page. Mac needs macOS 14 or later.",
+      "The app is not signed with a paid Apple or Microsoft certificate, so your computer asks you to confirm the first time you open it. The Download page walks you through it.",
+      "Google sign-in and connecting Google Calendar happen in your browser, then bring you back to the app.",
+      "Calendar: connecting Google returns you to the Connections tab, and Fern only says connected once the first sync has worked.",
+      "Calendar: reconnecting no longer treats every event as edited and pushes an old copy over a newer change in Google.",
+      "Events imported from Google show their link and repeat as locked, because only the title and times go back to Google.",
+      "Editing an overnight event keeps its real length (renaming 23:30 to 01:00 no longer shortens it to midnight), and editing an event no longer unlinks its task.",
+      "Quick find starts a Flow session even when Flow is already open, and Rename works on the page you are already on.",
+      "\"Send it again\" on the confirmation email now keeps where you were headed, such as approving Claude.",
+    ],
+  },
+  {
+    date: "December 16, 2026",
+    title: "A calmer Today, a new logo, and changes that show at once",
+    points: [
+      "Today is redesigned. Your day is one full-width 24-hour strip (Flow sessions, events and a line for now), with tasks and habits as rows beneath it, and two columns on wide screens. No more tall empty column.",
+      "A new Fern logo, a frond, across the app, the install icons, the emails and the tour video.",
+      "Ticking a habit, paying a bill, adding an expense, pinning or trashing a page and starting Flow now show up immediately, then settle with the server. If a save fails, the screen goes back to what Fern really holds.",
+      "Fern refreshes when a new day starts and when you come back to the tab.",
+      "Claude: a Markdown table you give it becomes a real table on a page and reads back as a table.",
+      "Pages cannot be embedded in other sites any more, and the home and sign-in pages load less code.",
+    ],
+  },
+  {
+    date: "December 15, 2026",
+    title: "A sleeker Flow timer",
+    points: [
+      "The focus timer has rolling digits, presets that slide, and a start button that morphs. All of it respects reduced motion.",
+      "Passwords: you can now cancel a reset.",
+    ],
+  },
+  {
+    date: "December 14, 2026",
+    title: "Passwords",
+    points: [
+      "A private place to save passwords and copy them back: add a name and a password, find it by search, copy it with a tap. Common services show their logo.",
+      "Everything is locked in your browser with a master password before it leaves it, so Fern's server and database never see a name or password in readable form.",
+      "A recovery key, shown once, covers a forgotten master password. If you lose both, nobody can get your passwords back, including me.",
+      "Claude cannot see or change anything in Passwords.",
+    ],
+  },
+  {
+    date: "December 12, 2026",
+    title: "Vault: search, favourites and a pick for you",
+    points: [
+      "Search your saved titles, sites and notes, sort by newest, oldest or shortest, and filter to favourites.",
+      "Press Enter to save the highlighted result, with the arrow keys to move it. A title you type by hand asks for its type first.",
+      "Pick something for me chooses from your current type and time filters, with Try another.",
+      "Add a note on why you saved something, mark favourites, and track series by season and episode while you watch.",
+      "Items with no length get an Add length button, and article times are shown as estimates.",
+    ],
+  },
+  {
+    date: "December 11, 2026",
+    title: "Pages that save when you say so, and a menu for phones",
+    points: [
+      "Press Ctrl+S or Cmd+S to save the open page right now.",
+      "Bold code no longer crashes the editor, and signing out never throws away page text that has not saved without telling you.",
+      "On phones the header has a menu, so every public page is reachable.",
+      "Claude can page through all your pages, not just the first ones.",
+    ],
+  },
+  {
+    date: "December 10, 2026",
+    title: "About, Developer and Reviews",
+    points: [
+      "The About page is split into About Fern, Developer and Reviews, with a bit of motion as you scroll.",
+      "A like button for Fern in the closing banner, one like per visitor.",
+    ],
+  },
+  {
     date: "December 10, 2026",
     title: "Tell Claude what you did, and change things",
     points: [

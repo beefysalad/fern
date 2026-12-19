@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { AppleLogo, WindowsLogo } from "./platform-icons";
+import { AppleLogo, WindowsLogo } from "@/components/fern/platform-icons";
 
 export type DownloadPlatform = "mac" | "windows" | "other";
 type Props = { status: "ok" | "empty" | "error"; version?: string; platform: DownloadPlatform };

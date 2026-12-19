@@ -10,6 +10,7 @@ import { Rv } from "./reveal";
 import { TourVideo } from "./tour-video";
 import { VaultDemo } from "./vault-demo";
 import { McpDemo } from "./mcp-demo";
+import { HeroDownload } from "./hero-download";
 import { LogoLink } from "./site-nav";
 import { MobileMenu } from "./mobile-menu";
 import { SiteFooter } from "./site-footer";
@@ -253,8 +254,11 @@ export function Landing() {
               Watch the tour
             </button>
           </div>
-          <p className="hero-note rise" style={{ animationDelay: ".34s" }}>
-            Free · email or Google sign-in · set up in about a minute · <Link href="/download">Desktop app</Link>
+          <div className="hero-dl-row rise" style={{ animationDelay: ".34s" }}>
+            <HeroDownload />
+          </div>
+          <p className="hero-note rise" style={{ animationDelay: ".4s" }}>
+            Free · email or Google sign-in · set up in about a minute
           </p>
         </div>
 
