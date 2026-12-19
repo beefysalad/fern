@@ -19,7 +19,7 @@ const ASKS: Ask[] = [
 
 const subscribe = () => () => {};
 
-/** The landing's Claude Code preview: pick something to tell Claude and see what Fern does with it. */
+/** The landing's Claude Code preview: pick something to tell your assistant and see what Fern does with it. */
 export function McpDemo() {
   const [i, setI] = useState(0);
   const origin = useSyncExternalStore(subscribe, () => window.location.origin, () => "");
@@ -27,7 +27,7 @@ export function McpDemo() {
   const a = ASKS[i];
   return (
     <div className="mcpd">
-      <div className="mcpd-chips" role="group" aria-label="Things to tell Claude">
+      <div className="mcpd-chips" role="group" aria-label="Things to tell your assistant">
         {ASKS.map((x, n) => (
           <button key={x.chip} type="button" aria-pressed={i === n} className={"vd-chip" + (i === n ? " on" : "")} onClick={() => setI(n)}>
             {x.chip}

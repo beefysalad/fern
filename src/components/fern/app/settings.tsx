@@ -404,7 +404,7 @@ export function SettingsView() {
             <CalendarSettings />
           </Section>
 
-          <Section title="Connect an assistant" hint="Let Claude Code or another MCP assistant read, and optionally change, parts of your Fern. You approve it on a Fern page and can disconnect it here any time.">
+          <Section title="Connect an assistant" hint="Let Claude Code, Codex or another MCP assistant read, and optionally change, parts of your Fern. You approve it on a Fern page and can disconnect it here any time.">
             <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
               <McpConnect />
               <McpApps />

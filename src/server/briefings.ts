@@ -52,7 +52,7 @@ async function ownedRow(tx: Tx, userId: string, id: string): Promise<Row> {
   return row;
 }
 
-/** Ids are made here, never taken from Claude. */
+/** Ids are made here, never taken from the assistant. */
 function withIds(sections: BriefingInput["sections"]): BriefingSection[] {
   return sections.map((section) => ({
     id: randomUUID(), heading: section.heading, group: section.group,
@@ -118,7 +118,7 @@ export async function dismissBriefing(userId: string, id: string): Promise<Brief
   return db.$transaction(async (tx) => {
     await lockUser(tx, userId);
     const row = await ownedRow(tx, userId, id);
-    // Hiding or adding a task is the person's doing: updatedAt stays the time Claude wrote the briefing.
+    // Hiding or adding a task is the person's doing: updatedAt stays the time the assistant wrote the briefing.
     return toView(await tx.briefing.update({ where: { id, userId }, data: { dismissedAt: new Date(), updatedAt: row.updatedAt }, select: rowSelect }));
   });
 }

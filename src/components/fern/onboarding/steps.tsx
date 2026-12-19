@@ -5,7 +5,10 @@ import { motion, useReducedMotion } from "framer-motion";
 import { FernLogo } from "../logo";
 import { Icon } from "../icon";
 import { ACCENT_KEYS, ACCENTS, AVATAR_KEYS, USE_FOR, type OnboardingInput } from "@/lib/fern/onboarding";
-import { mcpOAuthCommand } from "@/lib/fern/mcp-command";
+import { CODEX_LOGIN_COMMAND, mcpOAuthCommand } from "@/lib/fern/mcp-command";
+import type { Assistant } from "@/lib/fern/assistant";
+import { useAssistant } from "../hooks/assistant";
+import { AssistantPicker } from "../assistant-picker";
 import { Choice, TimeChoice } from "../fields";
 import { SIDEBAR_NAV } from "@/lib/fern/data";
 import { INTROS } from "@/lib/fern/intros";
@@ -188,32 +191,39 @@ function RhythmStep({ draft, dispatch, dir }: Props) {
   );
 }
 
-/** Optional, last: the way to let Claude write briefings. Needs no secret, so the command is safe to show. */
-function ClaudeStep({ dir }: Props) {
+/** Optional, last: the way to let Claude Code or Codex write briefings. Needs no secret, so the command is safe to show. */
+function AssistantStep({ dir }: Props) {
   const origin = useSyncExternalStore(() => () => {}, () => window.location.origin, () => "");
-  const command = mcpOAuthCommand(origin || "https://your-fern-address");
+  const [assistant, setAssistant] = useAssistant();
+  const command = mcpOAuthCommand(origin || "https://your-fern-address", assistant);
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   const copy = async () => {
     try { await navigator.clipboard.writeText(command); setState("copied"); } catch { setState("failed"); }
   };
+  const pick = (a: Assistant) => { setAssistant(a); setState("idle"); };
   return (
     <Slide dir={dir} narrow>
       <span className="ob-pill accent">Optional</span>
-      <h1 className="ob-h-sm">Let Claude brief you.</h1>
+      <h1 className="ob-h-sm">Let your assistant brief you.</h1>
       <p className="ob-sub">
-        Connect Claude and ask for a daily briefing. It reads your other apps, like Slack, and writes the summary into Fern.
+        Connect your assistant and ask for a daily briefing. It reads your other apps, like Slack, and writes the summary into Fern.
         You approve access on a Fern page, and you can disconnect any time in Settings.
       </p>
+      <AssistantPicker value={assistant} onChange={pick} />
       <div className="ob-cmd">
         <code aria-label="Connect command">{command}</code>
         <button type="button" className="btn btn-s btn-sm" onClick={() => void copy()}>{state === "copied" ? "Copied" : state === "failed" ? "Press Ctrl C" : "Copy"}</button>
       </div>
       <ol className="ob-steps">
         <li>Run this in your terminal.</li>
-        <li>In Claude Code type <code>/mcp</code> and choose Authenticate.</li>
+        {assistant === "codex" ? (
+          <li>Your browser opens on Fern. Switch on <b>Allow changes</b> so it can save briefings, then click Allow. If it did not open, run <code>{CODEX_LOGIN_COMMAND}</code>.</li>
+        ) : (
+          <li>In Claude Code type <code>/mcp</code> and choose Authenticate. On the Fern page, switch on <b>Allow changes</b> so it can save briefings, then click Allow.</li>
+        )}
         <li>Then say: <b>&ldquo;Summarise my day and save it to Fern&rdquo;</b>.</li>
       </ol>
-      <p className="ob-sub ob-skip">Not using Claude Code? Skip this. You can connect any time from Settings.</p>
+      <p className="ob-sub ob-skip">Not using either? Skip this. You can connect any time from Settings.</p>
     </Slide>
   );
 }
@@ -248,5 +258,5 @@ export const STEP_VIEW: Record<StepId, (p: Props) => React.ReactNode> = {
   world: (p) => <WorldStep {...p} />,
   rhythm: (p) => <RhythmStep {...p} />,
   studio: (p) => <StudioStep {...p} />,
-  claude: (p) => <ClaudeStep {...p} />,
+  assistant: (p) => <AssistantStep {...p} />,
 };

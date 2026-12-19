@@ -4,9 +4,11 @@ import { useState, useSyncExternalStore } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchGrantsAction, revokeGrantAction } from "@/app/actions/oauth-grants";
 import type { McpArea } from "@/lib/fern/api-token";
-import { mcpOAuthCommand } from "@/lib/fern/mcp-command";
+import { CODEX_LOGIN_COMMAND, mcpOAuthCommand } from "@/lib/fern/mcp-command";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { AssistantPicker } from "../assistant-picker";
 import { useAccountDay } from "../hooks/account";
+import { useAssistant } from "../hooks/assistant";
 import { useFern } from "../store";
 import { qk } from "../../query-keys";
 
@@ -20,7 +22,8 @@ export function McpConnect() {
   const { toast } = useFern();
   // Same source as the token command: the origin the user is on, which is localhost:3000 in local dev.
   const origin = useSyncExternalStore(() => () => {}, () => window.location.origin, () => "");
-  const command = mcpOAuthCommand(origin);
+  const [assistant, setAssistant] = useAssistant();
+  const command = mcpOAuthCommand(origin, assistant);
   const copy = () => {
     const fail = () => toast("Could not copy. Select the command and copy it by hand.");
     if (!navigator.clipboard) return fail();
@@ -28,6 +31,7 @@ export function McpConnect() {
   };
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 640 }}>
+      <div><AssistantPicker value={assistant} onChange={setAssistant} /></div>
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <code
           aria-label="Connect command"
@@ -37,11 +41,19 @@ export function McpConnect() {
         </code>
         <button className="btn btn-s btn-sm" onClick={() => void copy()}>Copy</button>
       </div>
-      <ol style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 4, fontSize: 14, color: "var(--text-2)" }}>
-        <li>Run this in your terminal.</li>
-        <li>In Claude Code type <code>/mcp</code> and choose Authenticate.</li>
-        <li>Approve on the Fern page that opens.</li>
-      </ol>
+      {assistant === "codex" ? (
+        <ol style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 4, fontSize: 14, color: "var(--text-2)" }}>
+          <li>Run this in your terminal. Your browser opens on Fern.</li>
+          <li>Choose what Codex may do and click Allow. Changes start switched off. Turn on &ldquo;Allow changes&rdquo; if you want Codex to add things or write briefings.</li>
+          <li>If the browser did not open, or Codex later asks you to sign in again, run <code style={{ overflowWrap: "anywhere" }}>{CODEX_LOGIN_COMMAND}</code>.</li>
+        </ol>
+      ) : (
+        <ol style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 4, fontSize: 14, color: "var(--text-2)" }}>
+          <li>Run this in your terminal.</li>
+          <li>In Claude Code type <code>/mcp</code> and choose Authenticate.</li>
+          <li>Approve on the Fern page that opens.</li>
+        </ol>
+      )}
     </div>
   );
 }
@@ -75,7 +87,7 @@ export function McpApps() {
       ) : list.isPending ? (
         <p className="rv-empty">Loading…</p>
       ) : list.data.length === 0 ? (
-        <p className="rv-empty">No apps connected yet.</p>
+        <p className="rv-empty">No apps connected yet. Connect Claude Code or Codex above.</p>
       ) : (
         <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 10 }}>
           {list.data.map((g) => (

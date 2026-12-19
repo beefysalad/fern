@@ -23,7 +23,7 @@ describe("flowReducer", () => {
   });
 
   it("stays on the last step when next is pressed there", () => {
-    expect(flowReducer(at("claude"), { type: "next" }).step).toBe("claude");
+    expect(flowReducer(at("assistant"), { type: "next" }).step).toBe("assistant");
   });
 
   it.each(["", "   "])("blocks next on the name step for the name %j", (name) => {
@@ -56,11 +56,11 @@ describe("flowReducer", () => {
     expect(flowReducer(at("welcome"), { type: "back" }).step).toBe("welcome");
   });
 
-  it("asks about your rhythm after the areas, tours the studio, and ends on the optional Claude step", () => {
-    expect(STEPS).toEqual(["welcome", "name", "card", "world", "rhythm", "studio", "claude"]);
+  it("asks about your rhythm after the areas, tours the studio, and ends on the optional assistant step", () => {
+    expect(STEPS).toEqual(["welcome", "name", "card", "world", "rhythm", "studio", "assistant"]);
     expect(flowReducer(at("world"), { type: "next" }).step).toBe("rhythm");
     expect(flowReducer(at("rhythm"), { type: "next" }).step).toBe("studio");
-    expect(flowReducer(at("studio"), { type: "next" }).step).toBe("claude");
+    expect(flowReducer(at("studio"), { type: "next" }).step).toBe("assistant");
   });
 
   it("keeps the wake time and sleep goal chosen on the rhythm step", () => {

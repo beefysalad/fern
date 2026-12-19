@@ -653,14 +653,14 @@ export function Landing() {
             <McpDemo />
           </Rv>
           <div>
-            <Rv className="eyebrow">Claude Code</Rv>
+            <Rv className="eyebrow">Claude Code and Codex</Rv>
             <Rv as="h2">
-              Just tell Claude.
+              Just tell your assistant.
               <br />
               It lands in Fern.
             </Rv>
             <Rv as="p" className="sub">
-              Connect Claude Code once, then say what you did or what to change, in plain words: log your water, say you are going to bed, move a task, pay a bill, pause your focus timer, add to a page. No tab to switch to, no form to fill.
+              Connect Claude Code or Codex once, then say what you did or what to change, in plain words: log your water, say you are going to bed, move a task, pay a bill, pause your focus timer, add to a page. No tab to switch to, no form to fill.
             </Rv>
             <Rv as="ul" className="vault-pts">
               <li>One command to connect, then approve on a Fern page. No token to paste</li>
@@ -679,7 +679,7 @@ export function Landing() {
             {[
               ["Not a team tool", "Fern is one calm page for one person. No shared boards, no assignees, no notifications for other people."],
               ["Not a calendar replacement", "It syncs both ways with Google Calendar and sits next to it. Your calendar stays where it is."],
-              ["Not a pile of integrations", "Google Calendar syncs, and Claude Code can connect over MCP. Gmail and others are not connected, and the page says so instead of implying more."],
+              ["Not a pile of integrations", "Google Calendar syncs, and Claude Code or Codex can connect over MCP. Gmail and others are not connected, and the page says so instead of implying more."],
               ["Not a streaming guide", "Vault remembers what you want to watch. It does not tell you where to stream it."],
             ].map(([h, p]) => (
               <Rv className="acard" key={h}>

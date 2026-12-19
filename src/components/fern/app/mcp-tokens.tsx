@@ -4,11 +4,13 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createTokenAction, listTokensAction, revokeTokenAction, tokenActivityAction } from "@/app/actions/api-tokens";
 import { MCP_AREAS, TOKEN_FORM_DEFAULTS, type McpArea } from "@/lib/fern/api-token-shape";
-import { mcpCommand } from "@/lib/fern/mcp-command";
+import { CODEX_TOKEN_PROMPT_POWERSHELL, CODEX_TOKEN_PROMPT_UNIX, codexTokenCommand, mcpCommand } from "@/lib/fern/mcp-command";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Choice } from "../fields";
 import { createTokenMutationOptions } from "./mcp-token-mutation";
+import { AssistantPicker } from "../assistant-picker";
 import { useAccountDay } from "../hooks/account";
+import { useAssistant } from "../hooks/assistant";
 import { useFern } from "../store";
 import { qk } from "../../query-keys";
 
@@ -40,12 +42,23 @@ function Activity({ id, userId }: { id: string; userId: string }) {
   );
 }
 
+/** A command shown as text (it holds no secret) with its own copy button. */
+function CodeLine({ label, copyLabel, text, onCopy }: { label: string; copyLabel: string; text: string; onCopy: () => void }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+      <code aria-label={label} style={{ flex: "1 1 240px", minWidth: 0, overflowWrap: "anywhere", fontFamily: "var(--mono)", fontSize: 13, background: "var(--bg-soft)", border: "1px solid var(--line)", borderRadius: 10, padding: "8px 10px" }}>{text}</code>
+      <button className="btn btn-s btn-sm" aria-label={copyLabel} onClick={onCopy}>Copy</button>
+    </div>
+  );
+}
+
 /** The "Connect an assistant" section: make, list and revoke API tokens for the MCP server. */
 export function McpTokens() {
   const { toast } = useFern();
   const qc = useQueryClient();
   const { userId } = useAccountDay();
   const key = qk.tokens(userId);
+  const [assistant, setAssistant] = useAssistant();
   const list = useQuery({ queryKey: key, queryFn: listTokensAction, enabled: !!userId });
 
   const [name, setName] = useState("");
@@ -78,25 +91,64 @@ export function McpTokens() {
 
   // The command is only ever copied, never rendered. If the clipboard is unavailable the panel stays open
   // so the user can try again (for example after focusing the window); the token is not shown as a fallback.
-  const copyCommand = (text: string) => {
-    const fail = () => toast("Could not copy. Click Copy command to try again.");
+  const copyText = (text: string, ok: string, retry: string) => {
+    const fail = () => toast(`Could not copy. Click ${retry} to try again.`);
     if (!navigator.clipboard) return fail();
-    return navigator.clipboard.writeText(text).then(() => toast("Copied. Paste it into your terminal."), fail);
+    return navigator.clipboard.writeText(text).then(() => toast(ok), fail);
   };
+  const copyCommand = (text: string) => copyText(text, "Copied. Paste it into your terminal.", "Copy command");
+  const copyToken = (text: string) => copyText(text, "Token copied. Paste it at the waiting prompt.", "Copy token");
+  const codexCmd = (text: string) => copyText(text, "Copied. Paste it into your terminal.", "its Copy button");
   const toggleArea = (a: McpArea) => setAreas((cur) => MCP_AREAS.filter((x) => (x === a ? !cur.includes(a) : cur.includes(x))));
 
   const tokens = (list.data ?? []).filter((t) => !t.revokedAt);
   const hidden = (list.data?.length ?? 0) - tokens.length;
-  const line = made ? mcpCommand(window.location.origin, made.token) : "";
+  const line = made && assistant === "claude" ? mcpCommand(window.location.origin, made.token) : "";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       {made && (
         <div className="rv-set" role="status" aria-label="New token">
           <h3>Token for {made.name}</h3>
-          <p>Copy the command now. It will not be shown again.</p>
+          <div style={{ margin: "4px 0 10px" }}><AssistantPicker value={assistant} onChange={setAssistant} /></div>
           <p className="set-err">This is a password. Do not paste it into a chat or share a screenshot of it.</p>
-          <button className="btn btn-s btn-sm" onClick={() => void copyCommand(line)}>Copy command</button>
+          {assistant === "codex" ? (
+            <>
+              <p>Copy the token now. It will not be shown again.</p>
+              <ol style={{ margin: "8px 0 0", paddingLeft: 20, display: "flex", flexDirection: "column", gap: 12, fontSize: 14 }}>
+                <li>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    <span>In your terminal, run the line for your system. It waits for the token.</span>
+                    <CodeLine label="Mac and Linux line" copyLabel="Copy Mac and Linux line" text={CODEX_TOKEN_PROMPT_UNIX} onCopy={() => void codexCmd(CODEX_TOKEN_PROMPT_UNIX)} />
+                    <span style={{ color: "var(--text-2)", fontSize: 13 }}>On Windows, use PowerShell 7.2 or newer:</span>
+                    <CodeLine label="PowerShell line" copyLabel="Copy PowerShell line" text={CODEX_TOKEN_PROMPT_POWERSHELL} onCopy={() => void codexCmd(CODEX_TOKEN_PROMPT_POWERSHELL)} />
+                  </div>
+                </li>
+                <li>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                    <span>Copy the token, paste it into that waiting prompt and press Enter. The token itself is not shown.</span>
+                    <button className="btn btn-s btn-sm" onClick={() => void copyToken(made.token)}>Copy token</button>
+                  </div>
+                </li>
+                <li>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    <span>In the same terminal window, run this:</span>
+                    <CodeLine label="Codex connect command" copyLabel="Copy Codex connect command" text={codexTokenCommand(window.location.origin)} onCopy={() => void codexCmd(codexTokenCommand(window.location.origin))} />
+                  </div>
+                </li>
+              </ol>
+              <ul style={{ margin: "12px 0 0", paddingLeft: 20, display: "flex", flexDirection: "column", gap: 4, fontSize: 13, color: "var(--text-2)" }}>
+                <li>The token lasts only for that terminal window, and Codex must be started from it. To use Codex in a new window, run the first line again and paste the token. Fern will not show it again, so keep it in a password manager, or make a new one.</li>
+                <li>For the Codex desktop app or an editor, use the browser sign-in above instead.</li>
+                <li>This replaces any Codex server already named fern.</li>
+              </ul>
+            </>
+          ) : (
+            <>
+              <p>Copy the command now. It will not be shown again.</p>
+              <button className="btn btn-s btn-sm" onClick={() => void copyCommand(line)}>Copy command</button>
+            </>
+          )}
           <div style={{ marginTop: 12 }}>
             <button className="btn btn-a btn-sm" onClick={() => { setMade(null); create.reset(); }}>Done</button>
           </div>
@@ -108,7 +160,7 @@ export function McpTokens() {
       ) : list.isPending ? (
         <p className="rv-empty">Loading…</p>
       ) : tokens.length === 0 ? (
-        <p className="rv-empty">No tokens yet. A token lets an assistant like Claude Code reach your Fern over MCP.</p>
+        <p className="rv-empty">No tokens yet. A token lets an assistant like Claude Code or Codex reach your Fern over MCP.</p>
       ) : (
         <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 10 }}>
           {tokens.map((t) => {

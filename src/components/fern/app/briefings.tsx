@@ -11,13 +11,16 @@ import {
 import { BRIEFING_GROUPS, briefingAge, itemAge, safeLink, taskFromItem, type BriefingItem, type BriefingKind, type BriefingView } from "@/lib/fern/briefing";
 import { isLocked, lockAdding, unlock, type ItemLocks } from "@/lib/fern/briefing-locks";
 import { todayIn } from "@/lib/fern/dates";
-import { ASK_TABS, type AskTab } from "@/lib/fern/briefing-ask";
+import { askTabs, type AskTab } from "@/lib/fern/briefing-ask";
+import { ASSISTANTS } from "@/lib/fern/assistant";
 import { briefingDayLabel, filterBriefings, needsSummary, sinkDealtWith, type BriefingFilter } from "@/lib/fern/briefing-page";
 import { Icon } from "../icon";
 import { useFern } from "../store";
 import { useAccountDay } from "../hooks/account";
 import { useModal, useOpener } from "../hooks/modal";
 import { useBriefings } from "../hooks/briefings";
+import { useAssistant } from "../hooks/assistant";
+import { AssistantPicker } from "../assistant-picker";
 import { PageIntro } from "../intro/page-intro";
 import { PageHeader } from "./shared";
 import { inPopup } from "@/lib/fern/fields";
@@ -47,23 +50,27 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
-/** What to say to Claude. Fern cannot write a briefing itself. One prompt at a time, in tabs. */
+/** What to say to the chosen assistant. Fern cannot write a briefing itself. One prompt at a time, in tabs. */
 function AskBody({ connected }: { connected: boolean }) {
   const [tab, setTab] = useState<AskTab["id"]>("daily");
-  const cur = ASK_TABS.find((t) => t.id === tab) ?? ASK_TABS[0];
+  const [assistant, setAssistant] = useAssistant();
+  const tabs = askTabs(assistant);
+  const cur = tabs.find((t) => t.id === tab) ?? tabs[0];
+  const name = ASSISTANTS.find((a) => a.id === assistant)?.label ?? "your assistant";
   return (
     <div className="bfp-ask">
-      <p className="bfp-ask-s">Fern does not write briefings. Claude does, from your other apps. Copy a prompt and give it to Claude.</p>
-      {!connected && <p className="bfp-ask-s">Claude is not connected to Fern yet. Connect it in Settings first.</p>}
+      <p className="bfp-ask-s">Fern does not write briefings. Your assistant does, from your other apps. Copy a prompt and give it to {name}.</p>
+      {!connected && <p className="bfp-ask-s">No assistant is connected to Fern yet. Connect one in Settings first.</p>}
+      <AssistantPicker value={assistant} onChange={setAssistant} />
       <div className="seg bfp-tabs" role="tablist" aria-label="Which briefing">
-        {ASK_TABS.map((t) => (
+        {tabs.map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={t.id === tab} className={t.id === tab ? "on" : ""} onClick={() => setTab(t.id)}>{t.label}</button>
         ))}
       </div>
-      <code className="bfp-code" role="tabpanel">{cur.text}</code>
-      <CopyButton key={cur.id} text={cur.text} label={`the ${cur.label.toLowerCase()} prompt`} />
+      <code className="bfp-code" role="tabpanel" tabIndex={0} aria-label={`${cur.label} prompt`}>{cur.text}</code>
+      <CopyButton key={`${assistant}-${cur.id}`} text={cur.text} label={`the ${cur.label.toLowerCase()} prompt`} />
       <p className="bfp-ask-s">{cur.hint}</p>
-      <p className="bfp-ask-s">It appears here a moment after Claude saves it. Fern keeps briefings for 30 days.</p>
+      <p className="bfp-ask-s">It appears here a moment after your assistant saves it. Fern keeps briefings for 30 days.</p>
     </div>
   );
 }
@@ -96,7 +103,7 @@ function AskSheet({ connected, onClose }: { connected: boolean; onClose: () => v
   );
 }
 
-/** Everything Claude wrote is untrusted: it is only ever rendered as plain text, and a link only when safeLink allows it. */
+/** Everything an assistant wrote is untrusted: it is only ever rendered as plain text, and a link only when safeLink allows it. */
 function Item({ item, today, tasked, handled, unsaved, busy, onAdd, onHandle }: {
   item: BriefingItem; today: string; tasked: boolean; handled: boolean; unsaved: boolean; busy: boolean;
   onAdd: (item: BriefingItem) => void; onHandle: (item: BriefingItem, handled: boolean) => void;
@@ -158,7 +165,7 @@ function Detail({ briefing, today, timeZone, locks, savedPageId, head, saving, d
           <h2 className="bfp-title">{briefing.title}</h2>
           <div className="bfp-when">
             <span className="bfp-kind">{KIND_LABEL[briefing.kind]}</span>
-            <span>Written by Claude · {age}</span>
+            <span>Written by your assistant · {age}</span>
             <span>{briefingDayLabel(briefing.forDate)}{briefing.sources.length > 0 && <> · from {briefing.sources.join(", ")}</>}</span>
           </div>
         </header>
@@ -198,7 +205,7 @@ function Detail({ briefing, today, timeZone, locks, savedPageId, head, saving, d
           </button>
         )}
         <button type="button" className="btn btn-sm bfp-del" disabled={deleting} onClick={() => setConfirming(true)}>Delete</button>
-        <span className="bfp-note">Claude wrote this from your apps. Fern cannot check it, so look at the source before you act.</span>
+        <span className="bfp-note">Your assistant wrote this from your apps. Fern cannot check it, so look at the source before you act.</span>
       </footer>
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent>
@@ -323,8 +330,8 @@ export function BriefingsView() {
       <PageIntro page="briefings" />
       <div className="bfp-head">
         <PageHeader
-          title={<>Briefings{" "}<span className="bfp-beta" title="Briefings are in beta. They may change, and Claude can get things wrong.">Beta</span></>}
-          sub="Written by Claude from your other apps. This is a beta, so check before you act."
+          title={<>Briefings{" "}<span className="bfp-beta" title="Briefings are in beta. They may change, and your assistant can get things wrong.">Beta</span></>}
+          sub="Written by your assistant from your other apps. This is a beta, so check before you act."
           action={{ label: "New briefing", onClick: () => setAsk(true), tour: "briefings-new" }}
         />
         <div className="seg bfp-filter" role="group" aria-label="Kind" data-tour="briefings-filter">
@@ -350,7 +357,7 @@ export function BriefingsView() {
         <section className="bfp-empty">
           <span className="bfp-empty-ic" aria-hidden="true"><Icon n="spark" /></span>
           <p className="vault-empty-t">No briefings yet</p>
-          <p className="vault-empty-s">Claude writes them from your other apps. Tell it what you need and it saves the summary here.</p>
+          <p className="vault-empty-s">Your assistant writes them from your other apps. Tell it what you need and it saves the summary here.</p>
           <AskBody connected={assistantConnected} />
         </section>
       ) : shown.length === 0 ? (

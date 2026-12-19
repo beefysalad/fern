@@ -24,7 +24,7 @@ export type BriefingView = {
 // variation selectors and the tag block (used to smuggle invisible text).
 const STRIPPED = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFE00-\uFE0F\uFEFF\u{E0000}-\u{E007F}]/gu;
 
-/** Text from Claude is untrusted: drop characters that hide or reorder content, then trim. */
+/** Text from an assistant is untrusted: drop characters that hide or reorder content, then trim. */
 export function cleanText(value: string): string {
   return value.replace(STRIPPED, "").trim();
 }
@@ -133,7 +133,7 @@ export function todayItems(briefing: BriefingView, limit = TODAY_ITEM_LIMIT): { 
   // Items already made into tasks or marked handled are dealt with, so Today stops showing them.
   const dealt = new Set([...briefing.handledItems, ...briefing.taskedItems]);
   const open = needs.filter((item) => !dealt.has(item.id));
-  // Priority 1 first, then 2, 3 and unranked; items of the same rank keep the order Claude wrote them in.
+  // Priority 1 first, then 2, 3 and unranked; items of the same rank keep the order the assistant wrote them in.
   const ranked = open.map((item, i) => ({ item, i })).sort((a, b) => ((a.item.priority ?? 4) - (b.item.priority ?? 4)) || a.i - b.i).map((r) => r.item);
   return { shown: ranked.slice(0, limit), needs: open.length, total: open.length + more.length };
 }
@@ -147,7 +147,7 @@ export function itemAge(when: string, today: string): string {
   return toDbDate(when).toLocaleDateString("en-US", { timeZone: "UTC", ...opts });
 }
 
-/** The first item date that is after today, if any. Claude cannot know the future, so such a briefing is refused. */
+/** The first item date that is after today, if any. An assistant cannot know the future, so such a briefing is refused. */
 export function firstFutureItemDate(sections: { items: { when?: string }[] }[], today: string): string | null {
   for (const section of sections) for (const item of section.items) if (item.when && diffDays(item.when, today) > 0) return item.when;
   return null;
@@ -161,7 +161,7 @@ export function hiddenToday(b: Pick<BriefingView, "dismissedAt">, today: string,
 const LONG_DAY: Intl.DateTimeFormatOptions = { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" };
 const SHORT_DAY: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", timeZone: "UTC" };
 
-/** Tells Claude what day it is for the person, so "today" and "the last 7 days" are not guesses. */
+/** Tells the assistant what day it is for the person, so "today" and "the last 7 days" are not guesses. */
 export function promptDateLine(kind: "DAILY" | "WEEKLY", today: string, timeZone: string): string {
   const long = toDbDate(today).toLocaleDateString("en-US", LONG_DAY);
   const head = `Today is ${long} in my time zone (${timeZone}). `;
