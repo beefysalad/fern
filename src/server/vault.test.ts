@@ -352,6 +352,14 @@ describe("vault: watch links", () => {
     await expect(setDefaultWatchLink(other.id, id, "https://evil.com/")).rejects.toBeInstanceOf(VaultNotFoundError);
     expect((await listVault(userId))[0].watchLinks).toEqual([A]);
   });
+  it("two simultaneous clears each remove one link, so none is lost", async () => {
+    const { id: userId } = await makeUser();
+    const links = ["https://a.com/1", "https://a.com/2", "https://a.com/3"].map((url) => ({ label: null, url }));
+    const made = await createVaultItem(userId, { kind: "SERIES", title: "Show", watchLinks: links });
+    const id = (made as { item: { id: string } }).item.id;
+    await Promise.all([setDefaultWatchLink(userId, id, null), setDefaultWatchLink(userId, id, null)]);
+    expect((await listVault(userId))[0].watchLinks).toEqual([links[2]]);
+  });
   it("two simultaneous default changes both apply in turn and leave a valid list", async () => {
     const { id: userId } = await makeUser();
     const made = await createVaultItem(userId, { kind: "SERIES", title: "Show", watchLinks: [A, B] });

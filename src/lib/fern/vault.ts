@@ -302,20 +302,21 @@ export function latestOnly(): { (): () => boolean; cancel: () => void } {
   return begin;
 }
 
-const CONTROL_OR_SPACE = /[\u0000-\u0020\u007F]/;
+/** Any whitespace (Unicode included) or control character. */
+const CONTROL_OR_SPACE = /[\s\u0000-\u001F\u007F]/;
 const CONTROL = /[\u0000-\u001F\u007F]/;
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 /**
- * A watch link as it is stored and opened: the parsed absolute href. It must start with http(s):// (so "https:example.com" is
- * refused), carry no credentials, no whitespace or control characters, and fit the URL limit once normalized.
+ * A watch link as it is stored and opened: the parsed absolute href. The raw text must start with http(s):// (so "https:example.com"
+ * is refused), carry no credentials, no whitespace or control characters anywhere (so callers trim pasted text first, on purpose),
+ * and fit the URL limit once normalized.
  */
 export function normalizeWatchUrl(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
-  const text = raw.trim();
-  if (!/^https?:\/\//i.test(text) || CONTROL_OR_SPACE.test(text)) return null;
+  if (!/^https?:\/\//i.test(raw) || CONTROL_OR_SPACE.test(raw)) return null;
   try {
-    const url = new URL(text);
+    const url = new URL(raw);
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return null;
     return url.href.length <= VAULT_LIMITS.url ? url.href : null;
   } catch {
@@ -363,13 +364,16 @@ export function defaultWatchUrl(item: Pick<VaultItemView, "watchLinks">): string
  * Throws a ZodError for an address that is not valid.
  */
 export function withDefaultLink(links: readonly WatchLink[], url: string | null): WatchLink[] {
-  if (url === null) return links.slice(1).map((link) => ({ ...link }));
-  const href = watchUrlSchema.parse(url);
+  const copy = links.map((link) => ({ ...link }));
+  return watchLinksSchema.parse(changeDefault(copy, url === null ? null : watchUrlSchema.parse(url)));
+}
+function changeDefault(links: WatchLink[], href: string | null): WatchLink[] {
+  if (href === null) return links.slice(1);
   const [first, ...rest] = links;
-  if (first && first.url === href) return links.map((link) => ({ ...link }));
+  if (first && first.url === href) return links;
   const existing = rest.find((link) => link.url === href);
-  if (existing) return [{ ...existing }, ...rest.filter((link) => link !== existing).map((link) => ({ ...link }))];
-  return [{ label: first?.label ?? null, url: href }, ...rest.map((link) => ({ ...link }))];
+  if (existing) return [existing, ...rest.filter((link) => link !== existing)];
+  return [{ label: first?.label ?? null, url: href }, ...rest];
 }
 
 /** An IMDb title page (imdb.com/title/tt1234567), without its locale or any other page type. */

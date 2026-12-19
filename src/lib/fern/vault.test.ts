@@ -369,9 +369,9 @@ const link = (url: string, label: string | null = null) => ({ label, url });
 
 describe("watch links", () => {
   it("normalizes to the parsed href and refuses what cannot be opened safely", () => {
-    expect(normalizeWatchUrl("  https://EXAMPLE.com  ")).toBe("https://example.com/");
+    expect(normalizeWatchUrl("https://EXAMPLE.com")).toBe("https://example.com/");
     expect(normalizeWatchUrl("http://a.com/x?y=1#t=2")).toBe("http://a.com/x?y=1#t=2");
-    for (const bad of ["https:example.com", "ftp://a.com", "javascript:alert(1)", "//a.com", "a.com/x", "https://u:p@a.com", "https://a.com/a b", "https://a.com/\u0000", "https://", "", 5]) {
+    for (const bad of [" https://a.com", "https://a.com ", "\thttps://a.com", "https://a.com\n", "https://a\u00A0b.com/", "https://a.com/\u2003x", "https://a.com/\u2028x", "https:example.com", "ftp://a.com", "javascript:alert(1)", "//a.com", "a.com/x", "https://u:p@a.com", "https://a.com/a b", "https://a.com/\u0000", "https://", "", 5]) {
       expect(normalizeWatchUrl(bad)).toBeNull();
     }
     expect(normalizeWatchUrl("https://a.com/" + "x".repeat(2000))).toBeNull();
@@ -417,6 +417,11 @@ describe("watch links", () => {
     it("clears the default and promotes the next, and clearing nothing stays nothing", () => {
       expect(withDefaultLink(list, null)).toEqual([link("https://b.com/", "B"), link("https://c.com/")]);
       expect(withDefaultLink([], null)).toEqual([]);
+    });
+    it("refuses to return a list that breaks the rules, whatever it was given", () => {
+      const broken = [link("https://a.com/"), link("https://b.com/"), link("https://b.com/")];
+      expect(() => withDefaultLink(broken, "https://x.com")).toThrow();
+      expect(() => withDefaultLink(broken, null)).toThrow();
     });
     it("throws for an address that is not valid, and never mutates its input", () => {
       expect(() => withDefaultLink(list, "nope")).toThrow();
