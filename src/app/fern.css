@@ -2895,3 +2895,11 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
   .dl-row .dl-tile:nth-child(3){display:none}
   .dl-window{height:240px;margin-top:40px}
 }
+
+/* ---- Hero download link ---- */
+.hero-dl-row{display:flex;justify-content:center;margin-top:18px}
+.hero-dl{display:inline-flex;align-items:center;gap:10px;padding:8px 16px 8px 12px;border:1px solid var(--line);border-radius:999px;background:var(--bg);box-shadow:var(--shadow);color:var(--text);font-size:14px;font-weight:500;transition:transform .2s,border-color .2s,box-shadow .2s}
+.hero-dl:hover{transform:translateY(-1px);border-color:color-mix(in srgb,var(--accent) 50%,var(--line));box-shadow:var(--shadow-lg)}
+.hero-dl-logos{display:inline-flex;align-items:center;gap:6px;color:var(--text-2)}
+.hero-dl svg:last-child{color:var(--accent)}
+@media (prefers-reduced-motion:reduce){.hero-dl{transition:none}.hero-dl:hover{transform:none}}
