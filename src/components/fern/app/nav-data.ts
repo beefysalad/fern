@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { pagesNeedingPerson, saveOpenPages } from "@/lib/fern/open-pages";
 import { draftsFingerprint } from "@/lib/fern/page-drafts";
 import { signOutAndClear } from "../../query-keys";
+import { getFernDesktop, signedOutPath } from "@/lib/fern/desktop";
 import { LISTS, SIDEBAR_NAV } from "@/lib/fern/data";
 import { fmtDuration } from "@/lib/fern/sleep";
 import { sidebarLists } from "@/lib/fern/onboarding";
@@ -101,8 +102,8 @@ export function useSignOut() {
         toast("Could not sign you out. Check your connection and try again.");
         return;
       }
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Full reload resets the app layout's FernProvider's private in-memory state.
-      window.location.assign("/");
+      // A full reload resets the app layout's FernProvider's private in-memory state.
+      window.location.assign(signedOutPath(getFernDesktop()));
     })();
   };
   return { signingOut, signOut };
