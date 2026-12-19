@@ -143,12 +143,51 @@ describe("/api/mcp: annotations", () => {
     const body = await json(await rpc("tools/list", {}, bearer(token)));
     const tools = (body.result as { tools: { name: string; annotations: { destructiveHint: boolean } }[] }).tools;
     const hint = (n: string) => tools.find((t) => t.name === n)!.annotations.destructiveHint;
-    for (const n of ["update_task", "update_event", "update_night", "rename_page", "move_page", "trash_page", "set_vault_done", "pay_bill", "log_habit"]) expect(hint(n), n).toBe(true);
-    for (const n of ["add_task", "add_event", "create_page"]) expect(hint(n), n).toBe(false);
+    for (const n of ["update_task", "update_event", "update_night", "rename_page", "move_page", "trash_page", "set_vault_done", "set_vault_watch_link", "pay_bill", "log_habit"]) expect(hint(n), n).toBe(true);
+    for (const n of ["add_task", "add_event", "create_page", "add_vault_item"]) expect(hint(n), n).toBe(false);
   });
 });
 
 describe("/api/mcp: tools/call", () => {
+  it("requires both write access and the Vault area for set_vault_watch_link", async () => {
+    const reader = await tokenFor({ canWrite: false, areas: ["vault"] });
+    const noVault = await tokenFor({ canWrite: true, areas: ["money"] });
+    const writer = await tokenFor({ canWrite: true, areas: ["vault"] });
+    for (const credentials of [reader, noVault]) {
+      const item = await testDb.vaultItem.create({ data: { userId: credentials.userId, kind: "SERIES", title: "Series" } });
+      expect(await listNames(credentials.token)).not.toContain("set_vault_watch_link");
+      const denied = await call(credentials.token, "set_vault_watch_link", { id: item.id, url: "https://watch.example/" });
+      expect(denied).toMatchObject({ isError: true, content: [{ text: "Tool set_vault_watch_link not found" }] });
+      expect(await testDb.vaultItem.findUniqueOrThrow({ where: { id: item.id } })).toMatchObject({ watchLinks: [] });
+    }
+    expect(await testDb.mcpCall.count()).toBe(0);
+    expect(await listNames(writer.token)).toContain("set_vault_watch_link");
+    const own = await testDb.vaultItem.create({ data: { userId: writer.userId, kind: "SERIES", title: "Series" } });
+    const changed = await call(writer.token, "set_vault_watch_link", { id: own.id, url: "https://watch.example" });
+    expect(changed.isError).toBeFalsy();
+    expect(JSON.parse(changed.content[0].text)).toEqual({
+      id: own.id, title: "Series", watchLinks: [{ label: null, url: "https://watch.example/" }],
+    });
+  });
+
+  it("returns clear tool errors for invalid watch links and missing Vault items", async () => {
+    const { token, userId } = await tokenFor({ canWrite: true, areas: ["vault"] });
+    const own = await testDb.vaultItem.create({ data: { userId, kind: "SERIES", title: "Series" } });
+    for (const [name, args] of [
+      ["add_vault_item", { kind: "MOVIE", title: "Movie", watch_url: "javascript:alert(1)" }],
+      ["set_vault_watch_link", { id: own.id, url: "https:example.com" }],
+    ] as const) {
+      const invalid = await call(token, name, args);
+      expect(invalid.isError).toBe(true);
+      expect(invalid.content[0].text).toMatch(/Invalid arguments: .*web address/);
+    }
+    const missing = await call(token, "set_vault_watch_link", { id: "missing-id", url: null });
+    expect(missing).toMatchObject({ isError: true, content: [{ text: "Vault item not found" }] });
+    expect(await testDb.vaultItem.count()).toBe(1);
+    expect(await testDb.vaultItem.findUniqueOrThrow({ where: { id: own.id } })).toMatchObject({ watchLinks: [] });
+    expect(await testDb.mcpCall.count({ where: { ok: false } })).toBe(3);
+  });
+
   it("add_task creates the task for the token's user and logs the call without its arguments", async () => {
     const { token, tokenId, userId } = await tokenFor({ canWrite: true });
     const result = await call(token, "add_task", { title: "SECRET-buy-milk", description: "SECRET-2%" });

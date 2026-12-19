@@ -3,6 +3,7 @@ import { makeUser, resetDb, testDb } from "@/test/db";
 
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 import { intakeLink, intakeText, intakeTitle } from "./vault-intake";
+import { TmdbUnavailableError } from "./tmdb";
 import { takeQuota } from "./vault-quota";
 import { InvalidUrlError, type LinkPreview } from "./link-preview";
 
@@ -203,5 +204,169 @@ describe("intakeText", () => {
     expect(res.status).toBe("created");
     if (res.status === "created") expect(res.item).toMatchObject({ kind: "MOVIE", title: "Dune", posterPath: null, tmdbId: null });
     expect(await testDb.vaultItem.count({ where: { userId: id } })).toBe(1);
+  });
+});
+
+const imdbUrl = "https://www.imdb.com/title/tt0133093/";
+const watchLinks = [{ label: " Streaming ", url: "https://WATCH.example/episode#start" }];
+const storedLinks = [{ label: "Streaming", url: "https://watch.example/episode#start" }];
+const badLinks = [{ label: null, url: "javascript:alert(1)" }];
+const imdbDeps = () => ({
+  find: vi.fn(async () => details),
+  details: vi.fn(async () => details),
+  preview: vi.fn(async () => preview({ url: imdbUrl, sourceHost: "www.imdb.com", title: "IMDb page" })),
+});
+
+describe("IMDb intake", () => {
+  it("validates URLs before any duplicate lookup or network request", async () => {
+    const { id } = await makeUser();
+    const deps = { ...imdbDeps(), duplicate: vi.fn() };
+    expect(await intakeLink(id, "https://user@www.imdb.com/title/tt0133093/", deps)).toEqual({ status: "invalid" });
+    for (const fn of Object.values(deps)) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("restores an existing plain IMDb link before enrichment and preserves its links", async () => {
+    const { id } = await makeUser();
+    const item = await testDb.vaultItem.create({ data: {
+      userId: id, kind: "ARTICLE", title: "IMDb page", url: imdbUrl,
+      urlKey: "www.imdb.com/title/tt0133093", doneAt: new Date(), watchLinks: storedLinks,
+    } });
+    const deps = imdbDeps();
+    expect(await intakeLink(id, imdbUrl, deps, { watchLinks: [] })).toMatchObject({
+      status: "duplicate", restored: true, item: { id: item.id, doneAt: null, watchLinks: storedLinks },
+    });
+    for (const fn of Object.values(deps)) expect(fn).not.toHaveBeenCalled();
+    expect(await testDb.vaultUsage.count()).toBe(0);
+  });
+
+  it("returns full before enrichment", async () => {
+    const { id } = await makeUser();
+    await testDb.vaultItem.createMany({ data: Array.from({ length: 500 }, (_, i) => ({ userId: id, kind: "MOVIE" as const, title: `t${i}` })) });
+    const deps = imdbDeps();
+    expect(await intakeLink(id, imdbUrl, deps)).toEqual({ status: "full" });
+    for (const fn of Object.values(deps)) expect(fn).not.toHaveBeenCalled();
+    expect(await testDb.vaultUsage.count()).toBe(0);
+  });
+
+  it("returns limited before the lookup, with no preview fallback", async () => {
+    const { id } = await makeUser();
+    for (let i = 0; i < 30; i++) await takeQuota(id, "tmdb");
+    const deps = imdbDeps();
+    expect(await intakeLink(id, imdbUrl, deps)).toEqual({ status: "limited" });
+    for (const fn of Object.values(deps)) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("creates the TMDB title through details, consuming two TMDB quota units", async () => {
+    const { id } = await makeUser();
+    const deps = { ...imdbDeps(), duplicate: vi.fn(async () => null) };
+    const result = await intakeLink(id, imdbUrl, deps, { watchLinks });
+    expect(result).toMatchObject({
+      status: "created", item: { kind: "MOVIE", title: "The Matrix", tmdbId: 603, year: 1999,
+        lengthMins: 136, posterPath: "/p.jpg", url: null, watchLinks: storedLinks },
+    });
+    expect(deps.duplicate.mock.calls).toEqual([[id, { urlKey: "www.imdb.com/title/tt0133093" }], [id, { kind: "MOVIE", tmdbId: 603 }]]);
+    expect(deps.find).toHaveBeenCalledWith("tt0133093");
+    expect(deps.details).toHaveBeenCalledWith("MOVIE", 603);
+    expect(deps.preview).not.toHaveBeenCalled();
+    expect(await testDb.vaultUsage.findMany({ select: { bucket: true, count: true } })).toEqual([{ bucket: "tmdb", count: 2 }]);
+    expect(await testDb.vaultItem.findFirstOrThrow()).toMatchObject({ watchLinks: storedLinks });
+  });
+
+  it("returns the TMDB duplicate without details or preview and keeps its links", async () => {
+    const { id } = await makeUser();
+    const item = await testDb.vaultItem.create({ data: {
+      userId: id, kind: "MOVIE", title: "The Matrix", tmdbId: 603, doneAt: new Date(), watchLinks: storedLinks,
+    } });
+    const deps = imdbDeps();
+    expect(await intakeLink(id, imdbUrl, deps, { watchLinks: [] })).toMatchObject({
+      status: "duplicate", restored: true, item: { id: item.id, watchLinks: storedLinks, doneAt: null },
+    });
+    expect(deps.find).toHaveBeenCalledOnce();
+    expect(deps.details).not.toHaveBeenCalled();
+    expect(deps.preview).not.toHaveBeenCalled();
+  });
+
+  it("returns limited if the lookup spends the last TMDB quota unit", async () => {
+    const { id } = await makeUser();
+    for (let i = 0; i < 29; i++) await takeQuota(id, "tmdb");
+    const deps = imdbDeps();
+    expect(await intakeLink(id, imdbUrl, deps)).toEqual({ status: "limited" });
+    expect(deps.find).toHaveBeenCalledOnce();
+    expect(deps.details).not.toHaveBeenCalled();
+    expect(deps.preview).not.toHaveBeenCalled();
+  });
+
+  it.each(["none", "find unavailable", "details unavailable"] as const)("uses the normal link flow when %s", async (reason) => {
+    const { id } = await makeUser();
+    const deps = {
+      ...imdbDeps(),
+      find: vi.fn(async () => {
+        if (reason === "find unavailable") throw new TmdbUnavailableError();
+        return reason === "none" ? null : details;
+      }),
+      details: vi.fn(async () => { throw new TmdbUnavailableError(); }),
+      duplicate: vi.fn(async () => null),
+    };
+    expect(await intakeLink(id, imdbUrl, deps, { watchLinks })).toMatchObject({
+      status: "created", item: { kind: "ARTICLE", url: imdbUrl, tmdbId: null, watchLinks: storedLinks },
+    });
+    expect(deps.find).toHaveBeenCalledOnce();
+    expect(deps.details).toHaveBeenCalledTimes(reason === "details unavailable" ? 1 : 0);
+    expect(deps.preview).toHaveBeenCalledWith(imdbUrl);
+    expect(deps.duplicate).toHaveBeenLastCalledWith(id, { urlKey: "www.imdb.com/title/tt0133093" });
+    expect(deps.duplicate).toHaveBeenCalledTimes(reason === "details unavailable" ? 3 : 2);
+  });
+
+  it("restore skips enrichment, even with exhausted TMDB quota, and still previews and stores the link", async () => {
+    const { id } = await makeUser();
+    for (let i = 0; i < 30; i++) await takeQuota(id, "tmdb");
+    const deps = imdbDeps();
+    expect(await intakeLink(id, imdbUrl, deps, { restore: true, watchLinks })).toMatchObject({
+      status: "created", item: { kind: "ARTICLE", url: imdbUrl, tmdbId: null, watchLinks: storedLinks },
+    });
+    expect(deps.find).not.toHaveBeenCalled();
+    expect(deps.details).not.toHaveBeenCalled();
+    expect(deps.preview).toHaveBeenCalledOnce();
+    expect(await testDb.vaultUsage.findFirstOrThrow({ where: { bucket: "tmdb" } })).toMatchObject({ count: 30 });
+  });
+
+  it("restore still checks preview quota", async () => {
+    const { id } = await makeUser();
+    for (let i = 0; i < 20; i++) await takeQuota(id, "preview");
+    const deps = imdbDeps();
+    expect(await intakeLink(id, imdbUrl, deps, { restore: true })).toEqual({ status: "limited" });
+    for (const fn of Object.values(deps)) expect(fn).not.toHaveBeenCalled();
+  });
+});
+
+describe("watch link intake options", () => {
+  it("stores normalized watch links on each ordinary creating path", async () => {
+    const { id } = await makeUser();
+    const results = [
+      await intakeTitle(id, { kind: "MOVIE", tmdbId: 603 }, { details: async () => details }, { watchLinks }),
+      await intakeLink(id, "https://example.com/a", { preview: async () => preview() }, { watchLinks }),
+      await intakeText(id, "Typed title", "SERIES", { watchLinks }),
+    ];
+    for (const result of results) expect(result).toMatchObject({ status: "created", item: { watchLinks: storedLinks } });
+    expect(await testDb.vaultItem.count()).toBe(3);
+    expect(await testDb.vaultItem.findMany({ select: { watchLinks: true } })).toEqual(Array.from({ length: 3 }, () => ({ watchLinks: storedLinks })));
+  });
+
+  it("rejects bad options before restoring duplicates or spending quota", async () => {
+    const { id } = await makeUser();
+    const doneAt = new Date();
+    const existing = await testDb.vaultItem.create({ data: {
+      userId: id, kind: "MOVIE", title: "The Matrix", tmdbId: 603, url: imdbUrl,
+      urlKey: "www.imdb.com/title/tt0133093", doneAt,
+    } });
+    const deps = { ...imdbDeps(), duplicate: vi.fn() };
+    expect(await intakeLink(id, imdbUrl, deps, { watchLinks: badLinks })).toEqual({ status: "invalid" });
+    expect(await intakeLink(id, imdbUrl, deps, { watchLinks: badLinks, restore: true })).toEqual({ status: "invalid" });
+    expect(await intakeTitle(id, { kind: "MOVIE", tmdbId: 603 }, deps, { watchLinks: badLinks })).toEqual({ status: "invalid" });
+    expect(await intakeText(id, "Typed title", "MOVIE", { watchLinks: badLinks })).toEqual({ status: "invalid" });
+    for (const fn of Object.values(deps)) expect(fn).not.toHaveBeenCalled();
+    expect(await testDb.vaultUsage.count()).toBe(0);
+    expect(await testDb.vaultItem.findUniqueOrThrow({ where: { id: existing.id } })).toMatchObject({ doneAt });
+    expect(await testDb.vaultItem.count()).toBe(1);
   });
 });

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getTitleDetails, searchTitles, TmdbUnavailableError } from "./tmdb";
+import { findByImdbId, getTitleDetails, searchTitles, TmdbUnavailableError } from "./tmdb";
 
 const KEY = "secret-token-abc123";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -148,5 +148,52 @@ describe("getTitleDetails", () => {
     await expect(getTitleDetails("MOVIE", 7, { fetch: stub(json({}, 404)) })).rejects.toBeInstanceOf(TmdbUnavailableError);
     vi.stubEnv("TMDB_API_KEY", "");
     await expect(getTitleDetails("MOVIE", 7, { fetch: stub(json({})) })).rejects.toBeInstanceOf(TmdbUnavailableError);
+  });
+});
+
+describe("findByImdbId", () => {
+  it("requests the IMDb find endpoint and prefers the first movie to other results", async () => {
+    vi.stubEnv("TMDB_API_KEY", KEY);
+    const f = stub(json({
+      movie_results: [
+        { id: 603, title: "The Matrix", release_date: "1999-03-31", poster_path: "/p.jpg" },
+        { id: 604, title: "Another movie" },
+      ],
+      tv_results: [{ id: 20, name: "A series" }],
+    }));
+    expect(await findByImdbId("tt0133093", { fetch: f })).toEqual({
+      tmdbId: 603, kind: "MOVIE", title: "The Matrix", year: 1999, posterPath: "/p.jpg",
+    });
+    expect(f).toHaveBeenCalledWith("https://api.themoviedb.org/3/find/tt0133093?external_source=imdb_id", expect.objectContaining({
+      headers: { Authorization: `Bearer ${KEY}`, Accept: "application/json" },
+    }));
+  });
+
+  it("returns the first TV result when there are no movies", async () => {
+    vi.stubEnv("TMDB_API_KEY", KEY);
+    const f = stub(json({
+      movie_results: [],
+      tv_results: [
+        { id: 9, name: "Lost", first_air_date: "2004-09-22", poster_path: "/lost.jpg" },
+        { id: 10, name: "Other" },
+      ],
+    }));
+    expect(await findByImdbId("tt0411008", { fetch: f })).toEqual({
+      tmdbId: 9, kind: "SERIES", title: "Lost", year: 2004, posterPath: "/lost.jpg",
+    });
+  });
+
+  it("returns null for no movie or TV match, ignoring episodes and people", async () => {
+    vi.stubEnv("TMDB_API_KEY", KEY);
+    expect(await findByImdbId("tt1234567", { fetch: stub(json({
+      movie_results: [], tv_results: [], tv_episode_results: [{ id: 3 }], person_results: [{ id: 4 }],
+    })) })).toBeNull();
+  });
+
+  it("throws TmdbUnavailableError on upstream failure or malformed results", async () => {
+    vi.stubEnv("TMDB_API_KEY", KEY);
+    for (const res of [json({}, 503), json({}), json({ movie_results: [null], tv_results: [] })]) {
+      await expect(findByImdbId("tt1234567", { fetch: stub(res) })).rejects.toBeInstanceOf(TmdbUnavailableError);
+    }
   });
 });

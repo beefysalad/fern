@@ -2,12 +2,12 @@ import "server-only";
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
-import { VAULT_LIMITS, hasNul, posterUrl, urlKey as canonicalUrlKey, type VaultItemView, type VaultKind } from "@/lib/fern/vault";
+import { VAULT_LIMITS, hasNul, parseStoredWatchLinks, posterUrl, urlKey as canonicalUrlKey, watchLinksSchema, withDefaultLink, type VaultItemView, type VaultKind, type WatchLink } from "@/lib/fern/vault";
 
 type Tx = Prisma.TransactionClient;
 export type CreateVaultInput = {
   kind: VaultKind; title: string; url?: string; urlKey?: string; sourceHost?: string;
-  tmdbId?: number; year?: number; lengthMins?: number | null; posterPath?: string; imageUrl?: string;
+  tmdbId?: number; year?: number; lengthMins?: number | null; posterPath?: string; imageUrl?: string; watchLinks?: WatchLink[];
 };
 export type CreateResult = { status: "created"; item: VaultItemView }
   | { status: "duplicate"; item: VaultItemView; restored: boolean }
@@ -47,6 +47,7 @@ const createSchema = z.object({
     try { const url = new URL(value); return url.protocol === "https:" && !url.username && !url.password; }
     catch { return false; }
   }, "Image URL must be HTTPS without credentials").optional(),
+  watchLinks: watchLinksSchema.optional(),
 }).strict().superRefine((input, ctx) => {
   if (input.urlKey !== undefined && (!input.url || canonicalUrlKey(input.url) !== input.urlKey)) {
     ctx.addIssue({ code: "custom", path: ["urlKey"], message: "URL key must match a valid URL" });
@@ -58,18 +59,18 @@ const progressSchema = z.number().int().min(1).max(VAULT_LIMITS.progressMax).nul
 const patchSchema = z.object({
   title: titleSchema.optional(), lengthMins: lengthSchema.optional(), kind: kindSchema.optional(),
   note: noteSchema.optional(), favorite: z.boolean().optional(), watching: z.boolean().optional(),
-  season: progressSchema.optional(), episode: progressSchema.optional(),
+  season: progressSchema.optional(), episode: progressSchema.optional(), watchLinks: watchLinksSchema.optional(),
 }).strict()
   .refine((patch) => Object.values(patch).some((value) => value !== undefined), "No Vault fields to update");
 
 const itemSelect = {
   id: true, kind: true, title: true, url: true, sourceHost: true, tmdbId: true,
   year: true, lengthMins: true, posterPath: true, imageUrl: true, note: true, favorite: true, startedAt: true,
-  season: true, episode: true, doneAt: true, createdAt: true,
+  season: true, episode: true, watchLinks: true, doneAt: true, createdAt: true,
 } as const;
 type ItemRow = Prisma.VaultItemGetPayload<{ select: typeof itemSelect }>;
 const toView = (row: ItemRow): VaultItemView => ({
-  ...row, startedAt: row.startedAt?.toISOString() ?? null, doneAt: row.doneAt?.toISOString() ?? null, createdAt: row.createdAt.toISOString(),
+  ...row, watchLinks: parseStoredWatchLinks(row.watchLinks), startedAt: row.startedAt?.toISOString() ?? null, doneAt: row.doneAt?.toISOString() ?? null, createdAt: row.createdAt.toISOString(),
 });
 
 /** Serialize account writes, including the duplicate lookup and cap check. */
@@ -146,6 +147,8 @@ export async function setVaultDone(userId: string, id: string, done: boolean): P
 export type VaultPatch = {
   title?: string; lengthMins?: number | null; kind?: VaultKind;
   note?: string | null; favorite?: boolean; watching?: boolean; season?: number | null; episode?: number | null;
+  /** Replaces the whole list; an empty list clears it, and leaving it out keeps what is there. */
+  watchLinks?: WatchLink[];
 };
 
 export async function updateVaultItem(userId: string, id: string, patch: VaultPatch): Promise<VaultItemView> {
@@ -163,6 +166,21 @@ export async function updateVaultItem(userId: string, id: string, patch: VaultPa
     if (watching !== undefined) data.startedAt = watching && kind === "SERIES" ? item.startedAt ?? new Date() : null;
     if (kind !== "SERIES") { data.startedAt = null; data.season = null; data.episode = null; }
     return toView(await tx.vaultItem.update({ where: { id, userId }, data, select: itemSelect }));
+  });
+}
+
+/**
+ * Sets or clears the default watch link in one locked transaction, so a quick edit never overwrites a change to another link.
+ * An invalid address throws a ZodError; an item that is not the person's throws VaultNotFoundError.
+ */
+export async function setDefaultWatchLink(userId: string, id: string, url: string | null): Promise<VaultItemView> {
+  idSchema.parse(id);
+  z.string().nullable().parse(url);
+  return db.$transaction(async (tx) => {
+    await lockUser(tx, userId);
+    const item = await ownedItem(tx, userId, id);
+    const watchLinks = withDefaultLink(parseStoredWatchLinks(item.watchLinks), url);
+    return toView(await tx.vaultItem.update({ where: { id, userId }, data: { watchLinks }, select: itemSelect }));
   });
 }
 

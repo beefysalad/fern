@@ -40,13 +40,14 @@ afterEach(() => vi.useRealTimers());
 describe("write tools: shape", () => {
   it("all write, right areas, nothing deletes", () => {
     expect(writeTools.map((t) => t.name).sort()).toEqual(
-      ["add_bill", "add_event", "add_expense", "add_subscription", "add_task", "add_vault_item", "append_to_page", "complete_task", "create_page", "finish_flow", "going_to_bed", "log_habit", "log_night", "move_page", "pause_flow", "pay_bill", "rename_page", "restore_page", "resume_flow", "save_briefing", "set_vault_done", "skip_break", "start_flow", "trash_page", "update_event", "update_night", "update_task"],
+      ["add_bill", "add_event", "add_expense", "add_subscription", "add_task", "add_vault_item", "append_to_page", "complete_task", "create_page", "finish_flow", "going_to_bed", "log_habit", "log_night", "move_page", "pause_flow", "pay_bill", "rename_page", "restore_page", "resume_flow", "save_briefing", "set_vault_done", "set_vault_watch_link", "skip_break", "start_flow", "trash_page", "update_event", "update_night", "update_task"],
     );
     expect(writeTools.every((t) => t.write)).toBe(true);
     expect(writeTools.some((t) => /delete|remove/i.test(t.name))).toBe(false);
     expect(writeTools.filter((t) => /trash/i.test(t.name)).map((t) => t.name)).toEqual(["trash_page"]);
     const areas = Object.fromEntries(writeTools.map((t) => [t.name, t.area]));
-    expect(areas).toMatchObject({ add_bill: "money", add_subscription: "money", add_expense: "money", create_page: "pages", add_vault_item: "vault", log_night: "sleep", update_night: "sleep", going_to_bed: "sleep", pay_bill: "money", set_vault_done: "vault", append_to_page: "pages", rename_page: "pages", move_page: "pages", trash_page: "pages", restore_page: "pages", add_task: null, complete_task: null, update_task: null, add_event: null, update_event: null, log_habit: null, start_flow: null, finish_flow: null, save_briefing: null, pause_flow: null, resume_flow: null, skip_break: null });
+    expect(tool("set_vault_watch_link")).toMatchObject({ destructive: true, write: true, area: "vault" });
+    expect(areas).toMatchObject({ add_bill: "money", add_subscription: "money", add_expense: "money", create_page: "pages", add_vault_item: "vault", log_night: "sleep", update_night: "sleep", going_to_bed: "sleep", pay_bill: "money", set_vault_done: "vault", set_vault_watch_link: "vault", append_to_page: "pages", rename_page: "pages", move_page: "pages", trash_page: "pages", restore_page: "pages", add_task: null, complete_task: null, update_task: null, add_event: null, update_event: null, log_habit: null, start_flow: null, finish_flow: null, save_briefing: null, pause_flow: null, resume_flow: null, skip_break: null });
   });
 });
 
@@ -946,5 +947,72 @@ describe("page tools", () => {
   it("descriptions explain the branch and list_trash", () => {
     for (const n of ["trash_page", "restore_page"]) expect(tool(n).description).toMatch(/whole branch/i);
     expect(tool("restore_page").description).toMatch(/list_trash/);
+  });
+});
+
+describe("Vault watch links", () => {
+  it("adds an item with a trimmed, normalized watch_url separate from its saved page", async () => {
+    const u = await person();
+    const result = await run("add_vault_item", u, {
+      kind: "SERIES", title: "Series", url: "https://example.com/title", watch_url: " https://WATCH.example/episode#start ",
+    });
+    const row = await testDb.vaultItem.findFirstOrThrow({ where: { userId: u } });
+    expect(result).toEqual({ id: row.id, status: "created" });
+    expect(row).toMatchObject({
+      url: "https://example.com/title", urlKey: "example.com/title",
+      watchLinks: [{ label: null, url: "https://watch.example/episode#start" }],
+    });
+    expect(await run("add_vault_item", u, {
+      kind: "SERIES", title: "Series", url: "https://example.com/title", watch_url: "https://new.example/",
+    })).toEqual({ id: row.id, status: "duplicate" });
+    expect(await testDb.vaultItem.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({ watchLinks: row.watchLinks });
+  });
+
+  it("refuses an invalid watch_url without saving an item", async () => {
+    const u = await person();
+    for (const watch_url of ["", "https:example.com", "javascript:alert(1)", "https://user@example.com", "https://example.com/a b"]) {
+      await expect(run("add_vault_item", u, { kind: "MOVIE", title: "Movie", watch_url })).rejects.toThrow(/web address/);
+    }
+    expect(await testDb.vaultItem.count()).toBe(0);
+  });
+
+  it("sets a default watch link, replaces it with its label intact, and clears it to promote the next link", async () => {
+    const u = await person();
+    const item = await testDb.vaultItem.create({ data: { userId: u, kind: "SERIES", title: "Series" } });
+    expect(await run("set_vault_watch_link", u, { id: item.id, url: " https://WATCH.example " })).toEqual({
+      id: item.id, title: "Series", watchLinks: [{ label: null, url: "https://watch.example/" }],
+    });
+    const backup = { label: "Backup", url: "https://backup.example/" };
+    await testDb.vaultItem.update({ where: { id: item.id }, data: { watchLinks: [{ label: "Stream", url: "https://watch.example/" }, backup] } });
+    expect(await run("set_vault_watch_link", u, { id: item.id, url: "https://new.example/episode" })).toEqual({
+      id: item.id, title: "Series", watchLinks: [{ label: "Stream", url: "https://new.example/episode" }, backup],
+    });
+    expect(await run("set_vault_watch_link", u, { id: item.id, url: null })).toEqual({
+      id: item.id, title: "Series", watchLinks: [backup],
+    });
+    expect(await testDb.vaultItem.findUniqueOrThrow({ where: { id: item.id } })).toMatchObject({ watchLinks: [backup] });
+    expect(await run("set_vault_watch_link", u, { id: item.id, url: null })).toEqual({
+      id: item.id, title: "Series", watchLinks: [],
+    });
+  });
+
+  it("refuses missing or another user's id", async () => {
+    const u = await person();
+    const other = await person();
+    const watchLinks = [{ label: null, url: "https://watch.example/" }];
+    const theirs = await testDb.vaultItem.create({ data: { userId: other, kind: "SERIES", title: "Theirs", watchLinks } });
+    for (const id of ["missing-id", theirs.id]) {
+      await expect(run("set_vault_watch_link", u, { id, url: null })).rejects.toThrow("Vault item not found");
+    }
+    expect(await testDb.vaultItem.findUniqueOrThrow({ where: { id: theirs.id } })).toMatchObject({ watchLinks });
+  });
+
+  it("refuses an invalid URL without changing the item", async () => {
+    const u = await person();
+    const watchLinks = [{ label: null, url: "https://watch.example/" }];
+    const item = await testDb.vaultItem.create({ data: { userId: u, kind: "SERIES", title: "Series", watchLinks } });
+    await expect(run("set_vault_watch_link", u, { id: item.id, url: "javascript:alert(1)" })).rejects.toThrow(/web address/);
+    await expect(run("set_vault_watch_link", u, { id: item.id })).rejects.toThrow();
+    expect(await testDb.vaultItem.findUniqueOrThrow({ where: { id: item.id } })).toMatchObject({ watchLinks });
   });
 });

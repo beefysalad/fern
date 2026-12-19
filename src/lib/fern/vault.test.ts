@@ -2,17 +2,18 @@ import { describe, expect, it, vi } from "vitest";
 import {
   VAULT_LIMITS, clipTitle, filterVault, lengthLabel, parseInput, parseLength, posterUrl, readMinutes,
   emptyState, isWatching, matchesSearch, nextUndo, parseProgress, pickOne, progressLabel, restorePatch, sortVault, stepPick, submitPlan, summaryLine, undoAfterDelete, undoPlan, urlKey, latestOnly, youtubeId, type VaultItemView,
+  defaultWatchUrl, imdbTitleId, normalizeWatchUrl, openHref, parseStoredWatchLinks, parseWatchLinkDrafts, watchButton, watchLinksChanged, watchLinksSchema, withDefaultLink,
 } from "./vault";
 
 const item = (id: string, patch: Partial<VaultItemView> = {}): VaultItemView => ({
   id, kind: "MOVIE", title: id, url: null, sourceHost: null, tmdbId: null,
-  year: null, lengthMins: null, posterPath: null, imageUrl: null, note: null, favorite: false, startedAt: null, season: null, episode: null, doneAt: null,
+  year: null, lengthMins: null, posterPath: null, imageUrl: null, note: null, favorite: false, startedAt: null, season: null, episode: null, watchLinks: [], doneAt: null,
   createdAt: "2026-12-08T00:00:00.000Z", ...patch,
 });
 
 describe("vault input", () => {
   it("exports the agreed limits", () => {
-    expect(VAULT_LIMITS).toEqual({ items: 500, title: 200, url: 2000, lengthMin: 1, lengthMax: 1440, note: 300, progressMax: 999 });
+    expect(VAULT_LIMITS).toEqual({ items: 500, title: 200, url: 2000, lengthMin: 1, lengthMax: 1440, note: 300, progressMax: 999, watchLinks: 5, watchLabel: 40 });
   });
   it("trims input and keeps dotted titles as text", () => {
     expect(parseInput("  ")).toEqual({ type: "empty" });
@@ -146,15 +147,15 @@ describe("latestOnly", () => {
 describe("undoPlan", () => {
   it("re-creates a TMDB item through its title", () => {
     expect(undoPlan(item("m", { kind: "SERIES", tmdbId: 42, lengthMins: 50, url: "https://x.test/a" })))
-      .toEqual({ action: "title", kind: "SERIES", tmdbId: 42, lengthMins: 50 });
+      .toEqual({ action: "title", kind: "SERIES", tmdbId: 42, lengthMins: 50, watchLinks: [] });
   });
   it("re-creates a linked item through its url", () => {
     expect(undoPlan(item("v", { kind: "VIDEO", url: "https://x.test/a", lengthMins: null })))
-      .toEqual({ action: "link", url: "https://x.test/a", lengthMins: null });
+      .toEqual({ action: "link", url: "https://x.test/a", lengthMins: null, watchLinks: [] });
   });
   it("re-creates a typed item through its title and kind", () => {
     expect(undoPlan(item("a", { kind: "ARTICLE", title: "Notes", lengthMins: 7 })))
-      .toEqual({ action: "text", title: "Notes", kind: "ARTICLE", lengthMins: 7 });
+      .toEqual({ action: "text", title: "Notes", kind: "ARTICLE", lengthMins: 7, watchLinks: [] });
   });
 });
 
@@ -361,5 +362,170 @@ describe("series progress", () => {
   it("brings back the note, favorite and progress after a restore, and nothing else", () => {
     expect(restorePatch(item("a"))).toEqual({});
     expect(restorePatch(item("a", { note: "n", favorite: true, startedAt: "2026-12-01T00:00:00.000Z", season: 2, episode: 3 }))).toEqual({ note: "n", favorite: true, watching: true, season: 2, episode: 3 });
+  });
+});
+
+const link = (url: string, label: string | null = null) => ({ label, url });
+
+describe("watch links", () => {
+  it("normalizes to the parsed href and refuses what cannot be opened safely", () => {
+    expect(normalizeWatchUrl("https://EXAMPLE.com")).toBe("https://example.com/");
+    expect(normalizeWatchUrl("http://a.com/x?y=1#t=2")).toBe("http://a.com/x?y=1#t=2");
+    for (const bad of [" https://a.com", "https://a.com ", "\thttps://a.com", "https://a.com\n", "https://a\u00A0b.com/", "https://a.com/\u2003x", "https://a.com/\u2028x", "https://a.com/\u0085x", "https:example.com", "ftp://a.com", "javascript:alert(1)", "//a.com", "a.com/x", "https://u:p@a.com", "https://a.com/a b", "https://a.com/\u0000", "https://", "", 5]) {
+      expect(normalizeWatchUrl(bad)).toBeNull();
+    }
+    expect(normalizeWatchUrl("https://a.com/" + "x".repeat(2000))).toBeNull();
+  });
+  it("trims labels, turns blank or missing into null, and refuses long or control labels", () => {
+    expect(watchLinksSchema.parse([{ url: "https://a.com" }, { label: "  ", url: "https://b.com" }, { label: " Netflix ", url: "https://c.com" }, { label: null, url: "https://d.com" }]))
+      .toEqual([link("https://a.com/"), link("https://b.com/"), link("https://c.com/", "Netflix"), link("https://d.com/")]);
+    expect(watchLinksSchema.safeParse([{ label: "x".repeat(40), url: "https://a.com" }]).success).toBe(true);
+    for (const label of ["x".repeat(41), "a\u0000b", "a\nb", "\uD800", "a\u0085b", "a\u009Bb"]) expect(watchLinksSchema.safeParse([{ label, url: "https://a.com" }]).success).toBe(false);
+  });
+  it("allows at most 5 links, no repeated URL, and no unknown keys", () => {
+    const five = Array.from({ length: 5 }, (_, i) => ({ url: `https://a.com/${i}` }));
+    expect(watchLinksSchema.safeParse(five).success).toBe(true);
+    expect(watchLinksSchema.safeParse([...five, { url: "https://a.com/6" }]).success).toBe(false);
+    expect(watchLinksSchema.safeParse([{ url: "https://a.com/x" }, { url: "https://A.com/x" }]).success).toBe(false);
+    // A fragment or query is a different place to watch.
+    expect(watchLinksSchema.safeParse([{ url: "https://a.com/x#1" }, { url: "https://a.com/x#2" }, { url: "https://a.com/x?e=2" }]).success).toBe(true);
+    expect(watchLinksSchema.safeParse([{ url: "https://a.com", extra: 1 }]).success).toBe(false);
+    expect(watchLinksSchema.safeParse("https://a.com").success).toBe(false);
+  });
+  it("reads a stored value leniently: garbage is no links", () => {
+    expect(parseStoredWatchLinks([{ label: null, url: "https://a.com/" }])).toEqual([link("https://a.com/")]);
+    for (const bad of [null, undefined, "x", 5, {}, [{ url: 5 }], [{ label: null, url: "javascript:1" }]]) expect(parseStoredWatchLinks(bad)).toEqual([]);
+  });
+  it("defaultWatchUrl is the first link or null", () => {
+    expect(defaultWatchUrl({ watchLinks: [] })).toBeNull();
+    expect(defaultWatchUrl({ watchLinks: [link("https://a.com/"), link("https://b.com/")] })).toBe("https://a.com/");
+  });
+  describe("withDefaultLink", () => {
+    const list = [link("https://a.com/", "A"), link("https://b.com/", "B"), link("https://c.com/")];
+    it("adds the first link to an empty list with no label", () => {
+      expect(withDefaultLink([], "https://a.com")).toEqual([link("https://a.com/")]);
+    });
+    it("replaces the default and keeps its label and the others", () => {
+      expect(withDefaultLink(list, "https://new.com/ep2")).toEqual([link("https://new.com/ep2", "A"), link("https://b.com/", "B"), link("https://c.com/")]);
+    });
+    it("leaves the list alone when the default is given again, however it is spelled", () => {
+      expect(withDefaultLink(list, "https://A.com")).toEqual(list);
+    });
+    it("promotes an existing secondary link with its own label and drops the old default, however it is spelled", () => {
+      expect(withDefaultLink(list, "https://B.com")).toEqual([link("https://b.com/", "B"), link("https://c.com/")]);
+    });
+    it("clears the default and promotes the next, and clearing nothing stays nothing", () => {
+      expect(withDefaultLink(list, null)).toEqual([link("https://b.com/", "B"), link("https://c.com/")]);
+      expect(withDefaultLink([], null)).toEqual([]);
+    });
+    it("refuses to return a list that breaks the rules, whatever it was given", () => {
+      const broken = [link("https://a.com/"), link("https://b.com/"), link("https://b.com/")];
+      expect(() => withDefaultLink(broken, "https://x.com")).toThrow();
+      expect(() => withDefaultLink(broken, null)).toThrow();
+    });
+    it("throws for an address that is not valid, and never mutates its input", () => {
+      expect(() => withDefaultLink(list, "nope")).toThrow();
+      const before = JSON.parse(JSON.stringify(list));
+      withDefaultLink(list, "https://x.com"); withDefaultLink(list, null); withDefaultLink(list, "https://b.com");
+      expect(list).toEqual(before);
+    });
+  });
+  it("finds the id of an IMDb title page and nothing else", () => {
+    expect(imdbTitleId(new URL("https://www.imdb.com/title/tt0903747/"))).toBe("tt0903747");
+    expect(imdbTitleId(new URL("https://m.imdb.com/title/tt0903747/?ref_=x"))).toBe("tt0903747");
+    expect(imdbTitleId(new URL("http://imdb.com/title/tt12345678"))).toBe("tt12345678");
+    expect(imdbTitleId(new URL("https://www.imdb.com/title/tt0903747/reviews"))).toBe("tt0903747");
+    for (const bad of ["https://www.imdb.com/name/nm0000093/", "https://www.imdb.com/en/title/tt0903747/", "https://notimdb.com/title/tt0903747/", "https://imdb.com.evil.com/title/tt0903747/",
+      "https://www.imdb.com/title/tt123/", "https://www.imdb.com/title/tt0903747x", "ftp://www.imdb.com/title/tt0903747/", "https://u:p@www.imdb.com/title/tt0903747/"]) {
+      expect(imdbTitleId(new URL(bad))).toBeNull();
+    }
+  });
+  describe("the card's main link", () => {
+    const watching = { startedAt: "2026-12-01T00:00:00.000Z" };
+    it("is Resume with the place for a series being watched that has a watch link", () => {
+      expect(watchButton(item("a", { kind: "SERIES", ...watching, season: 2, episode: 4, watchLinks: [link("https://s.com/ep4")] })))
+        .toEqual({ kind: "resume", label: "Resume · S2 · E4", href: "https://s.com/ep4" });
+      expect(watchButton(item("a", { kind: "SERIES", ...watching, watchLinks: [link("https://s.com/")] }))).toMatchObject({ kind: "resume", label: "Resume" });
+    });
+    it("is Watch for anything else with a watch link, even a series not started or a finished one", () => {
+      expect(watchButton(item("a", { watchLinks: [link("https://s.com/")] }))).toEqual({ kind: "watch", label: "Watch", href: "https://s.com/" });
+      expect(watchButton(item("a", { kind: "SERIES", watchLinks: [link("https://s.com/")] }))).toMatchObject({ kind: "watch" });
+      expect(watchButton(item("a", { kind: "SERIES", ...watching, doneAt: "2026-12-02T00:00:00.000Z", watchLinks: [link("https://s.com/")] }))).toMatchObject({ kind: "watch" });
+    });
+    it("falls back to the saved page, then the TMDB page, then nothing", () => {
+      expect(watchButton(item("a", { url: "https://p.com/x" }))).toEqual({ kind: "open", label: "Open", href: "https://p.com/x" });
+      expect(watchButton(item("a", { tmdbId: 603 }))).toEqual({ kind: "open", label: "Open", href: "https://www.themoviedb.org/movie/603" });
+      expect(watchButton(item("a", { kind: "SERIES", tmdbId: 1399 }))).toMatchObject({ href: "https://www.themoviedb.org/tv/1399" });
+      expect(openHref(item("a", { kind: "VIDEO", tmdbId: 5 }))).toBeNull();
+      expect(watchButton(item("a"))).toBeNull();
+    });
+  });
+  it("sorts series being watched first for newest and oldest, not for shortest", () => {
+    const list = [
+      item("new", { createdAt: "2026-12-10T00:00:00.000Z", lengthMins: 10 }),
+      item("mid", { createdAt: "2026-12-05T00:00:00.000Z", lengthMins: 50 }),
+      item("old-watching", { kind: "SERIES", createdAt: "2026-12-01T00:00:00.000Z", startedAt: "2026-12-02T00:00:00.000Z", lengthMins: 60 }),
+    ];
+    expect(sortVault(list, "newest").map((i) => i.id)).toEqual(["old-watching", "new", "mid"]);
+    expect(sortVault(list, "oldest").map((i) => i.id)).toEqual(["old-watching", "mid", "new"]);
+    expect(sortVault(list, "shortest").map((i) => i.id)).toEqual(["new", "mid", "old-watching"]);
+  });
+  it("undoPlan carries the watch links for every kind of save", () => {
+    const watchLinks = [link("https://s.com/", "S")];
+    expect(undoPlan(item("a", { tmdbId: 603, watchLinks }))).toMatchObject({ action: "title", watchLinks });
+    expect(undoPlan(item("a", { url: "https://x.com/", watchLinks }))).toMatchObject({ action: "link", watchLinks });
+    expect(undoPlan(item("a", { watchLinks }))).toMatchObject({ action: "text", watchLinks });
+  });
+});
+
+describe("edit sheet watch link drafts", () => {
+  const snapshot = [link("https://watch.example/episode", "Stream"), link("https://backup.example/")];
+
+  it("keeps watchLinks omitted when only the title is edited and a link changed elsewhere", () => {
+    const draft = snapshot.map((entry) => ({ ...entry }));
+    const liveItem = item("a", { watchLinks: [link("https://watch.example/next", "Stream"), snapshot[1]] });
+    expect(liveItem.watchLinks).not.toEqual(snapshot);
+    expect(watchLinksChanged(snapshot, draft)).toBe(false);
+    const patch = { title: "New title", ...(watchLinksChanged(snapshot, draft) ? { watchLinks: draft } : {}) };
+    expect(patch).toEqual({ title: "New title" });
+  });
+
+  it("compares normalized URL and label values, including trimmed pasted text", () => {
+    const draft = [link(" https://WATCH.example/episode ", " Stream "), link("https://BACKUP.example", "  ")];
+    expect(parseWatchLinkDrafts(draft)).toMatchObject({ success: true, data: snapshot });
+    expect(watchLinksChanged(snapshot, draft)).toBe(false);
+  });
+
+  it("detects URL, label, order, add and remove changes, and sends the full normalized list when changed", () => {
+    for (const draft of [
+      [link("https://watch.example/next", "Stream"), snapshot[1]],
+      [link(snapshot[0].url, "New label"), snapshot[1]],
+      [snapshot[1], snapshot[0]],
+      [snapshot[0]],
+      [...snapshot, link("https://third.example/")],
+      [],
+    ]) expect(watchLinksChanged(snapshot, draft)).toBe(true);
+    const edited = [link(" HTTPS://BACKUP.example ", " Backup "), link("https://watch.example/next#episode", "Stream")];
+    const parsed = parseWatchLinkDrafts(edited);
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) return;
+    const patch = watchLinksChanged(snapshot, edited) ? { watchLinks: parsed.data } : {};
+    expect(patch).toEqual({ watchLinks: [link("https://backup.example/", "Backup"), link("https://watch.example/next#episode", "Stream")] });
+  });
+
+  it("reports per-field errors for invalid URLs, invalid labels, duplicates and empty drafts", () => {
+    const cases = [
+      { draft: [link("https:example.com")], path: [0, "url"] },
+      { draft: [link("   ")], path: [0, "url"] },
+      { draft: [link("https://example.com", "x".repeat(41))], path: [0, "label"] },
+      { draft: [link("https://EXAMPLE.com"), link(" https://example.com/ ")], path: [1, "url"] },
+    ];
+    for (const { draft, path } of cases) {
+      const parsed = parseWatchLinkDrafts(draft);
+      expect(parsed.success).toBe(false);
+      if (!parsed.success) expect(parsed.error.issues[0].path).toEqual(path);
+      expect(watchLinksChanged(snapshot, draft)).toBe(true);
+    }
+    expect(parseWatchLinkDrafts(Array.from({ length: 6 }, (_, i) => link(`https://example.com/${i}`))).success).toBe(false);
   });
 });

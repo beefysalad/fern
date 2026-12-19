@@ -5,7 +5,7 @@ import { Prisma } from "@/generated/prisma/client";
 
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 import {
-  createVaultItem, deleteVaultItem, findOrRestoreVaultDuplicate, listVault, setVaultDone, updateVaultItem,
+  createVaultItem, deleteVaultItem, findOrRestoreVaultDuplicate, listVault, setDefaultWatchLink, setVaultDone, updateVaultItem,
   VaultKindLockedError, VaultNotFoundError, type CreateVaultInput,
 } from "./vault";
 
@@ -281,5 +281,93 @@ describe("findOrRestoreVaultDuplicate", () => {
     const a = await makeUser(), b = await makeUser();
     await added(a.id);
     expect(await findOrRestoreVaultDuplicate(b.id, { kind: "MOVIE", tmdbId: 42 })).toBeNull();
+  });
+});
+
+describe("vault: watch links", () => {
+  const A = { label: null, url: "https://a.com/ep1" };
+  const B = { label: "Backup", url: "https://b.com/show" };
+
+  it("creates with links in the same insert and normalizes them", async () => {
+    const { id: userId } = await makeUser();
+    const result = await createVaultItem(userId, { kind: "SERIES", title: "Show", tmdbId: 7, watchLinks: [{ url: "https://A.com/ep1" } as never, { label: " Backup ", url: "https://b.com/show" }] });
+    expect(result).toMatchObject({ status: "created", item: { watchLinks: [A, B] } });
+    expect((await listVault(userId))[0].watchLinks).toEqual([A, B]);
+  });
+  it("a new item has no links, and a duplicate never overwrites the links already there", async () => {
+    const { id: userId } = await makeUser();
+    const first = await createVaultItem(userId, { kind: "MOVIE", title: "Film", tmdbId: 9 });
+    expect(first).toMatchObject({ item: { watchLinks: [] } });
+    await updateVaultItem(userId, (first as { item: { id: string } }).item.id, { watchLinks: [A] });
+    const again = await createVaultItem(userId, { kind: "MOVIE", title: "Film", tmdbId: 9, watchLinks: [B] });
+    expect(again).toMatchObject({ status: "duplicate", item: { watchLinks: [A] } });
+  });
+  it("refuses bad links on create and update", async () => {
+    const { id: userId } = await makeUser();
+    const made = await createVaultItem(userId, { kind: "VIDEO", title: "Clip" });
+    const id = (made as { item: { id: string } }).item.id;
+    const bad = [[{ label: null, url: "javascript:alert(1)" }], [{ label: "x".repeat(41), url: "https://a.com" }], [A, A],
+      Array.from({ length: 6 }, (_, i) => ({ label: null, url: `https://a.com/${i}` }))];
+    for (const watchLinks of bad) {
+      await expect(createVaultItem(userId, { kind: "VIDEO", title: "Other", watchLinks })).rejects.toBeInstanceOf(z.ZodError);
+      await expect(updateVaultItem(userId, id, { watchLinks })).rejects.toBeInstanceOf(z.ZodError);
+    }
+    expect((await listVault(userId)).find((i) => i.id === id)?.watchLinks).toEqual([]);
+  });
+  it("an update without watchLinks keeps them, an empty list clears them, a list replaces them", async () => {
+    const { id: userId } = await makeUser();
+    const made = await createVaultItem(userId, { kind: "VIDEO", title: "Clip", watchLinks: [A, B] });
+    const id = (made as { item: { id: string } }).item.id;
+    expect((await updateVaultItem(userId, id, { title: "Renamed" })).watchLinks).toEqual([A, B]);
+    expect((await updateVaultItem(userId, id, { watchLinks: [B] })).watchLinks).toEqual([B]);
+    expect((await updateVaultItem(userId, id, { watchLinks: [] })).watchLinks).toEqual([]);
+  });
+  it("a stored value that is not valid reads as no links instead of breaking the list", async () => {
+    const { id: userId } = await makeUser();
+    const good = await createVaultItem(userId, { kind: "VIDEO", title: "Good", watchLinks: [A] });
+    const broken = await testDb.vaultItem.create({ data: { userId, kind: "VIDEO", title: "Broken", watchLinks: [{ url: "javascript:1" }, 5] as Prisma.InputJsonValue } });
+    const items = await listVault(userId);
+    expect(items.find((i) => i.id === broken.id)?.watchLinks).toEqual([]);
+    expect(items.find((i) => i.id === (good as { item: { id: string } }).item.id)?.watchLinks).toEqual([A]);
+  });
+  it("setDefaultWatchLink sets, replaces, promotes and clears", async () => {
+    const { id: userId } = await makeUser();
+    const made = await createVaultItem(userId, { kind: "SERIES", title: "Show", watchLinks: [] });
+    const id = (made as { item: { id: string } }).item.id;
+    expect((await setDefaultWatchLink(userId, id, "https://a.com/ep1")).watchLinks).toEqual([A]);
+    expect((await setDefaultWatchLink(userId, id, "https://a.com/ep2")).watchLinks).toEqual([{ label: null, url: "https://a.com/ep2" }]);
+    await updateVaultItem(userId, id, { watchLinks: [{ label: "Main", url: "https://a.com/ep2" }, B] });
+    expect((await setDefaultWatchLink(userId, id, "https://a.com/ep3")).watchLinks).toEqual([{ label: "Main", url: "https://a.com/ep3" }, B]);
+    expect((await setDefaultWatchLink(userId, id, "https://B.com/show")).watchLinks).toEqual([B]);
+    expect((await setDefaultWatchLink(userId, id, null)).watchLinks).toEqual([]);
+    expect((await setDefaultWatchLink(userId, id, null)).watchLinks).toEqual([]);
+  });
+  it("setDefaultWatchLink refuses a bad address, a missing id and another user's item, and changes nothing", async () => {
+    const { id: userId } = await makeUser();
+    const other = await makeUser();
+    const made = await createVaultItem(userId, { kind: "SERIES", title: "Show", watchLinks: [A] });
+    const id = (made as { item: { id: string } }).item.id;
+    await expect(setDefaultWatchLink(userId, id, "not a url")).rejects.toBeInstanceOf(z.ZodError);
+    await expect(setDefaultWatchLink(userId, "missing", "https://a.com/")).rejects.toBeInstanceOf(VaultNotFoundError);
+    await expect(setDefaultWatchLink(other.id, id, "https://evil.com/")).rejects.toBeInstanceOf(VaultNotFoundError);
+    expect((await listVault(userId))[0].watchLinks).toEqual([A]);
+  });
+  it("two simultaneous clears each remove one link, so none is lost", async () => {
+    const { id: userId } = await makeUser();
+    const links = ["https://a.com/1", "https://a.com/2", "https://a.com/3"].map((url) => ({ label: null, url }));
+    const made = await createVaultItem(userId, { kind: "SERIES", title: "Show", watchLinks: links });
+    const id = (made as { item: { id: string } }).item.id;
+    await Promise.all([setDefaultWatchLink(userId, id, null), setDefaultWatchLink(userId, id, null)]);
+    expect((await listVault(userId))[0].watchLinks).toEqual([links[2]]);
+  });
+  it("two simultaneous default changes both apply in turn and leave a valid list", async () => {
+    const { id: userId } = await makeUser();
+    const made = await createVaultItem(userId, { kind: "SERIES", title: "Show", watchLinks: [A, B] });
+    const id = (made as { item: { id: string } }).item.id;
+    await Promise.all([setDefaultWatchLink(userId, id, "https://a.com/ep2"), setDefaultWatchLink(userId, id, "https://a.com/ep3")]);
+    const links = (await listVault(userId))[0].watchLinks;
+    expect(links).toHaveLength(2);
+    expect(links[1]).toEqual(B);
+    expect(["https://a.com/ep2", "https://a.com/ep3"]).toContain(links[0].url);
   });
 });
