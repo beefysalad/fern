@@ -76,6 +76,7 @@ export function McpTokens({ onBusyChange }: { onBusyChange?: (busy: boolean) => 
   const heading = useRef<HTMLHeadingElement>(null);
   const [confirming, setConfirming] = useState<{ id: string; name: string } | null>(null);
 
+  const holding = useRef(false);
   const create = useMutation({
     ...createTokenMutationOptions(() =>
       createTokenAction({ name, canWrite: !readOnly, areas, expiresInDays: expiry === "never" ? null : expiry === "30" ? 30 : 90 }),
@@ -87,7 +88,11 @@ export function McpTokens({ onBusyChange }: { onBusyChange?: (busy: boolean) => 
       setName("");
       void qc.invalidateQueries({ queryKey: key });
     },
-    onError: () => toast("Could not create the token. Check the name and try again."),
+    onError: () => {
+      holding.current = false;
+      onBusyChange?.(false);
+      toast("Could not create the token. Check the name and try again.");
+    },
   });
   const revoke = useMutation({
     mutationFn: (id: string) => revokeTokenAction(id),
@@ -100,11 +105,9 @@ export function McpTokens({ onBusyChange }: { onBusyChange?: (busy: boolean) => 
   });
 
   // Tells the page only that a token is being made or waiting for Done, so it can keep this panel alive. Never the token.
-  const busy = create.isPending || made !== null;
-  useEffect(() => {
-    onBusyChange?.(busy);
-    return () => onBusyChange?.(false);
-  }, [busy, onBusyChange]);
+  // Set synchronously when a create starts, released only by a failed create or Done, so a tab switch or a second
+  // submit can never land before the page knows a token is being made.
+  useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
 
   // The command is only ever copied, never rendered. If the clipboard is unavailable the panel stays open
   // so the user can try again (for example after focusing the window); the token is not shown as a fallback.
@@ -201,7 +204,7 @@ export function McpTokens({ onBusyChange }: { onBusyChange?: (busy: boolean) => 
             </>
           )}
           <div style={{ marginTop: 12 }}>
-            <button className="btn btn-a btn-sm" onClick={() => { setMade(null); create.reset(); }}>Done</button>
+            <button className="btn btn-a btn-sm" onClick={() => { setMade(null); create.reset(); holding.current = false; onBusyChange?.(false); }}>Done</button>
           </div>
         </div>
       )}
@@ -255,7 +258,7 @@ export function McpTokens({ onBusyChange }: { onBusyChange?: (busy: boolean) => 
         id="mcp-token-form"
         hidden={!formShown}
         className="cx-form"
-        onSubmit={(e) => { e.preventDefault(); if (name.trim() && !create.isPending && !made) create.mutate(); }}
+        onSubmit={(e) => { e.preventDefault(); if (holding.current || made || !name.trim()) return; holding.current = true; onBusyChange?.(true); create.mutate(); }}
         style={{ display: formShown ? "flex" : "none", flexDirection: "column", gap: 12, maxWidth: 420 }}
       >
         <b style={{ fontSize: 14 }}>New token</b>
