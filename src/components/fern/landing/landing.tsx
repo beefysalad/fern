@@ -254,7 +254,7 @@ export function Landing() {
             </button>
           </div>
           <p className="hero-note rise" style={{ animationDelay: ".34s" }}>
-            Free · email or Google sign-in · set up in about a minute
+            Free · email or Google sign-in · set up in about a minute · <Link href="/download">Desktop app</Link>
           </p>
         </div>
 

@@ -11,6 +11,7 @@ import { ThemeToggle } from "../theme";
 import { TurnstileWidget } from "./turnstile-widget";
 import { googleSignInErrorMessage } from "./errors";
 import { safeNext } from "@/lib/fern/safe-next";
+import { desktopUrl, getFernDesktop, googleActionNow, googleClickAction, useFernDesktop } from "@/lib/fern/desktop";
 
 const ease = [0.2, 0.7, 0.2, 1] as const;
 
@@ -166,6 +167,8 @@ export function AuthPage() {
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
   const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const up = mode === "up";
+  const desktop = useFernDesktop();
+  const googleAction = googleClickAction(desktop);
 
   // Google redirects back here with ?error=... when it could not sign the person in.
   // Read through a store so server and client agree on first render.
@@ -179,7 +182,9 @@ export function AuthPage() {
   const oauthCode = params.get("error");
   // Where to land after signing in: the page that sent the person here, if it is on this site.
   const next = safeNext(params.get("next"));
-  const formMsg = errs.form ?? (oauthCode && !oauthSeen ? oauthErrorMessage(oauthCode) : undefined);
+  // The desktop app lands here with ?desktop=failed when a browser sign-in did not finish.
+  const desktopFailed = params.get("desktop") === "failed" && !oauthSeen;
+  const formMsg = errs.form ?? (oauthCode && !oauthSeen ? oauthErrorMessage(oauthCode) : desktopFailed ? "Sign-in didn't finish. Try again." : undefined);
 
   const done = () => {
     queryClient.clear(); // nothing cached before this sign-in may be shown to this account
@@ -237,6 +242,15 @@ export function AuthPage() {
   const google = async () => {
     setOauthSeen(true);
     setErrs({});
+    // Decide from the live marker, not render state: a click replayed during hydration must not start the browser flow in the app window.
+    const action = googleActionNow();
+    if (action === "wait") return;
+    if (action === "desktop") {
+      // Google refuses embedded webviews, so the shell opens the system browser and signs this window in when it comes back.
+      const shell = getFernDesktop();
+      if (shell) window.location.assign(desktopUrl("/desktop/start-google", {}, shell));
+      return;
+    }
     setBusy("google");
     try {
       const res = await authClient.signIn.social({ provider: "google", callbackURL: next, errorCallbackURL: next === "/today" ? "/auth" : `/auth?next=${encodeURIComponent(next)}` });
@@ -330,7 +344,7 @@ export function AuthPage() {
         </AnimatePresence>
 
         <motion.div {...item(0)}>
-          <button type="button" className="btn btn-g" disabled={busy !== null} onClick={google}>
+          <button type="button" className="btn btn-g" disabled={busy !== null || googleAction === "wait"} onClick={google}>
             {busy === "google" ? <span className="spin" /> : <GoogleLogo />}
             Continue with Google
           </button>

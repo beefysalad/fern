@@ -4,7 +4,7 @@ import { FernLogo } from "../logo";
 const COLUMNS: { title: string; links: [string, string][] }[] = [
   { title: "Product", links: [["How it works", "/#story"], ["Features", "/#features"], ["Vault", "/#vault"], ["Integrations", "/#connect"], ["Changelog", "/changelog"]] },
   { title: "Company", links: [["About Fern", "/about"], ["About the developer", "/developer"], ["Reviews", "/review"], ["Privacy Policy", "/privacy"], ["Terms of Service", "/terms"]] },
-  { title: "Get started", links: [["Create an account", "/auth"], ["Sign in", "/auth"], ["Open the app", "/today"]] },
+  { title: "Get started", links: [["Create an account", "/auth"], ["Sign in", "/auth"], ["Open the app", "/today"], ["Download for desktop", "/download"]] },
 ];
 
 /** The footer shared by the landing, about, privacy and terms pages. */

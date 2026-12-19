@@ -1,0 +1,34 @@
+[package]
+name = "fern"
+version = "0.1.0"
+description = "Fern desktop app"
+edition = "2024"
+rust-version = "1.92"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+name = "fern_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.1", features = [] }
+
+[dependencies]
+tauri = { version = "2.13.1", features = [] }
+url = "2"
+base64 = "0.22"
+getrandom = "0.4"
+sha2 = "0.11"
+time = "0.3.55"
+serde_json = "1"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
+cookie = "0.18"
+open = "5"
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+tauri-plugin-deep-link = "2"
+tauri-plugin-window-state = "2"
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39.1"
+windows = { version = "0.62", features = ["Win32_System_Com"] }

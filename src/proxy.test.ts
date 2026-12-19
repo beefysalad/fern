@@ -19,6 +19,18 @@ describe("proxy", () => {
     expect(unstable_doesMiddlewareMatch({ config, url: "/oauth/consent?client_id=x" })).toBe(true);
   });
 
+  it("covers only the desktop confirmation and calendar pages", () => {
+    for (const path of ["/desktop/confirm", "/desktop/calendar"]) {
+      expect(unstable_doesMiddlewareMatch({ config, url: path })).toBe(true);
+      expect(unstable_doesMiddlewareMatch({ config, url: `${path}/nested` })).toBe(false);
+    }
+    for (const path of ["/desktop/open", "/desktop/start-google", "/desktop/connect-calendar"]) {
+      expect(unstable_doesMiddlewareMatch({ config, url: path })).toBe(false);
+    }
+    const res = proxy(at("/desktop/confirm?c=x&s=y"));
+    expect(new URL(res.headers.get("location")!).searchParams.get("next")).toBe("/desktop/confirm?c=x&s=y");
+  });
+
   it("covers the Briefings page", () => {
     expect(unstable_doesMiddlewareMatch({ config, url: "/briefings" })).toBe(true);
   });

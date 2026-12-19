@@ -3,8 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { connectCalendarAction, disconnectCalendarAction, getCalendarStatusAction, syncNowAction } from "@/app/actions/calendar-sync";
 import { authClient } from "@/lib/auth-client";
+import { connectAction, returnToFernVisible, showReturnToFern } from "@/lib/fern/calendar-desktop";
 import { connectMessage } from "@/lib/fern/calendar-sync/connect-message";
 import { GOOGLE_CALENDAR_SCOPE } from "@/lib/fern/calendar-sync/constants";
+import { desktopUrl, getFernDesktop, useFernDesktop } from "@/lib/fern/desktop";
 import { settingsTabHref } from "@/lib/fern/settings-tabs";
 import type { CalendarStatus } from "@/server/calendar-sync-runner";
 import { Icon } from "./icon";
@@ -48,7 +50,24 @@ export function CalendarSettings() {
   const { toast, requestRefresh } = useFern();
   const [status, setStatus] = useState<CalendarStatus | null>(null);
   const [busy, setBusy] = useState(false);
+  const [returnToFern, setReturnToFern] = useState(false);
+  const [waitingForBrowser, setWaitingForBrowser] = useState(false);
   const returned = useRef(false);
+  const desktop = useFernDesktop();
+
+  // In the desktop app the connection is finished in the browser, so look again whenever the app window comes back into focus.
+  useEffect(() => {
+    if (!desktop.present) return;
+    const onFocus = () => {
+      getCalendarStatusAction().then((s) => {
+        setStatus(s[0]);
+        if (s[0].status === "ACTIVE") setWaitingForBrowser(false);
+        requestRefresh();
+      }).catch(() => {});
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [desktop.present, requestRefresh]);
 
   useEffect(() => {
     if (returned.current) return;
@@ -56,6 +75,7 @@ export function CalendarSettings() {
     const params = new URLSearchParams(window.location.search);
     const flag = params.get("calendar");
     const reason = params.get("error");
+    const from = params.get("from");
     if (flag) window.history.replaceState(null, "", RETURN_TO); // drop the flag, stay on this tab
     /* eslint-disable react-hooks/set-state-in-effect -- load the saved status, or finish connecting when Google sends the person back */
     if (flag === "connected") {
@@ -64,6 +84,8 @@ export function CalendarSettings() {
         .then((r) => {
           setStatus(r.status[0]);
           toast(connectMessage(r.status[0]));
+          // Only after a connection that began in the desktop app and is confirmed active by this fresh read.
+          setReturnToFern(returnToFernVisible({ from, flag }, r.status[0].status));
           requestRefresh();
         })
         .catch(() => {
@@ -80,6 +102,25 @@ export function CalendarSettings() {
   }, [requestRefresh, toast]);
 
   const connect = async () => {
+    // Decide from the live shell marker, not render state, which can lag behind during hydration.
+    const shell = getFernDesktop();
+    const action = connectAction({ present: shell !== null, ready: shell !== null && shell.ready && !!shell.token });
+    if (action === "wait") return;
+    if (action === "desktop" && shell) {
+      // Google refuses embedded webviews: the shell opens the browser, which finishes the connection.
+      setBusy(true);
+      try {
+        const response = await fetch("/api/desktop/calendar-intent", { method: "POST" });
+        const { intent } = (await response.json().catch(() => ({}))) as { intent?: string };
+        if (!response.ok || !intent) throw new Error("no intent");
+        setWaitingForBrowser(true);
+        window.location.assign(desktopUrl("/desktop/connect-calendar", { intent }, shell));
+      } catch {
+        toast("Could not start the Google connection. Please try again.");
+      }
+      setBusy(false);
+      return;
+    }
     setBusy(true);
     // A network failure throws instead of returning an error; either way the buttons must come back.
     const { error } = await authClient.linkSocial({
@@ -127,6 +168,12 @@ export function CalendarSettings() {
         {state === "NEEDS_RECONNECT" && <span className="bad">Needs reconnecting</span>}
         {status?.lastError && <span className="bad">{status.lastError}</span>}
       </div>
+      {waitingForBrowser && state !== "ACTIVE" && <span>Finish connecting in your browser, then come back.</span>}
+      {showReturnToFern(returnToFern, state) && (
+        <a className="btn btn-a btn-sm" href="fern://calendar">
+          Return to Fern
+        </a>
+      )}
       {state === "ACTIVE" && (
         <>
           <button className="btn btn-s btn-sm" disabled={busy} onClick={syncNow}>
@@ -134,7 +181,7 @@ export function CalendarSettings() {
             Sync now
           </button>
           {status?.lastError && (
-            <button className="btn btn-s btn-sm" disabled={busy} onClick={connect}>
+            <button className="btn btn-s btn-sm" disabled={busy || (desktop.present && !desktop.ready)} onClick={connect}>
               Reconnect
             </button>
           )}
@@ -145,7 +192,7 @@ export function CalendarSettings() {
       )}
       {state === "NEEDS_RECONNECT" && (
         <>
-          <button className="btn btn-a btn-sm" disabled={busy} onClick={connect}>
+          <button className="btn btn-a btn-sm" disabled={busy || (desktop.present && !desktop.ready)} onClick={connect}>
             Reconnect
           </button>
           <button className="btn btn-s btn-sm" disabled={busy} onClick={disconnect}>
@@ -154,7 +201,7 @@ export function CalendarSettings() {
         </>
       )}
       {state === "NOT_CONNECTED" && (
-        <button className="btn btn-a btn-sm" disabled={busy || !status} onClick={connect}>
+        <button className="btn btn-a btn-sm" disabled={busy || !status || (desktop.present && !desktop.ready)} onClick={connect}>
           Connect
         </button>
       )}

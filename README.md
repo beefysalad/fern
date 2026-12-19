@@ -193,6 +193,23 @@ or `BETTER_AUTH_URL` is missing.
 - The steps that still need a human (Google console, Turnstile, hosted database) are in
   [`docs/better-auth-setup.md`](docs/better-auth-setup.md).
 
+## Desktop app
+
+An optional Mac and Windows app for people who would rather not keep Fern in a browser tab. It is a thin
+Tauri 2 shell around the hosted site, so it is always up to date and has no offline mode. Downloads are on
+`/download` (GitHub Releases, `desktop-vX.Y.Z` tags). The builds are not signed with a paid certificate, so
+the download page explains the first-launch prompts. Mac needs macOS 14 or later.
+
+- Code is in `src-tauri/`. The web side lives under `src/app/desktop`, `src/app/download` and
+  `src/lib/fern/desktop*.ts`. The design is in `docs/superpowers/specs/2026-12-19-desktop-app-design.md`.
+- Google sign-in and Calendar connect happen in the user's browser, then hand back through the `fern://`
+  link with a single-use code (`/api/auth/desktop/exchange`). The remote site gets no Tauri IPC.
+- Run it against a local server with `npm run dev` in one terminal and `npm run desktop:dev` in another
+  (Rust required; the debug app talks to `http://localhost:3000`). Build a bundle with `npm run desktop:build`.
+- Releases: push a `desktop-vX.Y.Z` tag whose version matches `src-tauri/tauri.conf.json`;
+  `.github/workflows/desktop-release.yml` builds both platforms and publishes the release.
+- Rust tests: `cargo test --manifest-path src-tauri/Cargo.toml`.
+
 ## Credits
 
 Movie and series data and posters come from [TMDB](https://www.themoviedb.org). Fern uses the TMDB
