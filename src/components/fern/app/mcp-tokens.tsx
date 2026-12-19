@@ -7,6 +7,7 @@ import { MCP_AREAS, TOKEN_FORM_DEFAULTS, type McpArea } from "@/lib/fern/api-tok
 import { CODEX_TOKEN_PROMPT_POWERSHELL, CODEX_TOKEN_PROMPT_UNIX, codexTokenCommand, mcpCommand } from "@/lib/fern/mcp-command";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Choice } from "../fields";
+import { ConnectionRow } from "./connection-row";
 import { createTokenMutationOptions } from "./mcp-token-mutation";
 import { AssistantPicker } from "../assistant-picker";
 import { useAccountDay } from "../hooks/account";
@@ -67,7 +68,10 @@ export function McpTokens() {
   const [expiry, setExpiry] = useState<"30" | "90" | "never">(TOKEN_FORM_DEFAULTS.expiry);
   // The plain token lives only here, in this component's state. It is never put in the query cache.
   const [made, setMade] = useState<{ name: string; token: string } | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
+  const [activityFor, setActivityFor] = useState<string | null>(null);
+  const [openRows, setOpenRows] = useState<ReadonlySet<string>>(new Set());
+  const [showExpired, setShowExpired] = useState(false);
+  const [formChoice, setFormChoice] = useState(false);
 
   const [confirming, setConfirming] = useState<{ id: string; name: string } | null>(null);
 
@@ -103,6 +107,38 @@ export function McpTokens() {
 
   const tokens = (list.data ?? []).filter((t) => !t.revokedAt);
   const hidden = (list.data?.length ?? 0) - tokens.length;
+  // The browser clock only decides how an expiry is shown; the server still refuses expired tokens.
+  const isExpired = (t: { expiresAt: Date | string | null }) => !!t.expiresAt && new Date(t.expiresAt) <= new Date();
+  const active = tokens.filter((t) => !isExpired(t));
+  const expired = tokens.filter(isExpired);
+  const formShown = (list.isSuccess && tokens.length === 0) || formChoice;
+  const toggleRow = (k: string) => setOpenRows((cur) => { const n = new Set(cur); if (!n.delete(k)) n.add(k); return n; });
+  const row = (t: (typeof tokens)[number]) => {
+    const exp = isExpired(t);
+    const expiry = t.expiresAt ? `${exp ? "expired" : "expires"} ${when(t.expiresAt)}` : "never expires";
+    const used = t.lastUsedAt ? `last used ${when(t.lastUsedAt)}` : "not used yet";
+    return (
+      <ConnectionRow
+        key={t.id}
+        id={`mcp-token-${t.id}`}
+        name={t.name}
+        meta={`${used[0].toUpperCase()}${used.slice(1)}, ${expiry}`}
+        access={t.canWrite ? "Can make changes" : "Read only"}
+        open={openRows.has(t.id)}
+        onToggle={() => toggleRow(t.id)}
+      >
+        <div className="cx-line-t">
+          <b>Token <code>{t.prefix}…</code></b>
+          {t.areas.length ? t.areas.map((a) => AREA_LABEL[a]).join(", ") : "No extra areas"} · Created {when(t.createdAt)} · {expiry[0].toUpperCase()}{expiry.slice(1)}
+        </div>
+        <div className="cx-act">
+          <button className="btn btn-s btn-sm" aria-expanded={activityFor === t.id} aria-controls={`mcp-token-act-${t.id}`} onClick={() => setActivityFor(activityFor === t.id ? null : t.id)}>Recent activity</button>
+          <button className="btn btn-s btn-sm" disabled={revoke.isPending} aria-label={`Revoke ${t.name}`} onClick={() => setConfirming({ id: t.id, name: t.name })}>Revoke</button>
+        </div>
+        <div id={`mcp-token-act-${t.id}`}>{activityFor === t.id && <Activity id={t.id} userId={userId} />}</div>
+      </ConnectionRow>
+    );
+  };
   const line = made && assistant === "claude" ? mcpCommand(window.location.origin, made.token) : "";
 
   return (
@@ -163,31 +199,19 @@ export function McpTokens() {
       ) : tokens.length === 0 ? (
         <p className="rv-empty">No tokens yet. A token lets an assistant like Claude Code or Codex reach your Fern over MCP.</p>
       ) : (
-        <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 10 }}>
-          {tokens.map((t) => {
-            const expired = !!t.expiresAt && new Date(t.expiresAt) <= new Date();
-            return (
-              <li key={t.id} className="cal-conn" style={{ flexWrap: "wrap" }}>
-                <div className="cal-conn-t" style={{ minWidth: 0 }}>
-                  <b>{t.name}</b>
-                  <span><code>{t.prefix}…</code> · {t.canWrite ? "Read and write" : "Read-only"}</span>
-                  <span>{t.areas.length ? t.areas.map((a) => AREA_LABEL[a]).join(", ") : "No areas"}</span>
-                  <span>{t.lastUsedAt ? `Last used ${when(t.lastUsedAt)}` : "Never used"}</span>
-                  <span>{t.expiresAt ? `${expired ? "Expired" : "Expires"} ${when(t.expiresAt)}` : "Never expires"}</span>
-                </div>
-                <button className="btn btn-s btn-sm" aria-expanded={open === t.id} onClick={() => setOpen(open === t.id ? null : t.id)}>Recent activity</button>
-                <button
-                  className="btn btn-s btn-sm"
-                  disabled={revoke.isPending}
-                  onClick={() => setConfirming({ id: t.id, name: t.name })}
-                >
-                  Revoke
+        <>
+          {active.length > 0 && <ul className="cx-list">{active.map(row)}</ul>}
+          {expired.length > 0 && (
+            <>
+              <div>
+                <button className="btn btn-s btn-sm" aria-expanded={showExpired} aria-controls="mcp-token-expired" onClick={() => setShowExpired(!showExpired)}>
+                  {showExpired ? "Hide expired" : `Show ${expired.length} expired`}
                 </button>
-                {open === t.id && <div style={{ flexBasis: "100%" }}><Activity id={t.id} userId={userId} /></div>}
-              </li>
-            );
-          })}
-        </ul>
+              </div>
+              {showExpired && <ul id="mcp-token-expired" className="cx-list">{expired.map(row)}</ul>}
+            </>
+          )}
+        </>
       )}
 
       {hidden > 0 && <p style={{ color: "var(--text-3)", fontSize: 13, margin: 0 }}>{hidden} revoked {hidden === 1 ? "token" : "tokens"} hidden</p>}
@@ -205,7 +229,16 @@ export function McpTokens() {
         </AlertDialogContent>
       </AlertDialog>
 
-      <form
+      {tokens.length > 0 && (
+        <div>
+          <button className="btn btn-s btn-sm" aria-expanded={formShown} aria-controls="mcp-token-form" onClick={() => setFormChoice(!formChoice)}>
+            {formShown ? "Close" : "New token"}
+          </button>
+        </div>
+      )}
+
+      {formShown && <form
+        id="mcp-token-form"
         onSubmit={(e) => { e.preventDefault(); if (name.trim() && !create.isPending) create.mutate(); }}
         style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 420 }}
       >
@@ -239,7 +272,7 @@ export function McpTokens() {
         <div>
           <button className="btn btn-a btn-sm" type="submit" disabled={!name.trim() || create.isPending}>Create token</button>
         </div>
-      </form>
+      </form>}
     </div>
   );
 }

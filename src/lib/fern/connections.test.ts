@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Connection, groupConnections, idleCutoff, IDLE_DAYS, isUnused, lastActivity, usageText } from "./connections";
+import { type Connection, groupConnections, idleCutoff, IDLE_DAYS, isUnused, groupUsageText, lastActivity, usageText } from "./connections";
 
 const NOW = new Date("2026-12-20T12:00:00.000Z");
 const DAY = 86_400_000;
@@ -135,5 +135,18 @@ describe("groupConnections", () => {
     expect(groupConnections([], NOW)).toEqual([]);
     const s = conn({ approvedAt: ago(2).toISOString() as unknown as Date, lastUsedAt: ago(1).toISOString() as unknown as Date });
     expect(groupConnections([s], NOW)[0].lastUsedAt?.getTime()).toBe(ago(1).getTime());
+  });
+});
+
+describe("groupUsageText", () => {
+  const g = (connections: Connection[], lastUsedAt: Date | null = null) => ({ connections, lastUsedAt });
+  it("says no tool calls yet only when every connection would", () => {
+    expect(groupUsageText(g([conn({ id: "a", createdAt: ago(5) }), conn({ id: "b", createdAt: ago(2) })]), NOW)).toBe("No tool calls yet");
+  });
+  it("does not say it for a group holding an old connection", () => {
+    expect(groupUsageText(g([conn({ id: "a", createdAt: ago(5) }), conn({ id: "b", createdAt: ago(90), approvedAt: ago(1) })]), NOW)).toBe("No tool calls in the last 30 days");
+  });
+  it("describes the newest recent call", () => {
+    expect(groupUsageText(g([conn({ id: "a" })], ago(1)), NOW)).toBe("Last used yesterday");
   });
 });

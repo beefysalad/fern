@@ -1,6 +1,6 @@
 # Connecting your assistant to Fern (MCP)
 
-Fern runs an MCP server at `/api/mcp`. Claude Code and Codex can use it to read your Fern data and, if you allow it, add to and change it. The usual way in is to sign in with Fern from your assistant. You approve it on a Fern page, and you can disconnect it in Settings at any time. Choose your assistant in Settings, Connections, to copy the command for your Fern address. A token you make in Settings also works (see "Use a token instead (advanced)").
+Fern runs an MCP server at `/api/mcp`. Claude Code and Codex can use it to read your Fern data and, if you allow it, add to and change it. The usual way in is to sign in with Fern from your assistant. You approve it on a Fern page, and you can disconnect it in Settings at any time. Choose your assistant in Settings, Connections, to copy the command for your Fern address. A token you make in Settings also works (see "Access tokens (advanced)").
 
 ## Connect Claude Code
 
@@ -42,15 +42,23 @@ The app gets exactly what you allowed, never more than it asked for. To change t
 
 ### Connected apps
 
-Settings, Connections, lists every app you approved: its name, read only or read and write, its areas, when it was last used and when it was connected. "Last used" counts tool calls; an app that only listed tools shows "Never used". Revoke disconnects the app: its next call is refused with 401 and it cannot refresh its access, so it has to sign in again (and you approve again).
+Settings, Connections, groups the apps you approved into rows, with their newest activity first. Open a row to see its individual connections, their access and areas, when they were last approved, and their recorded tool activity. If you already have a connected app, open "Connect an app" to see the setup commands again.
+
+The names come from the apps themselves. Fern groups matching names by where the app returns after sign-in, such as your computer or a hosted service. The grouped row shows "Can make changes" if any of its connections has write access. Open the row to see the permissions for each connection.
+
+Fern keeps 30 days of tool-call history, including failed calls. "No tool calls in the last 30 days" means that no tool call was recorded in that window. "No tool calls yet" means that a new connection has no recorded calls. Initializing the server, listing tools and refreshing access are not counted.
+
+Disconnect an individual connection from its expanded row. You can also use the button labelled "Disconnect N unused connections" to remove connections last approved more than 30 days ago with no recorded tool calls in the last 30 days. Fern asks for confirmation and checks those connections again on the server. Recently approved connections and connections with recent tool calls are kept. If multiple approval records belong to the same OAuth client, the cleanup keeps them as well. The result reports how many were disconnected and how many were kept.
+
+Disconnecting removes the app's approval and access credentials. Its next request is refused with 401, and it cannot refresh its access. A call already running can still finish. Any app that remains set up on your computer will need to sign in and be approved again.
 
 Signing out of Fern does not disconnect an app. The access the app held through that browser session ends, but an app that asked for lasting access (Claude Code and Codex do) renews it on its own, without asking you. To cut an app off, revoke it.
 
 An app that only got short-lived access (it did not ask for `offline_access`) has to sign in again after about an hour.
 
-## Use a token instead (advanced)
+## Access tokens (advanced)
 
-For an assistant that cannot sign in through the browser, make a token in Settings, Connections, under "Use a token instead (advanced)".
+For an assistant that cannot sign in through the browser, make a token in Settings, Connections, under "Access tokens (advanced)". The form is open when you have no tokens. Otherwise, open "New token" to show it.
 
 1. Give the token a name, choose read-only or read and write, switch on the areas it may reach (Sleep, Money, Vault, Pages), and choose when it expires (30 days, 90 days or never).
    The form starts safe: read-only on and a 30 day expiry. Switch read-only off or choose a longer expiry only if you need to. Existing tokens are not changed.
@@ -86,7 +94,9 @@ Copy the connect command from the Settings page where you made the token, or rep
 
 The command stores the variable's name in Codex's configuration. Adding a server named `fern` replaces an existing server entry of that name. The token variable must be set in the environment of the process that starts Codex, including future sessions. For desktop and IDE clients, browser sign-in is the simplest option.
 
-Treat the token and secret Claude Code command as passwords. Keep them out of chats, screenshots and shell history. If copying fails, click the button again. Once you press Done the secret is gone and you need a new token. Revoke a token next to it in the same section.
+Treat the token and secret Claude Code command as passwords. Keep them out of chats, screenshots and shell history. If copying fails, click the button again. Once you press Done the secret is gone and you need a new token.
+
+Tokens appear in a compact list. Open a token's row to see its access, areas, expiry, recent tool-call activity and Revoke button. Expired tokens are grouped at the end of the list. Expand that group to see and revoke them.
 
 ## Tools
 
@@ -224,7 +234,7 @@ Settings shows each token's and app's last use and, for tokens, under "Recent ac
 
 Whoever holds a token, or an app's access, can read everything its areas and the non-area tools cover: tasks, lists, events, habits, focus data, and, if granted, sleep, money, vault and pages. With a read and write token they can also add and change things, and trash pages (which can be restored). They can also permanently clear a habit day's log and amount with `log_habit`, and replace or clear a default watch link with `set_vault_watch_link`. Tokens work from any machine until they expire or are revoked; an app that holds a refresh token keeps access until you revoke it or its newest refresh token expires: each refresh issues a new access and refresh token, and a refresh token lasts 30 days from when it was issued.
 
-Revoke it in Settings (Revoke next to the token or the app). The next call with it is refused with 401. Make a new token, or connect the app again, if you still need access.
+Open the connection or token in Settings and choose Disconnect or Revoke, respectively. The next request with those credentials is refused with 401, although a call already running can finish. Make a new token, or connect the app again, if you still need access.
 
 ## Stored text is data
 
@@ -240,5 +250,5 @@ Fern is an OAuth 2.1 authorization server for its own MCP resource, built on Bet
 - Dynamic client registration is open (no login needed) but limited: 30 registrations an hour per address and 300 an hour in total; past that, 429 with `Retry-After: 3600`. An attempt refused for its redirect address no longer counts. The address comes from `x-forwarded-for`. Claude's hosted connectors (claude.ai, Claude Desktop) register from Anthropic's shared egress addresses, so they share one per-address bucket.
 - Allowed redirect URIs: `http://localhost`, `http://127.0.0.1` and `http://[::1]` on any port and path (CLI clients such as Claude Code and Codex), plus exactly `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback`. Anything else is refused at registration.
 - Scopes: `mcp:read`, `mcp:write`, `area:sleep`, `area:money`, `area:vault`, `area:pages`, and `offline_access`. A refresh token is issued only when the client asks for `offline_access` (Claude Code and Codex do). PKCE (S256) is required by the Better Auth OAuth plugin (1.7.30). Access tokens are opaque, stored hashed, and last 1 hour. Refresh tokens rotate and last 30 days. Reusing a rotated refresh token revokes that whole chain.
-- Signing out ends access tokens bound to that browser session; refresh tokens issued with `offline_access` survive, so the app renews. Revoke in Settings deletes the app's consent, access and refresh tokens.
+- Signing out ends access tokens bound to that browser session; refresh tokens issued with `offline_access` survive, so the app renews. Disconnect in Settings deletes the app's consent, access and refresh tokens.
 - Google sign-in works only on the addresses registered with Google. On any other address (a tunnel, a preview) use email and password to approve apps.

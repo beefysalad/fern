@@ -20,7 +20,7 @@ import { FeedbackForm } from "../feedback-form";
 import { useFern, setTheme, originOf } from "../store";
 import { CalendarSettings } from "../calendar-sync";
 import { McpTokens } from "./mcp-tokens";
-import { McpApps, McpConnect } from "./mcp-apps";
+import { McpApps } from "./mcp-apps";
 import { useAccountDay } from "../hooks/account";
 import { Choice } from "../fields";
 import { qk } from "../../query-keys";
@@ -48,7 +48,7 @@ function AdvancedTokens() {
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <div>
         <button className="btn btn-s btn-sm" aria-expanded={open} aria-controls="mcp-token-panel" onClick={() => setOpen(!open)}>
-          Use a token instead (advanced)
+          Access tokens (advanced)
         </button>
       </div>
       {open && <div id="mcp-token-panel"><McpTokens /></div>}
@@ -406,7 +406,6 @@ export function SettingsView() {
 
           <Section title="Connect an assistant" hint="Let Claude Code, Codex or another MCP assistant read, and optionally change, parts of your Fern. You approve it on a Fern page and can disconnect it here any time.">
             <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-              <McpConnect />
               <McpApps />
               <AdvancedTokens />
             </div>

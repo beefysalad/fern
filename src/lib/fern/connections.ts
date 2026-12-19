@@ -73,6 +73,13 @@ export function usageText(c: Connection, now: Date): string {
   return "No tool calls yet";
 }
 
+/** The same for a whole group: "No tool calls yet" only when every connection in it would say so. */
+export function groupUsageText(g: Pick<ConnectionGroup, "connections" | "lastUsedAt">, now: Date): string {
+  if (g.lastUsedAt !== null && g.lastUsedAt.getTime() >= idleCutoff(now).getTime()) return `Last used ${relative(g.lastUsedAt.getTime(), now.getTime())}`;
+  const allNew = g.lastUsedAt === null && g.connections.every((c) => usageText(c, now) === "No tool calls yet");
+  return allNew ? "No tool calls yet" : `No tool calls in the last ${IDLE_DAYS} days`;
+}
+
 /**
  * Group connections for display only (never identity or authorization): the same exact trimmed self-declared name and the
  * same return-address class. Unnamed apps stay one group each. Groups and their connections run newest activity first.

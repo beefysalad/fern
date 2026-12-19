@@ -14,6 +14,7 @@ const LOG: Entry[] = [
       "In the Codex command line, run the command and approve the connection in your browser. You choose read only or read and write, and which areas it can reach. Changes are off until you allow them.",
       "The last step of setup and New briefing on the Briefings page have the same picker. For Codex, New briefing gives you a full prompt in plain words to paste in.",
       "Briefings now say \"your assistant\" instead of naming Claude.",
+      "Connected apps are now one row per app. Open a row to see each connection, and disconnect the unused ones together.",
     ],
   },
   {
