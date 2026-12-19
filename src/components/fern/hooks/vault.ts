@@ -150,7 +150,9 @@ export function createVaultActions(client: QueryClient, userId: string, toast: (
         const newerFields = queue.slice(queue.indexOf(entry) + 1).flatMap((write) => write.fields);
         // Back to the last confirmed copy, never to a value an earlier write only showed optimistically.
         const confirmed = confirmedItems.get(queueKey) ?? before;
-        if (confirmed && now) replace(id, rollbackFields(confirmed, mine, now, newerFields));
+        if (!confirmed || !now) return;
+        // The last write of the queue failing leaves nothing optimistic to protect: show the last confirmed copy whole.
+        replace(id, isLast() ? confirmed : rollbackFields(confirmed, mine, now, newerFields));
       };
       try {
         await previous?.prepared;

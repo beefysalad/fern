@@ -210,6 +210,25 @@ describe("Vault serial writes", () => {
     expect(current(a.id)?.watchLinks).toEqual(accepted1.watchLinks);
   });
 
+  it("shows the whole last confirmed copy when the final write fails, even if it carries changes the failed patch never touched", async () => {
+    const original = { ...a, watchLinks: [{ label: null, url: "https://old.example/" }] };
+    const { actions, current } = setup([original, b]);
+    vi.mocked(fetchVault).mockRejectedValue(new Error("offline"));
+    const first = deferred<EditResult>();
+    const second = deferred<EditResult>();
+    vi.mocked(setVaultWatchLink).mockReturnValueOnce(first.promise);
+    vi.mocked(editVaultItem).mockReturnValueOnce(second.promise);
+    const p1 = actions.setWatchLink(a.id, "https://new.example/");
+    const p2 = actions.editItem(a.id, { favorite: true });
+    await tick();
+    const authoritative = { ...original, title: "Normalized", watchLinks: [{ label: null, url: "https://new.example/" }, { label: "Backup", url: "https://backup.example/" }] };
+    first.resolve(accepted(authoritative));
+    await p1;
+    second.resolve(invalid);
+    expect(await p2).toBe(false);
+    expect(current(a.id)).toEqual(authoritative);
+  });
+
   it("serializes setDone, default watch links, and edit sheet writes across consumers", async () => {
     const series = { ...a, kind: "SERIES" as const, watchLinks: [stream, backup] };
     const { actions, second, current, setServer } = setup([series, b]);
