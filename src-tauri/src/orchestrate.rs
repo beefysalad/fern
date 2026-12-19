@@ -361,6 +361,12 @@ impl ShellState {
         url: &Url,
         restore: bool,
     ) {
+        if is_calendar_return(url) {
+            if restore {
+                restore_window(app);
+            }
+            return;
+        }
         let Some(link) = deeplink::parse_deeplink(url.as_str()) else {
             return;
         };
@@ -537,6 +543,30 @@ async fn read_cookie<R: Runtime>(
         .map_err(|_| CookieReadError)?
 }
 
+/// The link the web app's "Return to Fern" anchor opens. It carries no data and never touches a flow.
+pub(crate) fn is_calendar_return(url: &Url) -> bool {
+    url.as_str() == "fern://calendar"
+}
+
+/// Runs `write` on the UI thread, and re-checks `current` there immediately before it.
+/// A worker-side check can go stale while the job waits in the queue, so only this one counts.
+fn write_if_current(
+    dispatch: impl FnOnce(Box<dyn FnOnce() + Send>) -> Result<(), ExchangeError>,
+    current: impl FnOnce() -> bool + Send + 'static,
+    write: impl FnOnce() -> Result<(), ExchangeError> + Send + 'static,
+) -> Result<(), ExchangeError> {
+    let (done, result) = std::sync::mpsc::channel();
+    dispatch(Box::new(move || {
+        let outcome = if current() {
+            write()
+        } else {
+            Err(ExchangeError::Rejected)
+        };
+        let _ = done.send(outcome);
+    }))?;
+    result.recv().map_err(|_| ExchangeError::Rejected)?
+}
+
 struct WebviewDeps<R: Runtime> {
     state: Arc<ShellState>,
     window: WebviewWindow<R>,
@@ -585,9 +615,6 @@ impl<R: Runtime> FlowDeps for WebviewDeps<R> {
                 state.flows.finish(flow.generation);
                 return Err(ExchangeError::Rejected);
             }
-            if !state.flow_current(epoch, flow.generation) {
-                return Err(ExchangeError::Rejected);
-            }
             let mut native = Cookie::build((cookie.name.clone(), cookie.value.clone()))
                 .domain(cookie.host.clone())
                 .path(cookie.path.clone())
@@ -604,9 +631,19 @@ impl<R: Runtime> FlowDeps for WebviewDeps<R> {
             if let Some(expires) = cookie.expires {
                 native = native.expires(expires);
             }
-            window
-                .set_cookie(native.build())
-                .map_err(|_| ExchangeError::Rejected)?;
+            let native = native.build();
+            let writer = window.clone();
+            let guard = Arc::clone(&state);
+            let generation = flow.generation;
+            write_if_current(
+                |job| {
+                    window
+                        .run_on_main_thread(job)
+                        .map_err(|_| ExchangeError::Rejected)
+                },
+                move || guard.flow_current(epoch, generation),
+                move || writer.set_cookie(native).map_err(|_| ExchangeError::Rejected),
+            )?;
             let found = window
                 .cookies()
                 .map_err(|_| ExchangeError::Rejected)?
@@ -910,5 +947,75 @@ mod tests {
         assert!(tokens.matches(&second));
         apply_document_event(&mut tokens, DocumentEvent::Replacement);
         assert!(!tokens.matches(&second));
+    }
+    #[test]
+    fn only_the_exact_calendar_uri_is_a_calendar_return() {
+        assert!(is_calendar_return(&Url::parse("fern://calendar").unwrap()));
+        for other in [
+            "fern://calendar/",
+            "fern://calendar?x=1",
+            "fern://calendar#a",
+            "fern://calendar.evil",
+            "fern://auth",
+            "https://fernlife.site/",
+        ] {
+            assert!(!is_calendar_return(&Url::parse(other).unwrap()), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_cancel_after_the_job_is_queued_but_before_it_runs_blocks_the_write() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let current = Arc::new(AtomicBool::new(true));
+        let wrote = Arc::new(AtomicBool::new(false));
+        let (flag, mark) = (Arc::clone(&current), Arc::clone(&wrote));
+        let result = write_if_current(
+            |job| {
+                // The job is queued; the user then starts a new sign-in before the UI thread gets to it.
+                flag.store(false, Ordering::SeqCst);
+                std::thread::spawn(job);
+                Ok(())
+            },
+            {
+                let current = Arc::clone(&current);
+                move || current.load(Ordering::SeqCst)
+            },
+            move || {
+                mark.store(true, Ordering::SeqCst);
+                Ok(())
+            },
+        );
+        assert!(result.is_err());
+        assert!(!wrote.load(Ordering::SeqCst), "the cookie must not be written");
+    }
+
+    #[test]
+    fn a_still_current_job_writes_once_and_reports_success() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let writes = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&writes);
+        let result = write_if_current(
+            |job| {
+                std::thread::spawn(job);
+                Ok(())
+            },
+            || true,
+            move || {
+                count.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            },
+        );
+        assert!(result.is_ok());
+        assert_eq!(writes.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_dispatch_failure_is_a_rejection_and_nothing_is_written() {
+        let result = write_if_current(
+            |_job| Err(ExchangeError::Rejected),
+            || true,
+            || panic!("must not write"),
+        );
+        assert!(result.is_err());
     }
 }
