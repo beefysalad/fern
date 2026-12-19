@@ -58,6 +58,16 @@ describe("download content", () => {
     expect(win).toMatch(/btn-p[^>]*href="\/download\/windows"|href="\/download\/windows"[^>]*btn-p/);
   });
 
+  it("puts each platform's logo on its button and marks only the visitor's own system as recommended", () => {
+    const mac = renderToStaticMarkup(<DownloadContent status="ok" version="0.2.0" platform="mac" />);
+    const button = (html: string, href: string) => html.match(new RegExp(`<a [^>]*href="${href}"[^>]*>(.*?)</a>`))?.[1] ?? "";
+    expect(button(mac, "/download/mac")).toContain("<svg");
+    expect(button(mac, "/download/windows")).toContain("<svg");
+    expect(mac.match(/Recommended for you/g)).toHaveLength(1);
+    const other = renderToStaticMarkup(<DownloadContent status="ok" version="0.2.0" platform="other" />);
+    expect(other).not.toContain("Recommended for you");
+  });
+
   it("says the app is coming soon when there is no release, and drops the buttons", () => {
     const html = renderToStaticMarkup(<DownloadContent status="empty" platform="other" />);
     expect(html).toContain("coming soon");
