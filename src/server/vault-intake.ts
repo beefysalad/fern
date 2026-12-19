@@ -1,15 +1,17 @@
 import "server-only";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { clipTitle, hasNul, isLengthMins, isPosterPath, VAULT_LIMITS, urlKey, type VaultKind } from "@/lib/fern/vault";
+import { clipTitle, hasNul, imdbTitleId, isLengthMins, isPosterPath, VAULT_LIMITS, urlKey, watchLinksSchema, type VaultKind, type WatchLink } from "@/lib/fern/vault";
 import { InvalidUrlError, previewLink, type LinkPreview } from "./link-preview";
-import { getTitleDetails } from "./tmdb";
+import { findByImdbId, getTitleDetails, TmdbUnavailableError, type TitleHit } from "./tmdb";
 import { createVaultItem, findOrRestoreVaultDuplicate, type CreateResult, type VaultDuplicateKey } from "./vault";
 import { takeQuota, withPreviewSlot } from "./vault-quota";
 
 type DuplicateDeps = { duplicate?: typeof findOrRestoreVaultDuplicate };
-type LinkDeps = DuplicateDeps & { preview?: (url: string) => Promise<LinkPreview> };
 type TitleDeps = DuplicateDeps & { details?: typeof getTitleDetails };
+type LinkDeps = TitleDeps & { preview?: (url: string) => Promise<LinkPreview>; find?: typeof findByImdbId };
+export type IntakeOptions = { watchLinks?: WatchLink[]; restore?: boolean };
+const optionsSchema = z.object({ watchLinks: watchLinksSchema.optional(), restore: z.boolean().optional() }).strict();
 
 const urlSchema = z.string().max(VAULT_LIMITS.url);
 const titleSchema = z.string().trim().min(1).max(VAULT_LIMITS.title).refine((title) => !hasNul(title));
@@ -30,10 +32,30 @@ async function precheck(userId: string, key: VaultDuplicateKey, deps: DuplicateD
   return null;
 }
 
-export async function intakeLink(userId: string, url: string, deps: LinkDeps = {}): Promise<CreateResult | { status: "limited" | "invalid" }> {
+export async function intakeLink(userId: string, url: string, deps: LinkDeps = {}, opts: IntakeOptions = {}): Promise<CreateResult | { status: "limited" | "invalid" }> {
   const parsed = urlSchema.safeParse(url);
   const key = parsed.success ? urlKey(parsed.data) : null;
   if (!parsed.success || !key) return { status: "invalid" };
+  const options = optionsSchema.safeParse(opts);
+  if (!options.success) return { status: "invalid" };
+
+  const imdbId = options.data.restore ? null : imdbTitleId(new URL(parsed.data));
+  if (imdbId) {
+    const early = await precheck(userId, { urlKey: key }, deps);
+    if (early) return early;
+    if (!(await takeQuota(userId, "tmdb"))) return { status: "limited" };
+    let hit: TitleHit | null = null;
+    try {
+      hit = await (deps.find ?? findByImdbId)(imdbId);
+    } catch (error) {
+      if (!(error instanceof TmdbUnavailableError)) throw error;
+    }
+    if (hit) {
+      const result = await intakeTitle(userId, { kind: hit.kind, tmdbId: hit.tmdbId }, deps, options.data);
+      if (result.status !== "unavailable") return result;
+    }
+  }
+
   const early = await precheck(userId, { urlKey: key }, deps);
   if (early) return early;
   if (!(await takeQuota(userId, "preview"))) return { status: "limited" };
@@ -47,15 +69,17 @@ export async function intakeLink(userId: string, url: string, deps: LinkDeps = {
   if (!preview) return { status: "limited" };
   return createVaultItem(userId, {
     kind: preview.kind, title: clipTitle(preview.title) || clipTitle(preview.sourceHost), url, sourceHost: preview.sourceHost,
-    imageUrl: preview.imageUrl ?? undefined, lengthMins: preview.lengthMins,
+    imageUrl: preview.imageUrl ?? undefined, lengthMins: preview.lengthMins, watchLinks: options.data.watchLinks,
   });
 }
 
 export async function intakeTitle(
-  userId: string, input: { kind: "MOVIE" | "SERIES"; tmdbId: number }, deps: TitleDeps = {},
-): Promise<CreateResult | { status: "unavailable" | "limited" }> {
+  userId: string, input: { kind: "MOVIE" | "SERIES"; tmdbId: number }, deps: TitleDeps = {}, opts: IntakeOptions = {},
+): Promise<CreateResult | { status: "unavailable" } | { status: "limited" | "invalid" }> {
   const parsed = titleInput.safeParse(input);
   if (!parsed.success) return { status: "unavailable" };
+  const options = optionsSchema.safeParse(opts);
+  if (!options.success) return { status: "invalid" };
   const { kind, tmdbId } = parsed.data;
   const early = await precheck(userId, { kind, tmdbId }, deps);
   if (early) return early;
@@ -68,6 +92,7 @@ export async function intakeTitle(
       kind, tmdbId, title: clipTitle(details.title), year: details.year ?? undefined,
       lengthMins: isLengthMins(details.lengthMins) ? details.lengthMins : null,
       posterPath: isPosterPath(details.posterPath) ? details.posterPath : undefined,
+      watchLinks: options.data.watchLinks,
     });
   } catch (error) {
     if (error instanceof z.ZodError) return { status: "unavailable" };
@@ -75,8 +100,9 @@ export async function intakeTitle(
   }
 }
 
-export async function intakeText(userId: string, title: string, kind: VaultKind = "MOVIE"): Promise<CreateResult | { status: "invalid" }> {
+export async function intakeText(userId: string, title: string, kind: VaultKind = "MOVIE", opts: IntakeOptions = {}): Promise<CreateResult | { status: "invalid" }> {
   const parsed = titleSchema.safeParse(title);
-  if (!parsed.success) return { status: "invalid" };
-  return createVaultItem(userId, { kind, title: parsed.data });
+  const options = optionsSchema.safeParse(opts);
+  if (!parsed.success || !options.success) return { status: "invalid" };
+  return createVaultItem(userId, { kind, title: parsed.data, watchLinks: options.data.watchLinks });
 }
