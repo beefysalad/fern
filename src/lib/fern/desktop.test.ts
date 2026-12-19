@@ -114,6 +114,16 @@ describe("shouldIntercept", () => {
     expect(shouldIntercept({ href: `${ORIGIN}/terms`, target: "_blank" }, ORIGIN)).toBe(true);
     expect(shouldIntercept({ href: `${ORIGIN}/terms`, target: "_self" }, ORIGIN)).toBe(false);
   });
+  it("catches the installer links, which start on this origin but redirect to GitHub", () => {
+    for (const path of ["/download/mac", "/download/windows"]) {
+      expect(shouldIntercept({ href: `${ORIGIN}${path}` }, ORIGIN)).toBe(true);
+      expect(shouldIntercept({ href: path }, ORIGIN)).toBe(true);
+    }
+    // The page itself, and look-alikes, stay in the app.
+    for (const href of [`${ORIGIN}/download`, `${ORIGIN}/download/`, `${ORIGIN}/download/macos`, `${ORIGIN}/download/mac/x`]) {
+      expect(shouldIntercept({ href }, ORIGIN)).toBe(false);
+    }
+  });
   it("catches mailto, tel and script links", () => {
     for (const href of ["mailto:a@b.co", "tel:+15555550100", "javascript:alert(1)", "data:text/html,hi", "file:///etc/passwd"]) {
       expect(shouldIntercept({ href }, ORIGIN)).toBe(true);

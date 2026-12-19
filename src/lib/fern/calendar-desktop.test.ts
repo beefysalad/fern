@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { connectAction, returnToFernVisible } from "./calendar-desktop";
+import { connectAction, returnToFernVisible, showReturnToFern } from "./calendar-desktop";
 
 describe("connectAction", () => {
   it("stays in the browser flow without the desktop shell", () => {
@@ -27,5 +27,18 @@ describe("returnToFernVisible", () => {
     expect(returnToFernVisible({ from: "web", flag: "connected" }, "ACTIVE")).toBe(false);
     expect(returnToFernVisible({ from: "desktop", flag: "error" }, "ACTIVE")).toBe(false);
     expect(returnToFernVisible({ from: "desktop", flag: null }, "ACTIVE")).toBe(false);
+  });
+});
+
+describe("showReturnToFern", () => {
+  it("shows only while the connection that earned it is still ACTIVE", () => {
+    expect(showReturnToFern(true, "ACTIVE")).toBe(true);
+  });
+  it("disappears as soon as the status changes, for example after Disconnect or a sync that finds it broken", () => {
+    expect(showReturnToFern(true, "NOT_CONNECTED")).toBe(false);
+    expect(showReturnToFern(true, "NEEDS_RECONNECT")).toBe(false);
+  });
+  it("never shows without the earned flag", () => {
+    expect(showReturnToFern(false, "ACTIVE")).toBe(false);
   });
 });

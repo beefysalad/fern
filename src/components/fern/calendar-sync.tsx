@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { connectCalendarAction, disconnectCalendarAction, getCalendarStatusAction, syncNowAction } from "@/app/actions/calendar-sync";
 import { authClient } from "@/lib/auth-client";
-import { connectAction, returnToFernVisible } from "@/lib/fern/calendar-desktop";
+import { connectAction, returnToFernVisible, showReturnToFern } from "@/lib/fern/calendar-desktop";
 import { connectMessage } from "@/lib/fern/calendar-sync/connect-message";
 import { GOOGLE_CALENDAR_SCOPE } from "@/lib/fern/calendar-sync/constants";
 import { desktopUrl, getFernDesktop, useFernDesktop } from "@/lib/fern/desktop";
@@ -169,7 +169,7 @@ export function CalendarSettings() {
         {status?.lastError && <span className="bad">{status.lastError}</span>}
       </div>
       {waitingForBrowser && state !== "ACTIVE" && <span>Finish connecting in your browser, then come back.</span>}
-      {returnToFern && (
+      {showReturnToFern(returnToFern, state) && (
         <a className="btn btn-a btn-sm" href="fern://calendar">
           Return to Fern
         </a>

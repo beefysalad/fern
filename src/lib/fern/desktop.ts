@@ -49,11 +49,16 @@ export function googleActionNow(): "browser" | "desktop" | "wait" {
   return googleClickAction({ present: shell !== null, ready: shell !== null && shell.ready && !!shell.token });
 }
 
-/** True for a link the app window must not follow itself: another origin, a new window, or anything that is not a readable web URL. */
+/** Same-origin links that only redirect to another site (the installers go to GitHub), which the app window would cancel. */
+const REDIRECTING_PATHS: readonly string[] = ["/download/mac", "/download/windows"];
+
+/** True for a link the app window must not follow itself: another origin, a new window, an installer redirect, or anything that is not a readable web URL. */
 export function shouldIntercept(a: { href: string; target?: string }, origin: string): boolean {
   if (a.target === "_blank") return true;
   try {
-    return new URL(a.href, origin).origin !== new URL(origin).origin;
+    const url = new URL(a.href, origin);
+    if (url.origin === new URL(origin).origin && REDIRECTING_PATHS.includes(url.pathname)) return true;
+    return url.origin !== new URL(origin).origin;
   } catch {
     return true;
   }

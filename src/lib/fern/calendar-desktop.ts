@@ -18,3 +18,11 @@ export function returnToFernVisible(
 ): boolean {
   return params.from === "desktop" && params.flag === "connected" && status === "ACTIVE";
 }
+
+/** Rendering gate: the link stays only while the connection that earned it is still ACTIVE, so Disconnect or a failed sync removes it. */
+export function showReturnToFern(
+  earned: boolean,
+  state: "ACTIVE" | "NOT_CONNECTED" | "NEEDS_RECONNECT",
+): boolean {
+  return earned && state === "ACTIVE";
+}
