@@ -23,11 +23,11 @@ export default function DownloadPage() {
   return (
     <div id="aboutPage">
       <AboutNav />
-      <article className="sec about-top legal">
+      <main className="dl">
         <Suspense fallback={null}>
           <Content />
         </Suspense>
-      </article>
+      </main>
       <SiteFooter />
     </div>
   );
