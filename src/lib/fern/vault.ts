@@ -1,4 +1,9 @@
+import { z } from "zod";
+
 export type VaultKind = "MOVIE" | "SERIES" | "VIDEO" | "ARTICLE";
+
+/** A place the person watches a title: the first link of an item is its default. */
+export type WatchLink = { label: string | null; url: string };
 
 export type VaultItemView = {
   id: string;
@@ -17,11 +22,13 @@ export type VaultItemView = {
   startedAt: string | null;
   season: number | null;
   episode: number | null;
+  /** Up to 5 links; the first is the default one that Open, Watch and Resume use. */
+  watchLinks: WatchLink[];
   doneAt: string | null;
   createdAt: string;
 };
 
-export const VAULT_LIMITS = { items: 500, title: 200, url: 2000, lengthMin: 1, lengthMax: 1440, note: 300, progressMax: 999 } as const;
+export const VAULT_LIMITS = { items: 500, title: 200, url: 2000, lengthMin: 1, lengthMax: 1440, note: 300, progressMax: 999, watchLinks: 5, watchLabel: 40 } as const;
 
 /** A series that was started and is not finished. */
 export const isWatching = (item: Pick<VaultItemView, "kind" | "startedAt" | "doneAt">): boolean =>
@@ -44,9 +51,9 @@ export function parseProgress(raw: string): { ok: true; value: number | null } |
 
 /** How to put a deleted item back: through the intake action that matches how it was saved. */
 export type UndoPlan =
-  | { action: "title"; kind: "MOVIE" | "SERIES"; tmdbId: number; lengthMins: number | null }
-  | { action: "link"; url: string; lengthMins: number | null }
-  | { action: "text"; title: string; kind: VaultKind; lengthMins: number | null };
+  | { action: "title"; kind: "MOVIE" | "SERIES"; tmdbId: number; lengthMins: number | null; watchLinks: WatchLink[] }
+  | { action: "link"; url: string; lengthMins: number | null; watchLinks: WatchLink[] }
+  | { action: "text"; title: string; kind: VaultKind; lengthMins: number | null; watchLinks: WatchLink[] };
 
 /** What an item holds that its intake action does not bring back: it is written again after a restore. */
 export function restorePatch(item: VaultItemView): { note?: string; favorite?: boolean; watching?: boolean; season?: number; episode?: number } {
@@ -60,9 +67,10 @@ export function restorePatch(item: VaultItemView): { note?: string; favorite?: b
 }
 
 export function undoPlan(item: VaultItemView): UndoPlan {
-  if (item.tmdbId !== null) return { action: "title", kind: item.kind === "SERIES" ? "SERIES" : "MOVIE", tmdbId: item.tmdbId, lengthMins: item.lengthMins };
-  if (item.url) return { action: "link", url: item.url, lengthMins: item.lengthMins };
-  return { action: "text", title: item.title, kind: item.kind, lengthMins: item.lengthMins };
+  const { watchLinks } = item;
+  if (item.tmdbId !== null) return { action: "title", kind: item.kind === "SERIES" ? "SERIES" : "MOVIE", tmdbId: item.tmdbId, lengthMins: item.lengthMins, watchLinks };
+  if (item.url) return { action: "link", url: item.url, lengthMins: item.lengthMins, watchLinks };
+  return { action: "text", title: item.title, kind: item.kind, lengthMins: item.lengthMins, watchLinks };
 }
 
 /**
@@ -236,7 +244,9 @@ export function matchesSearch(item: VaultItemView, query: string): boolean {
 export function sortVault(items: VaultItemView[], sort: VaultSort): VaultItemView[] {
   const byNew = (x: VaultItemView, y: VaultItemView) => (x.createdAt === y.createdAt ? (x.id < y.id ? 1 : -1) : x.createdAt < y.createdAt ? 1 : -1);
   const list = [...items];
-  if (sort === "oldest") return list.sort((x, y) => byNew(y, x));
+  // What you are in the middle of comes first, whichever way the rest is ordered by date.
+  const watchingFirst = (x: VaultItemView, y: VaultItemView) => Number(isWatching(y)) - Number(isWatching(x));
+  if (sort === "oldest") return list.sort((x, y) => watchingFirst(x, y) || byNew(y, x));
   if (sort === "shortest") {
     return list.sort((x, y) => {
       if (x.lengthMins === null && y.lengthMins === null) return byNew(x, y);
@@ -245,7 +255,7 @@ export function sortVault(items: VaultItemView[], sort: VaultSort): VaultItemVie
       return x.lengthMins - y.lengthMins || byNew(x, y);
     });
   }
-  return list.sort(byNew);
+  return list.sort((x, y) => watchingFirst(x, y) || byNew(x, y));
 }
 
 export function filterVault(
@@ -290,4 +300,108 @@ export function latestOnly(): { (): () => boolean; cancel: () => void } {
   };
   begin.cancel = () => { current += 1; };
   return begin;
+}
+
+const CONTROL_OR_SPACE = /[\u0000-\u0020\u007F]/;
+const CONTROL = /[\u0000-\u001F\u007F]/;
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+/**
+ * A watch link as it is stored and opened: the parsed absolute href. It must start with http(s):// (so "https:example.com" is
+ * refused), carry no credentials, no whitespace or control characters, and fit the URL limit once normalized.
+ */
+export function normalizeWatchUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const text = raw.trim();
+  if (!/^https?:\/\//i.test(text) || CONTROL_OR_SPACE.test(text)) return null;
+  try {
+    const url = new URL(text);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return null;
+    return url.href.length <= VAULT_LIMITS.url ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+export const WATCH_URL_MESSAGE = "Enter a web address that starts with http:// or https://";
+const watchUrlSchema = z.string().transform((raw, ctx) => {
+  const href = normalizeWatchUrl(raw);
+  if (href === null) { ctx.addIssue({ code: "custom", message: WATCH_URL_MESSAGE }); return z.NEVER; }
+  return href;
+});
+const watchLabelSchema = z.string().nullish().transform((value) => (value ?? "").trim()).pipe(
+  z.string()
+    .max(VAULT_LIMITS.watchLabel, `A label is at most ${VAULT_LIMITS.watchLabel} characters`)
+    .refine((label) => !CONTROL.test(label) && !LONE_SURROGATE.test(label), "A label cannot contain control characters"),
+).transform((label) => (label === "" ? null : label));
+const watchLinkSchema = z.object({ label: watchLabelSchema.optional().transform((label) => label ?? null), url: watchUrlSchema }).strict();
+
+/** The whole list: at most 5, urls normalized, labels trimmed (blank is null), and no URL twice (fragments and queries count). */
+export const watchLinksSchema = z.array(watchLinkSchema).max(VAULT_LIMITS.watchLinks, `At most ${VAULT_LIMITS.watchLinks} watch links`)
+  .superRefine((links, ctx) => {
+    const seen = new Set<string>();
+    links.forEach((link, index) => {
+      if (seen.has(link.url)) ctx.addIssue({ code: "custom", path: [index, "url"], message: "That link is already in the list" });
+      seen.add(link.url);
+    });
+  });
+
+/** What a stored value means; anything that does not parse is no links, so one bad row never breaks the list. */
+export function parseStoredWatchLinks(value: unknown): WatchLink[] {
+  const parsed = watchLinksSchema.safeParse(value);
+  return parsed.success ? parsed.data : [];
+}
+
+/** The link that Open, Watch and Resume use. */
+export function defaultWatchUrl(item: Pick<VaultItemView, "watchLinks">): string | null {
+  return item.watchLinks[0]?.url ?? null;
+}
+
+/**
+ * Sets or clears the default link (the first). The same rule runs on the server and in the cache, so what is shown now is what is saved.
+ * A new address is normalized first; one that is already in the list moves to the front with its own label and the old default is dropped.
+ * Throws a ZodError for an address that is not valid.
+ */
+export function withDefaultLink(links: readonly WatchLink[], url: string | null): WatchLink[] {
+  if (url === null) return links.slice(1).map((link) => ({ ...link }));
+  const href = watchUrlSchema.parse(url);
+  const [first, ...rest] = links;
+  if (first && first.url === href) return links.map((link) => ({ ...link }));
+  const existing = rest.find((link) => link.url === href);
+  if (existing) return [{ ...existing }, ...rest.filter((link) => link !== existing).map((link) => ({ ...link }))];
+  return [{ label: first?.label ?? null, url: href }, ...rest.map((link) => ({ ...link }))];
+}
+
+/** An IMDb title page (imdb.com/title/tt1234567), without its locale or any other page type. */
+export function imdbTitleId(url: URL): string | null {
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return null;
+  if (!["imdb.com", "www.imdb.com", "m.imdb.com"].includes(url.hostname)) return null;
+  return /^\/title\/(tt\d{7,10})(?:\/|$)/.exec(url.pathname)?.[1] ?? null;
+}
+
+/** A link goes to the page itself; a TMDB title goes to its TMDB page; a typed title has nowhere to go. */
+export function openHref(item: Pick<VaultItemView, "url" | "tmdbId" | "kind">): string | null {
+  if (item.url) return item.url;
+  if (item.tmdbId !== null && (item.kind === "MOVIE" || item.kind === "SERIES")) {
+    return `https://www.themoviedb.org/${item.kind === "MOVIE" ? "movie" : "tv"}/${item.tmdbId}`;
+  }
+  return null;
+}
+
+/**
+ * What the card's main link does: Resume (a series being watched, with its place), Watch (another item with a watch link),
+ * or Open (the saved page, or the TMDB page). Null when there is nowhere to go.
+ */
+export function watchButton(item: Pick<VaultItemView, "watchLinks" | "url" | "tmdbId" | "kind" | "startedAt" | "doneAt" | "season" | "episode">):
+  { kind: "resume" | "watch" | "open"; label: string; href: string } | null {
+  const watch = defaultWatchUrl(item);
+  if (watch) {
+    if (isWatching(item)) {
+      const progress = progressLabel(item);
+      return { kind: "resume", label: progress ? `Resume · ${progress}` : "Resume", href: watch };
+    }
+    return { kind: "watch", label: "Watch", href: watch };
+  }
+  const href = openHref(item);
+  return href ? { kind: "open", label: "Open", href } : null;
 }
