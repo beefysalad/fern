@@ -392,7 +392,7 @@ function VaultCard({ item, now, picked, onDone, onEdit, onDelete, onFavorite, on
             </button>
           )}
         </div>
-        {linkEditor !== null && <WatchLinkField item={item} initial={linkEditor.initial} offered={linkEditor.offered} hidden={linkEditor.offered && sheetOpen} onSave={onWatchLink} onClose={closeLinkEditor} />}
+        {linkEditor !== null && <WatchLinkField item={item} initial={linkEditor.initial} offered={linkEditor.offered} hidden={linkEditor.offered && sheetOpen} current={watchUrl} onSave={onWatchLink} onClose={closeLinkEditor} />}
         {item.watchLinks.length > 1 && (
           <ul className="vault-other-links" id={otherLinksId} hidden={!otherLinksOpen}>
             {item.watchLinks.slice(1).map((link) => (
@@ -446,10 +446,13 @@ function SeriesProgress({ item, watching, progress, onEditItem, onNextSaved }: {
 }
 
 /** The same inline field adds, replaces or clears the default link. An episode step offers it without requiring a change. */
-function WatchLinkField({ item, initial, offered, hidden, onSave, onClose }: {
-  item: VaultItemView; initial: string | null; offered: boolean; hidden: boolean; onSave: (url: string | null) => Promise<boolean>; onClose: () => void;
+function WatchLinkField({ item, initial, offered, hidden, current, onSave, onClose }: {
+  item: VaultItemView; initial: string | null; offered: boolean; hidden: boolean; current: string | null; onSave: (url: string | null) => Promise<boolean>; onClose: () => void;
 }) {
-  const [value, setValue] = useState(initial ?? "");
+  // An offer shows the link as it is now, even if the edit window changed it while the offer was hidden. Typing takes over.
+  const base = offered ? current : initial;
+  const [typed, setTyped] = useState<string | null>(null);
+  const value = typed ?? base ?? "";
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -457,6 +460,9 @@ function WatchLinkField({ item, initial, offered, hidden, onSave, onClose }: {
   const refocusAfterFailure = useRef(false);
   const errorId = useId();
   useEffect(() => { focusCardControl(input.current); }, []);
+  useEffect(() => {
+    if (offered && !hidden && current === null && typed === null && !pending.current) onClose();
+  }, [offered, hidden, current, typed, onClose]);
   useEffect(() => {
     if (!busy && refocusAfterFailure.current) {
       refocusAfterFailure.current = false;
@@ -466,7 +472,7 @@ function WatchLinkField({ item, initial, offered, hidden, onSave, onClose }: {
   const save = async () => {
     if (pending.current) return;
     const trimmed = value.trim();
-    const clearing = initial !== null && trimmed === "";
+    const clearing = base !== null && trimmed === "";
     const normalized = clearing ? null : normalizeWatchUrl(trimmed);
     if (!clearing && normalized === null) {
       setError(WATCH_URL_MESSAGE);
@@ -493,7 +499,7 @@ function WatchLinkField({ item, initial, offered, hidden, onSave, onClose }: {
     <div hidden={hidden}>
       <form className="vault-len-in vault-watch-in" onSubmit={(e) => { e.preventDefault(); void save(); }} aria-busy={busy}
         onKeyDown={(e) => { if (e.key === "Escape" && !pending.current) { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
-        <input ref={input} value={value} onChange={(e) => { setValue(e.target.value); setError(""); }} inputMode="url" autoComplete="off" autoCapitalize="off" spellCheck={false}
+        <input ref={input} value={value} onChange={(e) => { setTyped(e.target.value); setError(""); }} inputMode="url" autoComplete="off" autoCapitalize="off" spellCheck={false}
           disabled={busy} placeholder="https://" aria-label={`Watch link for ${item.title}`} aria-invalid={!!error} aria-describedby={error ? errorId : undefined} />
         <button type="submit" disabled={busy}>{busy ? "Saving" : "Set"}</button>
         <button type="button" className="vault-watch-cancel" disabled={busy} onClick={onClose}>{offered ? "Skip" : "Cancel"}</button>
