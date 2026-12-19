@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { qk } from "@/components/query-keys";
+import { authClient } from "@/lib/auth-client";
 import { defaultWatchUrl, emptyState, filterVault, isWatching, lengthLabel, matchesSearch, nextUndo, normalizeWatchUrl, parseLength, pickOne, posterUrl, progressLabel, summaryLine, undoAfterDelete, VAULT_LIMITS, watchButton, WATCH_URL_MESSAGE, type VaultItemView, type VaultKind, type VaultSort } from "@/lib/fern/vault";
 import { Icon, type IconName } from "../icon";
 import { useFern } from "../store";
@@ -53,8 +56,29 @@ function sourceLabel(item: VaultItemView): string {
   return "Saved by hand";
 }
 
+type LinkEditor = { offered: boolean; initial: string | null };
+
+/** An episode offer must use the current default and must never interrupt a draft or the edit sheet. */
+export function episodeLinkOffer(current: LinkEditor | null, watchUrl: string | null, sheetOpen: boolean): LinkEditor | null {
+  if (current || sheetOpen || watchUrl === null) return current;
+  return { offered: true, initial: watchUrl };
+}
+
+const vaultSheetOpen = (doc: Document) => !!doc.querySelector('.vault-sheet[role="dialog"]');
+
+/** Delayed focus must respect the portal's current presence, even if it opened after the write started. */
+export function focusCardControl(control: HTMLElement | null, onlyIfFocusLost = false) {
+  if (!control?.isConnected) return;
+  const doc = control.ownerDocument;
+  if (vaultSheetOpen(doc)) return;
+  if (onlyIfFocusLost && doc.activeElement !== null && doc.activeElement !== doc.body) return;
+  control.focus();
+}
+
 export function VaultView() {
   const { items, loading, error, retry, setDone, add, editItem, setWatchLink, deleteItem, restoreItem, track } = useVault();
+  const client = useQueryClient();
+  const { data: session } = authClient.useSession();
   const { toast } = useFern();
   const now = useHourClock();
   const [kind, setKind] = useState<"all" | VaultKind>("all");
@@ -87,6 +111,11 @@ export function VaultView() {
   const [undo, setUndo] = useState<VaultItemView | null>(null);
   // The sheet always shows the current copy of the item, so an edit made elsewhere is not overwritten by a stale one.
   const editingItem = editing ? items.find((i) => i.id === editing.id) ?? null : null;
+  const currentWatchUrl = (id: string) => {
+    // The action reconciles its cache before resolving, which may precede the component's render.
+    const current = client.getQueryData<VaultItemView[]>(qk.vault(session?.user.id ?? ""))?.find((i) => i.id === id);
+    return current ? defaultWatchUrl(current) : null;
+  };
 
   // Deletes still on their way to the server, so Undo can wait for one before saving the item again.
   const deleting = useRef(new Map<string, Promise<boolean>>());
@@ -247,6 +276,7 @@ export function VaultView() {
               {shown.map((item) => (
                 <VaultCard key={item.id} item={item} now={now} picked={item.id === pickedId} onEdit={() => setEditing(item)} onDelete={() => void onDelete(item)}
                   onFavorite={() => void editItem(item.id, { favorite: !item.favorite })} onEditItem={(patch) => editItem(item.id, patch)} onWatchLink={(url) => setWatchLink(item.id, url)}
+                  sheetOpen={editingItem !== null} currentWatchUrl={() => currentWatchUrl(item.id)}
                   onDone={(e) => { focusNeighbour(e, ".vault-watched"); toggle(item, true); }} />
               ))}
             </ul>
@@ -310,27 +340,28 @@ function UndoToast({ item, onUndo, onExpire }: { item: VaultItemView; onUndo: (i
   );
 }
 
-function VaultCard({ item, now, picked, onDone, onEdit, onDelete, onFavorite, onEditItem, onWatchLink }: {
+function VaultCard({ item, now, picked, onDone, onEdit, onDelete, onFavorite, onEditItem, onWatchLink, sheetOpen, currentWatchUrl }: {
   item: VaultItemView; now: number; picked: boolean; onDone: (e: MouseEvent<HTMLButtonElement>) => void; onEdit: () => void; onDelete: () => void;
   onFavorite: () => void; onEditItem: (patch: VaultPatch) => Promise<boolean>; onWatchLink: (url: string | null) => Promise<boolean>;
+  sheetOpen: boolean; currentWatchUrl: () => string | null;
 }) {
   const k = KIND[item.kind];
   const action = watchButton(item);
   const watching = isWatching(item);
   const progress = progressLabel(item);
   const watchUrl = defaultWatchUrl(item);
-  const latestWatchUrl = useRef(watchUrl);
-  useEffect(() => { latestWatchUrl.current = watchUrl; }, [watchUrl]);
-  const [linkEditor, setLinkEditor] = useState<"manual" | "episode" | null>(null);
+  const [linkEditor, setLinkEditor] = useState<LinkEditor | null>(null);
   const [otherLinksOpen, setOtherLinksOpen] = useState(false);
   const otherLinksId = useId();
   const linkTrigger = useRef<HTMLButtonElement>(null);
   const closeLinkEditor = () => {
     setLinkEditor(null);
-    requestAnimationFrame(() => linkTrigger.current?.focus());
+    requestAnimationFrame(() => focusCardControl(linkTrigger.current, true));
   };
   const offerWatchLink = () => {
-    if (latestWatchUrl.current !== null) setLinkEditor("episode");
+    const current = currentWatchUrl();
+    const modal = vaultSheetOpen(document);
+    setLinkEditor((previous) => episodeLinkOffer(previous, current, modal));
   };
   return (
     <li className={"vault-card vault-k-" + k.css + (picked ? " picked" : "")}>
@@ -351,7 +382,7 @@ function VaultCard({ item, now, picked, onDone, onEdit, onDelete, onFavorite, on
         {item.lengthMins === null && <AddLength item={item} onEditItem={onEditItem} />}
         <div className="vault-watch-controls">
           {linkEditor === null && (
-            <button type="button" ref={linkTrigger} className="vault-start" onClick={() => setLinkEditor("manual")} aria-label={`${watchUrl ? "Change link" : "Add watch link"} for ${item.title}`}>
+            <button type="button" ref={linkTrigger} className="vault-start" onClick={() => setLinkEditor({ offered: false, initial: watchUrl })} aria-label={`${watchUrl ? "Change link" : "Add watch link"} for ${item.title}`}>
               {watchUrl ? "Change link" : "Add watch link"}
             </button>
           )}
@@ -361,7 +392,7 @@ function VaultCard({ item, now, picked, onDone, onEdit, onDelete, onFavorite, on
             </button>
           )}
         </div>
-        {linkEditor !== null && <WatchLinkField item={item} offered={linkEditor === "episode"} onSave={onWatchLink} onClose={closeLinkEditor} />}
+        {linkEditor !== null && <WatchLinkField item={item} initial={linkEditor.initial} offered={linkEditor.offered} hidden={linkEditor.offered && sheetOpen} onSave={onWatchLink} onClose={closeLinkEditor} />}
         {item.watchLinks.length > 1 && (
           <ul className="vault-other-links" id={otherLinksId} hidden={!otherLinksOpen}>
             {item.watchLinks.slice(1).map((link) => (
@@ -415,15 +446,23 @@ function SeriesProgress({ item, watching, progress, onEditItem, onNextSaved }: {
 }
 
 /** The same inline field adds, replaces or clears the default link. An episode step offers it without requiring a change. */
-function WatchLinkField({ item, offered, onSave, onClose }: {
-  item: VaultItemView; offered: boolean; onSave: (url: string | null) => Promise<boolean>; onClose: () => void;
+function WatchLinkField({ item, initial, offered, hidden, onSave, onClose }: {
+  item: VaultItemView; initial: string | null; offered: boolean; hidden: boolean; onSave: (url: string | null) => Promise<boolean>; onClose: () => void;
 }) {
-  const [initial] = useState(() => defaultWatchUrl(item));
   const [value, setValue] = useState(initial ?? "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
+  const input = useRef<HTMLInputElement>(null);
+  const refocusAfterFailure = useRef(false);
   const errorId = useId();
+  useEffect(() => { focusCardControl(input.current); }, []);
+  useEffect(() => {
+    if (!busy && refocusAfterFailure.current) {
+      refocusAfterFailure.current = false;
+      focusCardControl(input.current, true);
+    }
+  }, [busy, error]);
   const save = async () => {
     if (pending.current) return;
     const trimmed = value.trim();
@@ -438,18 +477,24 @@ function WatchLinkField({ item, offered, onSave, onClose }: {
     setError("");
     try {
       if (await onSave(normalized)) onClose();
-      else setError("Could not save the link. Please try again.");
+      else {
+        setError("Could not save the link. Please try again.");
+        refocusAfterFailure.current = true;
+      }
+    } catch {
+      setError("Could not save the link. Please try again.");
+      refocusAfterFailure.current = true;
     } finally {
       pending.current = false;
       setBusy(false);
     }
   };
   return (
-    <div>
-      <form className="vault-len-in vault-watch-in" onSubmit={(e) => { e.preventDefault(); void save(); }} aria-busy={busy}>
-        <input value={value} onChange={(e) => { setValue(e.target.value); setError(""); }} inputMode="url" autoComplete="off" autoCapitalize="off" spellCheck={false} autoFocus
-          disabled={busy} placeholder="https://" aria-label={`Watch link for ${item.title}`} aria-invalid={!!error} aria-describedby={error ? errorId : undefined}
-          onKeyDown={(e) => { if (e.key === "Escape" && !pending.current) { e.preventDefault(); e.stopPropagation(); onClose(); } }} />
+    <div hidden={hidden}>
+      <form className="vault-len-in vault-watch-in" onSubmit={(e) => { e.preventDefault(); void save(); }} aria-busy={busy}
+        onKeyDown={(e) => { if (e.key === "Escape" && !pending.current) { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
+        <input ref={input} value={value} onChange={(e) => { setValue(e.target.value); setError(""); }} inputMode="url" autoComplete="off" autoCapitalize="off" spellCheck={false}
+          disabled={busy} placeholder="https://" aria-label={`Watch link for ${item.title}`} aria-invalid={!!error} aria-describedby={error ? errorId : undefined} />
         <button type="submit" disabled={busy}>{busy ? "Saving" : "Set"}</button>
         <button type="button" className="vault-watch-cancel" disabled={busy} onClick={onClose}>{offered ? "Skip" : "Cancel"}</button>
       </form>
