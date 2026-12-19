@@ -89,6 +89,8 @@ type QueuedWrite = {
   fields: ViewField[];
 };
 const itemQueues = new Map<string, QueuedWrite[]>();
+/** The last copy of each item with queued writes that the server has confirmed (or that was cached when its queue began). */
+const confirmedItems = new Map<string, VaultItemView>();
 
 /** The query/cache operations are independent of React; the hook supplies the account and client. */
 export function createVaultActions(client: QueryClient, userId: string, toast: (message: string) => void) {
@@ -113,9 +115,11 @@ export function createVaultActions(client: QueryClient, userId: string, toast: (
     } finally {
       if (--vaultGroup.count === 0) {
         itemQueues.clear();
+        confirmedItems.clear();
         releaseIdle();
       }
-      await invalidateWhenIdle(client, vaultGroup, key);
+      // The write's answer never waits on the background refresh.
+      void invalidateWhenIdle(client, vaultGroup, key);
     }
   };
 
@@ -124,6 +128,9 @@ export function createVaultActions(client: QueryClient, userId: string, toast: (
     const queueKey = itemKey(id);
     const queue = itemQueues.get(queueKey) ?? [];
     const previous = queue.at(-1);
+    // With no write pending for the item, the cache holds what the server confirmed.
+    const start = current(id);
+    if (queue.length === 0 && start) confirmedItems.set(queueKey, start);
     let ready!: () => void;
     let settled!: () => void;
     const entry: QueuedWrite = {
@@ -141,7 +148,9 @@ export function createVaultActions(client: QueryClient, userId: string, toast: (
       const rollback = () => {
         const now = current(id);
         const newerFields = queue.slice(queue.indexOf(entry) + 1).flatMap((write) => write.fields);
-        if (before && now) replace(id, rollbackFields(before, mine, now, newerFields));
+        // Back to the last confirmed copy, never to a value an earlier write only showed optimistically.
+        const confirmed = confirmedItems.get(queueKey) ?? before;
+        if (confirmed && now) replace(id, rollbackFields(confirmed, mine, now, newerFields));
       };
       try {
         await previous?.prepared;
@@ -155,6 +164,7 @@ export function createVaultActions(client: QueryClient, userId: string, toast: (
         await previous?.settled;
         const result = await send();
         if (result.ok) {
+          confirmedItems.set(queueKey, result.item);
           if (isLast()) replace(id, result.item);
         } else if (result.rejected === "missing" && isLast()) {
           remove(id);
@@ -286,7 +296,8 @@ export function useVault() {
   return {
     items: query.data ?? [],
     loading: query.isPending,
-    error: query.isError,
+    // A failed background refresh must not hide a list that is already showing.
+    error: query.isError && query.data === undefined,
     ...actions,
   };
 }

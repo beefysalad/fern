@@ -169,8 +169,45 @@ describe("Vault serial writes", () => {
     await p1;
     later.reject(new Error("offline"));
     expect(await p2).toBe(false);
-    expect(current(a.id)).toEqual(confirmed);
+    // The refresh runs in the background once the writes settle.
+    await vi.waitFor(() => expect(current(a.id)).toEqual(confirmed));
     expect(fetchVault).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns to the last confirmed link when two same-item changes both fail and the refresh fails too", async () => {
+    const original = { ...a, watchLinks: [{ label: null, url: "https://old.example/" }] };
+    const { actions, current } = setup([original, b]);
+    vi.mocked(fetchVault).mockRejectedValue(new Error("offline"));
+    const first = deferred<EditResult>();
+    const second = deferred<EditResult>();
+    vi.mocked(setVaultWatchLink).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const p1 = actions.setWatchLink(a.id, "https://failed1.example/");
+    const p2 = actions.setWatchLink(a.id, "https://failed2.example/");
+    await tick();
+    first.resolve(invalid);
+    await p1;
+    expect(current(a.id)?.watchLinks[0].url).toBe("https://failed2.example/");
+    second.resolve(invalid);
+    expect(await p2).toBe(false);
+    expect(current(a.id)?.watchLinks).toEqual(original.watchLinks);
+  });
+
+  it("returns to the earlier accepted link, not the original, when a later change fails and the refresh fails", async () => {
+    const original = { ...a, watchLinks: [{ label: null, url: "https://old.example/" }] };
+    const { actions, current } = setup([original, b]);
+    vi.mocked(fetchVault).mockRejectedValue(new Error("offline"));
+    const accepted1 = { ...original, watchLinks: [{ label: null, url: "https://one.example/" }] };
+    const first = deferred<EditResult>();
+    const second = deferred<EditResult>();
+    vi.mocked(setVaultWatchLink).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const p1 = actions.setWatchLink(a.id, "https://one.example/");
+    const p2 = actions.setWatchLink(a.id, "https://two.example/");
+    await tick();
+    first.resolve(accepted(accepted1));
+    await p1;
+    second.resolve(invalid);
+    expect(await p2).toBe(false);
+    expect(current(a.id)?.watchLinks).toEqual(accepted1.watchLinks);
   });
 
   it("serializes setDone, default watch links, and edit sheet writes across consumers", async () => {
