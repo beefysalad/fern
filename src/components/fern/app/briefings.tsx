@@ -61,7 +61,7 @@ function AskBody({ connected }: { connected: boolean }) {
     <div className="bfp-ask">
       <p className="bfp-ask-s">Fern does not write briefings. Your assistant does, from your other apps. Copy a prompt and give it to {name}.</p>
       {!connected && <p className="bfp-ask-s">No assistant is connected to Fern yet. Connect one in Settings first.</p>}
-      <AssistantPicker value={assistant} onChange={setAssistant} />
+      <div><AssistantPicker value={assistant} onChange={setAssistant} /></div>
       <div className="seg bfp-tabs" role="tablist" aria-label="Which briefing">
         {tabs.map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={t.id === tab} className={t.id === tab ? "on" : ""} onClick={() => setTab(t.id)}>{t.label}</button>

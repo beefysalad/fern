@@ -11,7 +11,7 @@ const LOG: Entry[] = [
     title: "Use Codex with Fern",
     points: [
       "Codex can now connect to Fern, next to Claude Code. In Settings, under Connections, pick Claude Code or Codex and copy the command shown. Fern remembers your pick in that browser.",
-      "Codex needs to be able to run a terminal command to connect. After you run it, your browser opens on Fern and you approve it there, choosing read only or read and write and which areas it can reach. Changes are off until you allow them.",
+      "In the Codex command line, run the command and approve the connection in your browser. You choose read only or read and write, and which areas it can reach. Changes are off until you allow them.",
       "The last step of setup and New briefing on the Briefings page have the same picker. For Codex, New briefing gives you a full prompt in plain words to paste in.",
       "Briefings now say \"your assistant\" instead of naming Claude.",
     ],

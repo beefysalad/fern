@@ -114,11 +114,12 @@ export function McpTokens() {
           <p className="set-err">This is a password. Do not paste it into a chat or share a screenshot of it.</p>
           {assistant === "codex" ? (
             <>
-              <p>Copy the token now. It will not be shown again.</p>
+              <p>Follow these steps now. You cannot copy this token again after you press Done.</p>
               <ol style={{ margin: "8px 0 0", paddingLeft: 20, display: "flex", flexDirection: "column", gap: 12, fontSize: 14 }}>
                 <li>
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     <span>In your terminal, run the line for your system. It waits for the token.</span>
+                    <span style={{ color: "var(--text-2)", fontSize: 13 }}>On Mac or Linux (Bash or Zsh):</span>
                     <CodeLine label="Mac and Linux line" copyLabel="Copy Mac and Linux line" text={CODEX_TOKEN_PROMPT_UNIX} onCopy={() => void codexCmd(CODEX_TOKEN_PROMPT_UNIX)} />
                     <span style={{ color: "var(--text-2)", fontSize: 13 }}>On Windows, use PowerShell 7.2 or newer:</span>
                     <CodeLine label="PowerShell line" copyLabel="Copy PowerShell line" text={CODEX_TOKEN_PROMPT_POWERSHELL} onCopy={() => void codexCmd(CODEX_TOKEN_PROMPT_POWERSHELL)} />
@@ -138,7 +139,7 @@ export function McpTokens() {
                 </li>
               </ol>
               <ul style={{ margin: "12px 0 0", paddingLeft: 20, display: "flex", flexDirection: "column", gap: 4, fontSize: 13, color: "var(--text-2)" }}>
-                <li>The token lasts only for that terminal window, and Codex must be started from it. To use Codex in a new window, run the first line again and paste the token. Fern will not show it again, so keep it in a password manager, or make a new one.</li>
+                <li>The token is set only in that terminal window, and Codex must be started from it. To use Codex in a new window, run the first line again and paste the token. Fern will not show it again, so keep it in a password manager, or make a new one.</li>
                 <li>For the Codex desktop app or an editor, use the browser sign-in above instead.</li>
                 <li>This replaces any Codex server already named fern.</li>
               </ul>
