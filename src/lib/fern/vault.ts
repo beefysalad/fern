@@ -303,7 +303,7 @@ export function latestOnly(): { (): () => boolean; cancel: () => void } {
 }
 
 /** Any whitespace (Unicode included) or control character. */
-const CONTROL_OR_SPACE = /[\s\u0000-\u001F\u007F]/;
+const CONTROL_OR_SPACE = /[\s\u0000-\u001F\u007F-\u009F]/;
 const CONTROL = /[\u0000-\u001F\u007F]/;
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 

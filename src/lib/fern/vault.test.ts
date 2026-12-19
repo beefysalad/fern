@@ -371,7 +371,7 @@ describe("watch links", () => {
   it("normalizes to the parsed href and refuses what cannot be opened safely", () => {
     expect(normalizeWatchUrl("https://EXAMPLE.com")).toBe("https://example.com/");
     expect(normalizeWatchUrl("http://a.com/x?y=1#t=2")).toBe("http://a.com/x?y=1#t=2");
-    for (const bad of [" https://a.com", "https://a.com ", "\thttps://a.com", "https://a.com\n", "https://a\u00A0b.com/", "https://a.com/\u2003x", "https://a.com/\u2028x", "https:example.com", "ftp://a.com", "javascript:alert(1)", "//a.com", "a.com/x", "https://u:p@a.com", "https://a.com/a b", "https://a.com/\u0000", "https://", "", 5]) {
+    for (const bad of [" https://a.com", "https://a.com ", "\thttps://a.com", "https://a.com\n", "https://a\u00A0b.com/", "https://a.com/\u2003x", "https://a.com/\u2028x", "https://a.com/\u0085x", "https:example.com", "ftp://a.com", "javascript:alert(1)", "//a.com", "a.com/x", "https://u:p@a.com", "https://a.com/a b", "https://a.com/\u0000", "https://", "", 5]) {
       expect(normalizeWatchUrl(bad)).toBeNull();
     }
     expect(normalizeWatchUrl("https://a.com/" + "x".repeat(2000))).toBeNull();
