@@ -10,13 +10,12 @@ const LOG: Entry[] = [
     date: "December 19, 2026",
     title: "Vault: open it where you watch it",
     points: [
-      "Add a watch link to any movie or series in your Vault, the page on the site where you actually watch it. The card then opens it in one click.",
-      "A series you are watching shows Resume with your place (for example Resume · S2 · E4), and series you are in the middle of now come first in the list.",
-      "Episode links change as you go, so changing the link takes a moment: tap Change link on the card and paste the new one. After you tap Next episode, Fern offers to do it right away.",
-      "Keep up to five links per title, such as a main site and a backup, with a short name for each. The first one is the one that opens. Manage them in the edit window.",
-      "Paste an IMDb link into the Vault and Fern saves the movie or series with its poster, year and length. If it cannot find a match, it saves the link as before.",
+      "Add up to five watch links to any Vault item, the page on the site where you actually watch it, each with an optional name. The card opens the first one, and the edit window lets you manage them.",
+      "A series you are watching that has a watch link shows Resume, with your place when you have set one. Series you are watching come first when the list is sorted by newest or oldest.",
+      "Episode links change as you go: tap Change link on the card and paste the new address. After you tap Next episode, Fern offers to update your link right away.",
+      "Paste an IMDb title link into the Vault and Fern saves the matching movie or series, with its poster, year and length when they are available. If it cannot find a match, the link is saved as before.",
       "Delete something by mistake and Undo brings its watch links back too.",
-      "Claude can add a watch link when it saves something, and set or clear the link of an item.",
+      "Claude can add a watch link when it saves something, and set or clear an item's first link.",
     ],
   },
   {

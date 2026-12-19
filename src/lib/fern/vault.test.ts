@@ -380,7 +380,7 @@ describe("watch links", () => {
     expect(watchLinksSchema.parse([{ url: "https://a.com" }, { label: "  ", url: "https://b.com" }, { label: " Netflix ", url: "https://c.com" }, { label: null, url: "https://d.com" }]))
       .toEqual([link("https://a.com/"), link("https://b.com/"), link("https://c.com/", "Netflix"), link("https://d.com/")]);
     expect(watchLinksSchema.safeParse([{ label: "x".repeat(40), url: "https://a.com" }]).success).toBe(true);
-    for (const label of ["x".repeat(41), "a\u0000b", "a\nb", "\uD800"]) expect(watchLinksSchema.safeParse([{ label, url: "https://a.com" }]).success).toBe(false);
+    for (const label of ["x".repeat(41), "a\u0000b", "a\nb", "\uD800", "a\u0085b", "a\u009Bb"]) expect(watchLinksSchema.safeParse([{ label, url: "https://a.com" }]).success).toBe(false);
   });
   it("allows at most 5 links, no repeated URL, and no unknown keys", () => {
     const five = Array.from({ length: 5 }, (_, i) => ({ url: `https://a.com/${i}` }));
