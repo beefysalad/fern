@@ -140,3 +140,19 @@ describe("dead css", () => {
     for (const sel of [".grid", ".w", ".grip"]) expect(ruleCount(css, sel), sel).toBeGreaterThan(0);
   });
 });
+
+describe("Vault watch links layout", () => {
+  it("lets the inline editor and its controls wrap within a narrow card", () => {
+    expect(decl(css, ".vault-watch-controls", "flex-wrap")).toBe("wrap");
+    expect(decl(css, ".vault-watch-in", "flex-wrap")).toBe("wrap");
+    expect(decl(css, ".vault-watch-in input", "min-width")).toBe("0");
+    expect(decl(css, ".vault-other-links a", "overflow-wrap")).toBe("anywhere");
+  });
+
+  it("contains the links editor in the sheet and the Resume label in the footer", () => {
+    expect(decl(css, ".vault-link-row", "min-width")).toBe("0");
+    expect(decl(css, ".vault-link-row", "grid-template-columns")).toBe("minmax(0,1fr)");
+    expect(decl(css, ".vault-foot .vault-act", "height")).toBe("auto");
+    expect(decl(css, ".vault-foot .vault-act", "min-height")).toBe("44px");
+  });
+});

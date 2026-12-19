@@ -86,6 +86,20 @@ export async function searchTitles(query: string, deps?: Deps): Promise<TitleHit
   return hits;
 }
 
+export async function findByImdbId(imdbId: string, deps?: Deps): Promise<TitleHit | null> {
+  const body = await request(`/find/${encodeURIComponent(imdbId)}?external_source=imdb_id`, deps);
+  const results = body as { movie_results?: unknown; tv_results?: unknown } | null;
+  if (!Array.isArray(results?.movie_results) || !Array.isArray(results?.tv_results)) {
+    throw new TmdbUnavailableError();
+  }
+  if (!results.movie_results.length && !results.tv_results.length) return null;
+  const kind = results.movie_results.length ? "MOVIE" : "SERIES";
+  const raw = kind === "MOVIE" ? results.movie_results[0] : results.tv_results[0];
+  const hit = raw && typeof raw === "object" ? toHit(raw, kind) : null;
+  if (!hit) throw new TmdbUnavailableError();
+  return hit;
+}
+
 export async function getTitleDetails(
   kind: "MOVIE" | "SERIES", tmdbId: number, deps?: Deps,
 ): Promise<TitleHit & { lengthMins: number | null }> {

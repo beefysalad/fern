@@ -8,6 +8,18 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 const LOG: Entry[] = [
   {
     date: "December 19, 2026",
+    title: "Vault: open it where you watch it",
+    points: [
+      "Add up to five watch links to any Vault item, the page on the site where you actually watch it, each with an optional name. The card opens the first one, and the edit window lets you manage them.",
+      "A series you are watching that has a watch link shows Resume, with your place when you have set one. Series you are watching come first when the list is sorted by newest or oldest.",
+      "Episode links change as you go: tap Change link on the card and paste the new address. After you tap Next episode, Fern offers to update your link right away.",
+      "Paste an IMDb title link into the Vault and Fern saves the matching movie or series, with its poster, year and length when they are available. If it cannot find a match, the link is saved as before.",
+      "Delete something by mistake and Undo brings its watch links back too.",
+      "Claude can add a watch link when it saves something, and set or clear an item's first link.",
+    ],
+  },
+  {
+    date: "December 19, 2026",
     title: "Fern for desktop, and a steadier Google Calendar",
     points: [
       "Fern now has an optional desktop app for Mac and Windows: the same Fern in its own window, away from your browser tabs. Get it from the Download page, or the new button on the home page. Mac needs macOS 14 or later.",

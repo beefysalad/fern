@@ -2,8 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { editVaultItem } from "@/app/actions/vault";
-import { parseLength, parseProgress, VAULT_LIMITS, type VaultItemView, type VaultKind } from "@/lib/fern/vault";
+import { parseLength, parseProgress, parseWatchLinkDrafts, VAULT_LIMITS, watchLinksChanged, watchLinksSchema, type VaultItemView, type VaultKind, type WatchLink } from "@/lib/fern/vault";
 import type { VaultPatch } from "@/server/vault";
 import { Icon } from "../icon";
 import { useVault } from "../hooks/vault";
@@ -14,7 +13,7 @@ import { useFern } from "../store";
 const KIND_OPTIONS: [VaultKind, string][] = [["MOVIE", "Movie"], ["SERIES", "Series"], ["VIDEO", "Video"], ["ARTICLE", "Article"]];
 const LENGTH_MESSAGE = `Enter a whole number of minutes from ${VAULT_LIMITS.lengthMin} to 1,440, or leave it empty.`;
 
-const FOCUSABLE = 'button:not(:disabled),input:not(:disabled),select:not(:disabled),a[href],[tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),a[href],[tabindex]:not([tabindex="-1"])';
 
 /** Phones and tablets: focusing a text field there opens the on-screen keyboard, which covers the sheet's buttons. */
 export function isCoarsePointer(): boolean {
@@ -26,7 +25,7 @@ export function isCoarsePointer(): boolean {
  * delete the opener is about to disappear, so the caller places focus instead (onDelete).
  */
 export function VaultEdit({ item, onClose, onDelete }: { item: VaultItemView; onClose: () => void; onDelete?: (item: VaultItemView) => void }) {
-  const { replace, remove } = useVault();
+  const { saveItem } = useVault();
   const { toast } = useFern();
   const uid = useId();
   const dialog = useRef<HTMLFormElement>(null);
@@ -39,6 +38,9 @@ export function VaultEdit({ item, onClose, onDelete }: { item: VaultItemView; on
   const [watching, setWatching] = useState(item.startedAt !== null);
   const [season, setSeason] = useState(item.season === null ? "" : String(item.season));
   const [episode, setEpisode] = useState(item.episode === null ? "" : String(item.episode));
+  const [watchSnapshot] = useState(() => watchLinksSchema.parse(item.watchLinks));
+  const [watchRows, setWatchRows] = useState(() => watchSnapshot.map((link, key) => ({ ...link, key })));
+  const nextWatchKey = useRef(watchSnapshot.length);
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -48,8 +50,40 @@ export function VaultEdit({ item, onClose, onDelete }: { item: VaultItemView; on
   const lengthError = !parsed.ok;
   const seasonP = parseProgress(season), episodeP = parseProgress(episode);
   const isSeries = kind === "SERIES";
-  const valid = titleOk && parsed.ok && (!isSeries || (seasonP.ok && episodeP.ok)) && note.trim().length <= VAULT_LIMITS.note;
+  const watchDraft = watchRows.map(({ label, url }) => ({ label, url }));
+  const parsedLinks = parseWatchLinkDrafts(watchDraft);
+  const linkIssues = parsedLinks.success ? [] : parsedLinks.error.issues;
+  const linkError = (index: number, field: "label" | "url") =>
+    linkIssues.find((issue) => issue.path[0] === index && issue.path[1] === field)?.message;
+  const valid = titleOk && parsed.ok && (!isSeries || (seasonP.ok && episodeP.ok)) && note.trim().length <= VAULT_LIMITS.note && parsedLinks.success;
   const showLengthError = lengthError && (touched || length.trim() !== "");
+
+  const watchFieldId = (key: number, field: string) => `${uid}-watch-${key}-${field}`;
+  const focusWatchField = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.focus());
+  const updateWatchRow = (key: number, patch: Partial<WatchLink>) => {
+    setWatchRows((rows) => rows.map((row) => row.key === key ? { ...row, ...patch } : row));
+    setError("");
+  };
+  const addWatchRow = () => {
+    if (watchRows.length >= VAULT_LIMITS.watchLinks) return;
+    const key = nextWatchKey.current++;
+    setWatchRows((rows) => [...rows, { key, label: null, url: "" }]);
+    setError("");
+    focusWatchField(watchFieldId(key, "url"));
+  };
+  const removeWatchRow = (index: number) => {
+    const row = watchRows[index];
+    const neighbor = watchRows[index + 1] ?? watchRows[index - 1];
+    setWatchRows((rows) => rows.filter((link) => link.key !== row.key));
+    setError("");
+    focusWatchField(neighbor ? watchFieldId(neighbor.key, "remove") : uid + "-watch-add");
+  };
+  const makeDefault = (index: number) => {
+    const row = watchRows[index];
+    setWatchRows((rows) => [row, ...rows.filter((link) => link.key !== row.key)]);
+    setError("");
+    focusWatchField(watchFieldId(row.key, "remove"));
+  };
 
   const close = useRef(onClose);
   useEffect(() => { close.current = onClose; });
@@ -100,21 +134,20 @@ export function VaultEdit({ item, onClose, onDelete }: { item: VaultItemView; on
       if (seasonP.ok && seasonP.value !== item.season) patch.season = seasonP.value;
       if (episodeP.ok && episodeP.value !== item.episode) patch.episode = episodeP.value;
     }
+    if (parsedLinks.success && watchLinksChanged(watchSnapshot, watchDraft)) patch.watchLinks = parsedLinks.data;
     if (!Object.keys(patch).length) return onClose();
     setBusy(true);
     setError("");
     try {
-      const result = await editVaultItem(item.id, patch);
+      const result = await saveItem(item.id, patch);
       if (result.ok) {
-        replace(item.id, result.item);
         toast("Saved");
         onClose();
       } else if (result.rejected === "missing") {
-        remove(item.id);
         toast("That item is no longer in your Vault");
         onClose();
       } else {
-        setError("Those details were not accepted. Check the title and length, then try again.");
+        setError("Those details were not accepted. Check the fields and try again.");
         setBusy(false);
       }
     } catch {
@@ -181,6 +214,42 @@ export function VaultEdit({ item, onClose, onDelete }: { item: VaultItemView; on
             {(!seasonP.ok || !episodeP.ok) && <p className="vault-field-hint err" role="alert">Use a whole number from 1 to {VAULT_LIMITS.progressMax}, or leave it empty.</p>}
           </div>
         )}
+
+        <section className="vault-field" aria-labelledby={uid + "-watch-links"}>
+          <h3 className="vault-label" id={uid + "-watch-links"}>Watch links</h3>
+          {watchRows.map((row, index) => {
+            const labelId = watchFieldId(row.key, "label");
+            const urlId = watchFieldId(row.key, "url");
+            const labelError = linkError(index, "label");
+            const urlError = linkError(index, "url");
+            return (
+              <div className="vault-link-row" key={row.key}>
+                <div className="vault-link-row-actions">
+                  {index === 0
+                    ? <span className="vault-link-default">Default</span>
+                    : <button type="button" className="vault-start" disabled={busy} onClick={() => makeDefault(index)} aria-label={`Make default: watch link ${index + 1}`}>Make default</button>}
+                  <button type="button" className="vault-start vault-link-remove" id={watchFieldId(row.key, "remove")} disabled={busy} onClick={() => removeWatchRow(index)} aria-label={`Remove watch link ${index + 1}`}>Remove</button>
+                </div>
+                <div className="vault-field">
+                  <label htmlFor={labelId}>Label (optional)<span className="vault-sr"> for watch link {index + 1}</span></label>
+                  <input id={labelId} className="vault-text" value={row.label ?? ""} autoComplete="off" disabled={busy}
+                    aria-invalid={!!labelError} aria-describedby={labelError ? labelId + "-error" : undefined}
+                    onChange={(e) => updateWatchRow(row.key, { label: e.target.value })} />
+                  {labelError && <p className="vault-field-err" id={labelId + "-error"} role="alert">{labelError}</p>}
+                </div>
+                <div className="vault-field">
+                  <label htmlFor={urlId}>URL<span className="vault-sr"> for watch link {index + 1}</span></label>
+                  <input id={urlId} className="vault-text" value={row.url} inputMode="url" autoComplete="off" autoCapitalize="off" spellCheck={false}
+                    placeholder="https://" disabled={busy} aria-invalid={!!urlError} aria-describedby={urlError ? urlId + "-error" : undefined}
+                    onChange={(e) => updateWatchRow(row.key, { url: e.target.value })} />
+                  {urlError && <p className="vault-field-err" id={urlId + "-error"} role="alert">{urlError}</p>}
+                </div>
+              </div>
+            );
+          })}
+          {linkIssues.filter((issue) => issue.path.length === 0).map((issue, index) => <p className="vault-field-err" role="alert" key={index}>{issue.message}</p>)}
+          <button type="button" className="vault-start" id={uid + "-watch-add"} disabled={busy || watchRows.length >= VAULT_LIMITS.watchLinks} onClick={addWatchRow}>Add another link</button>
+        </section>
 
         <div className="vault-field">
           <label htmlFor={uid + "-n"}>Why I saved this</label>

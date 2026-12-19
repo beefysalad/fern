@@ -20,7 +20,7 @@ import { createPage, getPage, listPageTree, movePage, restorePage, savePage, tra
 import { getPreferences } from "@/server/preferences";
 import { recordSignal, saveNight } from "@/server/sleep";
 import { createTask, setTaskDone, updateTask } from "@/server/tasks";
-import { createVaultItem, setVaultDone } from "@/server/vault";
+import { createVaultItem, setDefaultWatchLink, setVaultDone } from "@/server/vault";
 import type { PageBlock } from "@/lib/fern/page-doc";
 import type { ToolDef } from "./context";
 
@@ -96,7 +96,14 @@ const subInput = { name: title(200), amount: amount.describe("In currency units,
 const expenseInput = { name: title(200), amount: amount.describe("In currency units, e.g. 15.49"), date: ymd, category: category.optional() };
 const pageInput = { title: title(PAGE_LIMITS.title), markdown: z.string().max(PAGE_LIMITS.bytes), parentId: id.optional() };
 const movePageInput = { id, parentId: id.nullable().optional().describe("null moves it to the top level"), position: z.number().int().min(0).max(1_000_000).optional() };
-const vaultInput = { kind: z.enum(["MOVIE", "SERIES", "VIDEO", "ARTICLE"]), title: title(VAULT_LIMITS.title), url: z.string().max(VAULT_LIMITS.url).optional() };
+const watchUrl = z.string().trim();
+const vaultInput = {
+  kind: z.enum(["MOVIE", "SERIES", "VIDEO", "ARTICLE"]),
+  title: title(VAULT_LIMITS.title),
+  url: z.string().max(VAULT_LIMITS.url).optional(),
+  watch_url: watchUrl.optional().describe("HTTP or HTTPS address to watch the item"),
+};
+const vaultWatchLinkInput = { id, url: watchUrl.nullable().describe("HTTP or HTTPS watch address; null clears the default and promotes the next link") };
 const habitInput = {
   habitId: id,
   date: ymd.optional().describe("YYYY-MM-DD, default today; not in the future"),
@@ -366,12 +373,15 @@ export const writeTools: ToolDef[] = [
   }),
   write({
     name: "add_vault_item",
-    description: "Save a link, movie, series, video or article to the vault.",
+    description: "Save a link, movie, series, video or article to the vault, optionally with watch_url as its default watch link.",
     area: "vault",
     input: vaultInput,
     run: async (auth, args) => {
       const a = parse(vaultInput, args);
-      const result = await createVaultItem(auth.userId, { kind: a.kind, title: a.title, url: a.url });
+      const result = await createVaultItem(auth.userId, {
+        kind: a.kind, title: a.title, url: a.url,
+        watchLinks: a.watch_url === undefined ? undefined : [{ label: null, url: a.watch_url }],
+      });
       if (result.status === "full") throw new Error("The vault is full");
       return { status: result.status, id: result.item.id };
     },
@@ -518,6 +528,18 @@ export const writeTools: ToolDef[] = [
       const a = parse({ id, done: z.boolean() }, args);
       const item = await setVaultDone(auth.userId, a.id, a.done);
       return { id: item.id, title: item.title, done: item.doneAt !== null };
+    },
+  }),
+  write({
+    name: "set_vault_watch_link",
+    destructive: true,
+    description: "Set or replace a Vault item's default watch link, or clear it with url null. If there is another link, clearing promotes it to the default. Get ids from list_vault.",
+    area: "vault",
+    input: vaultWatchLinkInput,
+    run: async (auth, args) => {
+      const a = parse(vaultWatchLinkInput, args);
+      const item = await setDefaultWatchLink(auth.userId, a.id, a.url);
+      return { id: item.id, title: item.title, watchLinks: item.watchLinks };
     },
   }),
 ];

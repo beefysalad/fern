@@ -576,6 +576,8 @@ model VaultItem {
   startedAt  DateTime? @db.Timestamptz(3)
   season     Int?
   episode    Int?
+  /// Where the person actually watches it: up to 5 { label, url }, the first is the default.
+  watchLinks Json      @default("[]")
   doneAt     DateTime? @db.Timestamptz(3)
   createdAt  DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @db.Timestamptz(3)
