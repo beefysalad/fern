@@ -1002,6 +1002,9 @@ button.lp:disabled{opacity:.5;cursor:not-allowed}
 .cx-head:hover{background:var(--bg-soft)}
 .cx-head:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .cx-tile{grid-area:tile;display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:var(--accent-soft);font-weight:600;font-size:15px}
+.cx-tile img{display:block}
+.cx-tile-logo{background:var(--bg-soft);border:1px solid var(--line)}
+.cx-tile-full{background:none;overflow:hidden}
 .cx-main{grid-area:main;min-width:0}
 .cx-name{display:block;font-weight:500;overflow-wrap:anywhere}
 .cx-meta{display:block;font-size:13px;color:var(--text-2);overflow-wrap:anywhere}

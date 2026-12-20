@@ -7,6 +7,7 @@ import { groupConnections, groupUsageText, usageText, viaText, type Connection, 
 import type { McpArea } from "@/lib/fern/api-token";
 import { CODEX_LOGIN_COMMAND, mcpOAuthCommand } from "@/lib/fern/mcp-command";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { assistantLogo } from "@/lib/fern/assistant-logo";
 import { ConnectionRow } from "./connection-row";
 import { AssistantPicker } from "../assistant-picker";
 import { useAccountDay } from "../hooks/account";
@@ -208,6 +209,7 @@ export function McpApps() {
               key={g.key}
               id={`mcp-app-${i}`}
               name={g.name}
+              logo={g.connections[0].named ? assistantLogo(g.name) : null}
               meta={groupMeta(g, now)}
               access={g.canWrite ? "Can make changes" : "Read only"}
               open={openRows.has(g.key)}
