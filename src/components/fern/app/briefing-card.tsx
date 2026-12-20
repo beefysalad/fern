@@ -12,7 +12,7 @@ const HINT = "Brief me on today";
 const PROMPTS = ["Brief me on today", "What needs me this morning?", "Summarise my Slack and Jira"];
 const SAVE_ERROR = "Could not save, try again.";
 
-/** Everything Claude wrote is untrusted: it is only ever rendered as plain text, and a link only when safeLink allows it. Adding to tasks lives on the Briefings page. */
+/** Everything an assistant wrote is untrusted: it is only ever rendered as plain text, and a link only when safeLink allows it. Adding to tasks lives on the Briefings page. */
 function Item({ item, today }: { item: GroupedItem; today: string }) {
   const link = item.url ? safeLink(item.url) : null;
   // An item from today needs no label; an older one says so.
@@ -32,7 +32,7 @@ function Item({ item, today }: { item: GroupedItem; today: string }) {
   );
 }
 
-/** Today's briefing from Claude: the daily summary and what needs the person, or an invitation to ask for the first one. */
+/** Today's briefing from your assistant: the daily summary and what needs the person, or an invitation to ask for the first one. */
 export function BriefingCard({ hello = null }: { hello?: ReactNode }) {
   const { today, preferences } = useAccountDay();
   const { briefings, assistantConnected, loaded, error, hide } = useBriefings();
@@ -51,7 +51,7 @@ export function BriefingCard({ hello = null }: { hello?: ReactNode }) {
           <h3>Briefing</h3>
         </header>
         <div className="bf-body">
-          <p className="bf-sum">Ask Claude for a briefing and it will appear here.</p>
+          <p className="bf-sum">Ask your assistant for a briefing and it will appear here.</p>
           <div className="bf-prompts">
             {PROMPTS.map((p) => <span className="td-chip sm" key={p}>{p}</span>)}
           </div>
@@ -88,11 +88,11 @@ export function BriefingCard({ hello = null }: { hello?: ReactNode }) {
     // An old briefing never claims anything about today: it says what day it is from.
     const line = !stale
       ? "Nothing needs you today."
-      : needs === 0 ? `No action items in ${when}'s briefing. Ask Claude for today's.` : `Your last briefing is from ${when}. Ask Claude for today's.`;
+      : needs === 0 ? `No action items in ${when}'s briefing. Ask your assistant for today's.` : `Your last briefing is from ${when}. Ask your assistant for today's.`;
     return (
       <section className="bfc-quiet" aria-label="Briefing" data-tour="today-briefing">
         <p className="bfc-quiet-t">
-          {hello}{line} <span className="bfc-quiet-by">Claude · {age}</span>
+          {hello}{line} <span className="bfc-quiet-by">Your assistant · {age}</span>
         </p>
         <Link className="link" href={`/briefings?b=${briefing.id}`}>View briefing</Link>
         <button type="button" className="bf-x" aria-label="Hide briefing for today" disabled={hide.isPending} onClick={onHide}><Icon n="x" /></button>
@@ -117,10 +117,10 @@ export function BriefingCard({ hello = null }: { hello?: ReactNode }) {
       {failed && <p className="bf-err" role="alert">{SAVE_ERROR}</p>}
       <div className="bfc-foot">
         {total > shown.length ? <Link className="link" href={`/briefings?b=${briefing.id}`}>View all {total}</Link> : <Link className="link" href={`/briefings?b=${briefing.id}`}>All briefings</Link>}
-        <span className="bfc-note">Claude · {age}{apps.length > 0 ? ` · ${apps.join(", ")}` : ""}</span>
+        <span className="bfc-note">Your assistant · {age}{apps.length > 0 ? ` · ${apps.join(", ")}` : ""}</span>
         <button type="button" className="link bfc-refresh" aria-expanded={hint} onClick={() => setHint((h) => !h)}>{hint ? "Hide" : "Refresh"}</button>
       </div>
-      {hint && <div className="bf-hint">In Claude, say: <b>&ldquo;{HINT}&rdquo;</b></div>}
+      {hint && <div className="bf-hint">Ask your assistant: <b>&ldquo;{HINT}&rdquo;</b></div>}
     </section>
   );
 }

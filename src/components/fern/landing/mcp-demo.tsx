@@ -19,15 +19,17 @@ const ASKS: Ask[] = [
 
 const subscribe = () => () => {};
 
-/** The landing's Claude Code preview: pick something to tell Claude and see what Fern does with it. */
+/** The landing's Claude Code preview: pick something to tell your assistant and see what Fern does with it. */
 export function McpDemo() {
   const [i, setI] = useState(0);
   const origin = useSyncExternalStore(subscribe, () => window.location.origin, () => "");
-  const command = mcpOAuthCommand(origin || "<your Fern address>");
+  const where = origin || "<your Fern address>";
+  const command = mcpOAuthCommand(where);
+  const codexCommand = mcpOAuthCommand(where, "codex");
   const a = ASKS[i];
   return (
     <div className="mcpd">
-      <div className="mcpd-chips" role="group" aria-label="Things to tell Claude">
+      <div className="mcpd-chips" role="group" aria-label="Things to tell your assistant">
         {ASKS.map((x, n) => (
           <button key={x.chip} type="button" aria-pressed={i === n} className={"vd-chip" + (i === n ? " on" : "")} onClick={() => setI(n)}>
             {x.chip}
@@ -45,8 +47,10 @@ export function McpDemo() {
           <p className="mcpd-done">{a.done}</p>
         </div>
       </div>
-      <p className="mcpd-cmd-l">Connect once</p>
+      <p className="mcpd-cmd-l">Connect Claude Code</p>
       <code className="mcpd-cmd">{command}</code>
+      <p className="mcpd-cmd-l" style={{ marginTop: 12 }}>Connect Codex</p>
+      <code className="mcpd-cmd">{codexCommand}</code>
     </div>
   );
 }

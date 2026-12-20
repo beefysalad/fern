@@ -7,6 +7,17 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 
 const LOG: Entry[] = [
   {
+    date: "December 20, 2026",
+    title: "Use Codex with Fern",
+    points: [
+      "Codex can now connect to Fern, next to Claude Code. In Settings, under Connections, pick Claude Code or Codex and copy the command shown. Fern remembers your pick in that browser.",
+      "In the Codex command line, run the command and approve the connection in your browser. You choose read only or read and write, and which areas it can reach. Changes are off until you allow them.",
+      "The last step of setup and New briefing on the Briefings page have the same picker. For Codex, New briefing gives you a full prompt in plain words to paste in.",
+      "Briefings now say \"your assistant\" instead of naming Claude.",
+      "Connected apps are now one row per app. Open a row to see each connection, and disconnect the unused ones together. Claude and Codex show their own logos.",
+    ],
+  },
+  {
     date: "December 19, 2026",
     title: "Vault: open it where you watch it",
     points: [

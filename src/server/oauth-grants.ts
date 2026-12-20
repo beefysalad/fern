@@ -6,15 +6,24 @@ import { db } from "@/lib/db";
 import type { McpArea } from "@/lib/fern/api-token";
 import { scopesToAccess } from "@/lib/fern/mcp-scopes";
 import type { McpAuth } from "@/server/api-tokens";
+import { callLockKey } from "@/server/mcp-audit";
 import { mcpResource } from "@/server/mcp-oauth";
+import { idleCutoff, THIS_COMPUTER } from "@/lib/fern/connections";
+import type { Prisma } from "@/generated/prisma/client";
 
 /** An app the user approved on the consent page, as Settings shows it. Holds no token values. */
 export type OAuthGrantView = {
   id: string;
   clientName: string;
+  /** False when the client declared no name, so `clientName` is a placeholder. */
+  named: boolean;
   canWrite: boolean;
   areas: McpArea[];
   createdAt: Date;
+  /** The later of createdAt and updatedAt: approving again updates the same record in place. */
+  approvedAt: Date;
+  /** Sorted hosted hostnames the client returns to, plus "this computer" when any return address is loopback. */
+  via: string[];
   /** The newest audited tool call through this grant; null if it has made none (tools/list is not audited). */
   lastUsedAt: Date | null;
 };
@@ -65,12 +74,34 @@ export async function resolveOAuthAccess(bearer: string, now: Date = new Date())
   return { userId: token.userId, ...scopesToAccess(granted), key: { grantId: grant.id } };
 }
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+
+/** Where a client returns to, as a display class: hosted hostnames (sorted, unique) and a marker for loopback. Bad URIs are ignored. */
+function returnAddresses(redirectUris: string[]): string[] {
+  const hosts = new Set<string>();
+  let local = false;
+  for (const uri of redirectUris) {
+    let url: URL;
+    try {
+      url = new URL(uri);
+    } catch {
+      continue;
+    }
+    if (url.protocol !== "http:" && url.protocol !== "https:") continue;
+    const host = url.hostname.toLowerCase();
+    if (!host) continue;
+    if (LOOPBACK_HOSTS.has(host)) local = true;
+    else hosts.add(host);
+  }
+  return [...[...hosts].sort(), ...(local ? [THIS_COMPUTER] : [])];
+}
+
 /** The apps a user has approved, newest first. */
 export async function listOAuthGrants(userId: string): Promise<OAuthGrantView[]> {
   const grants = await db.oauthConsent.findMany({
     where: { userId },
     orderBy: { createdAt: "desc" },
-    select: { id: true, scopes: true, createdAt: true, client: { select: { name: true } } },
+    select: { id: true, scopes: true, createdAt: true, updatedAt: true, client: { select: { name: true, redirectUris: true } } },
   });
   if (grants.length === 0) return [];
   const used = await db.mcpCall.groupBy({
@@ -82,8 +113,11 @@ export async function listOAuthGrants(userId: string): Promise<OAuthGrantView[]>
   return grants.map((g) => ({
     id: g.id,
     clientName: g.client.name?.trim() || "An app",
+    named: Boolean(g.client.name?.trim()),
     ...scopesToAccess(g.scopes),
     createdAt: g.createdAt,
+    approvedAt: new Date(Math.max(g.createdAt.getTime(), g.updatedAt.getTime())),
+    via: returnAddresses(g.client.redirectUris),
     lastUsedAt: lastUsed.get(g.id) ?? null,
   }));
 }
@@ -97,10 +131,61 @@ export async function revokeOAuthGrant(userId: string, grantId: string): Promise
   return db.$transaction(async (tx) => {
     const grant = await tx.oauthConsent.findFirst({ where: { id: grantId, userId }, select: { clientId: true } });
     if (!grant) return false;
-    const owned = { userId, clientId: grant.clientId };
-    await tx.oauthAccessToken.deleteMany({ where: owned });
-    await tx.oauthRefreshToken.deleteMany({ where: owned });
-    await tx.oauthConsent.deleteMany({ where: owned });
+    await deleteAccess(tx, userId, grant.clientId);
     return true;
   });
+}
+
+/** Tokens and consent for one user and client; deleting only the consent would leave the tokens working. */
+async function deleteAccess(tx: Prisma.TransactionClient, userId: string, clientId: string): Promise<void> {
+  const owned = { userId, clientId };
+  await tx.oauthAccessToken.deleteMany({ where: owned });
+  await tx.oauthRefreshToken.deleteMany({ where: owned });
+  await tx.oauthConsent.deleteMany({ where: owned });
+}
+
+type LockedConsent = { id: string; createdAt: Date; updatedAt: Date };
+
+/**
+ * Disconnect the listed connections that are still unused: approved strictly before the 30 day cutoff and with no recorded
+ * tool call (successful or not) at or after it. One short transaction per id. It takes the grant's advisory lock (the one a
+ * tool call holds while it records itself) and then locks the consent rows for that user and client, and checks again under
+ * both, so a call or a re-approval that got there first keeps the connection. Revoking deletes by user and client, so a
+ * connection is only disconnected when it is the user's single consent for that client; with any sibling it is kept, and so is
+ * the sibling. Foreign, missing and failing ids count as kept and say nothing more.
+ */
+export async function disconnectUnusedGrants(
+  userId: string,
+  ids: string[],
+  now: Date = new Date(),
+): Promise<{ disconnected: number; kept: number }> {
+  const unique = [...new Set(ids)];
+  const cutoff = idleCutoff(now);
+  let disconnected = 0;
+  for (const id of unique) {
+    try {
+      const done = await db.$transaction(
+        async (tx) => {
+          const target = await tx.oauthConsent.findFirst({ where: { id, userId }, select: { clientId: true } });
+          if (!target) return false;
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${callLockKey({ grantId: id })}))`;
+          const rows = await tx.$queryRaw<LockedConsent[]>`
+            SELECT "id", "createdAt", "updatedAt" FROM "oauthConsent"
+            WHERE "userId" = ${userId} AND "clientId" = ${target.clientId} FOR UPDATE`;
+          // Revoking deletes by user and client, so it is only safe when this is the one consent for them.
+          if (rows.length !== 1 || rows[0].id !== id) return false;
+          const approved = Math.max(new Date(rows[0].createdAt).getTime(), new Date(rows[0].updatedAt).getTime());
+          if (approved >= cutoff.getTime()) return false;
+          if ((await tx.mcpCall.count({ where: { oauthGrantId: id, at: { gte: cutoff } } })) > 0) return false;
+          await deleteAccess(tx, userId, target.clientId);
+          return true;
+        },
+        { maxWait: 10_000, timeout: 10_000 },
+      );
+      if (done) disconnected += 1;
+    } catch {
+      // One id failing must not undo or stop the others; it simply stays connected.
+    }
+  }
+  return { disconnected, kept: unique.length - disconnected };
 }

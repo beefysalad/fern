@@ -19,7 +19,8 @@ import { GET as resourceMetadataAtRoot } from "@/app/.well-known/oauth-protected
 import { GET as serverMetadataAtPath } from "@/app/.well-known/oauth-authorization-server/api/auth/route";
 import { GET as serverMetadataAtRoot } from "@/app/.well-known/oauth-authorization-server/route";
 import { REGISTRATIONS_PER_HOUR, TOTAL_REGISTRATIONS_PER_HOUR } from "@/server/oauth-registration";
-import { seedMcpResource } from "@/test/oauth";
+import { obtainOAuthGrant, seedMcpResource } from "@/test/oauth";
+import { resolveOAuthAccess } from "@/server/oauth-grants";
 import { config as proxyConfig } from "@/proxy";
 
 const ORIGIN = new URL(process.env.BETTER_AUTH_URL!).origin;
@@ -202,6 +203,29 @@ describe("OAuth registration refused for its redirect address", () => {
 });
 
 describe("OAuth authorization code flow", () => {
+  it("registers Codex with a loopback callback and retains the narrowed MCP grant after refresh", async () => {
+    const scope = "mcp:read mcp:write area:pages offline_access";
+    const grant = await obtainOAuthGrant({ clientName: "Codex", resource: RESOURCE, scope });
+    const client = await testDb.oauthClient.findUniqueOrThrow({ where: { clientId: grant.clientId } });
+    expect(client.name).toBe("Codex");
+    expect(client.redirectUris).toEqual([LOOPBACK]);
+    expect(await resolveOAuthAccess(grant.accessToken)).toMatchObject({
+      userId: grant.userId, canWrite: true, areas: ["pages"],
+    });
+    const consent = await testDb.oauthConsent.findFirstOrThrow({ where: { clientId: grant.clientId } });
+    expect(consent.scopes).toEqual(scope.split(" "));
+    expect(grant.refreshToken).toEqual(expect.any(String));
+
+    const refreshed = await grant.refresh(grant.refreshToken!);
+    expect(refreshed.status).toBe(200);
+    const tokens = await refreshed.json();
+    expect(tokens.scope).toBe(scope);
+    expect(tokens.refresh_token).not.toBe(grant.refreshToken);
+    expect(await resolveOAuthAccess(tokens.access_token)).toMatchObject({
+      userId: grant.userId, canWrite: true, areas: ["pages"],
+    });
+  });
+
   it("issues an opaque, resource-bound access token and a refresh token only after consent, with PKCE", async () => {
     const signUp = await auth.api.signUpEmail({
       body: { name: "OAuth User", email: "oauth@fern.test", password: "correct horse battery" },

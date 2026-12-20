@@ -1,6 +1,6 @@
 import { DEFAULT_SLEEP_NEED_MINUTES, DEFAULT_WAKE_MINUTES, type OnboardingInput } from "@/lib/fern/onboarding";
 
-export const STEPS = ["welcome", "name", "card", "world", "rhythm", "studio", "claude"] as const;
+export const STEPS = ["welcome", "name", "card", "world", "rhythm", "studio", "assistant"] as const;
 export type StepId = (typeof STEPS)[number];
 export const NAME_ERROR = "Tell us what to call you.";
 export const NAME_TOO_LONG = "Keep your name under 80 characters.";

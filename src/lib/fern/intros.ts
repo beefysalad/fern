@@ -45,11 +45,11 @@ export const INTROS: Record<IntroPage, Intro> = {
     ],
   },
   briefings: {
-    summary: "What Claude wrote about your day or week, kept for 30 days.",
+    summary: "What your assistant wrote about your day or week, kept for 30 days.",
     title: "These are your Briefings",
-    body: "Claude reads your other apps, like Jira and Slack, and writes you a summary. Fern keeps the text it copies from those apps for 30 days, and lets you turn any line into a task. Tasks and pages you make from a briefing stay after the briefing is deleted.",
+    body: "Your assistant reads your other apps, like Jira and Slack, and writes you a summary. Fern keeps the text it copies from those apps for 30 days, and lets you turn any line into a task. Tasks and pages you make from a briefing stay after the briefing is deleted.",
     stops: [
-      { target: "briefings-new", title: "Ask Claude for one", body: "Fern cannot write a briefing itself. This shows you what to say to Claude." },
+      { target: "briefings-new", title: "Ask your assistant for one", body: "Fern cannot write a briefing itself. This shows you what to say to your assistant." },
       { target: "briefings-filter", title: "Daily or weekly", body: "Filter the list by the kind of briefing." },
       { target: "briefings-detail", title: "Read it, then act", body: "Turn any line into a task, mark it handled, save the briefing as a page, or delete it.", optional: true },
     ],
