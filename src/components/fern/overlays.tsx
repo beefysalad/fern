@@ -21,7 +21,8 @@ const DURS = [["30", "30 min"], ["60", "1 hour"], ["90", "1.5 hours"], ["120", "
 /** The four lengths, plus an event's own length when it is none of them. */
 const durOptions = (cur: string) => [...DURS.map(([value, label]) => ({ value: value as string, label })), ...(DURS.some(([v]) => v === cur) ? [] : [{ value: cur, label: `${cur} min` }])];
 import { inPopup } from "@/lib/fern/fields";
-import { palItems, useFern, useToastState } from "./store";
+import type { QuickAdd, QuickNow } from "@/lib/fern/quick-add";
+import { palItems, useFern, useToastState, type PalItem } from "./store";
 
 export function Overlays() {
   return (
@@ -35,16 +36,37 @@ export function Overlays() {
 }
 
 function Toast() {
-  const { msg, show } = useToastState();
+  const { msg, show, undo } = useToastState();
+  // The button is far away in the tab order and soon gone, so the usual shortcut works too, except while writing.
+  useEffect(() => {
+    if (!show || !undo) return;
+    const h = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z") return;
+      if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest("input, textarea, select"))) return;
+      e.preventDefault();
+      undo();
+    };
+    document.addEventListener("keydown", h);
+    return () => document.removeEventListener("keydown", h);
+  }, [show, undo]);
   return (
-    <div id="toast" className={show ? "show" : ""} role="status">
-      {msg}
+    <div id="toast" className={(show ? "show" : "") + (undo ? " has-undo" : "")} role="status">
+      <span>{msg}</span>
+      {show && undo && (
+        // It shows its own "deleted" message next, which takes the button away, so it cannot run twice.
+        <button type="button" aria-keyshortcuts="Control+Z Meta+Z" onClick={undo}>Undo</button>
+      )}
     </div>
   );
 }
 
+const PAL_ICON = { task: "tasks", event: "cal", form: "pen", theme: "moon", flow: "timer", nav: "back" } as const;
+
 function Palette() {
-  const { palOpen, closePal, palRun } = useFern();
+  const { s, palOpen, closePal, palRun, zonedNow } = useFern();
+  const { saveFor } = useReminderRules();
+  // Read when the box opens and as you type, so a preview never changes between reading it and pressing Enter.
+  const [now, setNow] = useState<QuickNow | null>(null);
   const [q, setQ] = useState("");
   const [idx, setIdx] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -57,16 +79,25 @@ function Palette() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the palette on open
     setQ("");
     setIdx(0);
+    setNow(zonedNow());
     const t = setTimeout(() => input.current?.focus(), 20);
     return () => clearTimeout(t);
-  }, [palOpen]);
+  }, [palOpen, zonedNow]);
 
-  const items = palOpen ? palItems(q) : [];
+  const items = palOpen ? palItems(q, now, s.list === "all" ? "Personal" : s.list) : [];
   const cur = Math.min(idx, items.length - 1);
+  // A task with a time reminds you at that time, the same as one made in the full form.
+  const remind = async (id: string, quick: QuickAdd) => quick.time === null || saveFor("TASK", id, { leads: [0], atMinutes: null }, false, true);
+  const run = (it: PalItem | undefined) => palRun(it, remind);
+  // Enter acts on the marked row, so it is never left out of view.
+  useEffect(() => {
+    if (palOpen) document.getElementById("pal-" + cur)?.scrollIntoView({ block: "nearest" });
+  }, [palOpen, cur]);
 
   useEffect(() => {
     if (!palOpen) return;
     const h = (e: KeyboardEvent) => {
+      if (e.isComposing) return; // Enter and the arrows belong to the input method while it is composing a word
       if (e.key === "Escape") closePal();
       else if (e.key === "ArrowDown") {
         e.preventDefault();
@@ -76,7 +107,7 @@ function Palette() {
         setIdx((i) => (items.length ? (Math.min(i, items.length - 1) - 1 + items.length) % items.length : 0));
       } else if (e.key === "Enter") {
         e.preventDefault();
-        palRun(items[cur]);
+        run(items[cur]);
       }
     };
     document.addEventListener("keydown", h);
@@ -91,23 +122,39 @@ function Palette() {
         if (e.target === e.currentTarget) closePal();
       }}
     >
-      <div className="pal" role="dialog" aria-modal="true" aria-label="Quick capture" ref={box}>
+      <div className="pal" role="dialog" aria-modal="true" aria-label="Quick add" ref={box}>
         <input
           id="palIn"
           ref={input}
+          role="combobox"
+          aria-label="Add a task or event, or jump to a page"
+          aria-expanded={items.length > 0}
+          aria-controls="palList"
+          aria-activedescendant={items.length ? "pal-" + cur : undefined}
+          maxLength={200}
           value={q}
           onChange={(e) => {
             setQ(e.target.value);
             setIdx(0);
+            setNow(zonedNow());
           }}
-          placeholder="Add a task or jump to a page. Try: call mom tomorrow 6pm"
+          placeholder="Try: call mom tomorrow 6pm"
           autoComplete="off"
         />
-        <ul id="palList">
+        <ul id="palList" role="listbox" aria-label="Results">
           {items.map((it, i) => (
-            <li key={it.label} className={i === cur ? "on" : ""} onClick={() => palRun(it)}>
-              <Icon n={it.k === "add" ? "plus" : it.k === "theme" ? "moon" : it.k === "flow" ? "timer" : "back"} />
-              {it.label}
+            <li key={it.k + it.label} id={"pal-" + i} role="option" aria-selected={i === cur} className={i === cur ? "on" : ""} onClick={() => run(it)}>
+              <Icon n={PAL_ICON[it.k]} />
+              {it.facts ? (
+                <span className="pal-add">
+                  <b>{it.label}</b>
+                  {it.facts.map((f) => (
+                    <span key={f.text} className={f.got ? "got" : ""}>{f.text}</span>
+                  ))}
+                </span>
+              ) : (
+                it.label
+              )}
               <small>{it.hint || ""}</small>
             </li>
           ))}
@@ -299,7 +346,7 @@ function TaskDialog() {
     setTime(taskDraft.time != null ? `${String(Math.floor(taskDraft.time / 60)).padStart(2, "0")}:${String(taskDraft.time % 60).padStart(2, "0")}` : "");
     setList(taskDraft.list ?? (s.list === "all" ? "Personal" : s.list));
     setStatus(taskDraft.status ?? "NOT_STARTED");
-    setRemind(taskDraft.id ? rulesToSetting(rulesFor("TASK", taskDraft.id)) : { leads: [], atMinutes: null });
+    setRemind(taskDraft.id ? rulesToSetting(rulesFor("TASK", taskDraft.id)) : { leads: taskDraft.time != null ? [0] : [], atMinutes: null });
     setRemindTouched(!!taskDraft.id);
     setRemindDirty(false);
     /* eslint-enable react-hooks/set-state-in-effect */

@@ -193,6 +193,20 @@ async function settleRefused(ev: EventRow): Promise<void> {
   }
 }
 
+/** For an event deleted in Fern while its first push was out: makes its deletion wait for the provider again. Returns the new attempt, or null if there is nothing to delete. */
+async function reopenDeletion(eventId: string, connectionId: string, externalId: string): Promise<Date | null> {
+  if (await db.event.count({ where: { id: eventId } })) return null;
+  const where = { connectionId, externalId };
+  for (;;) {
+    const last = await db.calendarDeletion.findUnique({ where: { connectionId_externalId: where }, select: { createdAt: true } });
+    if (!last) return null;
+    // Marks a new attempt (see settleDeletion), so it is always later than the one before, whatever the clock says.
+    const createdAt = new Date(Math.max(Date.now(), last.createdAt.getTime() + 1));
+    const { count } = await db.calendarDeletion.updateMany({ where: { ...where, createdAt: last.createdAt }, data: { confirmedAt: null, createdAt } });
+    if (count) return createdAt; // else another push reopened it in between: take the next one
+  }
+}
+
 async function pushOne(ev: EventRow, conn: Connection, adapter: CalendarAdapter): Promise<void> {
   if (ev.externalId === null || ev.externalUpdatedAt === null) {
     // New to the provider. Fern picks the id and stores it first, so a repeated or simultaneous push cannot create a
@@ -203,8 +217,20 @@ async function pushOne(ev: EventRow, conn: Connection, adapter: CalendarAdapter)
       const claimed = await db.event.updateMany({ where: { id: ev.id, updatedAt: ev.updatedAt }, data: { connectionId: conn.id, externalId, updatedAt: ev.updatedAt } });
       if (!claimed.count && !(await db.event.updateMany({ where: { id: ev.id }, data: { connectionId: conn.id, externalId } })).count) return; // deleted meanwhile
     }
-    const r = await adapter.create(toPush(ev), externalId);
-    await acknowledge(ev, r);
+    try {
+      await acknowledge(ev, await adapter.create(toPush(ev), externalId));
+    } catch (err) {
+      // It may have been created all the same (a lost answer). If it was deleted here, the next sync removes it.
+      await reopenDeletion(ev.id, conn.id, externalId);
+      throw err;
+    }
+    // Deleted in Fern while this was on its way (Undo right after adding): that delete may have reached the provider
+    // before the event did and found nothing to remove, so remove it now.
+    const attempt = await reopenDeletion(ev.id, conn.id, externalId);
+    if (attempt) {
+      await adapter.remove(externalId);
+      await settleDeletion(conn.id, externalId, attempt);
+    }
     return;
   }
   const r = await adapter.update(ev.externalId, toPush(ev), { fernOriginated: ev.externalId === fernExternalId(ev.id) });
@@ -302,9 +328,10 @@ export async function pushSaved(userId: string, provider: ProviderName, eventId:
 /**
  * Confirms one provider-side delete: done, or refused for good. Either way it is not tried again. The record stays
  * for a while so that a sync which fetched the event before the delete still skips it.
+ * `attempt` is the record's createdAt as read before asking: a late answer to an earlier attempt settles nothing.
  */
-const settleDeletion = (connectionId: string, externalId: string) =>
-  db.calendarDeletion.updateMany({ where: { connectionId, externalId, confirmedAt: null }, data: { confirmedAt: new Date() } });
+const settleDeletion = (connectionId: string, externalId: string, attempt: Date) =>
+  db.calendarDeletion.updateMany({ where: { connectionId, externalId, confirmedAt: null, createdAt: attempt }, data: { confirmedAt: new Date() } });
 const KEEP_CONFIRMED_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
@@ -320,7 +347,7 @@ async function pushDeletions(conn: Connection, adapter: CalendarAdapter): Promis
     } catch (err) {
       if (!(err instanceof SyncEventError)) throw err;
     }
-    await settleDeletion(conn.id, d.externalId);
+    await settleDeletion(conn.id, d.externalId, d.createdAt);
   }
 }
 
@@ -331,11 +358,13 @@ async function pushDeletions(conn: Connection, adapter: CalendarAdapter): Promis
 export async function pushDeleted(userId: string, provider: ProviderName, externalId: string, adapter: CalendarAdapter): Promise<void> {
   const conn = await activeConnection(userId, provider);
   if (!conn) return;
+  const waiting = await db.calendarDeletion.findUnique({ where: { connectionId_externalId: { connectionId: conn.id, externalId } }, select: { createdAt: true } });
+  const settle = async () => waiting && settleDeletion(conn.id, externalId, waiting.createdAt);
   try {
     await adapter.remove(externalId);
-    await settleDeletion(conn.id, externalId);
+    await settle();
   } catch (err) {
-    if (err instanceof SyncEventError) await settleDeletion(conn.id, externalId).catch(() => {});
+    if (err instanceof SyncEventError) await settle().catch(() => {});
     await recordFailure(conn.id, err);
   }
 }

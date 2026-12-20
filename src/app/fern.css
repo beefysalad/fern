@@ -605,11 +605,19 @@ kbd{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border
 .pal input{width:100%;border:0;outline:0;background:none;padding:16px 18px;font-size:16px;border-bottom:1px solid var(--line)}
 .pal ul{list-style:none;padding:6px;max-height:320px;overflow-y:auto}
 .pal li{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:8px;font-size:14.5px;cursor:pointer;color:var(--text-2)}
+.pal li .pal-add{flex:1;display:flex;flex-wrap:wrap;gap:0 12px;min-width:0}
+.pal-add b{flex:1 0 100%;width:0;font-weight:500;color:var(--text);overflow-wrap:anywhere}
+.pal-add span{font-size:13.5px;color:var(--text-2)}
+.pal-add .got{color:var(--accent)}
 .pal li.on{background:var(--bg-hover);color:var(--text)}
 .pal li small{margin-left:auto;color:var(--text-3);font-size:12.5px}
 .pal .foot2{display:flex;gap:14px;padding:8px 14px;border-top:1px solid var(--line);font-size:12px;color:var(--text-3)}
 #toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;pointer-events:none;transition:all .3s;z-index:200;box-shadow:var(--shadow-lg);max-width:calc(100% - 32px)}
 #toast.show{opacity:1;transform:translate(-50%,0)}
+#toast.has-undo{display:flex;align-items:center;gap:8px;padding:2px 4px 2px 16px;width:max-content}
+#toast.has-undo.show{pointer-events:auto}
+#toast button{height:44px;padding:0 12px;border-radius:8px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+#toast button:focus-visible{outline-color:var(--bg)}
 
 @media (max-width:980px){
   .story-grid{grid-template-columns:1fr;gap:0}
@@ -2240,7 +2248,7 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
   .scrim.open:not(#scrim),.scrim:has(.mn-dlg){align-items:flex-end;padding:0}
   .scrim .dlg,.scrim .dlg.ntask,.scrim .dlg.mn-dlg{box-sizing:border-box;width:100%;max-width:none;max-height:92dvh;overflow-y:auto;overscroll-behavior:contain;border-radius:22px 22px 0 0;border-width:1px 0 0;padding-bottom:calc(20px + env(safe-area-inset-bottom));animation:bfp-up .25s cubic-bezier(.2,.8,.2,1)}
   #scrim.open{padding-top:max(12px,env(safe-area-inset-top))}
-  .pal li{min-height:48px;padding:0 12px}
+  .pal li{min-height:48px;padding:6px 12px}
   .pal .foot2{display:none}
 }
 @media (max-width:640px) and (prefers-reduced-motion:reduce){.scrim .dlg{animation:none}.mn-top-r .btn-a{transition:none}}

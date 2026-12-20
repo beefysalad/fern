@@ -7,7 +7,10 @@ export const baseDayOf = (draftBase: string | undefined, current: string): strin
 /** The saved start and end instants for an event on `day` (days from `baseToday`), starting `start` minutes in. */
 export function eventWindowFor(baseToday: string, day: number, start: number, dur: number, timeZone: string): { startsAt: string; endsAt: string } {
   const ymd = addDays(baseToday, day);
-  return { startsAt: zonedTimeToUtc(ymd, start, timeZone).toISOString(), endsAt: zonedTimeToUtc(ymd, start + dur, timeZone).toISOString() };
+  const from = zonedTimeToUtc(ymd, start, timeZone).getTime();
+  const to = zonedTimeToUtc(ymd, start + dur, timeZone).getTime();
+  // A start that the clocks skip moves forward, and can land on or past the end. The event then keeps its length.
+  return { startsAt: new Date(from).toISOString(), endsAt: new Date(to > from ? to : from + dur * 60_000).toISOString() };
 }
 
 /**

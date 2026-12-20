@@ -226,6 +226,120 @@ describe("calendar sync engine", () => {
     await expect(pushDeleted(u, "GOOGLE", "z", cal)).resolves.toBeUndefined();
   });
 
+  it("removes an event from the provider when it was deleted in Fern while its first push was on the way", async () => {
+    const u = await person();
+    await connectCalendar(u, "GOOGLE");
+    const e = await saveEvent(u, base);
+    let refuseRemove = false;
+    class SlowCreate extends FakeCalendar {
+      async create(...args: Parameters<FakeCalendar["create"]>) {
+        // Undo lands first: the provider has nothing to remove yet, so the deletion counts as done.
+        const link = await linkOf(u, e.id);
+        await deleteEvent(u, e.id);
+        await pushDeleted(u, "GOOGLE", link!.externalId, this);
+        refuseRemove = true;
+        return super.create(...args);
+      }
+      async remove(...args: Parameters<FakeCalendar["remove"]>) {
+        if (refuseRemove) {
+          refuseRemove = false;
+          throw new SyncRetryError("offline");
+        }
+        return super.remove(...args);
+      }
+    }
+    const cal = new SlowCreate(oldClock);
+    await pushSaved(u, "GOOGLE", e.id, cal);
+    expect(await testDb.calendarDeletion.count({ where: { confirmedAt: null } })).toBe(1); // the retry failed, so it waits
+    await pullChanges(u, "GOOGLE", cal);
+    expect(cal.size).toBe(0);
+    expect(await rows(u)).toEqual([]);
+  });
+
+  it("removes it on the next sync when the answer to that push was lost", async () => {
+    const u = await person();
+    await connectCalendar(u, "GOOGLE");
+    const e = await saveEvent(u, base);
+    class LostAnswer extends FakeCalendar {
+      async create(...args: Parameters<FakeCalendar["create"]>): Promise<never> {
+        const link = await linkOf(u, e.id);
+        await deleteEvent(u, e.id);
+        await pushDeleted(u, "GOOGLE", link!.externalId, this);
+        await super.create(...args);
+        throw new SyncRetryError("timed out");
+      }
+    }
+    const cal = new LostAnswer(oldClock);
+    await pushSaved(u, "GOOGLE", e.id, cal);
+    expect(cal.size).toBe(1);
+    await pullChanges(u, "GOOGLE", cal);
+    expect(cal.size).toBe(0);
+    expect(await rows(u)).toEqual([]);
+  });
+
+  it("does not let a late answer to the first delete settle the one that still has to happen", async () => {
+    const u = await person();
+    await connectCalendar(u, "GOOGLE");
+    const e = await saveEvent(u, base);
+    let answer!: () => void;
+    let firstDelete!: Promise<void>;
+    let removes = 0;
+    class LateAnswer extends FakeCalendar {
+      async create(...args: Parameters<FakeCalendar["create"]>) {
+        const link = await linkOf(u, e.id);
+        await deleteEvent(u, e.id);
+        firstDelete = pushDeleted(u, "GOOGLE", link!.externalId, this);
+        while (!removes) await new Promise((r) => setTimeout(r, 5));
+        return super.create(...args);
+      }
+      async remove(...args: Parameters<FakeCalendar["remove"]>) {
+        removes += 1;
+        if (removes === 1) return new Promise<void>((r) => (answer = r)); // nothing there yet, answered late
+        if (removes === 2) throw new SyncRetryError("offline");
+        return super.remove(...args);
+      }
+    }
+    const cal = new LateAnswer(oldClock);
+    await pushSaved(u, "GOOGLE", e.id, cal);
+    answer();
+    await firstDelete;
+    expect(await testDb.calendarDeletion.count({ where: { confirmedAt: null } })).toBe(1);
+    await pullChanges(u, "GOOGLE", cal);
+    expect(cal.size).toBe(0);
+  });
+
+  it("gives every reopened deletion a later mark than the last, even when the clock has not moved on", async () => {
+    const u = await person();
+    await connectCalendar(u, "GOOGLE");
+    const e = await saveEvent(u, base);
+    const ahead = new Date(Date.now() + 3_600_000);
+    class LostAnswer extends FakeCalendar {
+      async create(...args: Parameters<FakeCalendar["create"]>): Promise<never> {
+        await deleteEvent(u, e.id);
+        await testDb.calendarDeletion.updateMany({ data: { createdAt: ahead, confirmedAt: new Date() } });
+        await super.create(...args);
+        throw new SyncRetryError("timed out");
+      }
+    }
+    await pushSaved(u, "GOOGLE", e.id, new LostAnswer(oldClock));
+    expect(await testDb.calendarDeletion.findMany({ select: { createdAt: true, confirmedAt: true } })).toEqual([{ createdAt: new Date(ahead.getTime() + 1), confirmedAt: null }]);
+  });
+
+  it("records the deletion of an event whose first push is storing its outside id at that moment", async () => {
+    const u = await person();
+    await connectCalendar(u, "GOOGLE");
+    const e = await saveEvent(u, base);
+    const externalId = fernExternalId(e.id);
+    let deleting!: Promise<void>;
+    await testDb.$transaction(async (tx) => {
+      await tx.event.update({ where: { id: e.id }, data: { externalId } }); // the push's claim, not committed yet
+      deleting = deleteEvent(u, e.id);
+      await new Promise((r) => setTimeout(r, 300)); // long enough for the delete to have read the event
+    });
+    await deleting;
+    expect(await testDb.calendarDeletion.findMany({ select: { externalId: true, confirmedAt: true } })).toEqual([{ externalId, confirmedAt: null }]);
+  });
+
   it("keeps a failed deletion waiting, never re-imports it, and deletes it at the provider on the next sync", async () => {
     const u = await person();
     const cal = new FakeCalendar(oldClock);
