@@ -29,7 +29,7 @@ export const INTROS: Record<IntroPage, Intro> = {
     title: "This is Today",
     body: "Your day in one column: what's on, what's due, your habits and any bills. Start here each morning.",
     stops: [
-      { target: "quick-add", title: "Add from anywhere", body: "Press Ctrl K and type a task. It works on every page." },
+      { target: "quick-add", title: "Add from anywhere", body: "Press Ctrl K and type something like \"call mom tomorrow 6pm\". Fern picks out the day and time." },
       { target: "today-chips", title: "Your day in numbers", body: "Events left, tasks due and habits to go." },
       { target: "sidebar", title: "Every page lives here", body: "The numbers show what's waiting on each." },
     ],

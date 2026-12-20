@@ -22,6 +22,8 @@ import { createInitialState, DEFAULT_ORDER } from "@/lib/fern/data";
 import { addDays, diffDays, utcToZoned } from "@/lib/fern/dates";
 import type { CalEvent, EventDraft, FernState, ListName, RepeatKind, Task, TaskStatus, TabKey, ViewKey, WidgetKey } from "@/lib/fern/types";
 import { fmt, nextSlot } from "@/lib/fern/utils";
+import { DEFAULT_EVENT_MINUTES, parseQuickAdd, quickDay, quickTimes, type QuickAdd, type QuickNow } from "@/lib/fern/quick-add";
+import { startCreate, type PendingCreate } from "@/lib/fern/pending-create";
 import { toClientEvents } from "@/lib/fern/event-view";
 
 /** false during SSR/hydration, true afterwards. Gates anything that reads the clock. */
@@ -37,19 +39,41 @@ import { curTheme, setTheme } from "./theme-dom";
 export { curTheme, setTheme, originOf } from "./theme-dom";
 
 export interface PalItem {
-  k: "add" | "nav" | "theme" | "flow";
+  /** "task" and "event" save at once; "form" opens the full dialog, filled in. */
+  k: "task" | "event" | "form" | "nav" | "theme" | "flow";
   label: string;
   hint?: string;
   v?: ViewKey;
-  /** For "add": the text typed in the palette, used as the new task's title. */
-  title?: string;
+  /** For "task", "event" and "form": what the typed line means. */
+  quick?: QuickAdd;
+  /** For "form": which dialog to open. */
+  as?: "task" | "event";
+  /** The line under the label. `got` marks what was read from the typed text, not filled in. */
+  facts?: { text: string; got: boolean }[];
 }
 
-export function palItems(q: string): PalItem[] {
-  const items: PalItem[] = [];
-  if (q.trim()) {
-    items.push({ k: "add", label: `Add task: "${q.trim()}"`, hint: "Choose a date, time and list", title: q.trim() });
+/** The rows for a typed line. An event needs a time, so it is only offered with one; a length or an end puts it first. */
+function quickItems(text: string, now: QuickNow, list: ListName): PalItem[] {
+  const quick = parseQuickAdd(text, now);
+  const { title, date, time, dur } = quick;
+  const day = { text: date ? quickDay(date, now.ymd) : "No date", got: date !== null };
+  const task: PalItem = {
+    k: "task", label: title, hint: "Task", quick: { ...quick, list: quick.list ?? list },
+    facts: [day, ...(time !== null ? [{ text: fmt(time), got: true }] : []), { text: quick.list ?? list, got: quick.list !== null }],
+  };
+  const rows = [task];
+  if (time !== null) {
+    const event: PalItem = { k: "event", label: title, hint: "Event", quick, facts: [day, { text: quickTimes(time, dur ?? DEFAULT_EVENT_MINUTES), got: true }] };
+    if (dur !== null) rows.unshift(event);
+    else rows.push(event);
   }
+  return [...rows, { k: "form", as: rows[0].k === "event" ? "event" : "task", label: "Open the full form", quick: task.quick }];
+}
+
+/** `now` is null until the account's day is known; until then there is nothing to measure a date from. */
+export function palItems(q: string, now: QuickNow | null = null, list: ListName = "Personal"): PalItem[] {
+  const items: PalItem[] = [];
+  const typed = q.trim().toLowerCase();
   (
     [
       ["Go to Today", "today"],
@@ -65,17 +89,26 @@ export function palItems(q: string): PalItem[] {
       ["Go to Money", "money"],
     ] as [string, ViewKey][]
   ).forEach(([l, v]) => {
-    if (!q.trim() || l.toLowerCase().includes(q.toLowerCase())) items.push({ k: "nav", label: l, v });
+    if (l.toLowerCase().includes(typed)) items.push({ k: "nav", label: l, v });
   });
-  if (!q.trim() || "start a flow session focus timer pomodoro".includes(q.toLowerCase())) items.push({ k: "flow", label: "Start a Flow session" });
-  if (!q.trim() || "toggle theme dark light".includes(q.toLowerCase())) items.push({ k: "theme", label: "Toggle light and dark theme" });
-  return items;
+  if ("start a flow session focus timer pomodoro".includes(typed)) items.push({ k: "flow", label: "Start a Flow session" });
+  if ("toggle theme dark light / toggle light and dark theme".includes(typed)) items.push({ k: "theme", label: "Toggle light and dark theme" });
+  if (!typed || !now) return items;
+  // Enter saves at once, so typing the name of a page or command has to lead there, not to a task called "calendar".
+  const names = (it: PalItem) => (it.k === "nav" ? [it.v!] : it.k === "flow" ? ["flow", "timer", "pomodoro"] : ["theme", "dark", "light", "toggle theme"]);
+  // Short beginnings only count for the name itself: "go to" is also how a task starts, "go to cal" is not.
+  const named = (it: PalItem) => (typed.length > 1 && names(it).some((w) => w.startsWith(typed))) || (typed.length > 6 && it.label.toLowerCase().startsWith(typed));
+  return [...items.filter(named), ...quickItems(q.trim(), now, list), ...items.filter((it) => !named(it))];
 }
+
+const UNDO_MS = 6000;
+type AfterTask = (id: string, quick: QuickAdd) => Promise<boolean>;
 
 interface Ctx {
   s: FernState;
   hydrated: boolean;
-  toast: (m: string) => void;
+  /** With `undo`, the message stays longer and carries an Undo button. */
+  toast: (m: string, undo?: () => void, ms?: number) => void;
   sideOpen: boolean;
   setSideOpen: (v: boolean) => void;
   // navigation helpers
@@ -85,8 +118,8 @@ interface Ctx {
   goList: (l: ListName) => void;
   setTab: (t: TabKey) => void;
   // tasks
-  /** `after` runs once the task has a saved id, for things that attach to it (such as reminders). `onFail` runs if the task was never created (the save failed, or it was removed while saving). */
-  addTask: (o: Partial<Task> & { title: string }, after?: (id: string) => void, onFail?: () => void) => void;
+  /** `after` runs once the task has a saved id, for things that attach to it (such as reminders). `onFail` runs if there is no task in the end (the save failed, or it was removed while saving). If such a removal fails the task is still there, and `after` runs. */
+  addTask: (o: Partial<Task> & { title: string }, after?: (id: string) => void, onFail?: () => void) => PendingCreate;
   /** The "new task" dialog: free-written title, optional date and time, and one list. */
   taskDraft: TaskDraft | null;
   openTaskDialog: (title?: string) => void;
@@ -124,7 +157,10 @@ interface Ctx {
   palOpen: boolean;
   openPal: () => void;
   closePal: () => void;
-  palRun: (it: PalItem | undefined) => void;
+  /** `afterTask` runs once a task added here has a saved id; it answers false if it could not set the reminder. */
+  palRun: (it: PalItem | undefined, afterTask?: AfterTask) => void;
+  /** The day and minute it is now in the account's time zone; null before the account has loaded. */
+  zonedNow: () => QuickNow | null;
 }
 
 /** What the client needs to turn a "due in N days" offset and a list name into server ids and dates. */
@@ -134,7 +170,7 @@ export type TaskContext = { today: string; timeZone: string; listIds: Partial<Re
 
 const FernCtx = createContext<Ctx | null>(null);
 /** The toast on screen. Kept apart from FernCtx so showing or hiding a toast re-renders only the toast itself. */
-const ToastCtx = createContext<{ msg: string; show: boolean }>({ msg: "", show: false });
+const ToastCtx = createContext<{ msg: string; show: boolean; undo?: () => void }>({ msg: "", show: false });
 export const useToastState = () => useContext(ToastCtx);
 export function useFern() {
   const c = useContext(FernCtx);
@@ -148,6 +184,19 @@ type TaskFields = Pick<Task, "done" | "status" | "due" | "time" | "title" | "des
 const taskFieldsOf = (t: Task): TaskFields => ({ done: t.done, status: t.status, due: t.due, time: t.time, title: t.title, description: t.description, list: t.list });
 
 type EventFields = { title: string; start: number; dur: number; kind: EventDraft["kind"]; url?: string; repeat?: RepeatKind; until?: string };
+
+/** What the server is sent for an event that runs over `win`. */
+const eventBody = (o: EventFields, win: { startsAt: string; endsAt: string }) => {
+  const repeat = o.repeat ?? "none";
+  return {
+    title: o.title,
+    kind: KIND_UP[o.kind],
+    ...win,
+    url: o.url?.trim() || null,
+    repeat: repeat.toUpperCase() as "NONE" | "DAILY" | "WEEKDAYS" | "WEEKLY" | "MONTHLY",
+    repeatUntil: repeat === "none" ? null : o.until || null,
+  };
+};
 
 export function FernProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -163,7 +212,6 @@ export function FernProvider({ children }: { children: ReactNode }) {
   const [ledger] = useState(() => createLedger<TaskFields>());
   const [s, setS] = useState<FernState>(() => ({ ...createInitialState(), habits: [], money: { tx: [], bills: [], subs: [] } }));
   const uid = useRef(100);
-  const nextId = () => ++uid.current;
 
   /* widget order is saved to the account; this ref holds the last order the server knows about */
   const savedOrder = useRef(JSON.stringify(DEFAULT_ORDER));
@@ -182,12 +230,29 @@ export function FernProvider({ children }: { children: ReactNode }) {
   const [toastMsg, setToastMsg] = useState("");
   const [toastShow, setToastShow] = useState(false);
   const tt = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const toast = useCallback((m: string) => {
+  const [toastUndo, setToastUndo] = useState<(() => void) | undefined>(undefined);
+  const liveUndo = useRef<{ undo: () => void; until: number; of?: PendingCreate } | null>(null);
+  const toast = useCallback((m: string, undo?: () => void, ms = undo ? UNDO_MS : 2200) => {
+    liveUndo.current = undo ? { undo, until: Date.now() + ms } : null;
     setToastMsg(m);
+    setToastUndo(() => undo);
     setToastShow(true);
     clearTimeout(tt.current);
-    tt.current = setTimeout(() => setToastShow(false), 2200);
+    tt.current = setTimeout(() => setToastShow(false), ms);
   }, []);
+  /** For trouble with an item added earlier: says so at once, unless a newer item's Undo is on screen. Then it waits its turn. */
+  const report = useCallback(
+    (m: string, of: PendingCreate) => {
+      const say = () => {
+        const live = liveUndo.current;
+        const left = live && live.of !== of ? live.until - Date.now() : 0;
+        if (left > 0) setTimeout(say, left + 50);
+        else toast(m);
+      };
+      say();
+    },
+    [toast],
+  );
 
   const [sideOpen, setSideOpen] = useState(false);
 
@@ -260,48 +325,63 @@ export function FernProvider({ children }: { children: ReactNode }) {
   const dueOffset = (t: Pick<Task, "due" | "time">) => (t.time != null && t.due == null ? 0 : t.due);
   const dueDateOf = (due: number | null) => (due == null || !taskCtx.current.today ? undefined : addDays(taskCtx.current.today, due));
 
+  /** New tasks by the id they have on screen until they are saved, so removing one early also removes its saved copy. */
+  const newTasks = useRef(new Map<string, PendingCreate>());
   const addTask = useCallback(
     (o: Partial<Task> & { title: string }, after?: (id: string) => void, onFail?: () => void) => {
       const tmp = "tmp-" + ++uid.current;
-      let created = false;
+      let id = tmp;
+      const drop = () => setS((p) => ({ ...p, tasks: p.tasks.filter((x) => x.id !== tmp && x.id !== id) }));
       const task: Task = { done: false, status: "NOT_STARTED", time: null, due: null, list: "Personal", ...o, id: tmp };
       setS((p) => ({ ...p, tasks: [task, ...p.tasks] }));
       const due = dueOffset(task);
-      let ok = true;
-      gate.beginWrite();
-      void createTaskAction({
-        title: task.title,
-        description: task.description,
-        listId: taskCtx.current.listIds[task.list],
-        dueDate: dueDateOf(due),
-        dueTime: due == null ? undefined : (task.time ?? undefined),
-        status: task.status,
-      })
-        .then(async (saved) => {
+      const pending = startCreate({
+        save: () =>
+          createTaskAction({
+            title: task.title,
+            description: task.description,
+            listId: taskCtx.current.listIds[task.list],
+            dueDate: dueDateOf(due),
+            dueTime: due == null ? undefined : (task.time ?? undefined),
+            status: task.status,
+          }),
+        remove: deleteTaskAction,
+        onSaved: async (saved) => {
           // Reconcile anything the person did to the task while it was still saving.
-          const now = sRef.current.tasks.find((x) => x.id === tmp);
+          const now = sRef.current.tasks.find((x) => x.id === tmp) ?? task;
+          id = saved.id;
           setS((p) => ({ ...p, tasks: p.tasks.map((x) => (x.id === tmp ? { ...x, id: saved.id } : x)) }));
-          if (!now) {
-            await deleteTaskAction(saved.id);
-            onFail?.();
-          } else {
-            created = true;
-            after?.(saved.id);
-            if (now.status !== task.status) await setTaskStatusAction(saved.id, now.status);
-            // A reschedule changes the day and an edit can change the time: either one was never sent.
-            const nowDue = dueOffset(now);
-            if (nowDue !== due || now.time !== task.time) await updateTaskDueAction(saved.id, { dueDate: dueDateOf(nowDue) ?? null, dueTime: nowDue == null ? null : now.time });
-          }
-        })
-        .catch(() => {
-          ok = false;
-          setS((p) => ({ ...p, tasks: p.tasks.filter((x) => x.id !== tmp) }));
-          toast("Could not save the task. Try again.");
+          after?.(saved.id);
+          if (now.status !== task.status) await setTaskStatusAction(saved.id, now.status);
+          // A reschedule changes the day and an edit can change the time: either one was never sent.
+          const nowDue = dueOffset(now);
+          if (nowDue !== due || now.time !== task.time) await updateTaskDueAction(saved.id, { dueDate: dueDateOf(nowDue) ?? null, dueTime: nowDue == null ? null : now.time });
+        },
+        onSaveFailed: () => {
+          const created = id !== tmp;
+          if (!created) drop(); // a task that was created stays; the refresh after a failed write shows what was saved
+          report("Could not save the task. Try again.", handle);
           if (!created) onFail?.();
-        })
-        .finally(() => gate.endWrite(ok));
+        },
+        onRemoved: () => {
+          if (id === tmp) onFail?.();
+        },
+        onRemoveFailed: (saved) => {
+          report("Could not delete the task. Try again.", handle); // the refresh brings it back
+          // It exists after all. Saying it was never made would let a briefing item be added twice.
+          if (id === tmp) after?.(saved);
+        },
+        begin: gate.beginWrite,
+        end: (ok) => {
+          gate.endWrite(ok);
+          setTimeout(() => newTasks.current.delete(tmp), 1000); // a click made just before the redraw still carries this id
+        },
+      });
+      const handle = { cancelled: pending.cancelled, cancel: () => (drop(), pending.cancel()) };
+      newTasks.current.set(tmp, handle);
+      return handle;
     },
-    [gate, toast],
+    [gate, report],
   );
   const [taskDraft, setTaskDraft] = useState<TaskDraft | null>(null);
   const openTaskDialog = useCallback((title = "") => setTaskDraft({ title }), []);
@@ -386,6 +466,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
       const t = sRef.current.tasks[index];
       setS((p) => ({ ...p, tasks: p.tasks.filter((x) => x.id !== id) }));
       toast("Task deleted");
+      if (id.startsWith("tmp-")) newTasks.current.get(id)?.cancel();
       if (!t || id.startsWith("tmp-")) return;
       gate.beginWrite();
       deleteTaskAction(id).then(
@@ -461,45 +542,79 @@ export function FernProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     gate.hold(dialogOpen);
   }, [gate, dialogOpen]);
+  /** Swaps every occurrence of `id` on screen for what the server saved. */
+  const replaceSeries = useCallback((id: string, saved: Parameters<typeof toClientEvents>[0]) => {
+    const { today, timeZone } = taskCtx.current;
+    setS((p) => ({ ...p, events: [...p.events.filter((v) => v.id !== id), ...toClientEvents(saved, today, timeZone)] }));
+  }, []);
+  /** New events by the id they have on screen until they are saved; see `newTasks`. */
+  const newEvents = useRef(new Map<string, PendingCreate>());
+  /** Shows a new event now and saves it. */
+  const createEvent = useCallback(
+    (o: EventFields, day: number, win: { startsAt: string; endsAt: string }, after?: (id: string) => void): PendingCreate => {
+      const tmp = "tmp-e" + ++uid.current;
+      let id = tmp;
+      const drop = () => setS((p) => ({ ...p, events: p.events.filter((v) => v.id !== tmp && v.id !== id) }));
+      const url = o.url?.trim() || undefined;
+      setS((p) => ({ ...p, events: [...p.events, { id: tmp, day, anchor: day, title: o.title, start: o.start, dur: o.dur, kind: o.kind, repeat: "none", ...(url ? { url } : {}) }] }));
+      const pending = startCreate({
+        save: () => saveEventAction(eventBody(o, win)),
+        remove: deleteEventAction,
+        onSaved: (saved) => {
+          id = saved.id;
+          replaceSeries(tmp, [saved]);
+          after?.(saved.id);
+        },
+        onSaveFailed: () => {
+          drop();
+          report("Could not save the event. Try again.", handle);
+        },
+        onRemoveFailed: () => report("Could not delete the event. Try again.", handle), // the refresh brings it back
+        begin: gate.beginWrite,
+        end: (ok) => {
+          gate.endWrite(ok);
+          setTimeout(() => newEvents.current.delete(tmp), 1000); // a click made just before the redraw still carries this id
+        },
+      });
+      const handle = { cancelled: pending.cancelled, cancel: () => (drop(), pending.cancel()) };
+      newEvents.current.set(tmp, handle);
+      return handle;
+    },
+    [gate, replaceSeries, report],
+  );
+  const removeEvent = useCallback(
+    (id: string) => {
+      // Deleting any occurrence deletes the whole series.
+      const gone = sRef.current.events.filter((v) => v.id === id);
+      setS((p) => ({ ...p, events: p.events.filter((v) => v.id !== id) }));
+      toast(gone.length > 1 ? "Repeating event deleted" : "Event deleted");
+      if (id.startsWith("tmp-")) newEvents.current.get(id)?.cancel();
+      if (!gone.length || id.startsWith("tmp-")) return;
+      gate.beginWrite();
+      deleteEventAction(id).then(
+        () => gate.endWrite(true),
+        () => {
+          setS((p) => ({ ...p, events: [...p.events, ...gone] }));
+          toast("Could not delete the event. Try again.");
+          gate.endWrite(false);
+        },
+      );
+    },
+    [gate, toast],
+  );
   const saveEvent = useCallback(
     (o: EventFields, after?: (id: string) => void) => {
       if (!evDraft || evDraft.readOnly || !baseDayOf(evDraft.baseToday, taskCtx.current.today)) return;
       const draft = evDraft;
       setEvDraft(null);
       toast(draft.isNew ? "Event added" : "Event updated");
-      const repeat = o.repeat ?? "none";
       const url = o.url?.trim() || undefined;
       // A series is always saved against the day it was first scheduled, never the occurrence that was clicked.
       // It is measured from the day the draft was opened on, so a rollover while it was open cannot move it.
       const win = eventWindowFor(baseDayOf(draft.baseToday, taskCtx.current.today), draft.anchor ?? draft.day, o.start, savedDuration(draft, o.dur), taskCtx.current.timeZone);
-      const body = {
-        title: o.title,
-        kind: KIND_UP[o.kind],
-        ...win,
-        url: url ?? null,
-        repeat: repeat.toUpperCase() as "NONE" | "DAILY" | "WEEKDAYS" | "WEEKLY" | "MONTHLY",
-        repeatUntil: repeat === "none" ? null : o.until || null,
-      };
-      const replaceSeries = (id: string, saved: Parameters<typeof toClientEvents>[0]) => {
-        const { today, timeZone } = taskCtx.current;
-        setS((p) => ({ ...p, events: [...p.events.filter((v) => v.id !== id), ...toClientEvents(saved, today, timeZone)] }));
-      };
+      const body = eventBody(o, win);
       if (draft.isNew) {
-        const tmp = "tmp-e" + nextId();
-        setS((p) => ({ ...p, events: [...p.events, { id: tmp, day: draft.day, anchor: draft.day, title: o.title, start: o.start, dur: o.dur, kind: o.kind, repeat: "none", ...(url ? { url } : {}) }] }));
-        let ok = true;
-        gate.beginWrite();
-        void saveEventAction(body)
-          .then((saved) => {
-            replaceSeries(tmp, [saved]);
-            after?.(saved.id);
-          })
-          .catch(() => {
-            ok = false;
-            setS((p) => ({ ...p, events: p.events.filter((v) => v.id !== tmp) }));
-            toast("Could not save the event. Try again.");
-          })
-          .finally(() => gate.endWrite(ok));
+        createEvent(o, draft.day, win, after);
         return;
       }
       const before = sRef.current.events.filter((v) => v.id === draft.id);
@@ -520,27 +635,13 @@ export function FernProvider({ children }: { children: ReactNode }) {
         })
         .finally(() => gate.endWrite(ok));
     },
-    [evDraft, gate, toast],
+    [createEvent, evDraft, gate, replaceSeries, toast],
   );
   const deleteEvent = useCallback(() => {
     if (!evDraft || evDraft.readOnly) return;
-    const draft = evDraft;
-    // Deleting any occurrence deletes the whole series.
-    const gone = sRef.current.events.filter((v) => v.id === draft.id);
-    setS((p) => ({ ...p, events: p.events.filter((v) => v.id !== draft.id) }));
     setEvDraft(null);
-    toast(gone.length > 1 ? "Repeating event deleted" : "Event deleted");
-    if (!gone.length || !draft.id || draft.id.startsWith("tmp-")) return;
-    gate.beginWrite();
-    deleteEventAction(draft.id).then(
-      () => gate.endWrite(true),
-      () => {
-        setS((p) => ({ ...p, events: [...p.events, ...gone] }));
-        toast("Could not delete the event. Try again.");
-        gate.endWrite(false);
-      },
-    );
-  }, [evDraft, gate, toast]);
+    if (evDraft.id) removeEvent(evDraft.id);
+  }, [evDraft, removeEvent]);
 
   /* ----- widgets ----- */
   const reorder = useCallback((from: WidgetKey, to: WidgetKey) => {
@@ -556,12 +657,60 @@ export function FernProvider({ children }: { children: ReactNode }) {
   const [palOpen, setPalOpen] = useState(false);
   const openPal = useCallback(() => setPalOpen(true), []);
   const closePal = useCallback(() => setPalOpen(false), []);
+  const zonedNow = useCallback((): QuickNow | null => (taskCtx.current.today ? utcToZoned(new Date(), taskCtx.current.timeZone) : null), []);
+  /** Saves a typed line as it was previewed, with a way back. */
+  const quickSave = useCallback(
+    (k: "task" | "event", q: QuickAdd, afterTask?: AfterTask) => {
+      const { today, timeZone } = taskCtx.current;
+      const day = q.date ? diffDays(q.date, today) : null;
+      if (k === "event" && day !== null && q.time !== null) {
+        const dur = q.dur ?? DEFAULT_EVENT_MINUTES;
+        const added = createEvent({ title: q.title, start: q.time, dur, kind: "meeting" }, day, eventWindowFor(today, day, q.time, dur, timeZone));
+        toast("Event added", () => {
+          toast("Event deleted");
+          added.cancel();
+        });
+        if (liveUndo.current) liveUndo.current.of = added;
+        return;
+      }
+      const undo = () => {
+        toast("Task deleted");
+        added.cancel();
+      };
+      /** Says the reminder failed without taking away a newer Undo, or bringing this one back once its time is up. */
+      const tell = () => {
+        if (added.cancelled()) return;
+        const live = liveUndo.current;
+        const left = live ? live.until - Date.now() : 0;
+        if (live?.undo === undo && left > 2000) {
+          toast("Task added, but its reminder could not be set. Open the task to try again.", undo, left);
+          if (liveUndo.current) liveUndo.current.of = added;
+        } else if (left > 0) setTimeout(tell, left + 50);
+        else toast(`The reminder for "${q.title}" could not be set. Open the task to try again.`, undefined, 4000);
+      };
+      const added = addTask({ title: q.title, due: day, time: q.time, list: q.list ?? "Personal" }, (id) => {
+        if (added.cancelled()) return;
+        void afterTask?.(id, q).then((ok) => {
+          if (!ok) tell();
+        });
+      });
+      toast("Task added", undo);
+      if (liveUndo.current) liveUndo.current.of = added;
+    },
+    [addTask, createEvent, toast],
+  );
   const palRun = useCallback(
-    (it: PalItem | undefined) => {
+    (it: PalItem | undefined, afterTask?: AfterTask) => {
       if (!it) return;
       setPalOpen(false);
-      if (it.k === "add") {
-        setTaskDraft({ title: it.title ?? "" });
+      const q = it.quick;
+      if (q && (it.k === "task" || it.k === "event")) {
+        quickSave(it.k, q, afterTask);
+      } else if (q && it.as === "event" && q.date && q.time !== null) {
+        const { today } = taskCtx.current;
+        setEvDraft({ day: diffDays(q.date, today), start: q.time, dur: q.dur ?? DEFAULT_EVENT_MINUTES, kind: "meeting", title: q.title, isNew: true, baseToday: today });
+      } else if (q) {
+        setTaskDraft({ title: q.title, date: q.date, time: q.time, list: q.list ?? undefined });
       } else if (it.k === "nav" && it.v) {
         goView(it.v);
       } else if (it.k === "flow") {
@@ -571,7 +720,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
         setTheme(curTheme() === "dark" ? "light" : "dark");
       }
     },
-    [goView, leaveForView, router],
+    [goView, leaveForView, quickSave, router],
   );
 
   // Ctrl/Cmd+K toggles the palette from anywhere
@@ -591,14 +740,14 @@ export function FernProvider({ children }: { children: ReactNode }) {
       s, hydrated, toast, sideOpen, setSideOpen, goView, leaveForView, goList, setTab,
       addTask, taskDraft, openTaskDialog, openTaskEdit, closeTaskDialog, saveTaskDialog, toggleTask, setTaskStatus, delTask, blockTask, rescheduleTask,
       setWk, evDraft, openEvent, closeEvent, saveEvent, deleteEvent,
-      newEvent, reorder, setOrder, loadSnapshot, requestRefresh, retryRefresh, appliedToday, palOpen, openPal, closePal, palRun,
+      newEvent, reorder, setOrder, loadSnapshot, requestRefresh, retryRefresh, appliedToday, palOpen, openPal, closePal, palRun, zonedNow,
     }),
     [s, hydrated, toast, sideOpen, goView, leaveForView, goList, setTab, addTask, taskDraft, openTaskDialog, openTaskEdit, closeTaskDialog, saveTaskDialog, toggleTask, setTaskStatus,
       delTask, blockTask, rescheduleTask, setWk, evDraft,
-      openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, loadSnapshot, requestRefresh, retryRefresh, appliedToday, palOpen, openPal, closePal, palRun],
+      openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, loadSnapshot, requestRefresh, retryRefresh, appliedToday, palOpen, openPal, closePal, palRun, zonedNow],
   );
 
-  const toastState = useMemo(() => ({ msg: toastMsg, show: toastShow }), [toastMsg, toastShow]);
+  const toastState = useMemo(() => ({ msg: toastMsg, show: toastShow, undo: toastUndo }), [toastMsg, toastShow, toastUndo]);
   return (
     <FernCtx.Provider value={value}>
       <ToastCtx.Provider value={toastState}>{children}</ToastCtx.Provider>

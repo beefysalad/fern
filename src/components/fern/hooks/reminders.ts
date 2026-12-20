@@ -23,15 +23,17 @@ export function useReminderRules() {
   const data: Data = query.data ?? { rules: [], acks: [] };
   const settle = () => client.invalidateQueries({ queryKey: key });
   const save = useMutation({
-    mutationFn: ({ type, id, setting, dated }: { type: RemindType; id: string; setting: ReminderSetting; dated: boolean }) => saveReminders({ target: { type, id }, setting, dated }),
+    mutationFn: ({ type, id, setting, dated }: { type: RemindType; id: string; setting: ReminderSetting; dated: boolean; quiet?: boolean }) => saveReminders({ target: { type, id }, setting, dated }),
     onSuccess: settle,
-    onError: () => toast("Saved, but the reminder could not be set. Open it again to retry."),
+    onError: (_, { quiet }) => {
+      if (!quiet) toast("Saved, but the reminder could not be set. Open it again to retry.");
+    },
   });
   return {
     key, data, client, settle, toast, loaded: query.isSuccess,
     rulesFor: (type: RemindType, id: string) => data.rules.filter((r) => r.type === type && r.targetId === id),
-    /** Resolves after the server has the new setting. Safe to call for an item that was only just created. */
-    saveFor: async (type: RemindType, id: string, setting: ReminderSetting, dated: boolean) => { try { await save.mutateAsync({ type, id, setting, dated }); return true; } catch { return false; } },
+    /** Resolves after the server has the new setting. Safe to call for an item that was only just created. `quiet` leaves telling the person to the caller. */
+    saveFor: async (type: RemindType, id: string, setting: ReminderSetting, dated: boolean, quiet = false) => { try { await save.mutateAsync({ type, id, setting, dated, quiet }); return true; } catch { return false; } },
   };
 }
 

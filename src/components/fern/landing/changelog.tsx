@@ -7,6 +7,17 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 
 const LOG: Entry[] = [
   {
+    date: "December 21, 2026",
+    title: "Quick add understands what you type",
+    points: [
+      "Press Ctrl K and type something like \"call mom tomorrow 6pm\". Fern picks out the day and time, shows you what it understood, and saves it when you press Enter.",
+      "Give it a start and end, like \"dentist fri 2-3pm\", and it becomes a calendar event. With just a time it is a task, and the event is one arrow key down.",
+      "Add #work, #personal, #health or #home to choose the list.",
+      "Changed your mind? Undo is there for a few seconds after you add something. Ctrl+Z works too.",
+      "For more choices, pick Open the full form. What you typed is already filled in.",
+    ],
+  },
+  {
     date: "December 20, 2026",
     title: "Use Codex with Fern",
     points: [

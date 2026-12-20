@@ -56,3 +56,11 @@ describe("baseDayOf", () => {
     expect(baseDayOf("", "")).toBe("");
   });
 });
+
+describe("eventWindowFor around a clock change", () => {
+  it("never ends an event before it starts when the clocks skip its start", () => {
+    // New York goes from 2:00 to 3:00 on March 14, 2027, so 2:30 becomes 3:30.
+    expect(eventWindowFor("2027-03-14", 0, 150, 30, "America/New_York")).toEqual({ startsAt: "2027-03-14T07:30:00.000Z", endsAt: "2027-03-14T08:00:00.000Z" });
+    expect(eventWindowFor("2027-03-14", 0, 540, 60, "America/New_York")).toEqual({ startsAt: "2027-03-14T13:00:00.000Z", endsAt: "2027-03-14T14:00:00.000Z" });
+  });
+});

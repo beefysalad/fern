@@ -151,6 +151,9 @@ export async function saveEvent(userId: string, input: EventInput, client: Clien
 export async function deleteEvent(userId: string, eventId: string): Promise<void> {
   await assertWritable(userId, eventId);
   await db.$transaction(async (tx) => {
+    // The first push stores the outside id just before it creates the event there. Holding the row makes it one or the
+    // other: either the id is read here and the deletion recorded, or the push finds the event gone and sends nothing.
+    await tx.$queryRaw`SELECT id FROM "Event" WHERE id = ${eventId} AND "userId" = ${userId} FOR UPDATE`;
     const e = await tx.event.findFirst({ where: { id: eventId, userId }, select: { connectionId: true, externalId: true } });
     // Holds off a sync that is about to import this event until the deletion record below is in place.
     if (e?.connectionId && e.externalId) await lockLinkedEvent(tx, e.connectionId, e.externalId);
