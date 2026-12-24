@@ -3,3 +3,4 @@
 .tdt .td-bd a{display:block;color:inherit}
 .tdt .td-bd a:hover b{text-decoration:underline;text-underline-offset:2px}
 .tdt .td-bd small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.tk-today{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}

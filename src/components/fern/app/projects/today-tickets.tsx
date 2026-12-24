@@ -1,7 +1,7 @@
-// The tickets on Today: a group in the Focus card, and rows under Still open in the evening.
+// Tickets on Today: a group in the Focus card, rows under Still open in the evening, and the switch that puts one there.
 import Link from "next/link";
 import { useId } from "react";
-import { refOf, type TicketCard } from "@/lib/fern/tickets";
+import { refOf, type TicketCard, type TicketStatus } from "@/lib/fern/tickets";
 import { TicketId } from "./ticket-bits";
 import "./today-tickets.css";
 
@@ -40,4 +40,16 @@ export function OpenTicketRows({ tickets, onDone }: Props) {
       <button type="button" className="btn btn-s btn-sm" aria-label={`Mark ${refOf(t)} done`} onClick={() => onDone(t)}>Done</button>
     </div>
   ));
+}
+
+/** A finished ticket is never on Today, so it has no switch. */
+export function ShowOnToday({ status, on, onChange }: { status: TicketStatus; on: boolean; onChange: (on: boolean) => void }) {
+  const id = useId();
+  if (status === "DONE") return null;
+  return (
+    <div className="tk-today">
+      <label htmlFor={id}>Show on Today</label>
+      <button type="button" id={id} className={"rm-sw" + (on ? " on" : "")} role="switch" aria-checked={on} onClick={() => onChange(!on)}><i /></button>
+    </div>
+  );
 }

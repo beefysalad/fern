@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { TicketCard } from "@/lib/fern/tickets";
-import { OpenTicketRows, TicketGroup } from "./today-tickets";
+import { OpenTicketRows, ShowOnToday, TicketGroup } from "./today-tickets";
 
 const ticket = { id: "t12", key: "FERN", number: 12, title: "Undo gets stuck", leftOff: "Try the stack first" } as TicketCard;
 const onDone = () => {};
@@ -24,5 +24,21 @@ describe("tickets on Today", () => {
     expect(html.match(/<button/g)).toHaveLength(1);
     expect(html).toContain(">Done</button>");
     expect(html).not.toContain("Tomorrow");
+  });
+});
+
+describe("Show on Today", () => {
+  const draw = (status: "NEXT" | "DONE", on: boolean) => renderToStaticMarkup(createElement(ShowOnToday, { status, on, onChange: () => {} }));
+
+  it("is a labelled switch", () => {
+    const html = draw("NEXT", true);
+    const id = /<label for="([^"]+)">Show on Today<\/label>/.exec(html)![1];
+    expect(html).toContain(`id="${id}"`);
+    expect(html).toMatch(/role="switch" aria-checked="true"/);
+    expect(draw("NEXT", false)).toMatch(/role="switch" aria-checked="false"/);
+  });
+
+  it("is not offered for a finished ticket, which is never on Today", () => {
+    expect(draw("DONE", false)).toBe("");
   });
 });

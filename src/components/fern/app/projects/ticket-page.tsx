@@ -20,6 +20,7 @@ import { useFern } from "../../store";
 import { MarkdownField } from "./markdown-field";
 import { PriorityMark, TicketId, TypeMark } from "./ticket-bits";
 import { TicketFields } from "./ticket-fields";
+import { ShowOnToday } from "./today-tickets";
 import "./ticket.css";
 
 const STATUS: Record<TextStatus, string> = {
@@ -248,6 +249,7 @@ function OpenTicket({ ticket, userId, actions }: { ticket: TicketDetail; userId:
         </section>
 
         <aside className="tk-side" aria-label="Ticket details">
+          <ShowOnToday status={ticket.status} on={ticket.showOnToday} onChange={(showOnToday) => void saving(actions.patch({ showOnToday }))} />
           <TicketFields
             self={ticket}
             status={ticket.status}
@@ -400,6 +402,7 @@ function NewTicket({ projectKey, userId, projects }: { projectKey: string; userI
                 onChange={(key) => form.update({ key })}
               />
             </div>
+            <ShowOnToday status={draft.status} on={draft.showOnToday} onChange={(showOnToday) => form.update({ showOnToday })} />
             <TicketFields drafting self={{ key: draft.key }} status={draft.status} type={draft.type} values={draft.fields} tickets={tickets} pages={pages} onStatus={(status) => form.update({ status })} onPatch={patch} />
           </fieldset>
         </aside>
