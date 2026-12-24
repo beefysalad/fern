@@ -138,26 +138,33 @@ async function lockTicket(tx: Tx, userId: string, ref: TicketRef, deleted = fals
 export const moveSchema = z.object({
   status: statusSchema,
   place: z.union([z.literal("top"), z.object({ before: z.string() }), z.object({ after: z.string() })], { error: "That is not a place in a column" }).optional(),
-});
+  doneAt: z.iso.datetime({ error: "That is not a finish time" }).optional(),
+}).refine((to) => to.doneAt === undefined || to.status === "DONE", "Only a ticket moved to Done has a finish time")
+  // The minute allows for clocks that differ.
+  .refine((to) => to.doneAt === undefined || Date.parse(to.doneAt) <= Date.now() + 60_000, "A finish time cannot be in the future");
 
 type Row = Awaited<ReturnType<typeof lockTicket>>;
 
-/** Without a place, a ticket changing column goes on top and one staying in its column does not move. */
-async function applyMove(tx: Tx, userId: string, row: Row, { status, place }: z.output<typeof moveSchema>, actor: Actor): Promise<void> {
+/**
+ * Without a place, a ticket changing column goes on top and one staying in its column does not move.
+ * `doneAt` is for undoing a move out of Done, so that the ticket gets its earlier finish time back.
+ */
+async function applyMove(tx: Tx, userId: string, row: Row, { status, place, doneAt }: z.output<typeof moveSchema>, actor: Actor): Promise<void> {
   const changed = row.status !== status;
   const position = !changed && place === undefined ? row.position : await positionFor(tx, row.projectId, status, place ?? "top", row.id);
   const done = status === "DONE";
+  const finished = !done ? null : doneAt ? new Date(doneAt) : (row.doneAt ?? new Date());
   // Writing nothing for a move that changes nothing keeps updatedAt, which picks the current ticket.
-  if (!changed && position === row.position && !(done && row.showOnToday)) return;
+  if (!changed && position === row.position && !(done && row.showOnToday) && finished?.getTime() === row.doneAt?.getTime()) return;
   await tx.ticket.update({
     where: { id: row.id, userId },
-    data: { status, position, doneAt: done ? (row.doneAt ?? new Date()) : null, showOnToday: done ? false : row.showOnToday },
+    data: { status, position, doneAt: finished, showOnToday: done ? false : row.showOnToday },
   });
   if (changed) await log(tx, row.id, actor, `Moved to ${STATUSES.find((s) => s.value === status)!.label}`);
 }
 
 export async function moveTicket(
-  userId: string, ref: TicketRef, to: { status: TicketStatus; place?: Place }, actor: Actor = OWNER,
+  userId: string, ref: TicketRef, to: { status: TicketStatus; place?: Place; doneAt?: string }, actor: Actor = OWNER,
 ): Promise<TicketCard> {
   const move = moveSchema.parse(to);
   const id = await db.$transaction(async (tx) => {

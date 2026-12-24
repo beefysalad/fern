@@ -142,6 +142,44 @@ describe("done", () => {
     expect(await lines("a")).toEqual(["Created", "Moved to Doing", "Moved to Done", "Moved to Next"]);
   });
 
+  describe("with a finish time", () => {
+    const moveTo = (to: object, user = userId) => moveTicket(user, { key: "FERN", number: 1 }, to as { status: TicketStatus });
+    const earlier = "2026-12-01T08:30:00.000Z";
+
+    it("puts back the one the ticket had before it left Done", async () => {
+      await setup(["a"]);
+      await testDb.ticket.update({ where: { id: ids.a }, data: { status: "DONE", doneAt: new Date(earlier) } });
+      await moveTo({ status: "NEXT" });
+      expect(await moveTo({ status: "DONE", doneAt: earlier })).toMatchObject({ status: "DONE", doneAt: earlier });
+      // Also when the ticket is in Done again already.
+      await moveTo({ status: "NEXT" });
+      await moveTo({ status: "DONE" });
+      expect((await moveTo({ status: "DONE", doneAt: earlier })).doneAt).toBe(earlier);
+    });
+
+    it("refuses one for another status, in the future or that is not a time", async () => {
+      await setup(["a"]);
+      const before = await rows();
+      const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+      for (const [to, message] of [
+        [{ status: "NEXT", doneAt: earlier }, "Only a ticket moved to Done has a finish time"],
+        [{ status: "DONE", doneAt: at(5 * 60_000) }, "A finish time cannot be in the future"],
+        [{ status: "DONE", doneAt: "yesterday" }, "That is not a finish time"],
+        [{ status: "DONE", doneAt: 5 }, "That is not a finish time"],
+      ] as const) await expect(moveTo(to)).rejects.toMatchObject({ issues: [{ message }] });
+      expect(await rows()).toEqual(before);
+      // A clock slightly ahead is fine.
+      const soon = at(30_000);
+      expect((await moveTo({ status: "DONE", doneAt: soon })).doneAt).toBe(soon);
+    });
+
+    it("still finds nothing for another person", async () => {
+      await setup(["a"]);
+      const other = (await makeUser()).id;
+      await expect(moveTo({ status: "DONE", doneAt: earlier }, other)).rejects.toThrow(TicketNotFoundError);
+    });
+  });
+
   it("logs an assistant's move under its name", async () => {
     await setup(["a"]);
     await moveTicket(userId, { key: "FERN", number: 1 }, { status: "DOING" }, { kind: "ASSISTANT", name: "Codex" });
