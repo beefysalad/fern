@@ -134,7 +134,7 @@ describe("applyFormat: whole and several lines", () => {
     ["code", "`"],
   ] as const)("%s marks each line's text, and removes it again", (format, m) => {
     const plain = "- «one\n\n1. [ ] two\n> three»";
-    const formatted = `- ${m}«one${m}\n\n1. [ ] ${m}two${m}\n> ${m}three»${m}`;
+    const formatted = `- «${m}one${m}\n\n1. [ ] ${m}two${m}\n> ${m}three${m}»`;
     expect(run("«- one\n\n1. [ ] two\n> three»", format)).toBe(formatted);
     expect(run(formatted, format)).toBe(plain);
   });
@@ -143,12 +143,86 @@ describe("applyFormat: whole and several lines", () => {
     expect(run("«## Title»", "italic")).toBe("## *«Title»*");
     expect(run("«- **item**»", "bold")).toBe("- «item»");
   });
-  it("marks only what is selected on the first and last line", () => {
-    expect(run("o«ne\ntw»o", "bold")).toBe("o**«ne**\n**tw»**o");
-    expect(run("o**«ne**\n**tw»**o", "bold")).toBe("o«ne\ntw»o");
+  it("marks only what is selected on the first and last line, then selects the marks too", () => {
+    expect(run("o«ne\ntw»o", "bold")).toBe("o«**ne**\n**tw**»o");
+    expect(run("o«**ne**\n**tw**»o", "bold")).toBe("o«ne\ntw»o");
   });
   it("adds to the lines without it before removing from any", () => {
-    expect(run("«**a**\nb»", "bold")).toBe("**«a**\n**b»**");
-    expect(run("«a\n**b**»", "bold")).toBe("**«a**\n**b»**");
+    expect(run("«**a**\nb»", "bold")).toBe("«**a**\n**b**»");
+    expect(run("«a\n**b**»", "bold")).toBe("«**a**\n**b**»");
+  });
+  it.each(["«a\n`b` c»", "«c `b`\nd»", "«`b`x\ny»"])("code on %j twice gives the text back", (marked) => {
+    const text = marked.replace(/[«»]/g, "");
+    const once = applyFormat(text, marked.indexOf("«"), marked.indexOf("»") - 1, "code");
+    expect(applyFormat(once.text, once.from, once.to, "code").text).toBe(text);
+  });
+});
+
+describe("applyFormat: what it leaves alone", () => {
+  it("does not reach for marks outside the selection", () => {
+    expect(run("`a`«b\nc»", "bold")).toBe("`a`«**b**\n**c**»");
+    expect(run("«x\nb»`c`", "bold")).toBe("«**x**\n**b**»`c`");
+  });
+  it("adds no code fence against another backtick, which would merge the two", () => {
+    expect(run("`a`«b»", "code")).toBe("`a`«b»");
+    expect(run("`a`«»", "code")).toBe("`a`«»");
+    expect(run("`a`«b\nc»", "code")).toBe("`a`«b\n`c`»");
+    expect(run("`a`«b\n`c`»", "code")).toBe("`a`«b\nc»");
+  });
+  it("does not wrap a selection that holds half of a bold or italic pair", () => {
+    expect(run("o**«ne**\n**tw»**o", "bold")).toBe("o**«ne**\n**tw»**o");
+    expect(run("*«a* b»", "italic")).toBe("*«a* b»");
+  });
+  it.each(["bold", "italic", "code"] as const)("%s leaves fenced blocks as they are", (format) => {
+    for (const marked of ["«```\nx\n```»", "«~~~~ts\nx\n~~~\ny\n~~~~»", "> ```\n> «x»\n> ```", "```\n«»\n```", "```\n«open»"]) {
+      expect(run(marked, format)).toBe(marked);
+    }
+  });
+  it("formats the lines around a fenced block", () => {
+    expect(run("«a\n```\nx\n```\nb»", "bold")).toBe("«**a**\n```\nx\n```\n**b**»");
+  });
+  it("counts a list mark followed by a tab", () => {
+    expect(run("«-\tone»", "bold")).toBe("-\t**«one»**");
+    expect(run("-\ta«»", "list")).toBe("a«»");
+    expect(run("1.\t[ ]\ta«»", "step")).toBe("a«»");
+  });
+});
+
+describe("applyFormat: any selection", () => {
+  // A small seeded generator, so a failure can be run again.
+  let seed = 7;
+  const below = (n: number) => {
+    seed = (seed * 48271) % 2147483647;
+    return seed % n;
+  };
+  const alphabet = ["a", "b", "c", " ", " ", "*", "`", "\n"];
+  const cases = Array.from({ length: 20000 }, () => {
+    const text = Array.from({ length: below(16) }, () => alphabet[below(alphabet.length)]).join("");
+    const [from, to] = [below(text.length + 1), below(text.length + 1)].sort((x, y) => x - y);
+    return { text, from, to };
+  });
+  const letters = (text: string) => text.replace(/[^a-z]/g, "");
+
+  it.each(["bold", "italic", "code", "heading", "list", "step"] as const)("%s keeps every letter and a selection inside the text", (format) => {
+    const bad = cases.filter(({ text, from, to }) => {
+      let out = { text, from, to };
+      for (let press = 0; press < 3; press++) {
+        out = applyFormat(out.text, out.from, out.to, format);
+        // The box of a step holds an x, but none is generated here.
+        if (letters(out.text) !== letters(text) || !(out.from >= 0 && out.from <= out.to && out.to <= out.text.length)) return true;
+      }
+      return false;
+    });
+    expect(bad.slice(0, 3)).toEqual([]);
+  });
+
+  it.each([["bold", "*"], ["italic", "*"], ["code", "`"]] as const)("%s twice gives the text back, away from its own marks", (format, mark) => {
+    const clear = cases.filter(({ text, from, to }) => !text.slice(Math.max(0, from - 1), to + 1).includes(mark));
+    expect(clear.length).toBeGreaterThan(1000);
+    const bad = clear.filter(({ text, from, to }) => {
+      const once = applyFormat(text, from, to, format);
+      return applyFormat(once.text, once.from, once.to, format).text !== text;
+    });
+    expect(bad.slice(0, 3)).toEqual([]);
   });
 });

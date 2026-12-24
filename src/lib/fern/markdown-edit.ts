@@ -52,22 +52,32 @@ const needsPad = (text: string) => text.startsWith("`") || text.endsWith("`");
 
 function unwrapCode(text: string, from: number, to: number): Edit | null {
   const chosen = text.slice(from, to);
+  // The fence may have been selected along with the words.
+  const lead = runAt(chosen, 0, 1, "`");
+  if (lead > 0 && lead * 2 < chosen.length && lead === runAt(chosen, chosen.length - 1, -1, "`")) {
+    let bare = chosen.slice(lead, -lead);
+    if (!hasRun(bare, lead)) {
+      if (bare.startsWith(" ") && bare.endsWith(" ") && needsPad(bare.slice(1, -1))) bare = bare.slice(1, -1);
+      return { text: text.slice(0, from) + bare + text.slice(to), from, to: from + bare.length };
+    }
+  }
   const pad = needsPad(chosen) && text[from - 1] === " " && text[to] === " " ? 1 : 0;
   const open = runAt(text, from - 1 - pad, -1, "`");
-  if (open > 0 && open === runAt(text, to + pad, 1, "`") && !hasRun(chosen, open)) {
-    const size = open + pad;
-    return { text: text.slice(0, from - size) + chosen + text.slice(to + size), from: from - size, to: to - size };
-  }
-  const lead = runAt(chosen, 0, 1, "`");
-  if (lead === 0 || lead * 2 > chosen.length || lead !== runAt(chosen, chosen.length - 1, -1, "`")) return null;
-  let bare = chosen.slice(lead, -lead);
-  if (hasRun(bare, lead)) return null;
-  if (bare.startsWith(" ") && bare.endsWith(" ") && needsPad(bare.slice(1, -1))) bare = bare.slice(1, -1);
-  return { text: text.slice(0, from) + bare + text.slice(to), from, to: from + bare.length };
+  if (open === 0 || open !== runAt(text, to + pad, 1, "`") || hasRun(chosen, open)) return null;
+  const size = open + pad;
+  return { text: text.slice(0, from - size) + chosen + text.slice(to + size), from: from - size, to: to - size };
 }
 
 const remove = (text: string, from: number, to: number, format: Inline) =>
   format === "code" ? unwrapCode(text, from, to) : unwrap(text, from, to, format);
+
+/** Whether marks can go around this without changing what the marks already there mean. */
+function canAdd(text: string, from: number, to: number, format: Inline): boolean {
+  // A fence against another backtick would merge with it into one longer fence.
+  if (format === "code") return text[from - 1] !== "`" && text[to] !== "`";
+  // An odd number of runs means the selection holds one half of a pair.
+  return (text.slice(from, to).match(/\*+/g) ?? []).filter((run) => isOn(format, run.length)).length % 2 === 0;
+}
 
 function add(text: string, from: number, to: number, format: Inline): Edit {
   const chosen = text.slice(from, to);
@@ -84,60 +94,81 @@ function trimmed(text: string, from: number, to: number): [number, number] {
   return [from, to];
 }
 
+const lineStart = (text: string, at: number) => text.slice(0, at).lastIndexOf("\n") + 1;
+
+/** Where the lines of fenced blocks start, fences included. Marks in there would show as typed. */
+function fencedLines(text: string): Set<number> {
+  const starts = new Set<number>();
+  let fence = "";
+  let at = 0;
+  for (const row of text.split("\n")) {
+    const rest = row.slice(LINE_START.exec(row)![0].length);
+    if (fence) {
+      starts.add(at);
+      const close = rest.trim();
+      if (close.startsWith(fence) && close === fence[0].repeat(close.length)) fence = "";
+    } else {
+      // A backtick after the fence makes it inline code instead.
+      fence = /^(?:`{3,}(?=[^`]*$)|~{3,})/.exec(rest)?.[0] ?? "";
+      if (fence) starts.add(at);
+    }
+    at += row.length + 1;
+  }
+  return starts;
+}
+
 /** The selected part of each line that has text, after the line's own mark. */
 function parts(text: string, from: number, to: number): [number, number][] {
-  const several = text.slice(from, to).includes("\n");
-  const char = (at: number) => text[at] === "*" || text[at] === "`";
+  const fenced = fencedLines(text);
   const found: [number, number][] = [];
-  let at = text.slice(0, from).lastIndexOf("\n") + 1;
+  let at = lineStart(text, from);
   for (const row of text.slice(at).split("\n")) {
     if (at >= to) break;
-    let [start, end] = trimmed(text, Math.max(from, at + LINE_START.exec(row)![0].length), Math.min(to, at + row.length));
-    if (start < end) {
-      // After pressing once, the marks of the first and last line lie partly outside the selection.
-      if (several) {
-        while (start > at && char(start - 1)) start--;
-        while (end < at + row.length && char(end)) end++;
-      }
-      found.push([start, end]);
-    }
+    const [start, end] = trimmed(text, Math.max(from, at + LINE_START.exec(row)![0].length), Math.min(to, at + row.length));
+    if (start < end && !fenced.has(at)) found.push([start, end]);
     at += row.length + 1;
   }
   return found;
 }
 
-/** The text unchanged, selecting the words of an already formatted part and not marks that were inside it. */
-function keep(text: string, from: number, to: number, without: Edit): Edit {
-  const inside = without.from === from ? (text.length - without.text.length) / 2 : 0;
-  return { text, from: from + inside, to: to - inside };
-}
-
+/**
+ * Takes the format off when every line that could have it does, and otherwise adds it where it is missing.
+ * On one line the words stay selected. Over several the marks are selected too, so the next press finds them.
+ */
 function inline(text: string, from: number, to: number, format: Inline): Edit {
-  if (from === to) return remove(text, from, to, format) ?? add(text, from, to, format);
+  if (from === to) {
+    if (fencedLines(text).has(lineStart(text, from))) return { text, from, to };
+    return remove(text, from, to, format) ?? (canAdd(text, from, to, format) ? add(text, from, to, format) : { text, from, to });
+  }
   const lines = parts(text, from, to);
   if (lines.length === 0) return { text, from, to };
-  const removing = lines.every(([start, end]) => remove(text, start, end, format));
-  let out = { text, from, to };
-  let shift = 0;
+  const several = text.slice(from, to).includes("\n");
+  const removing = lines.every(([start, end]) => remove(text, start, end, format) || !canAdd(text, start, end, format));
+  const out = { text, from, to };
   for (const [i, [start, end]] of lines.entries()) {
-    const [a, b] = [start + shift, end + shift];
-    const had = remove(out.text, a, b, format);
-    // A line that already has the format is left as it is while the others get it.
-    const next = removing ? had! : had ? keep(out.text, a, b, had) : add(out.text, a, b, format);
-    shift += next.text.length - out.text.length;
-    out = { text: next.text, from: i === 0 ? next.from : out.from, to: next.to };
+    const shift = out.text.length - text.length;
+    let span = { from: start + shift, to: end + shift };
+    const had = remove(out.text, span.from, span.to, format);
+    if (removing ? had : !had && canAdd(out.text, span.from, span.to, format)) {
+      const next = had ?? add(out.text, span.from, span.to, format);
+      // Marks are added evenly around a part, so its end moves by all that was added.
+      span = several && !had ? { from: span.from, to: span.to + next.text.length - out.text.length } : next;
+      out.text = next.text;
+    }
+    if (i === 0) out.from = span.from;
+    out.to = span.to;
   }
   return out;
 }
 
 const PREFIXES: Record<Line, { add: string; has: RegExp }> = {
-  heading: { add: "## ", has: /^#{1,6} $/ },
-  list: { add: "- ", has: /^(?:[-*+]|\d+[.)]) $/ },
-  step: { add: "- [ ] ", has: /^(?:[-*+]|\d+[.)]) \[[ xX]\] $/ },
+  heading: { add: "## ", has: /^#{1,6}[ \t]$/ },
+  list: { add: "- ", has: /^(?:[-*+]|\d+[.)])[ \t]$/ },
+  step: { add: "- [ ] ", has: /^(?:[-*+]|\d+[.)])[ \t]\[[ xX]\][ \t]$/ },
 };
 
 /** A line's indent and quote marks, then whichever line mark it already starts with. */
-const LINE_START = /^([ \t]*(?:>[ \t]*)*)(#{1,6} |(?:[-*+]|\d+[.)]) (?:\[[ xX]\] )?)?/;
+const LINE_START = /^([ \t]*(?:>[ \t]*)*)(#{1,6}[ \t]|(?:[-*+]|\d+[.)])[ \t](?:\[[ xX]\][ \t])?)?/;
 
 function lines(text: string, from: number, to: number, format: Line): Edit {
   const start = text.slice(0, from).lastIndexOf("\n") + 1;
