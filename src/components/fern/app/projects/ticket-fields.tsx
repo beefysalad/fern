@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import { trackOpenPage, untrackOpenPage, type OpenPage } from "@/lib/fern/open-pages";
 import { isSaveShortcut } from "@/lib/fern/save-shortcut";
 import { pageTitle, type TreeRow } from "@/lib/fern/page-tree";
+import { hasSignedOut } from "@/lib/fern/ticket-drafts";
 import { blockerOptions, cleared, draftField, FIELDS, isSet, readField, typedField, type FieldKey, type TypedKey } from "@/lib/fern/ticket-fields";
-import { prNumber, STATUSES, TYPES, type TicketCard, type TicketDetail, type TicketFields as Fields, type TicketPriority, type TicketSize, type TicketStatus, type TicketType } from "@/lib/fern/tickets";
+import { prNumber, refOf, STATUSES, TYPES, type TicketCard, type TicketDetail, type TicketFields as Fields, type TicketPriority, type TicketSize, type TicketStatus, type TicketType } from "@/lib/fern/tickets";
 import { Choice, DateChoice } from "../../fields";
 import { useFern } from "../../store";
 
@@ -58,7 +60,7 @@ export function TicketFields({ self, status, type, values, page, tickets, pages,
   };
 
   const typed = (key: TypedKey, placeholder?: string) => ({
-    id: idOf(key), field: key, value: typedField(values, key), placeholder, drafting, deleted, onPatch,
+    id: idOf(key), field: key, ticket: self.number === undefined ? "New ticket" : refOf({ key: self.key, number: self.number }), value: typedField(values, key), placeholder, drafting, deleted, onPatch,
   });
   const control = (key: FieldKey) => {
     switch (key) {
@@ -139,8 +141,8 @@ function LinkNote({ field, value }: { field: TypedKey; value: string }) {
 }
 
 /** What is typed here stays on screen until it is saved, also when it was refused or the connection failed. */
-function TypedField({ id, field, label, value, placeholder, drafting, deleted, onPatch, onRemove }: {
-  id: string; field: TypedKey; label: string; value: string; placeholder?: string; drafting: boolean; deleted?: RefObject<boolean>;
+function TypedField({ id, field, ticket, label, value, placeholder, drafting, deleted, onPatch, onRemove }: {
+  id: string; field: TypedKey; /** What the ticket is called. */ ticket: string; label: string; value: string; placeholder?: string; drafting: boolean; deleted?: RefObject<boolean>;
   onPatch: (patch: Patch) => Promise<boolean>; onRemove: () => void;
 }) {
   const { toast } = useFern();
@@ -148,7 +150,7 @@ function TypedField({ id, field, label, value, placeholder, drafting, deleted, o
   const [problem, setProblem] = useState("");
   /** What is typed and not saved. Its own ref, as leaving the page has to see the latest. */
   const typed = useRef<string | null>(null);
-  const sending = useRef<string | null>(null);
+  const sending = useRef<{ text: string; done: Promise<void> } | null>(null);
   const props = useRef({ value, onPatch, label, toast, deleted });
   useEffect(() => { props.current = { value, onPatch, label, toast, deleted }; });
 
@@ -158,16 +160,21 @@ function TypedField({ id, field, label, value, placeholder, drafting, deleted, o
     setProblem("");
   };
 
-  const save = async () => {
+  const save = async (): Promise<void> => {
     const mine = typed.current;
-    if (mine === null || sending.current === mine) return;
+    if (mine === null) return;
+    if (sending.current?.text === mine) return sending.current.done;
     const read = readField(field, mine);
     if (!read.ok) return setProblem(read.message);
     if (drafting) return; // the draft has it already
     if (typedField({ [field]: read.value }, field) === props.current.value) return type(null);
-    sending.current = mine;
-    const ok = await props.current.onPatch({ [field]: read.value });
-    sending.current = null;
+    const done = send(mine, { [field]: read.value });
+    sending.current = { text: mine, done };
+    return done;
+  };
+  const send = async (mine: string, patch: Patch) => {
+    const ok = await props.current.onPatch(patch);
+    if (sending.current?.text === mine) sending.current = null;
     if (typed.current !== mine) return; // typed on meanwhile
     if (ok) type(null);
     else setProblem("Not saved yet. Your text is still here.");
@@ -180,12 +187,22 @@ function TypedField({ id, field, label, value, placeholder, drafting, deleted, o
     const leave = () => void saveNow.current();
     const hide = () => { if (document.visibilityState === "hidden") leave(); };
     const key = (e: KeyboardEvent) => { if (isSaveShortcut(e)) leave(); };
-    const warn = (e: BeforeUnloadEvent) => { if (!drafting && typed.current !== null) e.preventDefault(); };
+    const warn = (e: BeforeUnloadEvent) => { if (!hasSignedOut() && !drafting && typed.current !== null) e.preventDefault(); };
     document.addEventListener("visibilitychange", hide);
     document.addEventListener("keydown", key);
     window.addEventListener("pagehide", leave);
     window.addEventListener("beforeunload", warn);
+    // Nothing sends this by itself, so sign-out saves it, and asks first when that did not work.
+    const page: OpenPage = {
+      title: () => `${ticket} ${props.current.label}`,
+      hasUnsaved: () => !drafting && typed.current !== null,
+      flush: () => saveNow.current(),
+      needsPerson: () => true,
+      unstored: () => typed.current ?? "",
+    };
+    trackOpenPage(id, page);
     return () => {
+      untrackOpenPage(id, page);
       document.removeEventListener("visibilitychange", hide);
       document.removeEventListener("keydown", key);
       window.removeEventListener("pagehide", leave);
@@ -197,7 +214,7 @@ function TypedField({ id, field, label, value, placeholder, drafting, deleted, o
       const read = !drafting && typed.current !== null ? readField(field, typed.current) : null;
       if (read && !read.ok) props.current.toast(`${props.current.label} was not saved. ${read.message}.`);
     };
-  }, [drafting, field]);
+  }, [drafting, field, id, ticket]);
 
   const shown = text ?? value;
   return (

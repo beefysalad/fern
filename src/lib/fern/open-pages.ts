@@ -9,6 +9,8 @@ export type OpenPage = {
   title: () => string; hasUnsaved: () => boolean; flush: () => Promise<unknown>;
   /** Unsaved text that no retry will send: a conflict, or a save the server refused. Only the person can settle it. */
   needsPerson?: () => boolean;
+  /** The unsaved text, for what keeps no copy of it in the browser: how sign-out sees that it changed since it last asked. */
+  unstored?: () => string;
 };
 
 const open = new Map<string, Set<OpenPage>>();
@@ -37,4 +39,10 @@ export async function saveOpenPages(): Promise<string[]> {
 export function pagesNeedingPerson(): string[] {
   const pages = [...open.values()].flatMap((editors) => [...editors]);
   return [...new Set(pages.filter((p) => p.hasUnsaved() && p.needsPerson?.()).map((p) => p.title()))];
+}
+
+/** Describes the unsaved text that is in no browser copy either; empty when there is none. */
+export function unstoredPrint(): string {
+  const pages = [...open.values()].flatMap((editors) => [...editors]);
+  return pages.flatMap((p) => (p.unstored && p.hasUnsaved() ? [JSON.stringify([p.title(), p.unstored()])] : [])).join("|");
 }

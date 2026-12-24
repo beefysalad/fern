@@ -21,6 +21,7 @@ import { Activity, createElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import * as actions from "@/app/actions/tickets";
+import { pagesNeedingPerson, saveOpenPages, unstoredPrint } from "@/lib/fern/open-pages";
 import { NewTicketPage, TicketPage } from "./ticket-page";
 
 const server = vi.mocked(actions) as any;
@@ -67,7 +68,7 @@ async function openPage(over: Record<string, unknown> = {}) {
 }
 
 let page: Awaited<ReturnType<typeof openPage>>;
-beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] }); toast.mockClear(); shared.router.push.mockClear(); });
+beforeEach(() => { server.editTicket.mockReset(); vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] }); toast.mockClear(); shared.router.push.mockClear(); });
 afterEach(async () => { page.close(); await wait(5000); vi.useRealTimers(); });
 
 describe("a title or left off that was just saved", () => {
@@ -221,6 +222,40 @@ describe("an optional field with a value that is refused", () => {
     page.draw("hidden");
     await wait(50);
     expect(toast.mock.calls.map(([message]) => message)).toEqual([`FERN-${page.ticket.number} deleted`]);
+  });
+});
+
+describe("signing out with an optional field that is not saved", () => {
+  const link = (value: string) => page.find((tag, p) => tag === "INPUT" && p.type === "url").onChange({ target: { value } });
+
+  it("asks first about a refused value", async () => {
+    page = await openPage({ linkUrl: "https://fern.test" });
+    link("fern");
+    await wait(5);
+    expect(await saveOpenPages()).toEqual([]);
+    expect(pagesNeedingPerson()).toEqual([`FERN-${page.ticket.number} Other link`]);
+    const print = unstoredPrint();
+    link("fern2");
+    expect(unstoredPrint()).not.toBe(print);
+    page.draw("hidden");
+    await wait(20);
+    expect(pagesNeedingPerson()).toEqual([]);
+  });
+
+  it("waits for a save that is still out, and then has nothing to ask", async () => {
+    page = await openPage({ linkUrl: "https://fern.test" });
+    server.editTicket.mockImplementation(async (_ref: unknown, patch: object) => {
+      await new Promise((r) => setTimeout(r, 40));
+      Object.assign(page.ticket, patch);
+      return { ok: true, ticket: { ...page.ticket } };
+    });
+    link("https://fern.test/2");
+    await wait(5);
+    page.find((tag, p) => tag === "INPUT" && p.type === "url").onBlur(); // pressing Sign out takes the cursor out
+    const saved = saveOpenPages();
+    await wait(200);
+    expect([await saved, pagesNeedingPerson()]).toEqual([[], []]);
+    expect(server.editTicket).toHaveBeenCalledTimes(1);
   });
 });
 

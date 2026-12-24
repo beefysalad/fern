@@ -8,6 +8,7 @@ import { openNewTicket } from "@/lib/fern/new-ticket";
 import { isSaveShortcut } from "@/lib/fern/save-shortcut";
 import { settingsTabHref } from "@/lib/fern/settings-tabs";
 import type { TextStatus } from "@/lib/fern/text-saver";
+import { hasSignedOut } from "@/lib/fern/ticket-drafts";
 import { isSet, type FieldKey } from "@/lib/fern/ticket-fields";
 import { openTicketEditor, type Offer, type TextView } from "@/lib/fern/ticket-editor";
 import { refOf, type ProjectView, type TicketActivityView, type TicketDetail, type TicketFields as Fields, type TicketRef, type TicketType } from "@/lib/fern/tickets";
@@ -135,7 +136,7 @@ function OpenTicket({ ticket, userId, actions, gone, onLeft }: { ticket: TicketD
     editor.show();
     const flush = () => void editor.flush();
     const hide = () => { if (document.visibilityState === "hidden") flush(); };
-    const warn = (e: BeforeUnloadEvent) => { if (editor.getView().unsaved) e.preventDefault(); };
+    const warn = (e: BeforeUnloadEvent) => { if (!hasSignedOut() && editor.getView().unsaved) e.preventDefault(); };
     const save = (e: KeyboardEvent) => {
       if (!isSaveShortcut(e)) return;
       e.preventDefault();

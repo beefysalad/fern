@@ -23,6 +23,8 @@ const copyKey = (userId: string, ticketId: string, tabId: string, field: TextCop
 
 /** Set once this tab has signed out: from then on nothing is written, even by a ticket closing as the tab leaves. */
 let signedOut = false;
+/** Leaving after signing out must not be held up: the person was asked about unsaved text before it. */
+export const hasSignedOut = (): boolean => signedOut;
 
 // Spelled out rather than taken from tickets.ts, which would load the validation library on the sign-in pages.
 const TYPES = { BUG: true, FEATURE: true, IDEA: true, CHORE: true } satisfies Record<TicketType, true>;

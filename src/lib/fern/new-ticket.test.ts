@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DraftStore } from "./page-drafts";
 import { NewTicketForm, openNewTicket } from "./new-ticket";
-import { clearNewDraft, readNewDraft } from "./ticket-drafts";
+import { pagesNeedingPerson, saveOpenPages, unstoredPrint } from "./open-pages";
+import { clearNewDraft, clearTicketDrafts, readNewDraft } from "./ticket-drafts";
 import type { TicketInput } from "./tickets";
 
 function fakeStore(): DraftStore {
@@ -266,6 +267,21 @@ describe("text that is only in a form", () => {
     expect(warns()).toBe(false);
   });
 
+  it("is known to sign-out for as long as it is stored nowhere else", async () => {
+    const store = refusing();
+    const form = page(store, "FERN");
+    form.update({ description: "Text" });
+    expect(await saveOpenPages()).toEqual([]);
+    expect(pagesNeedingPerson()).toEqual(["New ticket"]);
+    const print = unstoredPrint();
+    form.update({ title: "Mine" });
+    expect(pagesNeedingPerson()).toEqual(["Mine"]);
+    expect(unstoredPrint()).not.toBe(print);
+    store.allow();
+    form.retryKeep();
+    expect([pagesNeedingPerson(), unstoredPrint()]).toEqual([[], ""]);
+  });
+
   it("is found again by the next New ticket page of that person, as Next may have dropped the one it was in", async () => {
     const store = refusing();
     page(store, "FERN").update({ title: "Mine" });
@@ -282,5 +298,14 @@ describe("text that is only in a form", () => {
     form.update({ title: "Mine" });
     void form.create(saved);
     expect(openNewTicket({ store: fakeStore(), userId: "u1", key: "TRIP", keys: ["TRIP"] })).not.toBe(form);
+  });
+
+  // Last: signing out stops drafts being written for good.
+  it("does not hold up the tab once the person has signed out", () => {
+    const form = page(refusing(), "FERN");
+    form.update({ title: "Mine" });
+    expect(warns()).toBe(true);
+    clearTicketDrafts(fakeStore());
+    expect(warns()).toBe(false);
   });
 });

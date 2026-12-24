@@ -1,6 +1,7 @@
 // A ticket being written that does not exist yet: its draft in this browser, and creating it exactly once.
+import { trackOpenPage, untrackOpenPage, type OpenPage } from "./open-pages";
 import type { DraftStore } from "./page-drafts";
-import { clearNewDraft, readNewDraft, writeNewDraft, type NewTicketDraft } from "./ticket-drafts";
+import { clearNewDraft, hasSignedOut, readNewDraft, writeNewDraft, type NewTicketDraft } from "./ticket-drafts";
 import type { TicketInput, TicketRef } from "./tickets";
 
 type Draft = Omit<NewTicketDraft, "at">;
@@ -35,9 +36,11 @@ const REFUSED = "Not kept: your browser would not store it. Create the ticket, o
 
 type Options = { store: DraftStore; userId: string; key: string; keys: string[] };
 
+const OPEN_AS = "ticket:new";
+
 /** Forms whose text is nowhere else. Next may drop the page of one that is hidden, so they are held here. */
 const unkeptForms = new Set<NewTicketForm>();
-const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+const warn = (e: BeforeUnloadEvent) => { if (!hasSignedOut()) e.preventDefault(); };
 
 /** The form for a New ticket page: one that still has text the browser does not hold, or else a new one. */
 export function openNewTicket(options: Options): NewTicketForm {
@@ -51,6 +54,15 @@ export class NewTicketForm {
   private over = true;
   /** The stored draft as this form last wrote or loaded it. Any other one is not this form's to change. */
   private own: string | null = null;
+
+  /** What sign-out has to ask about while the browser does not hold the text. */
+  private readonly page: OpenPage = {
+    title: () => this.view.draft.title.trim() || "New ticket",
+    hasUnsaved: () => this.view.unkept,
+    flush: async () => {},
+    needsPerson: () => true,
+    unstored: () => JSON.stringify(this.view.draft),
+  };
 
   constructor(private readonly o: Options) {
     this.view = this.load(0, o.key);
@@ -171,8 +183,13 @@ export class NewTicketForm {
 
   private set(view: NewTicketView): void {
     this.view = view;
-    if (view.unkept) unkeptForms.add(this);
-    else unkeptForms.delete(this);
+    if (view.unkept) {
+      unkeptForms.add(this);
+      trackOpenPage(OPEN_AS, this.page);
+    } else {
+      unkeptForms.delete(this);
+      untrackOpenPage(OPEN_AS, this.page);
+    }
     if (typeof window !== "undefined") {
       if (unkeptForms.size) window.addEventListener("beforeunload", warn);
       else window.removeEventListener("beforeunload", warn);
