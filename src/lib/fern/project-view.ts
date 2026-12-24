@@ -14,6 +14,12 @@ const FIELD_WORDS: [string, ProjectField][] = [
 /** Which field the server's sentence is about; null when it is about none of them. */
 export const problemField = (message: string): ProjectField | null => FIELD_WORDS.find(([words]) => message.includes(words))?.[1] ?? null;
 
+/** The code of the project an address is inside, in capitals as codes are stored. */
+export function openProjectKey(pathname: string): string | undefined {
+  const [, area, key] = pathname.split("/");
+  return area === "projects" ? key?.toUpperCase() : undefined;
+}
+
 export type NavProject = Pick<ProjectView, "key" | "name" | "color" | "open">;
 
 /** The active projects for the sidebar and phone menu, and the Projects count: tickets in Doing, blank at zero. */

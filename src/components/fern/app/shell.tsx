@@ -6,6 +6,7 @@ import { MotionConfig } from "framer-motion";
 import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { NAVMETA } from "@/lib/fern/data";
 import { isIntroPage } from "@/lib/fern/intros";
+import { openProjectKey } from "@/lib/fern/project-view";
 import type { ViewKey } from "@/lib/fern/types";
 import { Icon, type IconName } from "../icon";
 import { ThemeToggle } from "../theme";
@@ -128,7 +129,7 @@ function Sidebar({ view, openKey, userSlot }: { view: string; openKey?: string; 
 export function AppShell({ children, userSlot }: { children: ReactNode; userSlot: ReactNode }) {
   const pathname = usePathname();
   const view = pathname.split("/")[1] || "today";
-  const openKey = view === "projects" ? pathname.split("/")[2] : undefined;
+  const openKey = openProjectKey(pathname);
   const hydrated = useHydrated();
   const { s, openPal } = useFern();
   const [collapsed, setCollapsed] = useSidebarCollapsed();

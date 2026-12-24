@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { problemField, shownKey, type ProjectField } from "@/lib/fern/project-view";
 import { PROJECT_COLORS, projectInputSchema, TICKET_LIMITS, type ProjectView } from "@/lib/fern/tickets";
 import { useProjects } from "../../hooks/projects";
@@ -14,6 +14,23 @@ const COLOR_NAMES = ["Purple", "Blue", "Teal", "Orange", "Pink", "Gold"];
 
 /** Only what was changed by hand, so everything else follows the saved project. */
 type Draft = Partial<Record<ProjectField, string>>;
+
+/** Whether this is still the page being shown. A route left behind is kept mounted but hidden, which ends its effects. */
+function useShown(onHide?: () => void) {
+  const shown = useRef(false);
+  const hide = useRef(onHide);
+  useEffect(() => {
+    hide.current = onHide;
+  });
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+      hide.current?.();
+    };
+  }, []);
+  return shown;
+}
 
 /** The edit page: the form for one project, or why there is none. */
 export function EditProject({ projectKey }: { projectKey: string }) {
@@ -47,6 +64,25 @@ export function ProjectForm({ project, onLeaving }: { project?: ProjectView; onL
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
+  // Earlier pages stay in the document, so two forms must not share ids.
+  const uid = useId();
+  const id = (part: string) => uid + part;
+  // A form that was sent stays filled and busy until its page has gone, and is empty when it is next opened.
+  const sent = useRef(false);
+  const reset = () => {
+    sent.current = false;
+    setDraft({});
+    setBusy(false);
+  };
+  const shown = useShown(() => {
+    if (sent.current) reset();
+  });
+  /** After saving: move on, unless the person has already gone somewhere else. */
+  const leave = (to: string, how: "push" | "replace" = "push") => {
+    if (!shown.current) return reset();
+    sent.current = true;
+    router[how](to);
+  };
 
   const name = draft.name ?? project?.name ?? "";
   const key = project?.key ?? shownKey(name, draft.key);
@@ -61,9 +97,9 @@ export function ProjectForm({ project, onLeaving }: { project?: ProjectView; onL
     if (field === which || field === null || (which === "name" && field === "key")) setProblem("");
   };
   const invalid = (which: ProjectField) => ({
-    name: which, "aria-invalid": field === which || undefined, "aria-describedby": field === which ? "pj-" + which + "-err" : undefined,
+    name: which, "aria-invalid": field === which || undefined, "aria-describedby": field === which ? id(which + "-err") : undefined,
   });
-  const said = (which: ProjectField) => field === which && <p className="vault-field-err" id={"pj-" + which + "-err"} role="alert">{problem}</p>;
+  const said = (which: ProjectField) => field === which && <p className="vault-field-err" id={id(which + "-err")} role="alert">{problem}</p>;
 
   // While saving, the list may already hold the project being created.
   const taken = !project && key && !busy ? projects.find((p) => p.key === key) : undefined;
@@ -79,16 +115,17 @@ export function ProjectForm({ project, onLeaving }: { project?: ProjectView; onL
     setBusy(true);
     setProblem("");
     const fields = { name, color, description, repoUrl };
+    // The suggested color counts the projects, so hold it before the new one joins them.
+    if (!project) setDraft((d) => ({ ...d, color }));
     const result = project ? await edit(project.key, fields) : await create({ key, ...fields });
-    setBusy(false);
     if (!result.ok) {
+      setBusy(false);
       setProblem(result.message);
       const at = problemField(result.message);
       if (at) form.current?.querySelector<HTMLElement>(`[name="${at}"]`)?.focus();
       return;
     }
-    setDraft({});
-    router.push("/projects/" + result.project.key);
+    leave("/projects/" + result.project.key);
   };
 
   const park = async (saved: ProjectView) => {
@@ -101,7 +138,7 @@ export function ProjectForm({ project, onLeaving }: { project?: ProjectView; onL
       void edit(saved.key, { parked: !parked }).then((undone) => { if (!undone.ok) toast(undone.message); });
     });
     // Stay when something has been typed and not saved, so it is not lost.
-    if (!Object.keys(draft).length) router.push("/projects");
+    if (!Object.keys(draft).length && shown.current) router.push("/projects");
   };
 
   return (
@@ -111,16 +148,16 @@ export function ProjectForm({ project, onLeaving }: { project?: ProjectView; onL
       <form ref={form} onSubmit={(e) => void save(e)} noValidate>
         <div className="pj-two">
           <div className="vault-field">
-            <label htmlFor="pj-name">Name</label>
-            <input id="pj-name" className="vault-text" {...invalid("name")} value={name} maxLength={TICKET_LIMITS.projectName} placeholder="Recipe box" autoComplete="off" onChange={(e) => change("name", e.target.value)} />
+            <label htmlFor={id("name")}>Name</label>
+            <input id={id("name")} className="vault-text" {...invalid("name")} value={name} maxLength={TICKET_LIMITS.projectName} placeholder="Recipe box" autoComplete="off" onChange={(e) => change("name", e.target.value)} />
             {said("name")}
           </div>
           <div className="vault-field">
-            <label htmlFor="pj-key">Short code</label>
-            <input id="pj-key" className="vault-text mono" name="key" aria-invalid={field === "key" || undefined} aria-describedby="pj-key-note" value={key} maxLength={5} placeholder="RCP" autoComplete="off" autoCapitalize="characters" spellCheck={false} disabled={!!project} onChange={(e) => change("key", shownKey("", e.target.value))} />
+            <label htmlFor={id("key")}>Short code</label>
+            <input id={id("key")} className="vault-text mono" name="key" aria-invalid={field === "key" || undefined} aria-describedby={id("key-note")} value={key} maxLength={5} placeholder="RCP" autoComplete="off" autoCapitalize="characters" spellCheck={false} disabled={!!project} onChange={(e) => change("key", shownKey("", e.target.value))} />
           </div>
         </div>
-        <p id="pj-key-note" className={"vault-field-hint" + (field === "key" || taken || wrongKey ? " err" : "")} aria-live="polite">{keyNote}</p>
+        <p id={id("key-note")} className={"vault-field-hint" + (field === "key" || taken || wrongKey ? " err" : "")} aria-live="polite">{keyNote}</p>
 
         <fieldset className="vault-field pj-colors">
           <legend>Color</legend>
@@ -133,14 +170,14 @@ export function ProjectForm({ project, onLeaving }: { project?: ProjectView; onL
         </fieldset>
 
         <div className="vault-field">
-          <label htmlFor="pj-description">What is it for? <i>Optional</i></label>
-          <textarea id="pj-description" className="vault-text pj-area" {...invalid("description")} value={description} maxLength={TICKET_LIMITS.projectDescription} rows={3} placeholder="The goal, in your own words" onChange={(e) => change("description", e.target.value)} />
+          <label htmlFor={id("description")}>What is it for? <i>Optional</i></label>
+          <textarea id={id("description")} className="vault-text pj-area" {...invalid("description")} value={description} maxLength={TICKET_LIMITS.projectDescription} rows={3} placeholder="The goal, in your own words" onChange={(e) => change("description", e.target.value)} />
           {said("description")}
         </div>
 
         <div className="vault-field">
-          <label htmlFor="pj-repo">GitHub repo <i>Optional</i></label>
-          <input id="pj-repo" type="url" className="vault-text" {...invalid("repoUrl")} value={repoUrl} maxLength={TICKET_LIMITS.url} placeholder="https://github.com/you/recipe-box" onChange={(e) => change("repoUrl", e.target.value)} />
+          <label htmlFor={id("repo")}>GitHub repo <i>Optional</i></label>
+          <input id={id("repo")} type="url" className="vault-text" {...invalid("repoUrl")} value={repoUrl} maxLength={TICKET_LIMITS.url} placeholder="https://github.com/you/recipe-box" onChange={(e) => change("repoUrl", e.target.value)} />
           {said("repoUrl")}
         </div>
 
@@ -163,9 +200,8 @@ export function ProjectForm({ project, onLeaving }: { project?: ProjectView; onL
               onLeaving?.(null);
               return result.message;
             }
-            setDraft({});
             toast(`${project.name} deleted`);
-            router.replace("/projects");
+            leave("/projects", "replace");
             return "";
           }}
         />
@@ -181,6 +217,7 @@ function DeleteProject({ project, remove }: { project: ProjectView; remove: (typ
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
+  const uid = useId();
   const close = () => {
     setAsking(false);
     setTyped("");
@@ -191,9 +228,10 @@ function DeleteProject({ project, remove }: { project: ProjectView; remove: (typ
     if (busy || typed !== project.key) return;
     setBusy(true);
     const failed = await remove(typed);
+    // After deleting, the panel stays as it is: it goes with the page, and its project no longer exists.
+    if (!failed) return;
     setBusy(false);
-    if (failed) setError(failed);
-    else close();
+    setError(failed);
   };
   return (
     <section className="pj-del" aria-label="Delete project">
@@ -202,9 +240,9 @@ function DeleteProject({ project, remove }: { project: ProjectView; remove: (typ
         <form onSubmit={(e) => void submit(e)} noValidate>
           <p className="pj-del-note">This deletes the project and all its tickets for good.</p>
           <div className="vault-field">
-            <label htmlFor="pj-confirm">Type {project.key} to delete it</label>
-            <input id="pj-confirm" className="vault-text mono" autoFocus value={typed} maxLength={5} autoComplete="off" autoCapitalize="characters" spellCheck={false} aria-invalid={error ? true : undefined} aria-describedby={error ? "pj-confirm-err" : undefined} onChange={(e) => { setTyped(e.target.value.toUpperCase()); setError(""); }} />
-            {error && <p className="vault-field-err" id="pj-confirm-err" role="alert">{error}</p>}
+            <label htmlFor={uid + "confirm"}>Type {project.key} to delete it</label>
+            <input id={uid + "confirm"} className="vault-text mono" autoFocus value={typed} maxLength={5} autoComplete="off" autoCapitalize="characters" spellCheck={false} aria-invalid={error ? true : undefined} aria-describedby={error ? uid + "confirm-err" : undefined} onChange={(e) => { setTyped(e.target.value.toUpperCase()); setError(""); }} />
+            {error && <p className="vault-field-err" id={uid + "confirm-err"} role="alert">{error}</p>}
           </div>
           <div className="pj-acts">
             <button type="submit" className="btn btn-s pj-danger" disabled={busy || typed !== project.key} aria-busy={busy}>Delete for good</button>

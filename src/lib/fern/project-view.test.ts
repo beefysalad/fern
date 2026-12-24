@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ProjectView } from "./tickets";
-import { navProjects, problemField, shownKey } from "./project-view";
+import { projectInputSchema, type ProjectView } from "./tickets";
+import { navProjects, openProjectKey, problemField, shownKey } from "./project-view";
 
 describe("shownKey", () => {
   it("suggests from the name until the code is typed by hand", () => {
@@ -20,21 +20,45 @@ describe("shownKey", () => {
 });
 
 describe("problemField", () => {
+  const valid = { key: "FERN", name: "Fern", color: "#7a2fc2" };
+  /** What the schema really says, so a reworded message fails here. */
+  const said = (patch: object): string => projectInputSchema.safeParse({ ...valid, ...patch }).error!.issues[0].message;
+
   it.each([
-    ["You already use that short code", "key"],
-    ["A short code is 2 to 5 capital letters, and not NEW", "key"],
-    ["A name is needed", "name"],
-    ["A name is at most 40 characters", "name"],
-    ["Pick one of the project colors", "color"],
-    ["A description is at most 500 characters", "description"],
-    ["A repository link must start with http:// or https://", "repoUrl"],
-  ])("puts %j next to %s", (message, field) => {
-    expect(problemField(message)).toBe(field);
+    ["key", { key: "a" }],
+    ["key", { key: 1 }],
+    ["name", { name: "" }],
+    ["name", { name: "x".repeat(41) }],
+    ["name", { name: 1 }],
+    ["color", { color: "red" }],
+    ["description", { description: "x".repeat(501) }],
+    ["description", { description: 1 }],
+    ["repoUrl", { repoUrl: "nope" }],
+    ["repoUrl", { repoUrl: "https://example.com/" + "x".repeat(2000) }],
+  ])("puts what is wrong with %s next to it (%#)", (field, patch) => {
+    expect(problemField(said(patch))).toBe(field);
+  });
+
+  // This one comes from the server, not the schema; src/server/projects.ts words it.
+  it("puts a short code that is taken next to the code", () => {
+    expect(problemField("You already use that short code")).toBe("key");
   });
 
   it("leaves any other sentence for the whole form", () => {
     expect(problemField("Could not save the project. Please try again.")).toBeNull();
-    expect(problemField("Text cannot contain the NUL character")).toBeNull();
+    expect(problemField(said({ name: "a\u0000b" }))).toBeNull();
+  });
+});
+
+describe("openProjectKey", () => {
+  it("reads the project's code from the address, in capitals", () => {
+    expect(openProjectKey("/projects/fern")).toBe("FERN");
+    expect(openProjectKey("/projects/FERN/12")).toBe("FERN");
+  });
+
+  it("is nothing outside one project", () => {
+    expect(openProjectKey("/projects")).toBeUndefined();
+    expect(openProjectKey("/pages/abc")).toBeUndefined();
   });
 });
 

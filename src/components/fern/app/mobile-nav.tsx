@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { NAVMETA } from "@/lib/fern/data";
+import { openProjectKey } from "@/lib/fern/project-view";
 import type { ViewKey } from "@/lib/fern/types";
 import { Icon, type IconName } from "../icon";
 import { ThemeToggle } from "../theme";
@@ -55,6 +56,7 @@ function MoreSheet({ view, userSlot }: { view: string; userSlot: ReactNode }) {
   const { counts, sections, lists, projects, showProjects } = useNavData();
   const { signingOut, signOut } = useSignOut();
   const pathname = usePathname();
+  const openKey = openProjectKey(pathname);
   const sheet = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setSideOpen(false), [setSideOpen]);
   const rest = sections.flatMap((x) => x.pages).filter(([k]) => !TABS.includes(k));
@@ -108,7 +110,7 @@ function MoreSheet({ view, userSlot }: { view: string; userSlot: ReactNode }) {
             <div className="mre-lh">Projects</div>
             <div className="mre-lists">
               {projects.map(({ key, name, color, open }) => (
-                <Link key={key} href={"/projects/" + key} className={"mre-l pj-nav-m" + (pathname.split("/")[2] === key && view === "projects" ? " on" : "")} onClick={leaveForView}>
+                <Link key={key} href={"/projects/" + key} className={"mre-l pj-nav-m" + (openKey === key ? " on" : "")} aria-current={openKey === key ? "page" : undefined} onClick={leaveForView}>
                   <span className="dot" style={{ background: color }} />
                   <span className="pj-nav-n">{name}</span>
                   <small>{open}</small>
