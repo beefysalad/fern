@@ -32,16 +32,34 @@ type Filing = {
   toast: (message: string, undo?: () => void) => void;
 };
 
-/** Saves a typed ticket, one at a time: asked again while saving, it answers null and saves nothing. */
+/** Saves a typed ticket, one at a time: asked again while saving, it says so and saves nothing. */
 export function createTicketFiler() {
   let saving = false;
-  return async ({ key, type, title }: QuickTicket, { add, remove, toast }: Filing): Promise<{ ok: true } | { ok: false; message: string } | null> => {
-    if (saving) return null;
+  return async ({ key, type, title }: QuickTicket, { add, remove, toast }: Filing): Promise<{ ok: true } | { ok: false; message: string }> => {
+    if (saving) return { ok: false, message: "Still saving the last ticket" };
     saving = true;
     const result = await add(key, { type, title });
     saving = false;
     if (!result.ok) return { ok: false, message: result.message };
     toast(`Added ${refOf(result.ticket)}`, () => void remove(result.ticket));
     return { ok: true };
+  };
+}
+
+type FailedLine = { line: string; problem: string };
+
+/** A ticket line that failed to save after its box was closed, held until it is back in the box or filed. */
+export function createKeptLine() {
+  let kept: FailedLine | null = null;
+  return {
+    keep: (failed: FailedLine) => { kept = failed; },
+    take: () => {
+      const failed = kept;
+      kept = null;
+      return failed;
+    },
+    filed: (line: string) => {
+      if (kept?.line === line) kept = null;
+    },
   };
 }

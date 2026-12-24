@@ -26,7 +26,7 @@ import { DEFAULT_EVENT_MINUTES, parseQuickAdd, quickDay, quickTimes, type QuickA
 import { startCreate, type PendingCreate } from "@/lib/fern/pending-create";
 import { toClientEvents } from "@/lib/fern/event-view";
 import { parseQuickTicket, type QuickTicket } from "@/lib/fern/quick-ticket";
-import { parseRef, refOf, TYPES, type TicketCard } from "@/lib/fern/tickets";
+import { parseRef, refOf, TYPES, type TicketCard, type TicketRef } from "@/lib/fern/tickets";
 
 /** false during SSR/hydration, true afterwards. Gates anything that reads the clock. */
 export function useHydrated() {
@@ -86,12 +86,17 @@ function projectItems(q: string, { projects, found }: PalExtra): { first: PalIte
   const last: PalItem[] = projects
     .filter((p) => p.name.toLowerCase().includes(typed) || p.key.toLowerCase().startsWith(typed))
     .map((p) => ({ k: "open", label: `Open ${p.name}`, hint: "Project", href: `/projects/${p.key}` }));
+  const row = (t: TicketRef, title?: string): PalItem => ({
+    k: "open", label: `Open ${refOf(t)}`, hint: "Ticket", href: `/projects/${t.key}/${t.number}`,
+    ...(title === undefined ? {} : { facts: [{ text: title, got: false }] }),
+  });
+  const active = (key: string) => projects.some((p) => p.key === key);
+  // A line that is just an id opens it at once, without waiting for the search, which only adds the title.
   const id = parseRef(q);
+  const isId = (t: TicketRef) => t.key === id?.key && t.number === id.number;
+  if (id && active(id.key)) first.push(row(id, found.find(isId)?.title));
   // The search also finds tickets of parked projects, which are left out here.
-  for (const t of found.filter((t) => projects.some((p) => p.key === t.key))) {
-    const row: PalItem = { k: "open", label: `Open ${refOf(t)}`, hint: "Ticket", href: `/projects/${refOf(t).replace("-", "/")}`, facts: [{ text: t.title, got: false }] };
-    (id && t.key === id.key && t.number === id.number ? first : last).push(row);
-  }
+  for (const t of found) if (active(t.key) && !isId(t)) last.push(row(t, t.title));
   const ticket = parseQuickTicket(q, projects);
   if (ticket) {
     const facts = [{ text: TYPES.find((t) => t.value === ticket.type)!.label, got: true }, { text: ticket.title, got: false }];

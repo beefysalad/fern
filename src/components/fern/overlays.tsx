@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { searchTickets } from "@/app/actions/tickets";
 import { authClient } from "@/lib/auth-client";
-import { createTicketFiler, markedIndex, searchLater, stepKey } from "@/lib/fern/palette";
+import { createKeptLine, createTicketFiler, markedIndex, searchLater, stepKey } from "@/lib/fern/palette";
 import type { QuickTicket } from "@/lib/fern/quick-ticket";
 import type { TicketCard } from "@/lib/fern/tickets";
 import { LISTS as LIST_COLORS } from "@/lib/fern/data";
@@ -94,8 +94,7 @@ function Palette() {
   /** Goes up when the box closes, so a save knows whether the box that asked for it is still there. */
   const session = useRef({ times: 0 });
   const savingIn = useRef<number | null>(null);
-  /** A ticket line that failed to save after the box was closed, for the next time it opens. */
-  const unsaved = useRef<{ line: string; problem: string } | null>(null);
+  const [kept] = useState(createKeptLine);
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   useModal(box, palOpen);
@@ -104,8 +103,11 @@ function Palette() {
   useEffect(() => {
     if (!palOpen) return;
     const closes = session.current;
-    setQ(unsaved.current?.line ?? "");
-    setProblem(unsaved.current?.problem ?? "");
+    // A line that failed while the box was closed comes back here, never over one being typed.
+    const failed = kept.take();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the palette on open
+    setQ(failed?.line ?? "");
+    setProblem(failed?.problem ?? "");
     setSaving(false);
     setMarked(null);
     setHits(null);
@@ -115,7 +117,7 @@ function Palette() {
       clearTimeout(t);
       closes.times++;
     };
-  }, [palOpen, zonedNow]);
+  }, [palOpen, zonedNow, kept]);
 
   const searching = palOpen && projects.length > 0;
   useEffect(() => (searching ? searchLater(q, findTickets, (asked, tickets) => setHits({ q: asked, tickets })) : undefined), [searching, q]);
@@ -138,17 +140,16 @@ function Palette() {
     const { add, remove } = createTicketActions(client, userId, toast);
     const result = await file(ticket, { add, remove, toast });
     const here = session.current.times === at;
-    if (result?.ok) {
-      unsaved.current = null;
+    if (result.ok) {
+      kept.filed(line);
       if (here) closePal();
       return;
     }
     savingIn.current = null;
     setSaving(false);
-    if (!result) return;
     if (here) setProblem(result.message);
     else {
-      unsaved.current = { line, problem: result.message };
+      kept.keep({ line, problem: result.message });
       toast(result.message);
     }
   };
@@ -206,7 +207,6 @@ function Palette() {
             setMarked(null);
             setHits(null);
             setProblem("");
-            unsaved.current = null;
             setNow(zonedNow());
           }}
           readOnly={saving}

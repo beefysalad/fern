@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createTicketFiler, markedIndex, searchLater, stepKey } from "./palette";
+import { createKeptLine, createTicketFiler, markedIndex, searchLater, stepKey } from "./palette";
 import type { QuickTicket } from "./quick-ticket";
 
 describe("the marked row", () => {
@@ -73,7 +73,7 @@ describe("filing a ticket", () => {
     const file = createTicketFiler();
     const [first, second] = await Promise.all([file(line, { add, remove, toast }), file(line, { add, remove, toast })]);
     expect(first).toEqual({ ok: true });
-    expect(second).toBeNull();
+    expect(second).toEqual({ ok: false, message: "Still saving the last ticket" });
     expect(add).toHaveBeenCalledTimes(1);
     expect(add).toHaveBeenCalledWith("FERN", { type: "BUG", title: "undo gets stuck" });
     expect(toast).toHaveBeenCalledWith("Added FERN-18", expect.any(Function));
@@ -89,5 +89,26 @@ describe("filing a ticket", () => {
     expect(toast).not.toHaveBeenCalled();
     await file(line, act);
     expect(add).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("a ticket line that failed after the box was closed", () => {
+  const failed = { line: "fern bug: x", problem: "Could not add the ticket. Please try again." };
+
+  it("is given back once", () => {
+    const kept = createKeptLine();
+    expect(kept.take()).toBeNull();
+    kept.keep(failed);
+    expect(kept.take()).toEqual(failed);
+    expect(kept.take()).toBeNull();
+  });
+  it("is dropped once that line is filed, but not when another one is", () => {
+    const kept = createKeptLine();
+    kept.keep(failed);
+    kept.filed("trip idea: maps");
+    expect(kept.take()).toEqual(failed);
+    kept.keep(failed);
+    kept.filed("fern bug: x");
+    expect(kept.take()).toBeNull();
   });
 });

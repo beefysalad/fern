@@ -61,14 +61,23 @@ describe("project and ticket rows", () => {
     expect(first.facts?.map((f) => f.text)).toEqual(["Bug", "crash tomorrow 6pm"]);
     expect(rest).toEqual(palItems("fern bug: crash tomorrow 6pm", now));
   });
-  it("puts a ticket found by its id first", () => {
-    const [first, ...rest] = rows("fern-12", [ticket("FERN", 12, "Undo gets stuck"), ticket("FERN", 3, "Like fern-12")]);
-    expect(first).toMatchObject({ k: "open", label: "Open FERN-12", href: "/projects/FERN/12", facts: [{ text: "Undo gets stuck", got: false }] });
-    expect(rest[0]).toMatchObject({ k: "task" });
-    expect(rest.at(-1)).toMatchObject({ k: "open", href: "/projects/FERN/3" });
+  it("opens a typed id at once, before the search replies", () => {
+    const [first, ...rest] = rows("fern-12");
+    expect(first).toEqual({ k: "open", label: "Open FERN-12", hint: "Ticket", href: "/projects/FERN/12" });
+    expect(rest).toEqual(palItems("fern-12", now));
   });
-  it("opens nothing by an id the search did not find", () => {
-    expect(rows("fern-99").some((it) => it.k === "open")).toBe(false);
+  it("keeps that row first after the reply, adds its title and no second row", () => {
+    const got = rows("fern-12", [ticket("FERN", 12, "Undo gets stuck"), ticket("FERN", 3, "Like fern-12")]);
+    expect(got[0]).toEqual({ k: "open", label: "Open FERN-12", hint: "Ticket", href: "/projects/FERN/12", facts: [{ text: "Undo gets stuck", got: false }] });
+    expect(got.filter((it) => it.href === "/projects/FERN/12")).toHaveLength(1);
+    expect(got.at(-1)).toMatchObject({ href: "/projects/FERN/3" });
+    // The same row to the box, so the mark stays on it.
+    expect([got[0].k, got[0].href]).toEqual([rows("fern-12")[0].k, rows("fern-12")[0].href]);
+  });
+  it("opens no id for an unknown or parked project, or for a line with more than the id", () => {
+    for (const q of ["nope-12", "trip-12", "fern-12 call the bank"]) {
+      expect(rows(q, [], [projects[0]]).some((it) => it.k === "open")).toBe(false);
+    }
   });
   it("adds found tickets and named projects after everything else", () => {
     const got = rows("travel", [ticket("FERN", 4, "Travel notes")]);
