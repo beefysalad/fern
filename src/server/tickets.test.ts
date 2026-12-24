@@ -5,8 +5,8 @@ import { makeUser, resetDb, testDb } from "@/test/db";
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 import { createProject, listProjects, updateProject } from "./projects";
 import {
-  addTicketNote, createTicket, deleteTicket, findTickets, getTicket, listTickets, patchTicket, restoreTicket, saveDescription,
-  saveShortText, setTicketStep, TicketNotFoundError, updateTicketAtOnce,
+  addTicketNote, completeTicket, createTicket, deleteTicket, findTickets, getTicket, listTickets, listTodayTickets, moveTicket,
+  patchTicket, restoreTicket, saveDescription, saveShortText, setTicketStep, TicketNotFoundError, undoComplete, updateTicketAtOnce,
 } from "./tickets";
 
 beforeEach(resetDb);
@@ -439,4 +439,133 @@ it("keeps every change and search inside the person's own tickets", async () => 
   expect(await findTickets(other, "mine")).toEqual([]);
   expect(await findTickets(other, "FERN-1")).toEqual([]);
   expect(await rows()).toEqual(before);
+});
+
+describe("tickets on Today", () => {
+  const NOW = new Date("2026-12-24T12:00:00.000Z");
+  const today = async (userId: string, now = NOW) => (await listTodayTickets(userId, now)).map((t) => t.title);
+  const add = (userId: string, title: string, fields: object = {}, key = "FERN") => createTicket(userId, key, { title, ...fields });
+
+  it("takes the open tickets marked for Today, due today or overdue", async () => {
+    const userId = await setup("plain");
+    await add(userId, "shown", { showOnToday: true });
+    await add(userId, "due today", { dueDate: "2026-12-24" });
+    await add(userId, "overdue", { dueDate: "2026-12-01", status: "DOING" });
+    await add(userId, "due tomorrow", { dueDate: "2026-12-25" });
+    await add(userId, "done", { dueDate: "2026-12-24", status: "DONE" });
+    await add(userId, "deleted", { showOnToday: true });
+    await deleteTicket(userId, ref(7));
+    expect(await today(userId)).toEqual(["overdue", "due today", "shown"]);
+  });
+
+  it("leaves out parked projects", async () => {
+    const userId = await setup();
+    await add(userId, "parked", { showOnToday: true });
+    await updateProject(userId, "FERN", { parked: true });
+    expect(await today(userId)).toEqual([]);
+  });
+
+  it("reads the day in the person's own time zone", async () => {
+    const userId = await setup();
+    await add(userId, "the 25th", { dueDate: "2026-12-25" });
+    await add(userId, "the 26th", { dueDate: "2026-12-26" });
+    const evening = new Date("2026-12-24T17:00:00.000Z"); // Dec 25, 1 AM in Manila
+    expect(await today(userId, evening)).toEqual([]);
+    await testDb.preference.create({ data: { userId, timeZone: "Asia/Manila" } });
+    expect(await today(userId, evening)).toEqual(["the 25th"]);
+  });
+
+  it("puts dated tickets first by date, then the rest by project, oldest first, and position", async () => {
+    const userId = await setup();
+    await createProject(userId, { key: "ABC", name: "Later", color: "#7a2fc2" });
+    await add(userId, "later plain", { showOnToday: true }, "ABC");
+    await add(userId, "first lower", { showOnToday: true });
+    await add(userId, "first upper", { showOnToday: true });
+    await add(userId, "later dated", { dueDate: "2026-12-20" }, "ABC");
+    await add(userId, "first dated", { dueDate: "2026-12-20" });
+    await add(userId, "oldest date", { dueDate: "2026-12-10" }, "ABC");
+    expect(await today(userId)).toEqual(["oldest date", "first dated", "later dated", "first upper", "first lower", "later plain"]);
+  });
+
+  it("is only the person's own", async () => {
+    const userId = await setup();
+    await add(userId, "mine", { showOnToday: true });
+    expect(await today((await makeUser()).id)).toEqual([]);
+  });
+});
+
+describe("completing a ticket and undoing it", () => {
+  const column = async (userId: string, status = "BACKLOG") =>
+    (await listTickets(userId, "FERN")).filter((t) => t.status === status).map((t) => t.title);
+  const idOf = async (number: number) => (await testDb.ticket.findFirstOrThrow({ where: { number } })).id;
+
+  it("sets it to Done as a move does and says what it was", async () => {
+    const userId = await setup("a", "b", "c"); // column: c, b, a
+    await patchTicket(userId, ref(2), { showOnToday: true });
+    expect(await completeTicket(userId, ref(2))).toEqual({ status: "BACKLOG", showOnToday: true, after: await idOf(3) });
+    const done = await get(userId, 2);
+    expect(done).toMatchObject({ status: "DONE", showOnToday: false, doneAt: expect.any(String) });
+    expect(done.activity.map((a) => a.text)).toEqual(["Created", "Moved to Done"]);
+    expect(await completeTicket(userId, ref(3))).toEqual({ status: "BACKLOG", showOnToday: false, after: null });
+  });
+
+  it("puts back the status, the place and the Today setting", async () => {
+    const userId = await setup();
+    for (const title of ["a", "b", "c"]) await createTicket(userId, "FERN", { title, status: "DOING" });
+    await patchTicket(userId, ref(2), { showOnToday: true });
+    await undoComplete(userId, ref(2), await completeTicket(userId, ref(2)));
+    expect(await column(userId, "DOING")).toEqual(["c", "b", "a"]);
+    expect(await get(userId, 2)).toMatchObject({ status: "DOING", showOnToday: true, doneAt: null });
+    await undoComplete(userId, ref(3), await completeTicket(userId, ref(3)));
+    expect(await column(userId, "DOING")).toEqual(["c", "b", "a"]);
+    expect(await get(userId, 3)).toMatchObject({ showOnToday: false });
+  });
+
+  it("puts it on top when the ticket that was above it has left the column", async () => {
+    const userId = await setup("a", "b", "c", "d"); // column: d, c, b, a
+    const before = await completeTicket(userId, ref(2));
+    await deleteTicket(userId, ref(3));
+    await undoComplete(userId, ref(2), before);
+    expect(await column(userId)).toEqual(["b", "d", "a"]);
+    const again = await completeTicket(userId, ref(1));
+    await moveTicket(userId, ref(4), { status: "NEXT" });
+    await undoComplete(userId, ref(1), again);
+    expect(await column(userId)).toEqual(["a", "b"]);
+  });
+
+  it("changes nothing when the ticket is no longer Done", async () => {
+    const userId = await setup("a", "b");
+    const before = await completeTicket(userId, ref(1));
+    await moveTicket(userId, ref(1), { status: "NEXT" });
+    const now = await rows();
+    const history = await testDb.ticketActivity.count();
+    await undoComplete(userId, ref(1), { ...before, showOnToday: true });
+    expect(await rows()).toEqual(now);
+    expect(await testDb.ticketActivity.count()).toBe(history);
+  });
+
+  it("finds no missing, deleted or other person's ticket", async () => {
+    const userId = await setup("a", "b");
+    const before = await completeTicket(userId, ref(1));
+    await deleteTicket(userId, ref(2));
+    const other = (await makeUser()).id;
+    const untouched = await rows();
+    for (const [who, number] of [[userId, 9], [userId, 2], [other, 1]] as const) {
+      await expect(completeTicket(who, ref(number))).rejects.toThrow(TicketNotFoundError);
+      await expect(undoComplete(who, ref(number), before)).rejects.toThrow(TicketNotFoundError);
+    }
+    expect(await rows()).toEqual(untouched);
+  });
+});
+
+describe("finding tickets by status", () => {
+  it("filters before the limit of 50", async () => {
+    const userId = await setup();
+    await createTicket(userId, "FERN", { title: "many old", status: "DOING" });
+    for (let i = 0; i < 50; i++) await createTicket(userId, "FERN", { title: `many ${i}` });
+    const titles = async (status?: "DOING" | "DONE") => (await findTickets(userId, "many", undefined, status)).map((t) => t.title);
+    expect(await titles()).not.toContain("many old");
+    expect(await titles("DOING")).toEqual(["many old"]);
+    expect(await titles("DONE")).toEqual([]);
+  });
 });

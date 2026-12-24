@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
+import { toDbDate, todayIn } from "@/lib/fern/dates";
 import { RefusedError } from "@/lib/fern/refused";
 import { countSteps, setStepByText } from "@/lib/fern/ticket-markdown";
 import {
@@ -175,6 +176,47 @@ export async function moveTicket(
   return toCard(await db.ticket.findUniqueOrThrow({ where: { id, userId }, include: cardInclude }));
 }
 
+/** Open tickets of unparked projects that are marked for Today, due or overdue: dated ones first, then by project and place. */
+export async function listTodayTickets(userId: string, now: Date = new Date()): Promise<TicketCard[]> {
+  const preference = await db.preference.findUnique({ where: { userId }, select: { timeZone: true } });
+  const today = toDbDate(todayIn(preference?.timeZone ?? "UTC", now));
+  const rows = await db.ticket.findMany({
+    where: {
+      userId, deletedAt: null, status: { not: "DONE" }, project: { userId, parkedAt: null },
+      OR: [{ showOnToday: true }, { dueDate: { lte: today } }],
+    },
+    include: cardInclude,
+    orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { project: { createdAt: "asc" } }, { projectId: "asc" }, ...TICKET_ORDER],
+  });
+  return rows.map(toCard);
+}
+
+/** What a ticket was before it was checked off. `after` is the ticket just above it in its column, or null when it was first. */
+export type BeforeDone = { status: TicketStatus; showOnToday: boolean; after: string | null };
+
+export async function completeTicket(userId: string, ref: TicketRef): Promise<BeforeDone> {
+  return db.$transaction(async (tx) => {
+    const row = await lockTicket(tx, userId, ref);
+    const column = await tx.ticket.findMany({
+      where: { userId, projectId: row.projectId, status: row.status, deletedAt: null }, select: { id: true }, orderBy: TICKET_ORDER,
+    });
+    const after = column[column.findIndex((t) => t.id === row.id) - 1]?.id ?? null;
+    await applyMove(tx, userId, row, { status: "DONE" }, OWNER);
+    return { status: row.status, showOnToday: row.showOnToday, after };
+  });
+}
+
+/** Puts a checked-off ticket back. One that is no longer Done has been changed since, and is left alone. */
+export async function undoComplete(userId: string, ref: TicketRef, before: BeforeDone): Promise<void> {
+  const move = moveSchema.parse({ status: before.status, place: before.after === null ? "top" : { after: before.after } });
+  const showOnToday = z.boolean().parse(before.showOnToday);
+  await db.$transaction(async (tx) => {
+    const row = await lockTicket(tx, userId, ref);
+    // The move writes the Today setting of the row it is given.
+    if (row.status === "DONE") await applyMove(tx, userId, { ...row, showOnToday }, move, OWNER);
+  });
+}
+
 /** Runs one change on a locked ticket and gives back the ticket as it now stands. */
 async function change<T>(userId: string, ref: TicketRef, work: (tx: Tx, row: Row) => Promise<T>) {
   const { id, result } = await db.$transaction(async (tx) => {
@@ -320,7 +362,7 @@ export async function restoreTicket(userId: string, ref: TicketRef): Promise<Tic
  * Tickets whose title, description, labels or branch hold the text, or whose ref it is: that one first, then the latest changed.
  * Parked projects are searched too.
  */
-export async function findTickets(userId: string, q: string, key?: string): Promise<TicketCard[]> {
+export async function findTickets(userId: string, q: string, key?: string, status?: TicketStatus): Promise<TicketCard[]> {
   const text = q.trim();
   // Postgres text cannot hold NUL, so nothing stored can match it.
   if (!text || hasNul(text) || (key !== undefined && hasNul(key))) return [];
@@ -332,6 +374,7 @@ export async function findTickets(userId: string, q: string, key?: string): Prom
     SELECT t."id" FROM "Ticket" t JOIN "Project" p ON p."id" = t."projectId"
     WHERE t."userId" = ${userId} AND p."userId" = ${userId} AND t."deletedAt" IS NULL
       ${key === undefined ? Prisma.empty : Prisma.sql`AND p."key" = ${key}`}
+      ${status === undefined ? Prisma.empty : Prisma.sql`AND t."status" = ${status}::"TicketStatus"`}
       AND (${isRef}
         OR ${holds(Prisma.sql`t."title"`)} OR ${holds(Prisma.sql`t."description"`)} OR ${holds(Prisma.sql`t."branch"`)}
         OR EXISTS (SELECT 1 FROM unnest(t."labels") AS label WHERE ${holds(Prisma.sql`label`)}))
