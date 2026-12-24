@@ -80,3 +80,75 @@ describe("applyFormat: link", () => {
     expect(run("«»", "link")).toBe("[«»]()");
   });
 });
+
+describe("applyFormat: numbered steps and quotes", () => {
+  it.each(["1.", "1)", "-", "*", "+"])("knows a step after %s", (marker) => {
+    expect(run(`${marker} [ ] a«»`, "step")).toBe("a«»");
+    expect(run(`${marker} [x] a«»`, "list")).toBe("- a«»");
+  });
+  it("leaves a numbered step alone when marking the lines around it", () => {
+    expect(run("«1. [x] a\nb»", "step")).toBe("1. [x] «a\n- [ ] b»");
+  });
+  it("puts the mark after a quote prefix", () => {
+    expect(run("> a«»", "list")).toBe("> - a«»");
+    expect(run("> > «a\n> > b»", "step")).toBe("> > - [ ] «a\n> > - [ ] b»");
+    expect(run("> - a«»", "list")).toBe("> a«»");
+  });
+});
+
+describe("applyFormat: marks selected with other marks inside", () => {
+  it("removes the outer mark", () => {
+    expect(run("«**a *b* c**»", "bold")).toBe("«a *b* c»");
+    expect(run("«*a **b** c*»", "italic")).toBe("«a **b** c»");
+    expect(run("«**a *b***»", "bold")).toBe("«a *b*»");
+  });
+  it("does not take two runs for one", () => {
+    expect(run("«**a** and **b**»", "bold")).toBe("**«**a** and **b**»**");
+    expect(run("«*a* and *b*»", "italic")).toBe("*«*a* and *b*»*");
+  });
+});
+
+describe("applyFormat: code around backticks", () => {
+  it.each([
+    ["«a ` b»", "``«a ` b»``"],
+    ["«a `` b»", "```«a `` b»```"],
+    ["«`tick»", "`` «`tick» ``"],
+    ["«`x` and `y`»", "`` «`x` and `y`» ``"],
+  ])("fences %s and removes the fence again", (plain, formatted) => {
+    expect(run(plain, "code")).toBe(formatted);
+    expect(run(formatted, "code")).toBe(plain);
+  });
+  it("removes a longer fence that was selected too", () => {
+    expect(run("«``a ` b``»", "code")).toBe("«a ` b»");
+    expect(run("«`` `tick ``»", "code")).toBe("«`tick»");
+  });
+  it("does not take the spans on either side for its own", () => {
+    expect(run("`a` «word» `b`", "code")).toBe("`a` `«word»` `b`");
+  });
+});
+
+describe("applyFormat: whole and several lines", () => {
+  it.each([
+    ["bold", "**"],
+    ["italic", "*"],
+    ["code", "`"],
+  ] as const)("%s marks each line's text, and removes it again", (format, m) => {
+    const plain = "- «one\n\n1. [ ] two\n> three»";
+    const formatted = `- ${m}«one${m}\n\n1. [ ] ${m}two${m}\n> ${m}three»${m}`;
+    expect(run("«- one\n\n1. [ ] two\n> three»", format)).toBe(formatted);
+    expect(run(formatted, format)).toBe(plain);
+  });
+  it("keeps the line mark of one whole line outside", () => {
+    expect(run("«- item»", "bold")).toBe("- **«item»**");
+    expect(run("«## Title»", "italic")).toBe("## *«Title»*");
+    expect(run("«- **item**»", "bold")).toBe("- «item»");
+  });
+  it("marks only what is selected on the first and last line", () => {
+    expect(run("o«ne\ntw»o", "bold")).toBe("o**«ne**\n**tw»**o");
+    expect(run("o**«ne**\n**tw»**o", "bold")).toBe("o«ne\ntw»o");
+  });
+  it("adds to the lines without it before removing from any", () => {
+    expect(run("«**a**\nb»", "bold")).toBe("**«a**\n**b»**");
+    expect(run("«a\n**b**»", "bold")).toBe("**«a**\n**b»**");
+  });
+});
