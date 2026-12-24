@@ -10,7 +10,7 @@ import { authClient } from "@/lib/auth-client";
 import type { TextSaver, TextSaveReply, TextStatus } from "@/lib/fern/text-saver";
 import {
   placeCard, refOf, STATUSES, ticketPatchSchema,
-  type Place, type TicketCard, type TicketDetail, type TicketInput, type TicketPatch, type TicketRef, type TicketStatus,
+  type ExactTicket, type Place, type TicketCard, type TicketDetail, type TicketInput, type TicketPatch, type TicketRef, type TicketStatus,
 } from "@/lib/fern/tickets";
 import type { Rejected } from "@/server/action-reply";
 import type { TextReply } from "@/server/tickets";
@@ -103,36 +103,37 @@ function rememberPlace(cards: TicketCard[], card: TicketCard): (now: TicketCard[
 /** The query/cache operations are independent of React; the hooks supply the account, client and toast. */
 export function createTicketActions(client: QueryClient, userId: string, toast: Toast) {
   const cardsOf = (key: string) => client.getQueryData<TicketCard[] | null>(qk.tickets(userId, key)) ?? [];
-  const find = (ref: TicketRef): TicketCard | undefined =>
-    cardsOf(ref.key).find((c) => c.number === ref.number) ?? client.getQueryData<TicketDetail | null>(qk.ticket(userId, ref.key, ref.number)) ?? undefined;
-  const refFor = ({ key, number }: TicketRef): TicketRef => ({ key, number });
+  // By id, as a new ticket may have the code of one that a page still shows.
+  const find = (ref: ExactTicket): TicketCard | undefined =>
+    [...cardsOf(ref.key), client.getQueryData<TicketDetail | null>(qk.ticket(userId, ref.key, ref.number))].find((t) => t?.id === ref.id) ?? undefined;
+  const refFor = ({ key, number, id }: ExactTicket): ExactTicket => ({ key, number, id });
 
   /** Applies one change to the ticket, both as a card and as the open page. */
-  const both = <R,>(ref: TicketRef, show: <T extends TicketCard>(ticket: T, reply?: R) => T): Views<R> => ({
+  const both = <R,>(ref: ExactTicket, show: <T extends TicketCard>(ticket: T, reply?: R) => T): Views<R> => ({
     ref,
-    card: (cards, reply) => cards.map((c) => (c.number === ref.number ? show(c, reply) : c)),
-    ticket: (ticket, reply) => ticket && show(ticket, reply),
+    card: (cards, reply) => cards.map((c) => (c.id === ref.id ? show(c, reply) : c)),
+    ticket: (ticket, reply) => (ticket?.id === ref.id ? show(ticket, reply) : ticket),
   });
 
-  const relocate = (ref: TicketRef, status: TicketStatus, place?: Place, doneAt?: string) => {
+  const relocate = (ref: ExactTicket, status: TicketStatus, place?: Place, doneAt?: string) => {
     const shown = place ?? "top";
     const at = <T extends TicketCard>(ticket: T): T => (doneAt === undefined ? ticket : { ...ticket, doneAt });
     return writeInOrder(client, userId, () => relocateTicket(ref, { status, ...(place === undefined ? {} : { place }), ...(doneAt === undefined ? {} : { doneAt }) }), {
       ref,
       card: (cards, reply) => {
         if (reply && !reply.ok) return cards;
-        const card = cards.find((c) => c.number === ref.number);
+        const card = cards.find((c) => c.id === ref.id);
         const moved = card ? placeCard(cards, card.id, status, shown) : cards;
-        return moved.map((c) => (c.number === ref.number ? (reply ? keepUnsent(reply.ticket) : at(noteGuess(card ?? c, c))) : c));
+        return moved.map((c) => (c.id === ref.id ? (reply ? keepUnsent(reply.ticket) : at(noteGuess(card ?? c, c))) : c));
       },
       ticket: (ticket, reply) => {
-        if (!ticket || (reply && !reply.ok)) return ticket;
+        if (ticket?.id !== ref.id || (reply && !reply.ok)) return ticket;
         return { ...ticket, ...(reply ? keepUnsent(reply.ticket) : at(noteGuess<TicketCard>(ticket, placeCard([ticket], ticket.id, status, "top")[0]))) };
       },
     });
   };
 
-  const change = (ref: TicketRef, patch: TicketPatch) => {
+  const change = (ref: ExactTicket, patch: TicketPatch) => {
     const { pageId, ...fields } = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined)) as Partial<TicketCard>;
     return writeInOrder(client, userId, () => editTicket(ref, patch), both(ref, (ticket, reply) => {
       if (reply) {
@@ -150,7 +151,7 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
   };
 
   /** Without a place, a ticket changing column goes on top. Resolves true once it is saved (or there was nothing to do). */
-  const move = async (ticket: TicketRef, to: { status: TicketStatus; place?: Place }): Promise<boolean> => {
+  const move = async (ticket: ExactTicket, to: { status: TicketStatus; place?: Place }): Promise<boolean> => {
     const ref = refFor(ticket);
     const { status, place } = to;
     const cards = cardsOf(ref.key);
@@ -185,20 +186,19 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
   };
 
   /** Gone from the board at once. Undo brings it back to its place; a failed delete does too. */
-  const remove = async (ticket: TicketRef): Promise<boolean> => {
+  const remove = async (ticket: ExactTicket): Promise<boolean> => {
     const ref = refFor(ticket);
-    const before = cardsOf(ref.key).find((c) => c.number === ref.number);
+    const before = cardsOf(ref.key).find((c) => c.id === ref.id);
     const placeAgain = before ? rememberPlace(cardsOf(ref.key), before) : () => "top" as const;
-    const id = find(ref)?.id;
     const saving = orMessage(writeInOrder(client, userId, async () => {
       const result = await removeTicket(ref);
-      if (result.ok && id) forgetTicket(id);
+      if (result.ok) forgetTicket(ref.id);
       return result;
     }, {
       ref,
-      card: (cards, reply) => (reply && !reply.ok ? cards : cards.filter((c) => c.number !== ref.number)),
+      card: (cards, reply) => (reply && !reply.ok ? cards : cards.filter((c) => c.id !== ref.id)),
       // The open page stays until the delete is certain.
-      ticket: (current, reply) => (reply?.ok ? null : current),
+      ticket: (current, reply) => (reply?.ok && current?.id === ref.id ? null : current),
     }), { missing: GONE, failed: "Could not delete the ticket. Please try again." });
     offerUndo(toast, `${refOf(ref)} deleted`, async () => {
       if (!(await saving).ok) return null;
@@ -232,7 +232,7 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
   }), { missing: "That project is no longer there", failed: "Could not add the ticket. Please try again." });
 
   /** Changes fields, never text or status. Says why when it is refused; resolves true once it is saved. */
-  const patch = async (ticket: TicketRef, fields: TicketPatch): Promise<boolean> => {
+  const patch = async (ticket: ExactTicket, fields: TicketPatch): Promise<boolean> => {
     const parsed = ticketPatchSchema.safeParse(fields);
     const result = parsed.success
       ? await orMessage(change(refFor(ticket), parsed.data), { missing: GONE, failed: "Could not save that change. Please try again." })
@@ -246,7 +246,7 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
    * they go on showing it only while a saver opened with `editText` still means to send it.
    */
   const saveText = async (
-    ref: TicketRef, field: TextField, text: string, base: { revision?: number }, send: () => Promise<TextReply | Rejected>,
+    ref: ExactTicket, field: TextField, text: string, base: { revision?: number }, send: () => Promise<TextReply | Rejected>,
   ): Promise<TextReply | Rejected> => {
     type Sent = TextReply | Rejected | { failed: unknown };
     const show = <T extends TicketCard>(ticket: T, reply?: Sent): T => {
@@ -269,13 +269,13 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
   };
 
   /** `save` for a `TextSaver<number>` whose base is the ticket's revision. */
-  const saveDescription = async (ticket: TicketRef, text: string, baseRevision: number): Promise<TextSaveReply<number>> => {
+  const saveDescription = async (ticket: ExactTicket, text: string, baseRevision: number): Promise<TextSaveReply<number>> => {
     const ref = refFor(ticket);
     return forSaver(await saveText(ref, "description", text, { revision: baseRevision }, () => saveTicketDescription(ref, { text, baseRevision })), "description", (t) => t.revision);
   };
 
   /** `save` for a `TextSaver<string>` whose base is the stored value, which the server trims. An empty title is not sent. */
-  const saveShortText = async (ticket: TicketRef, field: "title" | "leftOff", text: string, previous: string): Promise<TextSaveReply<string>> => {
+  const saveShortText = async (ticket: ExactTicket, field: "title" | "leftOff", text: string, previous: string): Promise<TextSaveReply<string>> => {
     if (field === "title" && !text.trim()) return { ok: false, rejected: "invalid" };
     const ref = refFor(ticket);
     return forSaver(await saveText(ref, field, text, {}, () => saveTicketShortText(ref, { field, text, previous })), field, (t) => t[field]);
@@ -322,26 +322,18 @@ export function useTickets(key: string) {
   };
 }
 
-/** One ticket. Start every text editor with `editText`, and show the editor's own text while it is being edited. */
+/** The ticket that has a code now. What is changed is named by id, so pass the ticket on screen. Start every text editor with `editText`, and show the editor's own text while it is being edited. */
 export function useTicket({ key, number }: TicketRef) {
   const { userId, actions } = useTicketActions();
   const query = useQuery(ticketQuery(userId, { key, number }));
-  const bound = useMemo(() => {
-    const ref = { key, number };
-    return {
-      patch: (fields: TicketPatch) => actions.patch(ref, fields),
-      move: (to: { status: TicketStatus; place?: Place }) => actions.move(ref, to),
-      remove: () => actions.remove(ref),
-      saveDescription: (text: string, baseRevision: number) => actions.saveDescription(ref, text, baseRevision),
-      saveShortText: (field: "title" | "leftOff", text: string, previous: string) => actions.saveShortText(ref, field, text, previous),
-    };
-  }, [actions, key, number]);
   return {
     ticket: query.data ?? null,
     loading: query.isPending,
     error: query.isError && query.data === undefined,
     missing: query.data === null,
     editText: actions.editText,
-    ...bound,
+    patch: actions.patch,
+    move: actions.move,
+    remove: actions.remove,
   };
 }

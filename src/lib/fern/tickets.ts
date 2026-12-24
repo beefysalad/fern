@@ -7,6 +7,12 @@ export type TicketType = "BUG" | "FEATURE" | "IDEA" | "CHORE";
 export type TicketPriority = "HIGH" | "MEDIUM" | "LOW";
 export type TicketSize = "SMALL" | "MEDIUM" | "LARGE";
 export type TicketRef = { key: string; number: number };
+/**
+ * One ticket or project for good. A deleted project's code can be used again and its numbers start over, so what a page
+ * changes is named by id too; the code alone is for reading, and for assistants, who read a ticket by its code.
+ */
+export type ExactTicket = TicketRef & { id: string };
+export type ExactProject = { key: string; id: string };
 
 export type ProjectView = {
   id: string; key: string; name: string; color: string; description: string | null; repoUrl: string | null; parked: boolean;

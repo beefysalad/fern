@@ -52,7 +52,7 @@ export function createTodayTicketActions(client: QueryClient, userId: string, to
     // A double click: the first reply is the one that knows what the ticket was.
     if (finishing.has(ticket.id)) return;
     finishing.add(ticket.id);
-    const ref = { key: ticket.key, number: ticket.number };
+    const ref = { key: ticket.key, number: ticket.number, id: ticket.id };
     const at = client.getQueryData<TicketCard[]>(queryKey)?.findIndex((c) => c.id === ticket.id) ?? 0;
     const done = await write(ticket, at, false, () => finishTicket(ref), { missing: GONE, failed: "Could not update the ticket. Please try again." });
     finishing.delete(ticket.id);

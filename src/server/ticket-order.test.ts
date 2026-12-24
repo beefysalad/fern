@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { makeUser, resetDb, testDb } from "@/test/db";
+import { exactTicket, makeUser, resetDb, testDb } from "@/test/db";
 import type { Place, TicketStatus } from "@/lib/fern/tickets";
 
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
@@ -19,7 +19,7 @@ async function setup(titles: string[] = [], status: TicketStatus = "BACKLOG") {
 }
 const numberOf = async (title: string) => (await testDb.ticket.findFirstOrThrow({ where: { userId, title } })).number;
 const move = async (title: string, status: TicketStatus, place?: Place) =>
-  moveTicket(userId, { key: "FERN", number: await numberOf(title) }, { status, place });
+  moveTicket(userId, await exactTicket(await numberOf(title)), { status, place });
 const column = async (status: TicketStatus = "BACKLOG") =>
   (await listTickets(userId, "FERN")).filter((c) => c.status === status).map((c) => c.title).join(" ");
 const rows = () => testDb.ticket.findMany({ where: { userId }, orderBy: { number: "asc" } });
@@ -143,7 +143,7 @@ describe("done", () => {
   });
 
   describe("with a finish time", () => {
-    const moveTo = (to: object, user = userId) => moveTicket(user, { key: "FERN", number: 1 }, to as { status: TicketStatus });
+    const moveTo = async (to: object, user = userId) => moveTicket(user, await exactTicket(1), to as { status: TicketStatus });
     const earlier = "2026-12-01T08:30:00.000Z";
 
     it("puts back the one the ticket had before it left Done", async () => {
@@ -182,7 +182,7 @@ describe("done", () => {
 
   it("logs an assistant's move under its name", async () => {
     await setup(["a"]);
-    await moveTicket(userId, { key: "FERN", number: 1 }, { status: "DOING" }, { kind: "ASSISTANT", name: "Codex" });
+    await moveTicket(userId, await exactTicket(1), { status: "DOING" }, { kind: "ASSISTANT", name: "Codex" });
     expect(await testDb.ticketActivity.findFirstOrThrow({ where: { text: "Moved to Doing" } })).toMatchObject({ actor: "ASSISTANT", actorName: "Codex" });
   });
 });

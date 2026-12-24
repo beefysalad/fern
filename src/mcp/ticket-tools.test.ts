@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { makeUser, resetDb, testDb } from "@/test/db";
+import { exactProject, exactTicket, makeUser, resetDb, testDb } from "@/test/db";
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 import type { McpAuth } from "@/server/api-tokens";
 import { createProject, updateProject } from "@/server/projects";
@@ -96,7 +96,7 @@ describe("changing tickets", () => {
       showOnToday: true,
     };
     expect(await run("add_ticket", { project: "FERN", ...fields })).toMatchObject({ ...fields, ticket: "FERN-2" });
-    await updateProject(userId, "FERN", { parked: true });
+    await updateProject(userId, await exactProject(), { parked: true });
     await expect(run("add_ticket", { project: "FERN", title: "c" })).rejects.toThrow(/^That project is parked$/);
     await expect(run("add_ticket", { project: "SIDE", title: "c" })).rejects.toThrow(/^Project not found$/);
     expect(await testDb.ticket.count()).toBe(2);
@@ -215,7 +215,7 @@ describe("the page a ticket links to", () => {
 
 it("treats another person's project and tickets, and deleted tickets, as missing", async () => {
   const owner = await setup("mine", "deleted");
-  await deleteTicket(owner.userId, { key: "FERN", number: 2 });
+  await deleteTicket(owner.userId, await exactTicket(2));
   const other: McpAuth = { ...owner.auth, userId: (await makeUser()).id };
   const rows = () => testDb.ticket.findMany({ orderBy: { number: "asc" } });
   const before = await rows();

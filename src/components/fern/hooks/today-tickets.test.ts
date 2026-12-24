@@ -61,6 +61,7 @@ describe("checking a ticket off on Today", () => {
     answer.resolve({ ok: true, before });
     await saving;
     expect(toast).toHaveBeenLastCalledWith("FERN-2 done", expect.any(Function));
+    expect(server.finishTicket).toHaveBeenCalledExactlyOnceWith({ key: "FERN", number: 2, id: "t2" });
 
     const back = deferred<{ ok: true }>();
     server.undoFinishTicket.mockReturnValue(back.promise);
@@ -73,7 +74,7 @@ describe("checking a ticket off on Today", () => {
     back.resolve({ ok: true });
     await tick();
     await tick();
-    expect(server.undoFinishTicket).toHaveBeenCalledExactlyOnceWith({ key: "FERN", number: 2 }, before);
+    expect(server.undoFinishTicket).toHaveBeenCalledExactlyOnceWith({ key: "FERN", number: 2, id: "t2" }, before);
     expect(toast).toHaveBeenLastCalledWith("Moved back");
     expect(ids()).toEqual(["t1", "t2", "t3"]);
   });

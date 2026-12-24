@@ -29,7 +29,7 @@ const detail = (number: number, over: Partial<TicketDetail> = {}): TicketDetail 
 const project = (key: string, over: Partial<ProjectView> = {}): ProjectView => ({
   id: key, key, name: key, color: "#7a2fc2", description: null, repoUrl: null, parked: false, open: 0, doing: 0, done: 0, total: 0, current: null, ...over,
 });
-const ref = (number: number) => ({ key: "FERN", number });
+const ref = (number: number) => ({ key: "FERN", number, id: `t${number}` });
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -571,7 +571,7 @@ describe("saving text", () => {
       server.removeTicket.mockResolvedValue({ ok: true });
       projects.removeProject.mockResolvedValue({ ok: true });
       if (how === "ticket") await s.t.remove(ref(1));
-      else await createProjectActions(s.client, s.userId).remove("FERN", "FERN");
+      else await createProjectActions(s.client, s.userId).remove(project("FERN"), "FERN");
       expect(saver.hasUnsaved, how).toBe(false);
     }
     const s = setup([card(1)], detail(1));
@@ -581,6 +581,65 @@ describe("saving text", () => {
     await saver.flush();
     s.stored.open = detail(1, { id: "another", title: "New project's first" });
     expect(await s.client.fetchQuery(ticketQuery(s.userId, ref(1)))).toMatchObject({ title: "New project's first" });
+  });
+});
+
+describe("a ticket that is gone, while a new one has its code", () => {
+  const gone = { ok: false, rejected: "missing" } as const;
+  const fresh = { id: "new1", title: "The new one" };
+
+  it("names the old one in every write, and never changes or removes the new one", async () => {
+    const { t, one, list, ids } = setup([card(1, fresh), card(2)], detail(1, fresh));
+    const was = [list(), one()];
+    for (const [action, write] of [
+      [server.relocateTicket, () => t.move(ref(1), { status: "DOING" })],
+      [server.editTicket, () => t.patch(ref(1), { type: "BUG" })],
+      [server.removeTicket, () => t.remove(ref(1))],
+      [server.saveTicketDescription, () => t.saveDescription(ref(1), "old", 1)],
+      [server.saveTicketShortText, () => t.saveShortText(ref(1), "title", "old", "Ticket 1")],
+    ] as const) {
+      const answer = deferred<never>();
+      action.mockReturnValue(answer.promise);
+      const done = write();
+      await tick();
+      expect([list(), one()]).toEqual(was);
+      answer.resolve(gone as never);
+      await done;
+      expect([list(), one()]).toEqual(was);
+      expect(action.mock.lastCall![0]).toEqual({ key: "FERN", number: 1, id: "t1" });
+    }
+    expect(ids()).toEqual(["new1", "t2"]);
+  });
+
+  it("is told apart by an undo as well", async () => {
+    const { t, undo, stored, client, userId, one, messages } = setup([card(1)], detail(1));
+    server.removeTicket.mockResolvedValue({ ok: true });
+    server.bringBackTicket.mockResolvedValue(gone);
+    stored.cards = [card(1, fresh)];
+    stored.open = detail(1, fresh);
+    await t.remove(ref(1));
+    await client.refetchQueries();
+    undo();
+    await tick();
+    await tick();
+    expect(server.bringBackTicket).toHaveBeenCalledWith({ key: "FERN", number: 1, id: "t1" });
+    expect(messages().at(-1)).toBe("That ticket is no longer there");
+    expect(one()).toMatchObject(fresh);
+    expect(client.getQueryData(qk.tickets(userId, "FERN"))).toMatchObject([fresh]);
+  });
+
+  it("and a project that is gone leaves the new project with its code", async () => {
+    const { client, userId } = setup([card(1, fresh)], detail(1, fresh));
+    client.setQueryData(qk.projects(userId), [project("FERN", { id: "newP" })]);
+    projects.editProject.mockResolvedValue(gone);
+    projects.removeProject.mockResolvedValue(gone);
+    const p = createProjectActions(client, userId);
+    expect(await p.edit(project("FERN", { id: "oldP" }), { name: "x" })).toMatchObject({ ok: false });
+    expect(await p.remove(project("FERN", { id: "oldP" }), "FERN")).toMatchObject({ ok: false });
+    expect(projects.editProject.mock.lastCall![0]).toEqual({ key: "FERN", id: "oldP" });
+    expect(projects.removeProject.mock.lastCall![0]).toEqual({ key: "FERN", id: "oldP" });
+    expect(client.getQueryData(qk.projects(userId))).toMatchObject([{ id: "newP", name: "FERN" }]);
+    expect(client.getQueryData(qk.tickets(userId, "FERN"))).toMatchObject([fresh]);
   });
 });
 
@@ -634,13 +693,13 @@ describe("projects", () => {
     expect(await p.create({ key: "NN", name: "n", color: "#7a2fc2" })).toMatchObject({ ok: true, project: { key: "NN" } });
     expect(keys()).toEqual(["AA", "NN", "PP"]);
     projects.editProject.mockResolvedValue({ ok: true, project: project("AA", { parked: true }) });
-    expect(await p.edit("AA", { parked: true })).toMatchObject({ ok: true });
+    expect(await p.edit(project("AA"), { parked: true })).toMatchObject({ ok: true });
     expect(keys()).toEqual(["NN", "AA", "PP"]);
     client.setQueryData(qk.tickets(userId, "NN"), [card(1)]);
     client.setQueryData(qk.ticket(userId, "NN", 1), detail(1));
     projects.removeProject.mockResolvedValue({ ok: true });
-    expect(await p.remove("NN", "NN")).toEqual({ ok: true });
-    expect(projects.removeProject).toHaveBeenCalledWith("NN", "NN");
+    expect(await p.remove(project("NN"), "NN")).toEqual({ ok: true });
+    expect(projects.removeProject).toHaveBeenCalledWith({ key: "NN", id: "NN" }, "NN");
     expect(keys()).toEqual(["AA", "PP"]);
     // A later project may take the same code, and must not open with these tickets.
     expect(client.getQueryData(qk.tickets(userId, "NN"))).toBeUndefined();
@@ -653,8 +712,8 @@ describe("projects", () => {
     projects.editProject.mockResolvedValue({ ok: false, rejected: "missing" });
     projects.removeProject.mockRejectedValue(new Error("secret"));
     expect(await p.create({ key: "AA", name: "n", color: "#7a2fc2" })).toEqual({ ok: false, message: "You already use that short code" });
-    expect(await p.edit("AA", {})).toEqual({ ok: false, message: "That project is no longer there" });
-    expect(await p.remove("AA", "AA")).toEqual({ ok: false, message: "Could not delete the project. Please try again." });
+    expect(await p.edit(project("AA"), {})).toEqual({ ok: false, message: "That project is no longer there" });
+    expect(await p.remove(project("AA"), "AA")).toEqual({ ok: false, message: "Could not delete the project. Please try again." });
     expect(keys()).toEqual(["AA"]);
   });
 

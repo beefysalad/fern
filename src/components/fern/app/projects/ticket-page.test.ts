@@ -122,6 +122,39 @@ describe("a title or left off that was just saved", () => {
   });
 });
 
+describe("a ticket whose code now belongs to a new one", () => {
+  const replaced = async () => {
+    server.saveTicketShortText.mockImplementation(async () => ({ ok: false, rejected: "missing" }));
+    server.fetchTicket.mockImplementation(async () => ({ ok: true, ticket: { ...page.ticket, id: "new", title: "The new one" } }));
+  };
+  const alerts = () => drawn(page.box).filter(({ props }) => props.role === "alert").length;
+
+  it("keeps what was typed on screen and says why it cannot be saved, until nothing is unsaved", async () => {
+    page = await openPage();
+    await replaced();
+    page.type("left", "Typed for the old one");
+    await wait(2500);
+    expect(server.saveTicketShortText.mock.lastCall[0]).toEqual({ key: "FERN", number: page.ticket.number, id: page.ticket.id });
+    expect([page.value("title"), page.value("left"), alerts()]).toEqual(["Old title", "Typed for the old one", 1]);
+    server.saveTicketShortText.mockImplementation(async () => ({ ok: true, ticket: { ...page.ticket, leftOff: "Typed again" } }));
+    page.type("left", "Typed again");
+    await wait(2500);
+    expect([page.value("title"), page.value("left"), alerts()]).toEqual(["The new one", "", 0]);
+  });
+
+  it("shows the new one when nothing was typed", async () => {
+    page = await openPage();
+    // First read as deleted, before the new one is there.
+    server.fetchTicket.mockImplementation(async () => ({ ok: false, rejected: "missing" }));
+    void page.client.refetchQueries();
+    await wait(200);
+    await replaced();
+    void page.client.refetchQueries();
+    await wait(200);
+    expect(page.value("title")).toBe("The new one");
+  });
+});
+
 describe("the side column", () => {
   it("has Show on Today below the fields and Add a field", async () => {
     page = await openPage();

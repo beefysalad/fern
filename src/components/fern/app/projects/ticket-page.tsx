@@ -78,7 +78,7 @@ function TitleBox({ value, onChange, describedBy, invalid, disabled, focusRef }:
 
 /** An existing ticket. */
 export function TicketPage({ projectKey, number }: { projectKey: string; number: number | null }) {
-  return number === null ? <NotFound /> : <LoadTicket projectKey={projectKey} number={number} />;
+  return number === null ? <NotFound /> : <LoadTicket key={`${projectKey}-${number}`} projectKey={projectKey} number={number} />;
 }
 
 type Actions = ReturnType<typeof useTicket>;
@@ -88,18 +88,22 @@ function LoadTicket({ projectKey, number }: { projectKey: string; number: number
   const actions = useTicket({ key: projectKey, number });
   // The last ticket read stays while it is read again, and when it turns out to be gone: text may still be unsaved in it.
   const [last, setLast] = useState<TicketDetail | null>(null);
-  if (actions.ticket && actions.ticket !== last) setLast(actions.ticket);
-  const ticket = actions.ticket ?? last;
-  if (ticket && userId) return <OpenTicket key={ticket.id} ticket={ticket} userId={userId} actions={actions} />;
+  // A new ticket can have the code of a deleted one. It waits until nothing is unsaved in the page of the old one.
+  const now = actions.ticket;
+  if (now && now !== last && (!last || now.id === last.id)) setLast(now);
+  const ticket = last ?? now;
+  if (ticket && userId) {
+    return <OpenTicket key={ticket.id} ticket={ticket} userId={userId} actions={actions} gone={actions.missing || (!!now && now.id !== ticket.id)} onLeft={() => { if (now) setLast(now); }} />;
+  }
   if (actions.missing) return <NotFound />;
   return actions.error ? <Failed what="the ticket" /> : <Loading />;
 }
 
-function OpenTicket({ ticket, userId, actions }: { ticket: TicketDetail; userId: string; actions: Actions }) {
+/** `gone` is a ticket that was deleted, and `onLeft` is called once nothing in it is unsaved any more. */
+function OpenTicket({ ticket, userId, actions, gone, onLeft }: { ticket: TicketDetail; userId: string; actions: Actions; gone: boolean; onLeft: () => void }) {
   const router = useRouter();
   const { toast } = useFern();
   const name = refOf(ticket);
-  const gone = actions.missing;
   const project = useProjects().projects.find((p) => p.key === ticket.key);
   // Also lets Undo put a moved or deleted ticket back in its old place.
   const { tickets } = useTickets(ticket.key);
@@ -163,7 +167,12 @@ function OpenTicket({ ticket, userId, actions }: { ticket: TicketDetail; userId:
     wasGone.current = gone;
   }, [editor, gone]);
 
-  if (gone && !view.unsaved) return <NotFound />;
+  const left = gone && !view.unsaved;
+  const leftRef = useRef(onLeft);
+  useEffect(() => { leftRef.current = onLeft; });
+  useEffect(() => { if (left) leftRef.current(); }, [left, actions.ticket]);
+
+  if (left) return actions.missing ? <NotFound /> : <Loading />;
 
   /** Choices save at once; the status counts them in. */
   const saving = async (work: Promise<boolean>) => {
@@ -188,7 +197,7 @@ function OpenTicket({ ticket, userId, actions }: { ticket: TicketDetail; userId:
     deleting.current = true;
     deleted.current = true;
     await editor.flush();
-    const removed = actions.remove(); // offers Undo, and says so when it failed
+    const removed = actions.remove(ticket); // offers Undo, and says so when it failed
     if (shown.current) router.push(`/projects/${ticket.key}`);
     if (!await removed) deleted.current = false;
     deleting.current = false;
@@ -266,11 +275,11 @@ function OpenTicket({ ticket, userId, actions }: { ticket: TicketDetail; userId:
             page={ticket.page}
             tickets={tickets}
             pages={pages}
-            onStatus={(next) => void saving(actions.move({ status: next }))}
-            onPatch={(patch) => saving(actions.patch(patch))}
+            onStatus={(next) => void saving(actions.move(ticket, { status: next }))}
+            onPatch={(patch) => saving(actions.patch(ticket, patch))}
             deleted={deleted}
           />
-          <ShowOnToday status={ticket.status} on={ticket.showOnToday} onChange={(showOnToday) => void saving(actions.patch({ showOnToday }))} />
+          <ShowOnToday status={ticket.status} on={ticket.showOnToday} onChange={(showOnToday) => void saving(actions.patch(ticket, { showOnToday }))} />
           <div className="tk-hand">
             <b>Hand it to Claude or Codex</b>
             <p>It can read this ticket, tick off steps and add the PR link.</p>

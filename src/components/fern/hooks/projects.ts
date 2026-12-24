@@ -5,7 +5,7 @@ import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-quer
 import { addProject, editProject, fetchProjects, removeProject } from "@/app/actions/projects";
 import { qk } from "@/components/query-keys";
 import { authClient } from "@/lib/auth-client";
-import type { ProjectInput, ProjectPatch, ProjectView } from "@/lib/fern/tickets";
+import type { ExactProject, ProjectInput, ProjectPatch, ProjectView } from "@/lib/fern/tickets";
 import { orMessage, readBetweenWrites, writeInOrder } from "./project-writes";
 import { forgetProject } from "./ticket-texts";
 
@@ -34,17 +34,17 @@ export function createProjectActions(client: QueryClient, userId: string) {
   }), { missing: GONE, failed: "Could not create the project. Please try again." });
 
   /** Also parks and unparks, with `{ parked }`. */
-  const edit = (key: string, patch: ProjectPatch) => orMessage(writeInOrder(client, userId, async () => {
-    const result = await editProject(key, patch);
+  const edit = ({ key, id }: ExactProject, patch: ProjectPatch) => orMessage(writeInOrder(client, userId, async () => {
+    const result = await editProject({ key, id }, patch);
     if (result.ok) update((projects) => projects.map((p) => (p.id === result.project.id ? result.project : p)));
     return result;
   }), { missing: GONE, failed: "Could not save the project. Please try again." });
 
   /** For good, with its tickets. `confirm` is what the person typed, which has to be the project's code. */
-  const remove = (key: string, confirm: string) => orMessage(writeInOrder(client, userId, async () => {
-    const result = await removeProject(key, confirm);
+  const remove = ({ key, id }: ExactProject, confirm: string) => orMessage(writeInOrder(client, userId, async () => {
+    const result = await removeProject({ key, id }, confirm);
     if (result.ok) {
-      update((projects) => projects.filter((p) => p.key !== key));
+      update((projects) => projects.filter((p) => p.id !== id));
       forgetProject(userId, key);
       // The code can be used again, and a new project must not open with these tickets.
       client.removeQueries({ queryKey: qk.tickets(userId, key) });

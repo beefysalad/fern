@@ -15,11 +15,14 @@ const STEP = 1024;
 const MIN_POSITION = -2147483648;
 const MAX_POSITION = 2147483647;
 
-/** Every write to a project or its tickets takes this lock first, so they happen one at a time. */
-export async function lockProject(tx: Tx, userId: string, key: string): Promise<{ id: string; key: string; nextNumber: number }> {
+/**
+ * Every write to a project or its tickets takes this lock first, so they happen one at a time.
+ * With an id, a project that has the code now but is not that one is missing.
+ */
+export async function lockProject(tx: Tx, userId: string, key: string, id?: string): Promise<{ id: string; key: string; nextNumber: number }> {
   const [project] = await tx.$queryRaw<{ id: string; key: string; nextNumber: number }[]>`
     SELECT "id", "key", "nextNumber" FROM "Project" WHERE "userId" = ${userId} AND "key" = ${key} FOR UPDATE`;
-  if (!project) throw new ProjectNotFoundError();
+  if (!project || (id !== undefined && project.id !== id)) throw new ProjectNotFoundError();
   return project;
 }
 

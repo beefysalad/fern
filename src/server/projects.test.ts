@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { makeUser, resetDb, testDb } from "@/test/db";
+import { exactProject, exactTicket, makeUser, resetDb, testDb } from "@/test/db";
 
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 import { createProject, deleteProject, listProjects, ProjectNotFoundError, updateProject } from "./projects";
@@ -45,23 +45,23 @@ describe("projects", () => {
 
   it("edits a project but never its short code", async () => {
     const userId = await withProject();
-    await expect(updateProject(userId, "FERN", { key: "OTHER" })).rejects.toThrow(/Unknown field: key/);
-    const edited = await updateProject(userId, "FERN", { name: "Fern app", color: "#2383e2", description: "Notes", repoUrl: "https://github.com/a/b" });
+    await expect(updateProject(userId, await exactProject(), { key: "OTHER" })).rejects.toThrow(/Unknown field: key/);
+    const edited = await updateProject(userId, await exactProject(), { name: "Fern app", color: "#2383e2", description: "Notes", repoUrl: "https://github.com/a/b" });
     expect(edited).toMatchObject({ key: "FERN", name: "Fern app", color: "#2383e2", description: "Notes", repoUrl: "https://github.com/a/b" });
     // Fields left out of a patch are kept, and an empty one is cleared.
-    expect(await updateProject(userId, "FERN", { repoUrl: "" })).toMatchObject({ name: "Fern app", description: "Notes", repoUrl: null });
+    expect(await updateProject(userId, await exactProject(), { repoUrl: "" })).toMatchObject({ name: "Fern app", description: "Notes", repoUrl: null });
   });
 
   it("parks and unparks, listing active projects first, each by age", async () => {
     const userId = await person();
     for (const key of ["AA", "BB", "CC"]) await createProject(userId, { ...fern, key });
     const keys = async () => (await listProjects(userId)).map((p) => `${p.key}${p.parked ? " parked" : ""}`);
-    expect((await updateProject(userId, "AA", { parked: true })).parked).toBe(true);
+    expect((await updateProject(userId, await exactProject("AA"), { parked: true })).parked).toBe(true);
     const parkedAt = (await testDb.project.findFirstOrThrow({ where: { userId, key: "AA" } })).parkedAt;
-    await updateProject(userId, "AA", { parked: true });
+    await updateProject(userId, await exactProject("AA"), { parked: true });
     expect((await testDb.project.findFirstOrThrow({ where: { userId, key: "AA" } })).parkedAt).toEqual(parkedAt);
     expect(await keys()).toEqual(["BB", "CC", "AA parked"]);
-    await updateProject(userId, "AA", { parked: false });
+    await updateProject(userId, await exactProject("AA"), { parked: false });
     expect(await keys()).toEqual(["AA", "BB", "CC"]);
   });
 
@@ -83,10 +83,10 @@ describe("projects", () => {
     await createTicket(userId, "FERN", { title: "a" });
     await createTicket(userId, "FERN", { title: "b", blockedBy: 1 });
     for (const confirm of ["fern", "", "Fern"]) {
-      await expect(deleteProject(userId, "FERN", confirm)).rejects.toThrow(/^Type the short code to delete this project$/);
+      await expect(deleteProject(userId, await exactProject(), confirm)).rejects.toThrow(/^Type the short code to delete this project$/);
     }
     expect(await testDb.ticket.count()).toBe(2);
-    await deleteProject(userId, "FERN", "FERN");
+    await deleteProject(userId, await exactProject(), "FERN");
     expect([await testDb.project.count(), await testDb.ticket.count(), await testDb.ticketActivity.count()]).toEqual([0, 0, 0]);
   });
 
@@ -96,11 +96,11 @@ describe("projects", () => {
     await createTicket(owner, "FERN", { title: "mine" });
     const before = await testDb.project.findMany();
     expect(await listProjects(other)).toEqual([]);
-    await expect(updateProject(other, "FERN", { name: "theirs" })).rejects.toThrow(ProjectNotFoundError);
-    await expect(deleteProject(other, "FERN", "FERN")).rejects.toThrow(ProjectNotFoundError);
+    await expect(updateProject(other, await exactProject(), { name: "theirs" })).rejects.toThrow(ProjectNotFoundError);
+    await expect(deleteProject(other, await exactProject(), "FERN")).rejects.toThrow(ProjectNotFoundError);
     await expect(listTickets(other, "FERN")).rejects.toThrow(ProjectNotFoundError);
     await expect(getTicket(other, { key: "FERN", number: 1 })).rejects.toThrow(TicketNotFoundError);
-    await expect(moveTicket(other, { key: "FERN", number: 1 }, { status: "DONE" })).rejects.toThrow(TicketNotFoundError);
+    await expect(moveTicket(other, await exactTicket(1), { status: "DONE" })).rejects.toThrow(TicketNotFoundError);
     expect(await testDb.project.findMany()).toEqual(before);
     expect(await testDb.ticket.findFirstOrThrow()).toMatchObject({ status: "BACKLOG" });
   });
@@ -184,9 +184,9 @@ describe("creating tickets", () => {
     await createTicket(userId, "FERN", { title: "blocked", blockedBy: 1 });
     const blocked = () => getTicket(userId, { key: "FERN", number: 2 });
     expect(await blocked()).toMatchObject({ blockedBy: 1, waitsOn: 1 });
-    await moveTicket(userId, { key: "FERN", number: 1 }, { status: "DONE" });
+    await moveTicket(userId, await exactTicket(1), { status: "DONE" });
     expect(await blocked()).toMatchObject({ blockedBy: 1, waitsOn: null });
-    await moveTicket(userId, { key: "FERN", number: 1 }, { status: "NEXT" });
+    await moveTicket(userId, await exactTicket(1), { status: "NEXT" });
     await softDelete(userId, 1);
     expect(await blocked()).toMatchObject({ blockedBy: null, waitsOn: null });
   });

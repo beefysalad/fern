@@ -64,7 +64,7 @@ describe("searching while typing", () => {
 
 describe("filing a ticket", () => {
   const line: QuickTicket = { key: "FERN", projectName: "Fern", type: "BUG", title: "undo gets stuck" };
-  const saved = { ok: true as const, ticket: { key: "FERN", number: 18 } };
+  const saved = { ok: true as const, ticket: { key: "FERN", number: 18, id: "t18" } };
 
   it("saves once however often it is asked, and offers Undo, which deletes it", async () => {
     const add = vi.fn(async () => saved);

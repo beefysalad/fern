@@ -8,7 +8,7 @@ import { countSteps, setStepByText } from "@/lib/fern/ticket-markdown";
 import {
   descriptionSaveSchema, noteSchema, parseRef, shortTextSaveSchema, STATUSES, statusSchema, TICKET_LIMITS, ticketInputSchema,
   ticketPatchSchema,
-  type Place, type TicketCard, type TicketDetail, type TicketRef, type TicketStatus,
+  type ExactTicket, type Place, type TicketCard, type TicketDetail, type TicketRef, type TicketStatus,
 } from "@/lib/fern/tickets";
 import { hasNul } from "@/lib/fern/vault";
 import { lockProject, positionFor, ProjectNotFoundError, TICKET_ORDER, type Tx } from "./ticket-order";
@@ -125,14 +125,17 @@ export async function getTicket(userId: string, ref: TicketRef): Promise<TicketD
   return toDetail(row);
 }
 
-/** Locks the ticket's project and reads the ticket. Every change to an existing ticket starts here. */
-async function lockTicket(tx: Tx, userId: string, ref: TicketRef, deleted = false) {
+/**
+ * Locks the ticket's project and reads the ticket. Every change to an existing ticket starts here.
+ * With an id, a ticket that has the code now but is not that one is missing. Only an assistant's changes come without one.
+ */
+async function lockTicket(tx: Tx, userId: string, ref: TicketRef & { id?: string }, deleted = false) {
   // A missing project is, to the caller, a missing ticket.
   await lockProject(tx, userId, ref.key).catch((error) => {
     throw error instanceof ProjectNotFoundError ? new TicketNotFoundError() : error;
   });
   const row = await tx.ticket.findFirst({ where: byRef(userId, ref, deleted) });
-  if (!row) throw new TicketNotFoundError();
+  if (!row || (ref.id !== undefined && row.id !== ref.id)) throw new TicketNotFoundError();
   return row;
 }
 
@@ -165,7 +168,7 @@ async function applyMove(tx: Tx, userId: string, row: Row, { status, place, done
 }
 
 export async function moveTicket(
-  userId: string, ref: TicketRef, to: { status: TicketStatus; place?: Place; doneAt?: string }, actor: Actor = OWNER,
+  userId: string, ref: ExactTicket, to: { status: TicketStatus; place?: Place; doneAt?: string }, actor: Actor = OWNER,
 ): Promise<TicketCard> {
   const move = moveSchema.parse(to);
   const id = await db.$transaction(async (tx) => {
@@ -195,7 +198,7 @@ export async function listTodayTickets(userId: string, now: Date = new Date()): 
 /** What a ticket was before it was checked off. `after` is the ticket just above it in its column, or null when it was first. */
 export type BeforeDone = { status: TicketStatus; showOnToday: boolean; after: string | null };
 
-export async function completeTicket(userId: string, ref: TicketRef): Promise<BeforeDone> {
+export async function completeTicket(userId: string, ref: ExactTicket): Promise<BeforeDone> {
   return db.$transaction(async (tx) => {
     const row = await lockTicket(tx, userId, ref);
     const column = await tx.ticket.findMany({
@@ -208,7 +211,7 @@ export async function completeTicket(userId: string, ref: TicketRef): Promise<Be
 }
 
 /** Puts a checked-off ticket back. One that is no longer Done has been changed since, and is left alone. */
-export async function undoComplete(userId: string, ref: TicketRef, before: BeforeDone): Promise<void> {
+export async function undoComplete(userId: string, ref: ExactTicket, before: BeforeDone): Promise<void> {
   const move = moveSchema.parse({ status: before.status, place: before.after === null ? "top" : { after: before.after } });
   const showOnToday = z.boolean().parse(before.showOnToday);
   await db.$transaction(async (tx) => {
@@ -219,7 +222,7 @@ export async function undoComplete(userId: string, ref: TicketRef, before: Befor
 }
 
 /** Runs one change on a locked ticket and gives back the ticket as it now stands. */
-async function change<T>(userId: string, ref: TicketRef, work: (tx: Tx, row: Row) => Promise<T>) {
+async function change<T>(userId: string, ref: TicketRef & { id?: string }, work: (tx: Tx, row: Row) => Promise<T>) {
   const { id, result } = await db.$transaction(async (tx) => {
     const row = await lockTicket(tx, userId, ref);
     return { id: row.id, result: await work(tx, row) };
@@ -281,7 +284,7 @@ async function applyStep(tx: Tx, userId: string, row: Row, text: string, done: b
   if (description !== row.description) await writeDescription(tx, userId, row.id, description);
 }
 
-export async function patchTicket(userId: string, ref: TicketRef, patch: unknown): Promise<TicketDetail> {
+export async function patchTicket(userId: string, ref: ExactTicket, patch: unknown): Promise<TicketDetail> {
   return (await change(userId, ref, (tx, row) => applyPatch(tx, userId, row, patch))).ticket;
 }
 
@@ -290,12 +293,12 @@ export type TextReply = { ok: true; ticket: TicketDetail } | { ok: false; latest
 const reply = ({ ticket, result }: { ticket: TicketDetail; result: boolean }): TextReply =>
   (result ? { ok: true, ticket } : { ok: false, latest: ticket });
 
-export async function saveDescription(userId: string, ref: TicketRef, input: { text: string; baseRevision: number }): Promise<TextReply> {
+export async function saveDescription(userId: string, ref: ExactTicket, input: { text: string; baseRevision: number }): Promise<TextReply> {
   return reply(await change(userId, ref, (tx, row) => applyDescription(tx, userId, row, input)));
 }
 
 export async function saveShortText(
-  userId: string, ref: TicketRef, input: { field: "title" | "leftOff"; text: string; previous: string },
+  userId: string, ref: ExactTicket, input: { field: "title" | "leftOff"; text: string; previous: string },
 ): Promise<TextReply> {
   return reply(await change(userId, ref, (tx, row) => applyShortText(tx, userId, row, input)));
 }
@@ -335,7 +338,7 @@ export async function updateTicketAtOnce(userId: string, ref: TicketRef, changes
 }
 
 /** Hides the ticket so that it can be restored, and drops the person's tickets whose time to be restored has passed. */
-export async function deleteTicket(userId: string, ref: TicketRef, now: Date = new Date()): Promise<void> {
+export async function deleteTicket(userId: string, ref: ExactTicket, now: Date = new Date()): Promise<void> {
   await db.$transaction(async (tx) => {
     const { id } = await lockTicket(tx, userId, ref);
     await tx.ticket.update({ where: { id, userId }, data: { deletedAt: now } });
@@ -350,7 +353,7 @@ export async function deleteTicket(userId: string, ref: TicketRef, now: Date = n
 }
 
 /** Comes back with the status, position and Today setting it had. */
-export async function restoreTicket(userId: string, ref: TicketRef): Promise<TicketDetail> {
+export async function restoreTicket(userId: string, ref: ExactTicket): Promise<TicketDetail> {
   const id = await db.$transaction(async (tx) => {
     const { id } = await lockTicket(tx, userId, ref, true);
     await tx.ticket.update({ where: { id, userId }, data: { deletedAt: null } });

@@ -8,7 +8,7 @@ vi.mock("@/server/session", () => ({ requireUser: async () => ({ id: session.id 
 import { addProject } from "./projects";
 import { addTicket, fetchTodayTickets, finishTicket, undoFinishTicket } from "./tickets";
 
-const one = { key: "FERN", number: 1 };
+let one = { key: "FERN", number: 1, id: "" };
 const missing = { ok: false, rejected: "missing" };
 
 beforeEach(async () => {
@@ -16,6 +16,7 @@ beforeEach(async () => {
   session.id = (await makeUser()).id;
   await addProject({ key: "FERN", name: "Fern", color: "#7a2fc2" });
   await addTicket("FERN", { title: "First", showOnToday: true });
+  one = { ...one, id: (await testDb.ticket.findFirstOrThrow()).id };
 });
 
 describe("tickets on Today", () => {
@@ -35,7 +36,7 @@ describe("tickets on Today", () => {
     for (const bad of [null, "x", { ...before, status: "GONE" }, { ...before, showOnToday: "yes" }, { ...before, after: 3 }, { status: "NEXT" }]) {
       expect(await undoFinishTicket(one, bad as never)).toEqual({ ok: false, rejected: "invalid", message: expect.stringMatching(/^[A-Z].{5,200}$/) });
     }
-    expect(await finishTicket({ key: "fern", number: 1 })).toMatchObject({ ok: false, rejected: "invalid" });
+    expect(await finishTicket({ ...one, key: "fern" })).toMatchObject({ ok: false, rejected: "invalid" });
     expect(await testDb.ticket.findMany()).toEqual(stored);
   });
 

@@ -2,7 +2,7 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { RefusedError } from "@/lib/fern/refused";
-import { projectInputSchema, projectPatchSchema, type ProjectView } from "@/lib/fern/tickets";
+import { projectInputSchema, projectPatchSchema, type ExactProject, type ProjectView } from "@/lib/fern/tickets";
 import { lockProject, ProjectNotFoundError } from "./ticket-order";
 
 export { ProjectNotFoundError };
@@ -49,10 +49,10 @@ export async function createProject(userId: string, input: unknown): Promise<Pro
   }
 }
 
-export async function updateProject(userId: string, key: string, patch: unknown): Promise<ProjectView> {
+export async function updateProject(userId: string, project: ExactProject, patch: unknown): Promise<ProjectView> {
   const { parked, ...data } = projectPatchSchema.parse(patch);
   const id = await db.$transaction(async (tx) => {
-    const { id } = await lockProject(tx, userId, key);
+    const { id } = await lockProject(tx, userId, project.key, project.id);
     const { parkedAt } = await tx.project.findUniqueOrThrow({ where: { id }, select: { parkedAt: true } });
     await tx.project.update({
       where: { id, userId },
@@ -64,9 +64,9 @@ export async function updateProject(userId: string, key: string, patch: unknown)
 }
 
 /** Permanent, and takes the tickets with it, so the short code has to be typed. */
-export async function deleteProject(userId: string, key: string, confirm: string): Promise<void> {
+export async function deleteProject(userId: string, { key, id }: ExactProject, confirm: string): Promise<void> {
   await db.$transaction(async (tx) => {
-    const project = await lockProject(tx, userId, key);
+    const project = await lockProject(tx, userId, key, id);
     if (confirm !== project.key) throw new RefusedError("Type the short code to delete this project");
     await tx.project.delete({ where: { id: project.id, userId } });
   });

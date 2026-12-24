@@ -1,6 +1,6 @@
 // What the Ctrl K box does besides listing rows, kept apart so it can be tested.
 import type { QuickTicket } from "./quick-ticket";
-import { refOf, type TicketInput, type TicketRef } from "./tickets";
+import { refOf, type ExactTicket, type TicketInput } from "./tickets";
 
 /** The marked row is remembered by what it is, so rows arriving above it do not move the mark to another. */
 export const markedIndex = (keys: string[], marked: string | null): number => Math.max(0, marked === null ? 0 : keys.indexOf(marked));
@@ -27,8 +27,8 @@ export function searchLater<T>(text: string, search: (q: string) => Promise<T>, 
 }
 
 type Filing = {
-  add: (key: string, input: TicketInput) => Promise<{ ok: true; ticket: TicketRef } | { ok: false; message: string }>;
-  remove: (ticket: TicketRef) => unknown;
+  add: (key: string, input: TicketInput) => Promise<{ ok: true; ticket: ExactTicket } | { ok: false; message: string }>;
+  remove: (ticket: ExactTicket) => unknown;
   toast: (message: string, undo?: () => void) => void;
 };
 

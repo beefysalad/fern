@@ -125,7 +125,7 @@ export function ProjectForm({ project, onLeaving }: { project?: ProjectView; onL
     setProblem("");
     // The suggested color counts the projects, so hold it before the new one joins them.
     if (!project) setDraft((d) => ({ ...d, color }));
-    const result = project ? await edit(project.key, fields) : await create({ key, ...fields });
+    const result = project ? await edit(project, fields) : await create({ key, ...fields });
     if (!result.ok) {
       setBusy(false);
       fail(result.message);
@@ -137,11 +137,11 @@ export function ProjectForm({ project, onLeaving }: { project?: ProjectView; onL
   const park = async (saved: ProjectView) => {
     const parked = !saved.parked;
     setBusy(true);
-    const result = await edit(saved.key, { parked });
+    const result = await edit(saved, { parked });
     setBusy(false);
     if (!result.ok) return toast(result.message);
     toast(parked ? `${saved.name} parked` : `${saved.name} is back`, () => {
-      void edit(saved.key, { parked: !parked }).then((undone) => { if (!undone.ok) toast(undone.message); });
+      void edit(saved, { parked: !parked }).then((undone) => { if (!undone.ok) toast(undone.message); });
     });
     // Stay when something has been typed and not saved, so it is not lost.
     if (!Object.keys(draft).length && shown.current) router.push("/projects");
@@ -201,7 +201,7 @@ export function ProjectForm({ project, onLeaving }: { project?: ProjectView; onL
           project={project}
           remove={async (typed) => {
             onLeaving?.(project);
-            const result = await remove(project.key, typed);
+            const result = await remove(project, typed);
             if (!result.ok) {
               onLeaving?.(null);
               return result.message;

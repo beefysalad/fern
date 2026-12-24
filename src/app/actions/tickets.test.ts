@@ -12,7 +12,8 @@ import {
 } from "./tickets";
 
 const fern = { key: "FERN", name: "Fern", color: "#7a2fc2" };
-const one = { key: "FERN", number: 1 };
+let one = { key: "FERN", number: 1, id: "" };
+let project = { key: "FERN", id: "" };
 const missing = { ok: false, rejected: "missing" };
 const invalid = (message: unknown = expect.stringMatching(/^[A-Z].{5,200}$/)) => ({ ok: false, rejected: "invalid", message });
 
@@ -21,12 +22,14 @@ beforeEach(async () => {
   session.id = (await makeUser()).id;
   expect(await addProject(fern)).toMatchObject({ ok: true, project: { key: "FERN" } });
   expect(await addTicket("FERN", { title: "First", description: "- [ ] a" })).toMatchObject({ ok: true, ticket: { number: 1 } });
+  const { id, projectId } = await testDb.ticket.findFirstOrThrow();
+  [one, project] = [{ ...one, id }, { ...project, id: projectId }];
 });
 afterEach(() => vi.restoreAllMocks());
 
 it("each action gives back what it did", async () => {
   expect(await fetchProjects()).toMatchObject({ ok: true, projects: [{ key: "FERN", total: 1 }] });
-  expect(await editProject("FERN", { name: "Fern app" })).toMatchObject({ ok: true, project: { name: "Fern app" } });
+  expect(await editProject(project, { name: "Fern app" })).toMatchObject({ ok: true, project: { name: "Fern app" } });
   expect(await fetchTickets("FERN")).toMatchObject({ ok: true, tickets: [{ title: "First" }] });
   expect(await fetchTicket(one)).toMatchObject({ ok: true, ticket: { description: "- [ ] a", revision: 1 } });
   expect(await relocateTicket(one, { status: "DOING", place: "top" })).toMatchObject({ ok: true, ticket: { status: "DOING" } });
@@ -54,9 +57,9 @@ it("a text save says whether it was stored, and gives the newer ticket when it w
 });
 
 it("deleting a project needs its code typed, and takes it with its tickets", async () => {
-  expect(await removeProject("FERN", "fern")).toEqual(invalid("Type the short code to delete this project"));
+  expect(await removeProject(project, "fern")).toEqual(invalid("Type the short code to delete this project"));
   expect(await testDb.project.count()).toBe(1);
-  expect(await removeProject("FERN", "FERN")).toEqual({ ok: true });
+  expect(await removeProject(project, "FERN")).toEqual({ ok: true });
   expect(await testDb.ticket.count()).toBe(0);
 });
 
@@ -67,7 +70,7 @@ describe("someone else's project", () => {
     expect(await fetchProjects()).toEqual({ ok: true, projects: [] });
     expect(await searchTickets("First")).toEqual({ ok: true, tickets: [] });
     for (const result of [
-      await editProject("FERN", { name: "x" }), await removeProject("FERN", "FERN"), await fetchTickets("FERN"), await fetchTicket(one),
+      await editProject(project, { name: "x" }), await removeProject(project, "FERN"), await fetchTickets("FERN"), await fetchTicket(one),
       await addTicket("FERN", { title: "x" }), await relocateTicket(one, { status: "DONE" }), await editTicket(one, { type: "BUG" }),
       await saveTicketDescription(one, { text: "x", baseRevision: 1 }), await saveTicketShortText(one, { field: "title", text: "x", previous: "First" }),
       await removeTicket(one), await bringBackTicket(one),
@@ -80,7 +83,7 @@ describe("bad input", () => {
   it("comes back as invalid with the sentence to show", async () => {
     expect(await addProject(fern)).toEqual(invalid("You already use that short code"));
     expect(await addProject({ ...fern, key: "NEW" })).toEqual(invalid("A short code is 2 to 5 capital letters, and not NEW"));
-    expect(await editProject("FERN", { name: " " })).toEqual(invalid("A name is needed"));
+    expect(await editProject(project, { name: " " })).toEqual(invalid("A name is needed"));
     expect(await addTicket("FERN", { title: "" })).toEqual(invalid("A title is needed"));
     expect(await editTicket(one, { pageId: "nope" })).toEqual(invalid("Page not found"));
     expect(await editTicket(one, { blockedBy: 1 })).toEqual(invalid("That would make the tickets block each other"));
@@ -90,11 +93,12 @@ describe("bad input", () => {
   });
 
   it("of any shape is refused before the database is asked", async () => {
-    const project = vi.spyOn(testDb.project, "findFirst");
+    const reads = vi.spyOn(testDb.project, "findFirst");
     const transaction = vi.spyOn(testDb, "$transaction");
     const query = vi.spyOn(testDb, "$queryRaw");
     const refs = [null, undefined, "FERN-1", {}, { key: "FERN" }, { key: { not: "" }, number: 1 }, { key: "FERN", number: "1" }, { key: "FERN", number: 1.5 },
-      { key: "FERN", number: 0 }, { key: "FERN", number: 2 ** 31 }, { key: "FERN\u0000", number: 1 }, { key: "FERN", number: { gt: 0 } }] as never[];
+      { key: "FERN", number: 0 }, { key: "FERN", number: 2 ** 31 }, { key: "FERN\u0000", number: 1 }, { key: "FERN", number: { gt: 0 } }]
+      .map((ref) => (ref && typeof ref === "object" ? { ...ref, id: one.id } : ref)) as never[];
     for (const ref of refs) {
       for (const result of [
         await fetchTicket(ref), await relocateTicket(ref, { status: "DONE" }), await editTicket(ref, {}), await removeTicket(ref), await bringBackTicket(ref),
@@ -102,20 +106,20 @@ describe("bad input", () => {
       ]) expect(result, JSON.stringify(ref)).toEqual(invalid());
     }
     for (const key of [null, undefined, 1, { not: "" }, "FERN\u0000", "toolong"] as never[]) {
-      for (const result of [await fetchTickets(key), await addTicket(key, { title: "x" }), await editProject(key, {}), await removeProject(key, "FERN")]) {
+      for (const result of [await fetchTickets(key), await addTicket(key, { title: "x" }), await editProject({ ...project, key }, {}), await removeProject({ ...project, key }, "FERN"), await editProject(key, {})]) {
         expect(result, JSON.stringify(key)).toEqual(invalid());
       }
     }
     for (const bad of [null, undefined, "x", 1, []] as never[]) {
       for (const result of [
-        await addProject(bad), await editProject("FERN", bad), await addTicket("FERN", bad), await relocateTicket(one, bad), await editTicket(one, bad),
+        await addProject(bad), await editProject(project, bad), await addTicket("FERN", bad), await relocateTicket(one, bad), await editTicket(one, bad),
         await saveTicketDescription(one, bad), await saveTicketShortText(one, bad),
       ]) expect(result, JSON.stringify(bad)).toEqual(invalid());
     }
     expect(await relocateTicket(one, { status: "DONE", place: { before: 1 } } as never)).toEqual(invalid());
-    expect(await removeProject("FERN", null as never)).toEqual(invalid());
+    expect(await removeProject(project, null as never)).toEqual(invalid());
     for (const [q, key] of [[null], [{}], ["x".repeat(201)], ["x", 1], ["x", { not: "" }]] as never[][]) expect(await searchTickets(q, key)).toEqual(invalid());
-    expect(project).not.toHaveBeenCalled();
+    expect(reads).not.toHaveBeenCalled();
     expect(transaction).not.toHaveBeenCalled();
     expect(query).not.toHaveBeenCalled();
   });
@@ -125,6 +129,6 @@ it("an unexpected error is thrown on, never turned into a message", async () => 
   vi.spyOn(testDb, "$transaction").mockRejectedValue(new Error("connection to 10.0.0.1 refused"));
   vi.spyOn(testDb.project, "findFirst").mockRejectedValue(new TypeError("undefined is not a function"));
   await expect(editTicket(one, {})).rejects.toThrow("connection to");
-  await expect(editProject("FERN", {})).rejects.toThrow("connection to");
+  await expect(editProject(project, {})).rejects.toThrow("connection to");
   await expect(fetchTickets("FERN")).rejects.toThrow(TypeError);
 });
