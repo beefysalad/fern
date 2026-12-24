@@ -20,7 +20,7 @@ const draft = (over: Partial<NewTicketDraft> = {}): NewTicketDraft => ({
   key: "FERN", title: "Undo gets stuck", description: "- [ ] a", type: "BUG", status: "NEXT", showOnToday: false,
   fields: { labels: ["ui"], priority: "HIGH" }, at: NOW, ...over,
 });
-const copy = (over: Partial<TextCopy> = {}): TextCopy => ({ field: "description", text: "mine", baseText: "start", baseRevision: 3, at: NOW, ...over });
+const copy = (over: Partial<TextCopy> = {}): TextCopy => ({ field: "description", projectKey: "FERN", text: "mine", baseText: "start", baseRevision: 3, at: NOW, ...over });
 
 // Signing out stops a tab for good, so each test gets a module of its own.
 let d: typeof import("./ticket-drafts");
@@ -106,6 +106,32 @@ describe("copies of unsaved ticket text", () => {
     expect(d.findCopies(store, "u1", "t1", "x", NOW).map((c) => c.tabId)).toEqual(["kept"]);
     expect(store.keys().filter((k) => /\.(bad|odd|old)\./.test(k))).toEqual([]);
     expect(store.keys()).toHaveLength(2);
+  });
+});
+
+describe("copies of tickets that are gone", () => {
+  const print = () => d.ticketDraftsFingerprint(store, NOW);
+
+  it("stay for Undo but are not warned about, until the ticket is back", () => {
+    d.writeCopy(store, "u1", "t1", "tabA", copy());
+    const one = print();
+    d.writeCopy(store, "u1", "t2", "tabA", copy());
+    d.writeCopy(store, "u1", "t2", "tabB", copy({ field: "title" }));
+    const all = print();
+    d.markCopies(store, "u1", "t2", { gone: true }, NOW);
+    expect(print()).toBe(one);
+    expect(d.findCopies(store, "u1", "t2", "x", NOW)).toHaveLength(2);
+    d.markCopies(store, "u1", "t2", { gone: false }, NOW);
+    expect(print()).toBe(all);
+  });
+
+  it("go with their project, and nothing else does", () => {
+    d.writeCopy(store, "u1", "t1", "tab", copy());
+    d.writeCopy(store, "u1", "t2", "tab", copy({ projectKey: "TRIP" }));
+    d.writeCopy(store, "u2", "t3", "tab", copy());
+    d.writeNewDraft(store, "u1", draft());
+    d.clearProjectCopies(store, "u1", "FERN", NOW);
+    expect(store.keys()).toEqual(["fern.ticket.draft.u1.t2.tab.description", "fern.ticket.draft.u2.t3.tab.description", "fern.ticket.draft.u1.new"]);
   });
 });
 

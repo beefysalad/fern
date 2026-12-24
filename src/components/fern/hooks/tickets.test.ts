@@ -13,6 +13,7 @@ vi.mock("../store", () => ({ useFern: () => ({ toast: vi.fn() }) }));
 import * as projectActions from "@/app/actions/projects";
 import * as actions from "@/app/actions/tickets";
 import { qk } from "@/components/query-keys";
+import { ticketDraftsFingerprint, writeCopy } from "@/lib/fern/ticket-drafts";
 import { createProjectActions, projectsQuery } from "./projects";
 import { createTicketActions, ticketQuery, ticketsQuery } from "./tickets";
 
@@ -640,6 +641,48 @@ describe("a ticket that is gone, while a new one has its code", () => {
     expect(projects.removeProject.mock.lastCall![0]).toEqual({ key: "FERN", id: "oldP" });
     expect(client.getQueryData(qk.projects(userId))).toMatchObject([{ id: "newP", name: "FERN" }]);
     expect(client.getQueryData(qk.tickets(userId, "FERN"))).toMatchObject([fresh]);
+  });
+});
+
+describe("text left in the browser", () => {
+  const store = new Map<string, string>();
+  beforeEach(() => {
+    store.clear();
+    vi.stubGlobal("localStorage", {
+      get length() { return store.size; }, key: (i: number) => [...store.keys()][i] ?? null, getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k),
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  const copy = (userId: string, id: string, projectKey = "FERN") =>
+    writeCopy(localStorage, userId, id, "tab", { field: "title", projectKey, text: "typed", baseText: "", baseRevision: null, at: Date.now() });
+  const warned = () => ticketDraftsFingerprint(localStorage) !== "";
+
+  it("of a deleted ticket is kept for Undo, and only warned about while the ticket is there", async () => {
+    const { t, userId, undo } = setup([card(1)]);
+    copy(userId, "t1");
+    server.removeTicket.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ ok: true });
+    await t.remove(ref(1));
+    expect(warned()).toBe(true);
+    await t.remove(ref(1));
+    expect([store.size, warned()]).toEqual([1, false]);
+    server.bringBackTicket.mockResolvedValue({ ok: true, ticket: detail(1) });
+    undo();
+    await tick();
+    await tick();
+    expect(warned()).toBe(true);
+  });
+
+  it("goes with a deleted project, but not when the delete fails", async () => {
+    const { client, userId } = setup([card(1)]);
+    copy(userId, "t1");
+    copy(userId, "t9", "SIDE");
+    const p = createProjectActions(client, userId);
+    projects.removeProject.mockResolvedValueOnce({ ok: false, rejected: "missing" }).mockResolvedValue({ ok: true });
+    await p.remove(project("FERN"), "FERN");
+    expect(store.size).toBe(2);
+    await p.remove(project("FERN"), "FERN");
+    expect([...store.keys()]).toEqual([`fern.ticket.draft.${userId}.t9.tab.title`]);
   });
 });
 

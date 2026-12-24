@@ -46,7 +46,7 @@ const opened: { editor: ReturnType<typeof openTicketEditor>; server: { online: b
 
 function setup(server = fakeServer(), store = fakeStore(), id = `t${++ids}`) {
   const options: EditorOptions = {
-    store, userId: "u1", ticketId: id, name: "FERN-12", ticket: { ...server.ticket },
+    store, userId: "u1", ticketId: id, projectKey: "FERN", name: "FERN-12", ticket: { ...server.ticket },
     // As the hook does it.
     startDescription: (stored, on) => takeOver("u1", { id, key: "FERN" } as TicketCard, "description", { ...stored, ...on, save: server.saveDescription }),
     startShortText: (field, stored, on) =>
@@ -60,7 +60,7 @@ function setup(server = fakeServer(), store = fakeStore(), id = `t${++ids}`) {
 }
 
 const leftCopy = (store: DraftStore, id: string, copy: Partial<TextCopy>, tabId = "old") =>
-  writeCopy(store, "u1", id, tabId, { field: "description", text: "Typed before", baseText: "Intro", baseRevision: 3, at: Date.now(), ...copy });
+  writeCopy(store, "u1", id, tabId, { field: "description", projectKey: "FERN", text: "Typed before", baseText: "Intro", baseRevision: 3, at: Date.now(), ...copy });
 
 const after = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 

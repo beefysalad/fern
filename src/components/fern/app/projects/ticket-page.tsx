@@ -118,7 +118,7 @@ function OpenTicket({ ticket, userId, actions, gone, onLeft }: { ticket: TicketD
   const [editor] = useState(() => {
     const { editText } = actions;
     return openTicketEditor({
-      store: localStorage, userId, ticketId: ticket.id, name, ticket,
+      store: localStorage, userId, ticketId: ticket.id, projectKey: ticket.key, name, ticket,
       startDescription: ({ text, base }, on) => editText({ ...ticket, description: text, revision: base }, "description", on),
       startShortText: (field, { text }, on) => editText({ ...ticket, [field]: text }, field, on),
     });

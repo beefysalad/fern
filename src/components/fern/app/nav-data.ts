@@ -96,8 +96,8 @@ export function useSignOut() {
         warnedFor = print;
         setSigningOut(false);
         toast(held.length
-          ? `"${held[0]}" has changes that could not be saved, and signing out deletes them from this browser. Open it to keep them, or sign out again to discard.`
-          : "Some page or ticket text was never saved to your account, and signing out deletes it from this browser. Open your pages and tickets to check, or sign out again to discard.");
+          ? `"${held[0]}" has changes that could not be saved, and signing out deletes them from this browser. Open it to keep them, if it is still there, or sign out again to discard.`
+          : "Some page or ticket text was never saved to your account, and signing out deletes it from this browser. Open your pages and tickets to check, if they are still there, or sign out again to discard.");
         return;
       }
       try {

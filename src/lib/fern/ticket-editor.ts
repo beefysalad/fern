@@ -60,7 +60,7 @@ type TextOptions<B> = {
   trackAs: string;
   title: () => string;
   /** Writes this tab's browser copy. */
-  keep: (copy: TextCopy) => void;
+  keep: (copy: Omit<TextCopy, "projectKey">) => void;
   /** Removes a copy: this tab's own when no tab is named. */
   drop: (tabId?: string) => void;
   onChange: () => void;
@@ -266,6 +266,7 @@ export type EditorOptions = {
   store: DraftStore;
   userId: string;
   ticketId: string;
+  projectKey: string;
   /** Names the ticket to the person when it has no title. */
   name: string;
   ticket: TicketTexts;
@@ -299,7 +300,7 @@ export class TicketEditor {
       field,
       trackAs: `ticket:${ticketId}`,
       title: () => this.title.view.text.trim() || o.name,
-      keep: (copy: TextCopy) => writeCopy(store, userId, ticketId, this.tabId, copy),
+      keep: (copy: Omit<TextCopy, "projectKey">) => writeCopy(store, userId, ticketId, this.tabId, { ...copy, projectKey: o.projectKey }),
       drop: (tabId = this.tabId) => clearCopy(store, userId, ticketId, tabId, field),
       onChange: () => this.changed(),
     });

@@ -41,7 +41,7 @@ describe("signOutAndClear", () => {
   it("describes unsaved page and ticket text together, so a warning covers both", () => {
     const store = fakeStorage(new Map());
     expect(unsavedTextPrint(store)).toBe("");
-    writeCopy(store, "A", "t1", "tab", { field: "title", text: "typed", baseText: "", baseRevision: null, at: Date.now() });
+    writeCopy(store, "A", "t1", "tab", { field: "title", projectKey: "FERN", text: "typed", baseText: "", baseRevision: null, at: Date.now() });
     const ticket = unsavedTextPrint(store);
     writeDraft(store, "A", "p", "t", { baseRevision: 1, hash: "h", title: "x", doc: [], at: Date.now() });
     expect(new Set(["", ticket, unsavedTextPrint(store)]).size).toBe(3);
@@ -88,7 +88,7 @@ describe("signOutAndClear", () => {
     expect([...store.keys()]).toEqual(["db-theme"]);
     // A page closing as the tab leaves cannot write its text back afterwards.
     writeDraft(localStorage, "A", "p", "t", { baseRevision: 1, hash: "h", title: "late", doc: [], at: Date.now() });
-    writeCopy(localStorage, "A", "t", "tab", { field: "title", text: "late", baseText: "", baseRevision: null, at: Date.now() });
+    writeCopy(localStorage, "A", "t", "tab", { field: "title", projectKey: "FERN", text: "late", baseText: "", baseRevision: null, at: Date.now() });
     expect([...store.keys()]).toEqual(["db-theme"]);
     vi.unstubAllGlobals();
   });

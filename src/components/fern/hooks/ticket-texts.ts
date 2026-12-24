@@ -1,5 +1,6 @@
 // The ticket texts being edited in this tab. An editor whose ticket was left keeps saving, so the next editor of the same
 // text has to take over from it rather than start beside it.
+import type { DraftStore } from "@/lib/fern/page-drafts";
 import { TextSaver } from "@/lib/fern/text-saver";
 import type { TicketCard } from "@/lib/fern/tickets";
 
@@ -26,6 +27,11 @@ export function takeOver<B extends string | number>(
   slots[field] = saver;
   editors.set(ticket.id, open);
   return { saver, text: left?.text ?? options.text };
+}
+
+/** Does something with the copies this browser keeps, where there is a browser. */
+export function inBrowser(work: (store: DraftStore) => void): void {
+  if (typeof localStorage !== "undefined") work(localStorage);
 }
 
 /** Stops the savers of a deleted ticket. */

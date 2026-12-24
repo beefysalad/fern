@@ -5,9 +5,10 @@ import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-quer
 import { addProject, editProject, fetchProjects, removeProject } from "@/app/actions/projects";
 import { qk } from "@/components/query-keys";
 import { authClient } from "@/lib/auth-client";
+import { clearProjectCopies } from "@/lib/fern/ticket-drafts";
 import type { ExactProject, ProjectInput, ProjectPatch, ProjectView } from "@/lib/fern/tickets";
 import { orMessage, readBetweenWrites, writeInOrder } from "./project-writes";
-import { forgetProject } from "./ticket-texts";
+import { forgetProject, inBrowser } from "./ticket-texts";
 
 const GONE = "That project is no longer there";
 
@@ -46,6 +47,7 @@ export function createProjectActions(client: QueryClient, userId: string) {
     if (result.ok) {
       update((projects) => projects.filter((p) => p.id !== id));
       forgetProject(userId, key);
+      inBrowser((store) => clearProjectCopies(store, userId, key));
       // The code can be used again, and a new project must not open with these tickets.
       client.removeQueries({ queryKey: qk.tickets(userId, key) });
       client.removeQueries({ queryKey: qk.ticket(userId, key, 0).slice(0, -1) });

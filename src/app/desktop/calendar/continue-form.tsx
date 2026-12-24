@@ -46,7 +46,7 @@ export function ContinueForm({ intent, canContinue }: { intent: string; canConti
       const drafts = unsavedTextPrint(localStorage);
       if (drafts && drafts !== warnedFor.current) {
         warnedFor.current = drafts;
-        setError("Some page or ticket text was never saved to your account. Open your pages and tickets to check, or switch accounts again to discard it.");
+        setError("Some page or ticket text was never saved to your account. Open your pages and tickets to check, if they are still there, or switch accounts again to discard it.");
         setBusy(null);
         return;
       }

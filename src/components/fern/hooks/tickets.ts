@@ -7,6 +7,7 @@ import {
 } from "@/app/actions/tickets";
 import { qk } from "@/components/query-keys";
 import { authClient } from "@/lib/auth-client";
+import { markCopies } from "@/lib/fern/ticket-drafts";
 import type { TextSaver, TextSaveReply, TextStatus } from "@/lib/fern/text-saver";
 import {
   placeCard, refOf, STATUSES, ticketPatchSchema,
@@ -16,7 +17,7 @@ import type { Rejected } from "@/server/action-reply";
 import type { TextReply } from "@/server/tickets";
 import { useFern } from "../store";
 import { orMessage, readBetweenWrites, writeInOrder, type Views } from "./project-writes";
-import { forgetTicket, keepUnsent, takeOver, type TextField } from "./ticket-texts";
+import { forgetTicket, inBrowser, keepUnsent, takeOver, type TextField } from "./ticket-texts";
 
 type OnText = { onStatus: (status: TextStatus) => void; onText: (text: string) => void };
 type OnDescription = OnText & { merge: (base: string, latest: string, mine: string) => string | null };
@@ -192,7 +193,10 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
     const placeAgain = before ? rememberPlace(cardsOf(ref.key), before) : () => "top" as const;
     const saving = orMessage(writeInOrder(client, userId, async () => {
       const result = await removeTicket(ref);
-      if (result.ok) forgetTicket(ref.id);
+      if (result.ok) {
+        forgetTicket(ref.id);
+        inBrowser((store) => markCopies(store, userId, ref.id, { gone: true }));
+      }
       return result;
     }, {
       ref,
@@ -211,6 +215,7 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
         },
       }), UNDO_FAILED);
       if (!back.ok) return notUndone(back);
+      inBrowser((store) => markCopies(store, userId, ref.id, { gone: false }));
       // The open page was set to missing by the delete.
       client.setQueryData<TicketDetail | null>(qk.ticket(userId, ref.key, ref.number), (old) => (old === null ? keepUnsent(back.ticket) : old));
       return { message: `${refOf(ref)} is back` };

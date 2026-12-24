@@ -9,7 +9,11 @@ export type NewTicketDraft = {
 };
 
 /** Unsaved text of an existing ticket, with the stored text (and, for a description, the revision) it was typed over. */
-export type TextCopy = { field: "title" | "description" | "leftOff"; text: string; baseText: string; baseRevision: number | null; at: number };
+export type TextCopy = {
+  field: "title" | "description" | "leftOff"; projectKey: string; text: string; baseText: string; baseRevision: number | null; at: number;
+  /** Its ticket was deleted here. It stays for Undo, but no one can open the ticket to save it. */
+  gone?: boolean;
+};
 
 const PREFIX = "fern.ticket.draft.";
 const MAX_AGE = 30 * 24 * 60 * 60 * 1000;
@@ -48,7 +52,7 @@ function isNewDraft(value: unknown): value is NewTicketDraft {
 }
 
 function isCopy(value: unknown): value is TextCopy {
-  return isRecord(value) && isOneOf(TEXTS, value.field) && typeof value.text === "string" && typeof value.baseText === "string"
+  return isRecord(value) && isOneOf(TEXTS, value.field) && typeof value.projectKey === "string" && typeof value.text === "string" && typeof value.baseText === "string"
     && (value.baseRevision === null || typeof value.baseRevision === "number") && typeof value.at === "number";
 }
 
@@ -127,16 +131,34 @@ export function findCopies(store: DraftStore, userId: string, ticketId: string, 
   return found.sort((a, b) => b.copy.at - a.copy.at);
 }
 
+/** Notes on every tab's copies of a ticket whether it was deleted. */
+export function markCopies(store: DraftStore, userId: string, ticketId: string, { gone }: { gone: boolean }, now = Date.now()): void {
+  for (const key of ticketKeys(store)) {
+    if (!key.startsWith(`${PREFIX}${userId}.${ticketId}.`)) continue;
+    const copy = read(store, key, isCopy, now);
+    if (copy) write(store, key, { ...copy, gone });
+  }
+}
+
+/** Removes the copies of a deleted project's tickets, which cannot come back. */
+export function clearProjectCopies(store: DraftStore, userId: string, projectKey: string, now = Date.now()): void {
+  for (const key of ticketKeys(store)) {
+    if (!key.startsWith(`${PREFIX}${userId}.`) || key === newKey(userId)) continue;
+    if (read(store, key, isCopy, now)?.projectKey === projectKey) remove(store, key);
+  }
+}
+
 /** Removes all ticket text in this browser, for every account, and stops this tab writing more: on sign-out, for a shared device. */
 export function clearTicketDrafts(store: DraftStore): void {
   signedOut = true;
   for (const key of ticketKeys(store)) remove(store, key);
 }
 
-/** Describes the text held now without containing it, so that a warning covers exactly this text and nothing typed later. */
+/** Describes the text held now, except of tickets that are gone, without containing it, so that a warning covers exactly this text and nothing typed later. */
 export function ticketDraftsFingerprint(store: DraftStore, now = Date.now()): string {
   return ticketKeys(store).flatMap((key) => {
     const value = readAny(store, key, now);
-    return value ? [`${key}@${hashContent("", { ...value, at: 0 })}`] : [];
+    if (!value || ("gone" in value && value.gone)) return [];
+    return [`${key}@${hashContent("", { ...value, at: 0, gone: false })}`];
   }).sort().join("|");
 }
