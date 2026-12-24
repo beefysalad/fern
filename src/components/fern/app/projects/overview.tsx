@@ -23,8 +23,14 @@ function ProjectCard({ p }: { p: ProjectView }) {
           {p.current ? p.current.title : "Nothing in progress"}
           {p.current?.leftOff && <em>Left off: {p.current.leftOff}</em>}
         </span>
-        <span className="pj-prog" aria-hidden="true"><i style={{ width: (p.total ? (p.done / p.total) * 100 : 0) + "%" }} /></span>
-        <span className="pj-desc">{p.done} of {p.total} done</span>
+        {p.total ? (
+          <>
+            <span className="pj-prog" aria-hidden="true"><i style={{ width: (p.done / p.total) * 100 + "%" }} /></span>
+            <span className="pj-desc">{p.done} of {p.total} done</span>
+          </>
+        ) : (
+          <span className="pj-desc">No tickets yet</span>
+        )}
       </Link>
     </li>
   );

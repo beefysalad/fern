@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { problemField, shownKey, type ProjectField } from "@/lib/fern/project-view";
+import { firstProblem, problemField, shownKey, type ProjectField } from "@/lib/fern/project-view";
 import { PROJECT_COLORS, projectInputSchema, TICKET_LIMITS, type ProjectView } from "@/lib/fern/tickets";
 import { useProjects } from "../../hooks/projects";
 import { useFern } from "../../store";
@@ -109,20 +109,26 @@ export function ProjectForm({ project, onLeaving }: { project?: ProjectView; onL
     : taken ? `${key} is already used by ${taken.name}.`
     : wrongKey ?? (key ? `Tickets will be ${key}-1, ${key}-2 and so on.` : "The short code goes in front of each ticket number.");
 
+  const fail = (message: string) => {
+    setProblem(message);
+    const at = problemField(message);
+    if (at) form.current?.querySelector<HTMLElement>(`[name="${at}"]`)?.focus();
+  };
+
   const save = async (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
+    const fields = { name, color, description, repoUrl };
+    const wrong = project ? null : firstProblem({ key, ...fields });
+    if (wrong) return fail(wrong);
     setBusy(true);
     setProblem("");
-    const fields = { name, color, description, repoUrl };
     // The suggested color counts the projects, so hold it before the new one joins them.
     if (!project) setDraft((d) => ({ ...d, color }));
     const result = project ? await edit(project.key, fields) : await create({ key, ...fields });
     if (!result.ok) {
       setBusy(false);
-      setProblem(result.message);
-      const at = problemField(result.message);
-      if (at) form.current?.querySelector<HTMLElement>(`[name="${at}"]`)?.focus();
+      fail(result.message);
       return;
     }
     leave("/projects/" + result.project.key);

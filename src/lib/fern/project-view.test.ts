@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { projectInputSchema, type ProjectView } from "./tickets";
-import { navProjects, openProjectKey, problemField, shownKey } from "./project-view";
+import { firstProblem, navProjects, openProjectKey, problemField, shownKey } from "./project-view";
 
 describe("shownKey", () => {
   it("suggests from the name until the code is typed by hand", () => {
@@ -47,6 +47,25 @@ describe("problemField", () => {
   it("leaves any other sentence for the whole form", () => {
     expect(problemField("Could not save the project. Please try again.")).toBeNull();
     expect(problemField(said({ name: "a\u0000b" }))).toBeNull();
+  });
+});
+
+describe("firstProblem", () => {
+  const empty = { key: "", name: "", color: "#7a2fc2", description: "", repoUrl: "" };
+
+  it("asks for the name before the code, as the page reads", () => {
+    const message = firstProblem(empty)!;
+    expect(message).toBe("A name is needed");
+    expect(problemField(message)).toBe("name");
+  });
+
+  it("goes on to the next field down once those above are right", () => {
+    expect(problemField(firstProblem({ ...empty, name: "Fern", repoUrl: "nope" })!)).toBe("key");
+    expect(problemField(firstProblem({ ...empty, name: "Fern", key: "FERN", repoUrl: "nope" })!)).toBe("repoUrl");
+  });
+
+  it("finds nothing wrong with a name and a code", () => {
+    expect(firstProblem({ ...empty, name: "Fern", key: "FERN" })).toBeNull();
   });
 });
 

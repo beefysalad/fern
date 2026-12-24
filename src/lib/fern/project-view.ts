@@ -1,5 +1,5 @@
 // What the Projects page, form and navigation work out from projects, kept apart so it can be tested.
-import { suggestKey, type ProjectView } from "./tickets";
+import { projectInputSchema, suggestKey, type ProjectInput, type ProjectView } from "./tickets";
 
 /** The short code in the form: suggested from the name until it is typed by hand, and then left as typed. */
 export const shownKey = (name: string, typed?: string): string =>
@@ -18,6 +18,15 @@ export const problemField = (message: string): ProjectField | null => FIELD_WORD
 export function openProjectKey(pathname: string): string | undefined {
   const [, area, key] = pathname.split("/");
   return area === "projects" ? key?.toUpperCase() : undefined;
+}
+
+const PAGE_ORDER: ProjectField[] = ["name", "key", "color", "description", "repoUrl"];
+
+/** What to say about a new project before sending it: the first thing wrong reading down the form, which is not the schema's order. */
+export function firstProblem(input: ProjectInput): string | null {
+  const issues = projectInputSchema.safeParse(input).error?.issues ?? [];
+  const place = (path: PropertyKey[]) => PAGE_ORDER.indexOf(path[0] as ProjectField);
+  return [...issues].sort((a, b) => place(a.path) - place(b.path))[0]?.message ?? null;
 }
 
 export type NavProject = Pick<ProjectView, "key" | "name" | "color" | "open">;
