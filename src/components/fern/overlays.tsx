@@ -1,11 +1,19 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { searchTickets } from "@/app/actions/tickets";
+import { authClient } from "@/lib/auth-client";
+import { createTicketFiler, markedIndex, searchLater, stepKey } from "@/lib/fern/palette";
+import type { QuickTicket } from "@/lib/fern/quick-ticket";
+import type { TicketCard } from "@/lib/fern/tickets";
 import { LISTS as LIST_COLORS } from "@/lib/fern/data";
 import type { EventKind, ListName, RepeatKind, TaskStatus } from "@/lib/fern/types";
 import { Icon } from "./icon";
 import { normalizeSetting, rulesToSetting, type ReminderSetting } from "@/lib/fern/reminders";
 import { useModal } from "./hooks/modal";
+import { useProjects } from "./hooks/projects";
+import { createTicketActions } from "./hooks/tickets";
 import { useReminderRules } from "./hooks/reminders";
 import { RemindField } from "./remind-field";
 import { Choice, DateChoice, MoreOptions, TimeChoice } from "./fields";
@@ -60,15 +68,34 @@ function Toast() {
   );
 }
 
-const PAL_ICON = { task: "tasks", event: "cal", form: "pen", theme: "moon", flow: "timer", nav: "back" } as const;
+const PAL_ICON = { task: "tasks", event: "cal", form: "pen", theme: "moon", flow: "timer", nav: "back", ticket: "ticket", open: "arrow" } as const;
+const palKey = (it: PalItem) => it.k + (it.href ?? it.label);
+const findTickets = async (q: string) => {
+  const reply = await searchTickets(q);
+  return reply.ok ? reply.tickets : [];
+};
 
 function Palette() {
-  const { s, palOpen, closePal, palRun, zonedNow } = useFern();
+  const { s, palOpen, closePal, palRun, zonedNow, toast } = useFern();
   const { saveFor } = useReminderRules();
   // Read when the box opens and as you type, so a preview never changes between reading it and pressing Enter.
   const [now, setNow] = useState<QuickNow | null>(null);
   const [q, setQ] = useState("");
-  const [idx, setIdx] = useState(0);
+  // The marked row, by what it is, so projects or search results arriving cannot move the mark.
+  const [marked, setMarked] = useState<string | null>(null);
+  const [hits, setHits] = useState<{ q: string; tickets: TicketCard[] } | null>(null);
+  // Empty while loading or after a failure, which leaves the box as it is without projects.
+  const projects = useProjects().projects.filter((p) => !p.parked);
+  const userId = authClient.useSession().data?.user.id ?? "";
+  const client = useQueryClient();
+  const [file] = useState(createTicketFiler);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState("");
+  /** Goes up when the box closes, so a save knows whether the box that asked for it is still there. */
+  const session = useRef({ times: 0 });
+  const savingIn = useRef<number | null>(null);
+  /** A ticket line that failed to save after the box was closed, for the next time it opens. */
+  const unsaved = useRef<{ line: string; problem: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   useModal(box, palOpen);
@@ -76,19 +103,60 @@ function Palette() {
   // reset and focus each time the palette opens
   useEffect(() => {
     if (!palOpen) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the palette on open
-    setQ("");
-    setIdx(0);
+    const closes = session.current;
+    setQ(unsaved.current?.line ?? "");
+    setProblem(unsaved.current?.problem ?? "");
+    setSaving(false);
+    setMarked(null);
+    setHits(null);
     setNow(zonedNow());
     const t = setTimeout(() => input.current?.focus(), 20);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      closes.times++;
+    };
   }, [palOpen, zonedNow]);
 
-  const items = palOpen ? palItems(q, now, s.list === "all" ? "Personal" : s.list) : [];
-  const cur = Math.min(idx, items.length - 1);
+  const searching = palOpen && projects.length > 0;
+  useEffect(() => (searching ? searchLater(q, findTickets, (asked, tickets) => setHits({ q: asked, tickets })) : undefined), [searching, q]);
+
+  const found = hits && hits.q === q.trim() ? hits.tickets : [];
+  const items = palOpen ? palItems(q, now, s.list === "all" ? "Personal" : s.list, { projects, found }) : [];
+  const keys = items.map(palKey);
+  const cur = keys.length ? markedIndex(keys, marked) : -1;
+  // Remember the row as soon as it is shown, before anything can arrive above it.
+  if (keys.length && keys[cur] !== marked) setMarked(keys[cur]);
   // A task with a time reminds you at that time, the same as one made in the full form.
   const remind = async (id: string, quick: QuickAdd) => quick.time === null || saveFor("TASK", id, { leads: [0], atMinutes: null }, false, true);
-  const run = (it: PalItem | undefined) => palRun(it, remind);
+  /** The box stays open until the ticket is saved, so a failed save keeps the typed line. */
+  const addTicket = async (ticket: QuickTicket) => {
+    const at = session.current.times;
+    const line = q;
+    savingIn.current = at;
+    setSaving(true);
+    setProblem("");
+    const { add, remove } = createTicketActions(client, userId, toast);
+    const result = await file(ticket, { add, remove, toast });
+    const here = session.current.times === at;
+    if (result?.ok) {
+      unsaved.current = null;
+      if (here) closePal();
+      return;
+    }
+    savingIn.current = null;
+    setSaving(false);
+    if (!result) return;
+    if (here) setProblem(result.message);
+    else {
+      unsaved.current = { line, problem: result.message };
+      toast(result.message);
+    }
+  };
+  const run = (it: PalItem | undefined) => {
+    if (savingIn.current === session.current.times) return;
+    if (it?.ticket) void addTicket(it.ticket);
+    else palRun(it, remind);
+  };
   // Enter acts on the marked row, so it is never left out of view.
   useEffect(() => {
     if (palOpen) document.getElementById("pal-" + cur)?.scrollIntoView({ block: "nearest" });
@@ -101,10 +169,10 @@ function Palette() {
       if (e.key === "Escape") closePal();
       else if (e.key === "ArrowDown") {
         e.preventDefault();
-        setIdx((i) => (items.length ? (Math.min(i, items.length - 1) + 1) % items.length : 0));
+        setMarked(stepKey(keys, marked, 1));
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        setIdx((i) => (items.length ? (Math.min(i, items.length - 1) - 1 + items.length) % items.length : 0));
+        setMarked(stepKey(keys, marked, -1));
       } else if (e.key === "Enter") {
         e.preventDefault();
         run(items[cur]);
@@ -135,21 +203,27 @@ function Palette() {
           value={q}
           onChange={(e) => {
             setQ(e.target.value);
-            setIdx(0);
+            setMarked(null);
+            setHits(null);
+            setProblem("");
+            unsaved.current = null;
             setNow(zonedNow());
           }}
+          readOnly={saving}
+          aria-busy={saving}
           placeholder="Try: call mom tomorrow 6pm"
           autoComplete="off"
         />
+        {problem && <p className="vault-field-err" role="alert" style={{ margin: 0, padding: "8px 18px 0" }}>{problem}</p>}
         <ul id="palList" role="listbox" aria-label="Results">
           {items.map((it, i) => (
-            <li key={it.k + it.label} id={"pal-" + i} role="option" aria-selected={i === cur} className={i === cur ? "on" : ""} onClick={() => run(it)}>
+            <li key={palKey(it)} id={"pal-" + i} role="option" aria-selected={i === cur} className={i === cur ? "on" : ""} onClick={() => run(it)}>
               <Icon n={PAL_ICON[it.k]} />
               {it.facts ? (
                 <span className="pal-add">
                   <b>{it.label}</b>
-                  {it.facts.map((f) => (
-                    <span key={f.text} className={f.got ? "got" : ""}>{f.text}</span>
+                  {it.facts.map((f, n) => (
+                    <span key={n} className={f.got ? "got" : ""}>{f.text}</span>
                   ))}
                 </span>
               ) : (
