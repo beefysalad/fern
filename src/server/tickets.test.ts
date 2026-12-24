@@ -487,6 +487,18 @@ describe("tickets on Today", () => {
     expect(await today(userId)).toEqual(["oldest date", "first dated", "later dated", "first upper", "first lower", "later plain"]);
   });
 
+  it("lists a project's undated tickets in Doing first, then Next, then Backlog, each by position", async () => {
+    const userId = await setup();
+    await createProject(userId, { key: "ABC", name: "Later", color: "#7a2fc2" });
+    await add(userId, "other project", { showOnToday: true, status: "DOING" }, "ABC");
+    for (const status of ["DOING", "BACKLOG", "NEXT"]) {
+      for (const at of ["lower", "upper"]) await add(userId, `${status} ${at}`, { showOnToday: true, status });
+    }
+    expect(await today(userId)).toEqual([
+      "DOING upper", "DOING lower", "NEXT upper", "NEXT lower", "BACKLOG upper", "BACKLOG lower", "other project",
+    ]);
+  });
+
   it("is only the person's own", async () => {
     const userId = await setup();
     await add(userId, "mine", { showOnToday: true });

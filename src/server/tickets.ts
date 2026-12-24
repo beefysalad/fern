@@ -176,17 +176,18 @@ export async function moveTicket(
   return toCard(await db.ticket.findUniqueOrThrow({ where: { id, userId }, include: cardInclude }));
 }
 
-/** Open tickets of unparked projects that are marked for Today, due or overdue: dated ones first, then by project and place. */
+/** Open tickets of unparked projects that are marked for Today, due or overdue: dated ones first, then by project, column and place. */
 export async function listTodayTickets(userId: string, now: Date = new Date()): Promise<TicketCard[]> {
   const preference = await db.preference.findUnique({ where: { userId }, select: { timeZone: true } });
   const today = toDbDate(todayIn(preference?.timeZone ?? "UTC", now));
+  // Positions count within a column. The enum runs Backlog, Next, Doing, so descending puts Doing first.
   const rows = await db.ticket.findMany({
     where: {
       userId, deletedAt: null, status: { not: "DONE" }, project: { userId, parkedAt: null },
       OR: [{ showOnToday: true }, { dueDate: { lte: today } }],
     },
     include: cardInclude,
-    orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { project: { createdAt: "asc" } }, { projectId: "asc" }, ...TICKET_ORDER],
+    orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { project: { createdAt: "asc" } }, { projectId: "asc" }, { status: "desc" }, ...TICKET_ORDER],
   });
   return rows.map(toCard);
 }
