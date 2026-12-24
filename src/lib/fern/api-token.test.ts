@@ -14,7 +14,7 @@ describe("api token", () => {
     expect(newToken().token).not.toBe(newToken().token);
   });
   it("exposes the areas and expiry choices", () => {
-    expect(MCP_AREAS).toEqual(["sleep", "money", "vault", "pages"]);
+    expect(MCP_AREAS).toEqual(["sleep", "money", "vault", "pages", "projects"]);
     expect(EXPIRY_DAYS).toEqual([30, 90, null]);
   });
 });

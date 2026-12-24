@@ -270,11 +270,11 @@ describe("api token constraints", () => {
   beforeEach(resetDb);
   afterAll(() => testDb.$disconnect());
 
-  it("only allows the four areas, and deleting a token removes its calls", async () => {
+  it("only allows the five areas, and deleting a token removes its calls", async () => {
     const { id: userId } = await makeUser();
     const token = (areas: string[], tokenHash: string) => testDb.apiToken.create({ data: { userId, name: "t", tokenHash, prefix: "fern_abc", canWrite: false, areas } });
     await expect(token(["sleep", "nope"], "h1")).rejects.toThrow(/constraint/i);
-    const ok = await token(["sleep", "pages"], "h2");
+    const ok = await token(["sleep", "money", "vault", "pages", "projects"], "h2");
     await testDb.mcpCall.create({ data: { tokenId: ok.id, tool: "x" } });
     expect((await testDb.mcpCall.findFirstOrThrow()).ok).toBe(false);
     await testDb.apiToken.delete({ where: { id: ok.id } });

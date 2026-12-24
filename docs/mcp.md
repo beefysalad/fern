@@ -35,7 +35,8 @@ Fern asks every time an app signs in, even an app you approved before. Clicking 
 ### What you can allow
 
 - Read only, or read and write. "Allow changes" starts off, so an app can only read until you switch it on. If the app asked only to read, the switch is off and cannot be turned on.
-- Four areas: Sleep, Money, Vault and Pages. Each area the app asked for starts on; switch off any you do not want it to reach. An area the app did not ask for stays off.
+- Five areas: Sleep, Money, Vault, Pages and Projects. Each area the app asked for starts on; switch off any you do not want it to reach. An area the app did not ask for stays off.
+- Projects covers your projects, tickets and their notes. Apps and tokens from before it existed do not have it. To give it to an app, connect the app again and leave Projects on; for a token, make a new one.
 - Tasks, habits, calendar and flow are always included.
 
 The app gets exactly what you allowed, never more than it asked for. To change the choice later, revoke the app and connect it again.
@@ -62,7 +63,7 @@ An app that only got short-lived access (it did not ask for `offline_access`) ha
 
 For an assistant that cannot sign in through the browser, make a token in Settings, Connections, under "Access tokens (advanced)". The form is open when you have no tokens. Otherwise, open "New token" to show it.
 
-1. Give the token a name, choose read-only or read and write, switch on the areas it may reach (Sleep, Money, Vault, Pages), and choose when it expires (30 days, 90 days or never).
+1. Give the token a name, choose read-only or read and write, switch on the areas it may reach (Sleep, Money, Vault, Pages, Projects), and choose when it expires (30 days, 90 days or never).
    The form starts safe: read-only on and a 30 day expiry. Switch read-only off or choose a longer expiry only if you need to. Existing tokens are not changed.
 2. Create it. Fern keeps only a hash. You can copy the token at creation time, and Fern never displays the secret on screen. Copy the token or command and press Done before creating another token.
 
@@ -234,7 +235,7 @@ Settings shows each token's and app's last use and, for tokens, under "Recent ac
 
 ## If a token or an app's access leaks
 
-Whoever holds a token, or an app's access, can read everything its areas and the non-area tools cover: tasks, lists, events, habits, focus data, and, if granted, sleep, money, vault and pages. With a read and write token they can also add and change things, and trash pages (which can be restored). They can also permanently clear a habit day's log and amount with `log_habit`, and replace or clear a default watch link with `set_vault_watch_link`. Tokens work from any machine until they expire or are revoked; an app that holds a refresh token keeps access until you revoke it or its newest refresh token expires: each refresh issues a new access and refresh token, and a refresh token lasts 30 days from when it was issued.
+Whoever holds a token, or an app's access, can read everything its areas and the non-area tools cover: tasks, lists, events, habits, focus data, and, if granted, sleep, money, vault, pages and projects. With a read and write token they can also add and change things, and trash pages (which can be restored). They can also permanently clear a habit day's log and amount with `log_habit`, and replace or clear a default watch link with `set_vault_watch_link`. Tokens work from any machine until they expire or are revoked; an app that holds a refresh token keeps access until you revoke it or its newest refresh token expires: each refresh issues a new access and refresh token, and a refresh token lasts 30 days from when it was issued.
 
 Open the connection or token in Settings and choose Disconnect or Revoke, respectively. The next request with those credentials is refused with 401, although a call already running can finish. Make a new token, or connect the app again, if you still need access.
 
@@ -251,6 +252,7 @@ Fern is an OAuth 2.1 authorization server for its own MCP resource, built on Bet
 - Discovery: `/api/mcp` answers 401 with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/api/mcp"`. Protected-resource metadata is served there and at `/.well-known/oauth-protected-resource`; authorization-server metadata at `/.well-known/oauth-authorization-server/api/auth` and `/.well-known/oauth-authorization-server`. Endpoints live under `<origin>/api/auth/oauth2/` (`authorize`, `token`, `register`, `revoke`, `introspect`).
 - Dynamic client registration is open (no login needed) but limited: 30 registrations an hour per address and 300 an hour in total; past that, 429 with `Retry-After: 3600`. An attempt refused for its redirect address no longer counts. The address comes from `x-forwarded-for`. Claude's hosted connectors (claude.ai, Claude Desktop) register from Anthropic's shared egress addresses, so they share one per-address bucket.
 - Allowed redirect URIs: `http://localhost`, `http://127.0.0.1` and `http://[::1]` on any port and path (CLI clients such as Claude Code and Codex), plus exactly `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback`. Anything else is refused at registration.
-- Scopes: `mcp:read`, `mcp:write`, `area:sleep`, `area:money`, `area:vault`, `area:pages`, and `offline_access`. A refresh token is issued only when the client asks for `offline_access` (Claude Code and Codex do). PKCE (S256) is required by the Better Auth OAuth plugin (1.7.30). Access tokens are opaque, stored hashed, and last 1 hour. Refresh tokens rotate and last 30 days. Reusing a rotated refresh token revokes that whole chain.
+- Scopes: `mcp:read`, `mcp:write`, `area:sleep`, `area:money`, `area:vault`, `area:pages`, `area:projects`, and `offline_access`. A refresh token is issued only when the client asks for `offline_access` (Claude Code and Codex do). PKCE (S256) is required by the Better Auth OAuth plugin (1.7.30). Access tokens are opaque, stored hashed, and last 1 hour. Refresh tokens rotate and last 30 days. Reusing a rotated refresh token revokes that whole chain.
+- Projects: production also needs `20261224100000_projects_area`. It lets `/api/mcp` and apps registered with every earlier Fern scope ask for `area:projects`; narrower apps must register again. It changes no grant or token: the user still has to approve it on the consent page.
 - Signing out ends access tokens bound to that browser session; refresh tokens issued with `offline_access` survive, so the app renews. Disconnect in Settings deletes the app's consent, access and refresh tokens.
 - Google sign-in works only on the addresses registered with Google. On any other address (a tunnel, a preview) use email and password to approve apps.

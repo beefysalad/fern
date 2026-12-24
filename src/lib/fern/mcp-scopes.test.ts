@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { MCP_SCOPES, accessToScopes, scopesToAccess } from "./mcp-scopes";
 
 describe("MCP scopes", () => {
-  it("names the six Fern scopes", () => {
-    expect(MCP_SCOPES).toEqual(["mcp:read", "mcp:write", "area:sleep", "area:money", "area:vault", "area:pages"]);
+  it("names the seven Fern scopes", () => {
+    expect(MCP_SCOPES).toEqual(["mcp:read", "mcp:write", "area:sleep", "area:money", "area:vault", "area:pages", "area:projects"]);
   });
 
   it("reads mcp:read alone as read-only with no areas", () => {
@@ -26,7 +26,7 @@ describe("MCP scopes", () => {
 
   it("round-trips every access through scopes", () => {
     for (const canWrite of [false, true]) {
-      for (const areas of [[], ["sleep"], ["money", "pages"], ["sleep", "money", "vault", "pages"]] as const) {
+      for (const areas of [[], ["sleep"], ["money", "pages"], ["sleep", "money", "vault", "pages", "projects"]] as const) {
         const access = { canWrite, areas: [...areas] };
         expect(scopesToAccess(accessToScopes(access))).toEqual(access);
       }

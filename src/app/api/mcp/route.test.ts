@@ -20,7 +20,7 @@ import { DELETE, GET, POST } from "./route";
 
 const URL_ = "http://localhost:3000/api/mcp";
 const ACCEPT = "application/json, text/event-stream";
-const ALL_AREAS: McpArea[] = ["sleep", "money", "vault", "pages"];
+const ALL_AREAS: McpArea[] = ["sleep", "money", "vault", "pages", "projects"];
 
 beforeEach(resetDb);
 afterEach(() => vi.restoreAllMocks());
