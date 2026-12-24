@@ -82,6 +82,7 @@
 .tk-log time{font-size:13px;color:var(--text-3)}
 .tk-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
 .tk-end{margin-left:auto}
+.tk .tk-today{margin:18px 0 0}
 .tk-hand{margin-top:22px;padding:14px;border-radius:12px;background:var(--accent-soft);font-size:14px}
 .tk-hand b{font-weight:600}
 .tk-hand>p:not(.tk-note){margin:3px 0 10px;color:var(--text-2)}

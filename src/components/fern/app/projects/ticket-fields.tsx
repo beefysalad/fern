@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { isSaveShortcut } from "@/lib/fern/save-shortcut";
 import { pageTitle, type TreeRow } from "@/lib/fern/page-tree";
 import { blockerOptions, cleared, draftField, FIELDS, isSet, readField, typedField, type FieldKey, type TypedKey } from "@/lib/fern/ticket-fields";
@@ -31,10 +31,12 @@ type Props = {
   onPatch: (patch: Patch) => Promise<boolean>;
   /** A new ticket keeps every keystroke in its draft; an existing one saves a field once you leave it. */
   drafting?: boolean;
+  /** True while the page goes away because the ticket was deleted. */
+  deleted?: RefObject<boolean>;
 };
 
 /** Status, type, priority, and the optional fields that have been added. */
-export function TicketFields({ self, status, type, values, page, tickets, pages, onStatus, onPatch, drafting = false }: Props) {
+export function TicketFields({ self, status, type, values, page, tickets, pages, onStatus, onPatch, drafting = false, deleted }: Props) {
   const id = useId();
   const { toast } = useFern();
   const [added, setAdded] = useState<FieldKey[]>([]);
@@ -56,7 +58,7 @@ export function TicketFields({ self, status, type, values, page, tickets, pages,
   };
 
   const typed = (key: TypedKey, placeholder?: string) => ({
-    id: idOf(key), field: key, value: typedField(values, key), placeholder, drafting, onPatch,
+    id: idOf(key), field: key, value: typedField(values, key), placeholder, drafting, deleted, onPatch,
   });
   const control = (key: FieldKey) => {
     switch (key) {
@@ -137,8 +139,8 @@ function LinkNote({ field, value }: { field: TypedKey; value: string }) {
 }
 
 /** What is typed here stays on screen until it is saved, also when it was refused or the connection failed. */
-function TypedField({ id, field, label, value, placeholder, drafting, onPatch, onRemove }: {
-  id: string; field: TypedKey; label: string; value: string; placeholder?: string; drafting: boolean;
+function TypedField({ id, field, label, value, placeholder, drafting, deleted, onPatch, onRemove }: {
+  id: string; field: TypedKey; label: string; value: string; placeholder?: string; drafting: boolean; deleted?: RefObject<boolean>;
   onPatch: (patch: Patch) => Promise<boolean>; onRemove: () => void;
 }) {
   const { toast } = useFern();
@@ -147,8 +149,8 @@ function TypedField({ id, field, label, value, placeholder, drafting, onPatch, o
   /** What is typed and not saved. Its own ref, as leaving the page has to see the latest. */
   const typed = useRef<string | null>(null);
   const sending = useRef<string | null>(null);
-  const props = useRef({ value, onPatch, label, toast });
-  useEffect(() => { props.current = { value, onPatch, label, toast }; });
+  const props = useRef({ value, onPatch, label, toast, deleted });
+  useEffect(() => { props.current = { value, onPatch, label, toast, deleted }; });
 
   const type = (next: string | null) => {
     typed.current = next;
@@ -188,6 +190,8 @@ function TypedField({ id, field, label, value, placeholder, drafting, onPatch, o
       document.removeEventListener("keydown", key);
       window.removeEventListener("pagehide", leave);
       window.removeEventListener("beforeunload", warn);
+      // There is nothing to save to, and a message would take the place of the Undo.
+      if (props.current.deleted?.current) return;
       leave();
       // Next may drop the page once it is hidden, and the text with it.
       const read = !drafting && typed.current !== null ? readField(field, typed.current) : null;

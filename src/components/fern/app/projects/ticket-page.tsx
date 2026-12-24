@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { authClient } from "@/lib/auth-client";
-import { NewTicketForm } from "@/lib/fern/new-ticket";
+import { openNewTicket } from "@/lib/fern/new-ticket";
 import { isSaveShortcut } from "@/lib/fern/save-shortcut";
 import { settingsTabHref } from "@/lib/fern/settings-tabs";
 import type { TextStatus } from "@/lib/fern/text-saver";
@@ -108,6 +108,8 @@ function OpenTicket({ ticket, userId, actions }: { ticket: TicketDetail; userId:
   const [writing, setWriting] = useState(false);
   const [choosing, setChoosing] = useState(0);
   const deleting = useRef(false);
+  /** Deleted from here, until the page is shown again: nothing may take the place of the Undo. */
+  const deleted = useRef(false);
 
   const [editor] = useState(() => {
     const { editText } = actions;
@@ -125,6 +127,7 @@ function OpenTicket({ ticket, userId, actions }: { ticket: TicketDetail; userId:
   const shown = useRef(false);
   useEffect(() => {
     shown.current = true;
+    if (!deleting.current) deleted.current = false;
     editor.show();
     const flush = () => void editor.flush();
     const hide = () => { if (document.visibilityState === "hidden") flush(); };
@@ -183,10 +186,11 @@ function OpenTicket({ ticket, userId, actions }: { ticket: TicketDetail; userId:
     // A second press would find the ticket gone, and its message would take the place of Undo.
     if (deleting.current) return;
     deleting.current = true;
+    deleted.current = true;
     await editor.flush();
     const removed = actions.remove(); // offers Undo, and says so when it failed
     if (shown.current) router.push(`/projects/${ticket.key}`);
-    await removed;
+    if (!await removed) deleted.current = false;
     deleting.current = false;
   };
   const problem = (text: TextView, part: string) =>
@@ -264,6 +268,7 @@ function OpenTicket({ ticket, userId, actions }: { ticket: TicketDetail; userId:
             pages={pages}
             onStatus={(next) => void saving(actions.move({ status: next }))}
             onPatch={(patch) => saving(actions.patch(patch))}
+            deleted={deleted}
           />
           <ShowOnToday status={ticket.status} on={ticket.showOnToday} onChange={(showOnToday) => void saving(actions.patch({ showOnToday }))} />
           <div className="tk-hand">
@@ -327,7 +332,7 @@ function NewTicket({ projectKey, userId, projects }: { projectKey: string; userI
   const id = useId();
   const title = useRef<HTMLTextAreaElement>(null);
   const [writing, setWriting] = useState(true);
-  const [form] = useState(() => new NewTicketForm({ store: localStorage, userId, key: projectKey, keys: projects.map((p) => p.key) }));
+  const [form] = useState(() => openNewTicket({ store: localStorage, userId, key: projectKey, keys: projects.map((p) => p.key) }));
   const { draft, restored, busy, needsTitle, message, unkept, round } = useSyncExternalStore(form.subscribe, form.getView, form.getView);
   const { tickets, add } = useTickets(draft.key);
   const pages = usePageTree().rows;
@@ -352,21 +357,16 @@ function NewTicket({ projectKey, userId, projects }: { projectKey: string; userI
   useEffect(() => { createRef.current = create; });
 
   useEffect(() => {
-    form.open();
+    form.open(projectKey);
     title.current?.focus();
     const save = (e: KeyboardEvent) => {
       if (!isSaveShortcut(e)) return;
       e.preventDefault();
       if (!e.repeat) void createRef.current();
     };
-    const warn = (e: BeforeUnloadEvent) => { if (form.getView().unkept) e.preventDefault(); };
     document.addEventListener("keydown", save);
-    window.addEventListener("beforeunload", warn);
-    return () => {
-      document.removeEventListener("keydown", save);
-      window.removeEventListener("beforeunload", warn);
-    };
-  }, [form]);
+    return () => document.removeEventListener("keydown", save);
+  }, [form, projectKey]);
 
   const patch = async ({ type, ...fields }: Partial<Fields> & { type?: TicketType }) => {
     // Read from the form, as Undo may call this long after it was drawn.
@@ -378,7 +378,7 @@ function NewTicket({ projectKey, userId, projects }: { projectKey: string; userI
   };
   const discard = () => {
     const undo = form.discard();
-    toast("Draft discarded", () => { if (!undo()) toast("You have started another draft, so the old one was not brought back."); });
+    toast("Draft discarded", () => { if (!undo()) toast("There is another draft now, so the old one was not brought back."); });
     router.push(`/projects/${projectKey}`);
   };
 
@@ -396,7 +396,7 @@ function NewTicket({ projectKey, userId, projects }: { projectKey: string; userI
           {message && <p className="tk-err" role="alert">{message}</p>}
           <div className="tk-acts">
             <button type="button" className="btn btn-a" disabled={busy} aria-busy={busy} onClick={() => void create()}>{busy ? "Creating…" : "Create ticket"}</button>
-            <button type="button" className="btn btn-s" disabled={busy} onClick={() => router.push(`/projects/${draft.key}`)}>Keep as draft</button>
+            <button type="button" className="btn btn-s" disabled={busy} onClick={() => { if (form.retryKeep()) router.push(`/projects/${draft.key}`); }}>Keep as draft</button>
             <button type="button" className="btn btn-s tk-end" disabled={busy} onClick={discard}>Discard</button>
           </div>
         </section>

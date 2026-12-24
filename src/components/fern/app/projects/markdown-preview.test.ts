@@ -1,6 +1,9 @@
-import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { drawn } from "./fake-dom";
+import { createElement } from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { countSteps, listSteps, setStepAt } from "@/lib/fern/ticket-markdown";
 import { MarkdownPreview } from "./markdown-preview";
 
@@ -9,20 +12,17 @@ type Box = { checked: boolean; disabled: boolean; "aria-label": string; onChange
 
 const html = (source: string, onTick?: Onticks) => renderToStaticMarkup(createElement(MarkdownPreview, { source, onTick }));
 
-/** The rendered checkboxes' props. Nothing in the tree uses hooks, so its components can be called here. */
-function boxes(source: string, onTick?: Onticks): Box[] {
-  const found: Box[] = [];
-  const visit = (node: ReactNode) => {
-    if (Array.isArray(node)) return node.forEach(visit);
-    if (!isValidElement(node)) return;
-    const { type, props } = node as ReactElement<Record<string, unknown>>;
-    if (typeof type === "function") return visit((type as (p: unknown) => ReactNode)(props));
-    if (type === "input") found.push(props as unknown as Box);
-    visit(props.children as ReactNode);
+/** The rendered checkboxes, in a box that can be drawn again. */
+function draw(source: string, onTick?: Onticks) {
+  const box = document.createElement("div");
+  const root = createRoot(box);
+  const render = (next: string, tick?: Onticks) => {
+    flushSync(() => root.render(createElement(MarkdownPreview, { source: next, onTick: tick })));
+    return drawn(box).filter(({ tag }) => tag === "INPUT");
   };
-  visit(createElement(MarkdownPreview, { source, onTick }));
-  return found;
+  return { render, first: render(source, onTick) };
 }
+const boxes = (source: string, onTick?: Onticks) => draw(source, onTick).first.map(({ props }) => props as Box);
 
 const hrefs = (out: string) => [...out.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
 
@@ -142,5 +142,15 @@ describe("MarkdownPreview: steps", () => {
   it("disables the checkboxes without onTick", () => {
     const found = boxes("- [ ] a\n- [x] b");
     expect(found.map((b) => [b.disabled, b.checked, b["aria-label"]])).toEqual([[true, false, "a"], [true, true, "b"]]);
+  });
+
+  it("keeps the same checkboxes when it is drawn again, or a click and the focus would be lost", () => {
+    const { render, first } = draw("- [ ] a\n- [ ] b", vi.fn());
+    const onTick = vi.fn();
+    const again = render("- [ ] a\n- [x] b, reworded", onTick);
+    expect(again.map(({ node }, i) => node === first[i].node)).toEqual([true, true]);
+    expect(again.map(({ props }) => [props.checked, props["aria-label"]])).toEqual([[false, "a"], [true, "b, reworded"]]);
+    again[1].props.onChange({ target: { checked: false } });
+    expect(onTick).toHaveBeenCalledWith(2, false);
   });
 });

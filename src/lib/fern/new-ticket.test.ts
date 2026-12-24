@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DraftStore } from "./page-drafts";
-import { NewTicketForm } from "./new-ticket";
+import { NewTicketForm, openNewTicket } from "./new-ticket";
 import { clearNewDraft, readNewDraft } from "./ticket-drafts";
 import type { TicketInput } from "./tickets";
 
@@ -15,10 +15,21 @@ function fakeStore(): DraftStore {
   };
 }
 
+const made: NewTicketForm[] = [];
+// A form with text that is stored nowhere is held for the next page.
+afterEach(() => { made.splice(0).forEach((form) => form.discard()); });
+
 const open = (store: DraftStore, key = "FERN", keys = ["FERN", "TRIP"]) => {
   const form = new NewTicketForm({ store, userId: "u1", key, keys });
-  form.open();
+  form.open(key);
+  made.push(form);
   return form;
+};
+const refusing = () => {
+  const store = fakeStore();
+  const real = store.setItem;
+  store.setItem = () => { throw new Error("full"); };
+  return Object.assign(store, { allow: () => { store.setItem = real; } });
 };
 const saved = async () => ({ ok: true as const, ticket: { key: "FERN", number: 7 } });
 const failed = async () => ({ ok: false as const, message: "Could not add the ticket. Please try again." });
@@ -52,7 +63,7 @@ describe("NewTicketForm", () => {
     expect(await form.create(add)).toBeNull(); // the page has not moved on yet
     expect(add.mock.calls).toEqual([["FERN", expect.objectContaining({ title: "Undo", branch: "fix/undo", type: "BUG", status: "BACKLOG" })]]);
     expect(readNewDraft(store, "u1")).toBeNull();
-    form.open(); // shown again later
+    form.open("FERN"); // shown again later
     expect(form.getView()).toMatchObject({ busy: false, restored: false, draft: { title: "", description: "", fields: {} } });
   });
 
@@ -89,7 +100,7 @@ describe("NewTicketForm", () => {
     const form = open(store);
     form.update({ title: "Undo" });
     open(store).discard();
-    form.open();
+    form.open("FERN");
     expect(form.getView().draft.title).toBe("");
   });
 
@@ -97,7 +108,7 @@ describe("NewTicketForm", () => {
     const store = { ...fakeStore(), setItem: () => { throw new Error("full"); } };
     const form = open(store);
     form.update({ title: "Undo" });
-    form.open();
+    form.open("FERN");
     expect(form.getView().draft.title).toBe("Undo");
   });
 
@@ -107,7 +118,7 @@ describe("NewTicketForm", () => {
     let answer = () => {};
     const add = vi.fn(() => new Promise<Awaited<ReturnType<typeof saved>>>((resolve) => { answer = () => void saved().then(resolve); }));
     const first = form.create(add);
-    form.open();
+    form.open("FERN");
     expect(await form.create(add)).toBeNull();
     expect(form.getView()).toMatchObject({ busy: true, draft: { title: "Undo" } });
     answer();
@@ -123,7 +134,7 @@ describe("NewTicketForm", () => {
     expect(form.getView()).toMatchObject({ busy: true, draft: { title: "Undo" } }); // until the next page has arrived
     expect(readNewDraft(store, "u1")).toBeNull();
     expect(undo()).toBe(true);
-    form.open();
+    form.open("FERN");
     expect(form.getView().draft.title).toBe("Undo");
   });
 
@@ -132,7 +143,7 @@ describe("NewTicketForm", () => {
     const one = open(store);
     const two = open(store, "TRIP");
     two.update({ title: "Long draft", description: "Lots" });
-    one.open();
+    one.open("FERN");
     expect(one.getView()).toMatchObject({ restored: true, draft: { key: "TRIP", title: "Long draft" } });
     one.update({ title: "Longer draft" });
     expect(readNewDraft(store, "u1")).toMatchObject({ title: "Longer draft", description: "Lots" });
@@ -145,7 +156,7 @@ describe("NewTicketForm", () => {
     form.update({ title: "Mine" });
     expect(readNewDraft(store, "u1")).toMatchObject({ title: "Other tab" });
     expect(form.getView()).toMatchObject({ unkept: true, draft: { title: "Mine" } });
-    form.open(); // text that is nowhere else stays on screen
+    form.open("FERN"); // text that is nowhere else stays on screen
     expect(form.getView().draft.title).toBe("Mine");
     form.update({ title: "" }); // nor does emptying it clear the other one
     expect(readNewDraft(store, "u1")).toMatchObject({ title: "Other tab" });
@@ -160,7 +171,7 @@ describe("NewTicketForm", () => {
     const form = open(store);
     form.update({ title: "Old" });
     const undo = form.discard();
-    form.open();
+    form.open("FERN");
     form.update({ title: "Newer" });
     expect(undo()).toBe(false);
     expect(readNewDraft(store, "u1")).toMatchObject({ title: "Newer" });
@@ -173,5 +184,100 @@ describe("NewTicketForm", () => {
     form.update({ key: "TRIP" });
     expect(form.getView().draft).toMatchObject({ key: "TRIP", fields: { branch: "x" } });
     expect(form.getView().draft.fields.blockedBy).toBeUndefined();
+  });
+
+  it("Keep as draft tries once more to store an unkept draft, and says why it could not", () => {
+    const store = refusing();
+    const form = open(store);
+    form.update({ title: "Mine" });
+    expect(form.retryKeep()).toBe(false);
+    expect(form.getView()).toMatchObject({ unkept: true, message: expect.stringMatching(/would not store/) });
+    store.allow();
+    open(store, "TRIP").update({ title: "Other tab" });
+    expect(form.retryKeep()).toBe(false);
+    expect(form.getView()).toMatchObject({ unkept: true, message: expect.stringMatching(/another draft/) });
+    expect(readNewDraft(store, "u1")).toMatchObject({ title: "Other tab" });
+    clearNewDraft(store, "u1");
+    expect(form.retryKeep()).toBe(true);
+    expect(form.getView()).toMatchObject({ unkept: false, message: "" });
+    expect(readNewDraft(store, "u1")).toMatchObject({ title: "Mine" });
+  });
+
+  it("undoing the discard of an unkept draft puts the text back in the form", () => {
+    const store = fakeStore();
+    const form = open(store);
+    open(store, "TRIP").update({ title: "Other tab" });
+    form.update({ title: "Mine" });
+    const undo = form.discard();
+    expect(form.getView().unkept).toBe(false);
+    expect(undo()).toBe(true);
+    form.open("FERN");
+    expect(form.getView()).toMatchObject({ unkept: true, busy: false, draft: { title: "Mine" } });
+    expect(readNewDraft(store, "u1")).toMatchObject({ title: "Other tab" });
+  });
+
+  it("undoing the discard of an unkept draft leaves what the form holds by then alone", () => {
+    const store = refusing();
+    const form = open(store);
+    form.update({ title: "Old" });
+    const undo = form.discard();
+    form.open("FERN");
+    form.update({ title: "Newer" });
+    expect(undo()).toBe(false);
+    expect(form.getView().draft.title).toBe("Newer");
+  });
+});
+
+describe("text that is only in a form", () => {
+  const listeners = new Set<(e: { preventDefault: () => void }) => void>();
+  /** Whether the browser would ask before closing the tab. */
+  const warns = () => {
+    const preventDefault = vi.fn();
+    listeners.forEach((listener) => listener({ preventDefault }));
+    return preventDefault.mock.calls.length > 0;
+  };
+  vi.stubGlobal("window", { addEventListener: (_: string, l: () => void) => listeners.add(l), removeEventListener: (_: string, l: () => void) => listeners.delete(l) });
+  const page = (store: DraftStore, key: string, userId = "u1") => {
+    const form = openNewTicket({ store, userId, key, keys: ["FERN", "TRIP"] });
+    form.open(key);
+    made.push(form);
+    return form;
+  };
+
+  it("warns before the tab closes, whatever page is on screen, until it is stored, created or discarded", async () => {
+    const store = refusing();
+    const form = page(store, "FERN");
+    expect(warns()).toBe(false);
+    form.update({ title: "Mine" });
+    expect(warns()).toBe(true);
+    form.discard();
+    expect(warns()).toBe(false);
+    form.open("FERN");
+    form.update({ title: "Mine" });
+    await form.create(saved);
+    expect(warns()).toBe(false);
+    form.open("FERN");
+    form.update({ title: "Mine" });
+    store.allow();
+    form.retryKeep();
+    expect(warns()).toBe(false);
+  });
+
+  it("is found again by the next New ticket page of that person, as Next may have dropped the one it was in", async () => {
+    const store = refusing();
+    page(store, "FERN").update({ title: "Mine" });
+    expect(page(store, "FERN", "u2").getView().draft.title).toBe("");
+    const next = page(store, "TRIP");
+    expect(next.getView().draft).toMatchObject({ key: "FERN", title: "Mine" });
+    await next.create(saved);
+    next.open("TRIP");
+    expect(next.getView().draft).toMatchObject({ key: "TRIP", title: "" });
+  });
+
+  it("is not handed to another page while it is being created", () => {
+    const form = page(refusing(), "FERN");
+    form.update({ title: "Mine" });
+    void form.create(saved);
+    expect(openNewTicket({ store: fakeStore(), userId: "u1", key: "TRIP", keys: ["TRIP"] })).not.toBe(form);
   });
 });

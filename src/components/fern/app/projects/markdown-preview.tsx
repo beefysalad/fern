@@ -1,7 +1,7 @@
 // A ticket's Markdown as it reads. Nothing in it may run, or make the browser ask another site for anything.
 // Its own file, so the ticket page can load it with next/dynamic and the editing field stays light.
-import type { ReactNode } from "react";
-import Markdown from "react-markdown";
+import { createContext, useContext, type ComponentProps, type ReactNode } from "react";
+import Markdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { listSteps } from "@/lib/fern/ticket-markdown";
 
@@ -33,34 +33,38 @@ function prepare() {
   };
 }
 
+type Ticking = { names: Map<number, string>; onTick?: (line: number, done: boolean) => void };
+const Steps = createContext<Ticking>({ names: new Map() });
+
+function Step({ node, checked }: ComponentProps<"input"> & ExtraProps) {
+  const { names, onTick } = useContext(Steps);
+  const line = Number(node?.properties.dataLine);
+  return (
+    <input
+      type="checkbox"
+      checked={!!checked}
+      disabled={!onTick}
+      aria-label={names.get(line) || "Step"}
+      onChange={onTick && ((event) => onTick(line, event.target.checked))}
+    />
+  );
+}
+
+function Anchor({ href, title, children }: ComponentProps<"a">) {
+  return href ? <a href={href} title={title} target="_blank" rel="noopener noreferrer">{children}</a> : <span>{children}</span>;
+}
+
+// Made once. A new component on each drawing would replace every checkbox, also between pressing the mouse on it and letting go.
+const COMPONENTS: Components = { a: Anchor, input: Step };
+
 /** `onTick` gets the step's line as `listSteps` reports it; without it the checkboxes are disabled. */
-export function MarkdownPreview({ source, onTick }: { source: string; onTick?: (line: number, done: boolean) => void }): ReactNode {
+export function MarkdownPreview({ source, onTick }: { source: string; onTick?: Ticking["onTick"] }): ReactNode {
   const names = new Map(listSteps(source).map((step) => [step.line, step.text]));
   return (
     <div className="tk-md">
-      <Markdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[prepare]}
-        urlTransform={safeUrl}
-        components={{
-          a: ({ href, title, children }) =>
-            href ? <a href={href} title={title} target="_blank" rel="noopener noreferrer">{children}</a> : <span>{children}</span>,
-          input: ({ node, checked }) => {
-            const line = Number(node?.properties.dataLine);
-            return (
-              <input
-                type="checkbox"
-                checked={!!checked}
-                disabled={!onTick}
-                aria-label={names.get(line) || "Step"}
-                onChange={onTick && ((event) => onTick(line, event.target.checked))}
-              />
-            );
-          },
-        }}
-      >
-        {source}
-      </Markdown>
+      <Steps value={{ names, onTick }}>
+        <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[prepare]} urlTransform={safeUrl} components={COMPONENTS}>{source}</Markdown>
+      </Steps>
     </div>
   );
 }

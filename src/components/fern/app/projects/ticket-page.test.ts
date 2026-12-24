@@ -1,56 +1,16 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- A stand-in for the DOM, as there is no DOM library here. */
+/* eslint-disable @typescript-eslint/no-explicit-any -- The page is a stand-in, as there is no DOM library here. */
 // The real page, mounted and hidden the way Next does it, over a server with delays: for what only shows in that order of events.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { drawn } from "./fake-dom";
 
-vi.hoisted(() => {
-  class FakeNode {
-    [name: string]: any;
-    childNodes: any[] = [];
-    nodeType = 1;
-    style = { setProperty() {} };
-    parentNode: any = null;
-    namespaceURI = "http://www.w3.org/1999/xhtml";
-    constructor(public nodeName: string) { this.tagName = nodeName; }
-    get ownerDocument() { return (globalThis as any).document; }
-    get firstChild() { return this.childNodes[0] ?? null; }
-    get lastChild() { return this.childNodes.at(-1) ?? null; }
-    get nextSibling() { const all = this.parentNode?.childNodes ?? []; return all[all.indexOf(this) + 1] ?? null; }
-    appendChild(child: any) { child.parentNode?.removeChild(child); this.childNodes.push(child); child.parentNode = this; return child; }
-    insertBefore(child: any, before: any) { child.parentNode?.removeChild(child); this.childNodes.splice(this.childNodes.indexOf(before), 0, child); child.parentNode = this; return child; }
-    removeChild(child: any) { this.childNodes = this.childNodes.filter((c) => c !== child); child.parentNode = null; return child; }
-    setAttribute() {}
-    removeAttribute() {}
-    addEventListener() {}
-    removeEventListener() {}
-    focus() {}
-    contains() { return false; }
-  }
-  const g = globalThis as any;
-  const text = (value: string) => Object.assign(new FakeNode("#text"), { nodeType: 3, nodeValue: value });
-  const doc: any = Object.assign(new FakeNode("#document"), {
-    nodeType: 9, visibilityState: "visible", activeElement: null, documentElement: new FakeNode("HTML"), body: new FakeNode("BODY"),
-    createElement: (tag: string) => new FakeNode(tag.toUpperCase()), createElementNS: (_ns: string, tag: string) => new FakeNode(tag), createTextNode: text, createComment: text,
-  });
-  Object.defineProperty(doc, "ownerDocument", { value: null });
-  const stored = new Map<string, string>();
-  Object.assign(g, {
-    document: doc, window: g, HTMLIFrameElement: class {}, addEventListener: () => {}, removeEventListener: () => {}, getSelection: () => null,
-    requestAnimationFrame: (run: () => void) => setTimeout(run, 0),
-    localStorage: {
-      get length() { return stored.size; }, key: (i: number) => [...stored.keys()][i] ?? null, getItem: (k: string) => stored.get(k) ?? null,
-      setItem: (k: string, v: string) => void stored.set(k, v), removeItem: (k: string) => void stored.delete(k),
-    },
-  });
-});
-
-const shared = vi.hoisted(() => ({ session: { data: { user: { id: "u1" } } }, toast: vi.fn(), router: { push: vi.fn(), replace: vi.fn() } }));
+const shared = vi.hoisted(() => ({ session: { data: { user: { id: "u1" } } }, projects: [] as unknown[], toast: vi.fn(), router: { push: vi.fn(), replace: vi.fn() } }));
 vi.mock("@/app/actions/tickets", () => ({
   fetchTickets: vi.fn(async () => ({ ok: true, tickets: [] })), fetchTicket: vi.fn(), addTicket: vi.fn(), relocateTicket: vi.fn(), editTicket: vi.fn(),
   saveTicketDescription: vi.fn(), saveTicketShortText: vi.fn(), removeTicket: vi.fn(), bringBackTicket: vi.fn(),
 }));
 vi.mock("@/lib/auth-client", () => ({ authClient: { useSession: () => shared.session } }));
 vi.mock("@/components/fern/store", () => { const context = { toast: shared.toast }; return { useFern: () => context }; });
-vi.mock("@/components/fern/hooks/projects", () => ({ useProjects: () => ({ projects: [] }) }));
+vi.mock("@/components/fern/hooks/projects", () => ({ useProjects: () => ({ projects: shared.projects }) }));
 vi.mock("@/components/fern/hooks/pages", () => ({ usePageTree: () => ({ rows: [] }) }));
 vi.mock("@/components/fern/fields", () => ({ Choice: () => null, DateChoice: () => null }));
 vi.mock("next/navigation", () => ({ useRouter: () => shared.router }));
@@ -61,7 +21,7 @@ import { Activity, createElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import * as actions from "@/app/actions/tickets";
-import { TicketPage } from "./ticket-page";
+import { NewTicketPage, TicketPage } from "./ticket-page";
 
 const server = vi.mocked(actions) as any;
 const { toast } = shared;
@@ -96,19 +56,10 @@ async function openPage(over: Record<string, unknown> = {}) {
     root.render(createElement(QueryClientProvider, { client } as { client: QueryClient; children: ReactNode }, createElement(Activity, { mode } as { mode: "visible" | "hidden"; children: ReactNode }, createElement(TicketPage, { projectKey: "FERN", number }))));
   draw("visible");
   await wait(200);
-  const find = (is: (tag: string, props: any) => boolean): any => {
-    let found: any;
-    const look = (node: any) => {
-      const key = Object.keys(node).find((k) => k.startsWith("__reactProps"));
-      if (key && is(node.nodeName, node[key])) found = node[key];
-      node.childNodes.forEach(look);
-    };
-    look(box);
-    return found;
-  };
+  const find = (is: (tag: string, props: any) => boolean): any => drawn(box).findLast(({ tag, props }) => is(tag, props))?.props;
   const text = (which: "title" | "left") => find((tag, p) => tag === "TEXTAREA" && (which === "title" ? p["aria-label"] === "Title" : /-left$/.test(p.id ?? "")));
   return {
-    ticket, delay, draw, find, client,
+    ticket, delay, draw, find, client, box,
     value: (which: "title" | "left") => text(which).value as string,
     type: (which: "title" | "left", value: string) => text(which).onChange({ target: { value } }),
     close: () => root.unmount(),
@@ -116,7 +67,7 @@ async function openPage(over: Record<string, unknown> = {}) {
 }
 
 let page: Awaited<ReturnType<typeof openPage>>;
-beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] }); toast.mockClear(); });
+beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] }); toast.mockClear(); shared.router.push.mockClear(); });
 afterEach(async () => { page.close(); await wait(5000); vi.useRealTimers(); });
 
 describe("a title or left off that was just saved", () => {
@@ -174,11 +125,7 @@ describe("a title or left off that was just saved", () => {
 describe("the side column", () => {
   it("has Show on Today below the fields and Add a field", async () => {
     page = await openPage();
-    const order: string[] = [];
-    page.find((tag, p) => {
-      if (p.className === "today" || p.className === "tk-more" || p.className === "tk-hand") order.push(p.className);
-      return false;
-    });
+    const order = drawn(page.box).map(({ props }) => props.className).filter((name) => ["today", "tk-more", "tk-hand"].includes(name));
     expect(order).toEqual(["tk-more", "today", "tk-hand"]);
   });
 });
@@ -204,6 +151,21 @@ describe("Delete", () => {
   });
 });
 
+describe("a step in the preview", () => {
+  it("keeps its checkbox when pressing the mouse takes the focus elsewhere, so the click arrives", async () => {
+    page = await openPage({ description: "- [ ] Try it" });
+    await vi.waitFor(async () => { await wait(20); expect(steps()).toHaveLength(1); });
+    const [before] = steps();
+    page.type("title", "New title");
+    await wait(5);
+    page.find((tag, p) => tag === "SECTION" && !!p.onBlur).onBlur();
+    await wait(300);
+    expect(page.ticket.title).toBe("New title");
+    expect(steps()[0].node === before.node).toBe(true);
+  });
+  const steps = () => drawn(page.box).filter(({ tag, props }) => tag === "INPUT" && props.type === "checkbox");
+});
+
 describe("an optional field with a value that is refused", () => {
   it("says so when you leave the page inside Fern", async () => {
     page = await openPage({ linkUrl: "https://fern.test" });
@@ -213,5 +175,45 @@ describe("an optional field with a value that is refused", () => {
     await wait(50);
     expect(toast.mock.calls.map(([message]) => message)).toEqual(["Other link was not saved. A link must start with http:// or https://."]);
     expect(server.editTicket).not.toHaveBeenCalled();
+  });
+
+  it("leaves Delete's Undo on screen when the page goes away because of the delete", async () => {
+    page = await openPage({ linkUrl: "https://fern.test" });
+    server.removeTicket.mockReset();
+    server.removeTicket.mockResolvedValue({ ok: true });
+    page.find((tag, p) => tag === "INPUT" && p.type === "url").onChange({ target: { value: "fern" } });
+    await wait(5);
+    page.find((_tag, p) => /tk-del/.test(p.className ?? "")).onClick();
+    await wait(300); // the next page takes longer than the delete
+    page.draw("hidden");
+    await wait(50);
+    expect(toast.mock.calls.map(([message]) => message)).toEqual([`FERN-${page.ticket.number} deleted`]);
+  });
+});
+
+describe("Keep as draft on a new ticket", () => {
+  const box: any = document.createElement("div");
+  const root = createRoot(box);
+  const keep = () => drawn(box).find(({ tag, props }) => tag === "BUTTON" && props.children === "Keep as draft")!.props.onClick();
+
+  it("stays and says why while the browser does not hold the draft, and goes once it does", async () => {
+    page = await openPage();
+    shared.projects = [{ key: "FERN", name: "Fern", parked: false }];
+    const refuse = vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("full"); });
+    const client = new QueryClient();
+    root.render(createElement(QueryClientProvider, { client } as { client: QueryClient; children: ReactNode }, createElement(NewTicketPage, { projectKey: "FERN" })));
+    await wait(50);
+    drawn(box).find(({ props }) => props["aria-label"] === "Title")!.props.onChange({ target: { value: "Undo" } });
+    await wait(20);
+    keep();
+    await wait(20);
+    expect(shared.router.push).not.toHaveBeenCalled();
+    expect(drawn(box).filter(({ props }) => props.role === "alert").map(({ props }) => props.children)).toEqual([expect.stringMatching(/would not store/)]);
+    refuse.mockRestore();
+    keep();
+    expect(shared.router.push).toHaveBeenCalledWith("/projects/FERN");
+    root.unmount();
+    localStorage.removeItem("fern.ticket.draft.u1.new");
+    shared.projects = [];
   });
 });

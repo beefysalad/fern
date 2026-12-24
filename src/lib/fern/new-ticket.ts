@@ -24,6 +24,20 @@ const blank = (key: string): Draft => ({ key, title: "", description: "", type: 
 const isEmpty = (draft: Draft) => !draft.title.trim() && !draft.description.trim() && !Object.keys(draft.fields).length;
 const sameText = (a: Draft, b: Draft) => a.title === b.title && a.description === b.description;
 
+const OTHER_DRAFT = "Not kept: your browser already holds another draft. Create this ticket, or finish or discard the other draft and try again.";
+const REFUSED = "Not kept: your browser would not store it. Create the ticket, or copy your text somewhere safe.";
+
+type Options = { store: DraftStore; userId: string; key: string; keys: string[] };
+
+/** Forms whose text is nowhere else. Next may drop the page of one that is hidden, so they are held here. */
+const unkeptForms = new Set<NewTicketForm>();
+const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+
+/** The form for a New ticket page: one that still has text the browser does not hold, or else a new one. */
+export function openNewTicket(options: Options): NewTicketForm {
+  return [...unkeptForms].find((form) => form.userId === options.userId && !form.getView().busy) ?? new NewTicketForm(options);
+}
+
 export class NewTicketForm {
   private view: NewTicketView;
   private readonly listeners = new Set<() => void>();
@@ -32,9 +46,11 @@ export class NewTicketForm {
   /** The stored draft as this form last wrote or loaded it. Any other one is not this form's to change. */
   private own: string | null = null;
 
-  constructor(private readonly o: { store: DraftStore; userId: string; key: string; keys: string[] }) {
-    this.view = this.load(0);
+  constructor(private readonly o: Options) {
+    this.view = this.load(0, o.key);
   }
+
+  get userId(): string { return this.o.userId; }
 
   getView = (): NewTicketView => this.view;
 
@@ -44,13 +60,13 @@ export class NewTicketForm {
   };
 
   /**
-   * On screen, for the first time or again. The browser says what became of the draft: another page may have written,
+   * On screen in the page of project `key`, for the first time or again. The browser says what became of the draft: another page may have written,
    * created or discarded it since. Only text that never got there stays as it is.
    */
-  open(): void {
+  open(key: string): void {
     // Still being created: showing the page again must not unlock it.
     if (this.view.busy && !this.over) return;
-    if (this.over || !this.view.unkept) this.set(this.load(this.view.round + 1));
+    if (this.over || !this.view.unkept) this.set(this.load(this.view.round + 1, key));
     this.over = false;
   }
 
@@ -63,6 +79,14 @@ export class NewTicketForm {
       delete draft.fields.blockedBy;
     }
     this.set({ ...this.view, draft, unkept: !this.keep(draft), needsTitle: this.view.needsTitle && !draft.title.trim(), message: "" });
+  }
+
+  /** Before leaving the form: whether the browser holds the draft, trying once more if it did not. The message says why not. */
+  retryKeep(): boolean {
+    if (!this.view.unkept) return true;
+    const unkept = !this.keep(this.view.draft);
+    this.set({ ...this.view, unkept, message: !unkept ? "" : this.isOthers() ? OTHER_DRAFT : REFUSED });
+    return !unkept;
   }
 
   /** The new ticket, or null when nothing was created by this call. Stays busy afterwards, until the page is opened again. */
@@ -82,21 +106,22 @@ export class NewTicketForm {
     }
     this.clear();
     this.over = true;
+    this.set({ ...this.view, unkept: false });
     return result.ticket;
   }
 
-  /** Returns the undo, which gives false when a newer draft is in the way. */
+  /** Returns the undo, which gives false when another draft is in the way. */
   discard(): () => boolean {
-    const { draft } = this.view;
+    const { draft, unkept } = this.view;
     this.clear();
     this.over = true;
     // Locked rather than emptied: the text stays on screen until the next page is there.
-    this.set({ ...this.view, busy: true });
+    this.set({ ...this.view, busy: true, unkept: false });
     return () => {
-      if (this.stored() !== null || (!this.over && !isEmpty(this.view.draft))) return false;
-      writeNewDraft(this.o.store, this.o.userId, { ...draft, at: Date.now() });
-      // The page may be open again already, and still empty.
-      if (!this.over) this.set(this.load(this.view.round + 1));
+      // One that was never stored only needs the form to be free.
+      if ((!unkept && this.stored() !== null) || (!this.over && !isEmpty(this.view.draft))) return false;
+      this.over = false;
+      this.set({ draft, restored: true, busy: false, needsTitle: false, message: "", unkept: !this.keep(draft), round: this.view.round + 1 });
       return true;
     };
   }
@@ -130,19 +155,25 @@ export class NewTicketForm {
     return stored !== null && stored.at === at && sameText(stored, draft);
   }
 
-  private load(round: number): NewTicketView {
+  private load(round: number, page: string): NewTicketView {
     const stored = readNewDraft(this.o.store, this.o.userId);
     this.own = stored && JSON.stringify(stored);
-    let draft = blank(this.o.key);
+    let draft = blank(page);
     if (stored) {
       const { key, title, description, type, status, showOnToday, fields } = stored;
-      draft = { key: this.o.keys.includes(key) ? key : this.o.key, title, description, type, status, showOnToday, fields };
+      draft = { key: this.o.keys.includes(key) ? key : page, title, description, type, status, showOnToday, fields };
     }
     return { draft, restored: !!stored, busy: false, needsTitle: false, message: "", unkept: false, round };
   }
 
   private set(view: NewTicketView): void {
     this.view = view;
+    if (view.unkept) unkeptForms.add(this);
+    else unkeptForms.delete(this);
+    if (typeof window !== "undefined") {
+      if (unkeptForms.size) window.addEventListener("beforeunload", warn);
+      else window.removeEventListener("beforeunload", warn);
+    }
     this.listeners.forEach((listener) => listener());
   }
 }
