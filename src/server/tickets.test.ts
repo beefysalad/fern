@@ -209,10 +209,10 @@ describe("steps and notes", () => {
   it("ticks one step by its text and raises the revision, once", async () => {
     const userId = await setup("a");
     await saveDescription(userId, await exactTicket(1), { text: description, baseRevision: 1 });
-    const ticked = await setTicketStep(userId, ref(1), "one", true);
+    const ticked = await setTicketStep(userId, await exactTicket(1), "one", true);
     expect(ticked).toMatchObject({ description: "- [x] one\n- [ ] twin\n- [ ] twin\n", revision: 3, steps: { done: 1, total: 3 } });
     const before = await rows();
-    expect(await setTicketStep(userId, ref(1), "one", true)).toEqual(ticked);
+    expect(await setTicketStep(userId, await exactTicket(1), "one", true)).toEqual(ticked);
     expect(await rows()).toEqual(before);
   });
 
@@ -220,17 +220,17 @@ describe("steps and notes", () => {
     const userId = await setup("a");
     await saveDescription(userId, await exactTicket(1), { text: description, baseRevision: 1 });
     const before = await rows();
-    await expect(setTicketStep(userId, ref(1), "missing", true)).rejects.toThrow(/^No step matches that text$/);
-    await expect(setTicketStep(userId, ref(1), "twin", true)).rejects.toThrow(/^More than one step matches that text$/);
+    await expect(setTicketStep(userId, await exactTicket(1), "missing", true)).rejects.toThrow(/^No step matches that text$/);
+    await expect(setTicketStep(userId, await exactTicket(1), "twin", true)).rejects.toThrow(/^More than one step matches that text$/);
     expect(await rows()).toEqual(before);
   });
 
   it("adds a trimmed note under the name of who wrote it", async () => {
     const userId = await setup("a");
-    const noted = await addTicketNote(userId, ref(1), "  Shipped it  ", { kind: "ASSISTANT", name: "Claude" });
+    const noted = await addTicketNote(userId, await exactTicket(1), "  Shipped it  ", { kind: "ASSISTANT", name: "Claude" });
     expect(noted.activity.map((a) => [a.actor, a.actorName, a.text])).toEqual([["OWNER", null, "Created"], ["ASSISTANT", "Claude", "Shipped it"]]);
-    for (const bad of ["  ", "x".repeat(1001), "a\u0000"]) await expect(addTicketNote(userId, ref(1), bad, { kind: "OWNER" })).rejects.toThrow();
-    expect((await addTicketNote(userId, ref(1), "x".repeat(1000), { kind: "OWNER" })).activity).toHaveLength(3);
+    for (const bad of ["  ", "x".repeat(1001), "a\u0000"]) await expect(addTicketNote(userId, await exactTicket(1), bad, { kind: "OWNER" })).rejects.toThrow();
+    expect((await addTicketNote(userId, await exactTicket(1), "x".repeat(1000), { kind: "OWNER" })).activity).toHaveLength(3);
   });
 });
 
@@ -252,27 +252,27 @@ describe("several changes at once", () => {
       title: "b", leftOff: "halfway", description: "- [ ] one", revision: 2, status: "DOING", showOnToday: true, branch: "fix/undo",
       blockedBy: 2, labels: ["ui"], steps: { done: 0, total: 1 },
     };
-    expect(await updateTicketAtOnce(userId, ref(1), all, claude)).toMatchObject(after);
+    expect(await updateTicketAtOnce(userId, await exactTicket(1), all, claude)).toMatchObject(after);
     expect(await get(userId)).toMatchObject(after);
     expect(await activity(userId)).toEqual([["OWNER", null, "Created"], ["ASSISTANT", "Claude", "Moved to Doing"]]);
     // The same call again, as a retry would send it.
-    expect(await updateTicketAtOnce(userId, ref(1), all, claude)).toMatchObject(after);
+    expect(await updateTicketAtOnce(userId, await exactTicket(1), all, claude)).toMatchObject(after);
     expect(await activity(userId)).toHaveLength(2);
   });
 
   it("follows the new status when it sets Show on Today", async () => {
     const userId = await setup("a");
-    expect(await updateTicketAtOnce(userId, ref(1), { status: "DONE", patch: { showOnToday: true } }, claude))
+    expect(await updateTicketAtOnce(userId, await exactTicket(1), { status: "DONE", patch: { showOnToday: true } }, claude))
       .toMatchObject({ status: "DONE", showOnToday: false, doneAt: expect.any(String) });
-    expect(await updateTicketAtOnce(userId, ref(1), { status: "NEXT", patch: { showOnToday: true } }, claude))
+    expect(await updateTicketAtOnce(userId, await exactTicket(1), { status: "NEXT", patch: { showOnToday: true } }, claude))
       .toMatchObject({ status: "NEXT", showOnToday: true, doneAt: null });
   });
 
   it("puts a ticket that changes column on top, and leaves one that does not where it is", async () => {
     const userId = await setup("a", "b");
     await createTicket(userId, "FERN", { title: "c", status: "NEXT" });
-    await updateTicketAtOnce(userId, ref(1), { status: "NEXT" }, claude);
-    await updateTicketAtOnce(userId, ref(3), { status: "NEXT" }, claude);
+    await updateTicketAtOnce(userId, await exactTicket(1), { status: "NEXT" }, claude);
+    await updateTicketAtOnce(userId, await exactTicket(3), { status: "NEXT" }, claude);
     expect((await listTickets(userId, "FERN")).filter((t) => t.status === "NEXT").map((t) => t.title)).toEqual(["a", "c"]);
   });
 
@@ -288,7 +288,7 @@ describe("several changes at once", () => {
       { title: { text: "b", previous: "old" } },
       { leftOff: { text: "here", previous: "old" } },
       { description: { text: "mine", baseRevision: 1 } },
-    ]) await expect(updateTicketAtOnce(userId, ref(1), { ...good, ...stale }, claude)).rejects.toThrow(STALE);
+    ]) await expect(updateTicketAtOnce(userId, await exactTicket(1), { ...good, ...stale }, claude)).rejects.toThrow(STALE);
     expect(await rows()).toEqual(before);
     expect(await activity(userId)).toHaveLength(1);
   });
@@ -306,7 +306,7 @@ describe("several changes at once", () => {
       [{ leftOff: { text: "x".repeat(501), previous: "" } }, /at most 500/],
       [{ status: "LATER" }, /Status must be/],
     ];
-    for (const [part, message] of refused) await expect(updateTicketAtOnce(userId, ref(1), { ...good, ...part }, claude)).rejects.toThrow(message);
+    for (const [part, message] of refused) await expect(updateTicketAtOnce(userId, await exactTicket(1), { ...good, ...part }, claude)).rejects.toThrow(message);
     expect(await rows()).toEqual(before);
     expect(await activity(userId)).toHaveLength(1);
   });
@@ -326,8 +326,8 @@ describe("deleting and restoring", () => {
       async () => patchTicket(userId, await exactTicket(1), { branch: "x" }),
       async () => saveDescription(userId, await exactTicket(1), { text: "x", baseRevision: 1 }),
       async () => saveShortText(userId, await exactTicket(1), { field: "title", text: "x", previous: "gone" }),
-      () => setTicketStep(userId, ref(1), "x", true),
-      () => addTicketNote(userId, ref(1), "x", { kind: "OWNER" }),
+      async () => setTicketStep(userId, await exactTicket(1), "x", true),
+      async () => addTicketNote(userId, await exactTicket(1), "x", { kind: "OWNER" }),
     ]) await expect(change()).rejects.toThrow(TicketNotFoundError);
   });
 
@@ -430,9 +430,9 @@ it("keeps every change and search inside the person's own tickets", async () => 
     async () => patchTicket(other, await exactTicket(1), { branch: "x" }),
     async () => saveDescription(other, await exactTicket(1), { text: "x", baseRevision: 1 }),
     async () => saveShortText(other, await exactTicket(1), { field: "title", text: "x", previous: "mine" }),
-    () => setTicketStep(other, ref(1), "x", true),
-    () => addTicketNote(other, ref(1), "x", { kind: "OWNER" }),
-    () => updateTicketAtOnce(other, ref(1), { status: "DONE" }, { kind: "OWNER" }),
+    async () => setTicketStep(other, await exactTicket(1), "x", true),
+    async () => addTicketNote(other, await exactTicket(1), "x", { kind: "OWNER" }),
+    async () => updateTicketAtOnce(other, await exactTicket(1), { status: "DONE" }, { kind: "OWNER" }),
     async () => deleteTicket(other, await exactTicket(1)),
     async () => restoreTicket(other, await exactTicket(2)),
   ]) await expect(change()).rejects.toThrow(TicketNotFoundError);
@@ -590,4 +590,36 @@ it("a description nested too deep to read is stored, and breaks neither the boar
     expect(await listTickets(userId, "FERN")).toMatchObject([{ steps: null }]);
     expect(await listTodayTickets(userId)).toMatchObject([{ steps: null }]);
   }
+});
+
+describe("a save that another change follows before its answer is read", () => {
+  /** Runs `then` as soon as the next change is stored. */
+  function rightAfter(then: () => Promise<unknown>) {
+    const real = testDb.$transaction.bind(testDb) as (work: unknown) => Promise<unknown>;
+    vi.spyOn(testDb, "$transaction").mockImplementationOnce((async (work: unknown) => {
+      const result = await real(work);
+      await then();
+      return result;
+    }) as never);
+  }
+
+  it("answers with the description and revision it stored, so typing on does not undo a tick", async () => {
+    const userId = await setup("a");
+    const one = await exactTicket(1);
+    const typed = "- [ ] one\n- [ ] two";
+    rightAfter(() => setTicketStep(userId, one, "one", true));
+    const saved = await saveDescription(userId, one, { text: typed, baseRevision: 1 });
+    expect(saved).toMatchObject({ ok: true, ticket: { description: typed, revision: 2, steps: { done: 0, total: 2 } } });
+    if (!saved.ok) throw new Error("not saved");
+    expect(await saveDescription(userId, one, { text: `${typed}\nmore`, baseRevision: saved.ticket.revision }))
+      .toMatchObject({ ok: false, latest: { description: "- [x] one\n- [ ] two", revision: 3 } });
+  });
+
+  it.each(["title", "leftOff"] as const)("answers with the %s it stored", async (field) => {
+    const userId = await setup("a");
+    const one = await exactTicket(1);
+    rightAfter(() => updateTicketAtOnce(userId, one, { [field]: { text: "theirs", previous: "mine" } }, { kind: "ASSISTANT", name: null }));
+    expect(await saveShortText(userId, one, { field, text: "mine", previous: field === "title" ? "a" : "" })).toMatchObject({ ok: true, ticket: { [field]: "mine" } });
+    expect(await saveShortText(userId, one, { field, text: "mine too", previous: "mine" })).toMatchObject({ ok: false, latest: { [field]: "theirs" } });
+  });
 });

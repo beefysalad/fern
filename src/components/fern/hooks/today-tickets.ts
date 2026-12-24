@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { fetchTodayTickets, finishTicket, undoFinishTicket } from "@/app/actions/tickets";
 import { qk } from "@/components/query-keys";
@@ -73,8 +73,14 @@ export function useTodayTickets(): { tickets: TicketCard[]; complete: (t: Ticket
   const { data } = authClient.useSession();
   const userId = data?.user.id ?? "";
   const client = useQueryClient();
-  const { toast } = useFern();
+  const { toast, appliedToday } = useFern();
   const actions = useMemo(() => createTodayTicketActions(client, userId, toast), [client, userId, toast]);
   const query = useQuery(todayTicketsQuery(userId));
+  // Tickets become due at midnight. The rest of Today turns over with this day too, which is the server's and not this device's.
+  const day = useRef(appliedToday);
+  useEffect(() => {
+    if (day.current && day.current !== appliedToday) void client.invalidateQueries({ queryKey: qk.ticketsToday(userId) });
+    day.current = appliedToday;
+  }, [appliedToday, client, userId]);
   return { tickets: query.data ?? [], complete: actions.complete };
 }

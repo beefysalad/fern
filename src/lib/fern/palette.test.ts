@@ -63,7 +63,7 @@ describe("searching while typing", () => {
 });
 
 describe("filing a ticket", () => {
-  const line: QuickTicket = { key: "FERN", projectName: "Fern", type: "BUG", title: "undo gets stuck" };
+  const line: QuickTicket = { key: "FERN", projectId: "p1", projectName: "Fern", type: "BUG", title: "undo gets stuck" };
   const saved = { ok: true as const, ticket: { key: "FERN", number: 18, id: "t18" } };
 
   it("saves once however often it is asked, and offers Undo, which deletes it", async () => {
@@ -75,7 +75,7 @@ describe("filing a ticket", () => {
     expect(first).toEqual({ ok: true });
     expect(second).toEqual({ ok: false, message: "Still saving the last ticket" });
     expect(add).toHaveBeenCalledTimes(1);
-    expect(add).toHaveBeenCalledWith("FERN", { type: "BUG", title: "undo gets stuck" });
+    expect(add).toHaveBeenCalledWith({ key: "FERN", id: "p1" }, { type: "BUG", title: "undo gets stuck" });
     expect(toast).toHaveBeenCalledWith("Added FERN-18", expect.any(Function));
     toast.mock.calls[0][1]!();
     expect(remove).toHaveBeenCalledWith(saved.ticket);

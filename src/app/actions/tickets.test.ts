@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { makeUser, resetDb, testDb } from "@/test/db";
+import { exactProject, makeUser, resetDb, testDb } from "@/test/db";
 
 const session = vi.hoisted(() => ({ id: "" }));
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
@@ -21,7 +21,7 @@ beforeEach(async () => {
   await resetDb();
   session.id = (await makeUser()).id;
   expect(await addProject(fern)).toMatchObject({ ok: true, project: { key: "FERN" } });
-  expect(await addTicket("FERN", { title: "First", description: "- [ ] a" })).toMatchObject({ ok: true, ticket: { number: 1 } });
+  expect(await addTicket(await exactProject(), { title: "First", description: "- [ ] a" })).toMatchObject({ ok: true, ticket: { number: 1 } });
   const { id, projectId } = await testDb.ticket.findFirstOrThrow();
   [one, project] = [{ ...one, id }, { ...project, id: projectId }];
 });
@@ -71,7 +71,7 @@ describe("someone else's project", () => {
     expect(await searchTickets("First")).toEqual({ ok: true, tickets: [] });
     for (const result of [
       await editProject(project, { name: "x" }), await removeProject(project, "FERN"), await fetchTickets("FERN"), await fetchTicket(one),
-      await addTicket("FERN", { title: "x" }), await relocateTicket(one, { status: "DONE" }), await editTicket(one, { type: "BUG" }),
+      await addTicket(project, { title: "x" }), await relocateTicket(one, { status: "DONE" }), await editTicket(one, { type: "BUG" }),
       await saveTicketDescription(one, { text: "x", baseRevision: 1 }), await saveTicketShortText(one, { field: "title", text: "x", previous: "First" }),
       await removeTicket(one), await bringBackTicket(one),
     ]) expect(result).toEqual(missing);
@@ -84,7 +84,7 @@ describe("bad input", () => {
     expect(await addProject(fern)).toEqual(invalid("You already use that short code"));
     expect(await addProject({ ...fern, key: "NEW" })).toEqual(invalid("A short code is 2 to 5 capital letters, and not NEW"));
     expect(await editProject(project, { name: " " })).toEqual(invalid("A name is needed"));
-    expect(await addTicket("FERN", { title: "" })).toEqual(invalid("A title is needed"));
+    expect(await addTicket(project, { title: "" })).toEqual(invalid("A title is needed"));
     expect(await editTicket(one, { pageId: "nope" })).toEqual(invalid("Page not found"));
     expect(await editTicket(one, { blockedBy: 1 })).toEqual(invalid("That would make the tickets block each other"));
     expect(await editTicket(one, { prUrl: "https://example.com" })).toEqual(invalid("A pull request link looks like https://github.com/owner/repo/pull/1"));
@@ -106,13 +106,13 @@ describe("bad input", () => {
       ]) expect(result, JSON.stringify(ref)).toEqual(invalid());
     }
     for (const key of [null, undefined, 1, { not: "" }, "FERN\u0000", "toolong"] as never[]) {
-      for (const result of [await fetchTickets(key), await addTicket(key, { title: "x" }), await editProject({ ...project, key }, {}), await removeProject({ ...project, key }, "FERN"), await editProject(key, {})]) {
+      for (const result of [await fetchTickets(key), await addTicket({ ...project, key }, { title: "x" }), await editProject({ ...project, key }, {}), await removeProject({ ...project, key }, "FERN"), await editProject(key, {})]) {
         expect(result, JSON.stringify(key)).toEqual(invalid());
       }
     }
     for (const bad of [null, undefined, "x", 1, []] as never[]) {
       for (const result of [
-        await addProject(bad), await editProject(project, bad), await addTicket("FERN", bad), await relocateTicket(one, bad), await editTicket(one, bad),
+        await addProject(bad), await editProject(project, bad), await addTicket(project, bad), await relocateTicket(one, bad), await editTicket(one, bad),
         await saveTicketDescription(one, bad), await saveTicketShortText(one, bad),
       ]) expect(result, JSON.stringify(bad)).toEqual(invalid());
     }

@@ -1,8 +1,8 @@
 // A ticket being written that does not exist yet: its draft in this browser, and creating it exactly once.
 import { trackOpenPage, untrackOpenPage, type OpenPage } from "./open-pages";
 import type { DraftStore } from "./page-drafts";
-import { clearNewDraft, hasSignedOut, readNewDraft, writeNewDraft, type NewTicketDraft } from "./ticket-drafts";
-import type { TicketInput, TicketRef } from "./tickets";
+import { askBeforeClosing, clearNewDraft, readNewDraft, writeNewDraft, type NewTicketDraft } from "./ticket-drafts";
+import type { ExactProject, TicketInput, TicketRef } from "./tickets";
 
 type Draft = Omit<NewTicketDraft, "at">;
 type Added = { ok: true; ticket: TicketRef } | { ok: false; message: string };
@@ -21,7 +21,7 @@ export type NewTicketView = {
   round: number;
 };
 
-const blank = (key: string): Draft => ({ key, title: "", description: "", type: "BUG", status: "BACKLOG", showOnToday: false, fields: {} });
+const blank = ({ key, id }: ExactProject): Draft => ({ key, projectId: id, title: "", description: "", type: "BUG", status: "BACKLOG", showOnToday: false, fields: {} });
 /** Without the blocking ticket, which is one of the project the draft was in. */
 const withoutBlocker = (fields: Draft["fields"]): Draft["fields"] => {
   const rest = { ...fields };
@@ -34,13 +34,12 @@ const sameText = (a: Draft, b: Draft) => a.title === b.title && a.description ==
 const OTHER_DRAFT = "Not kept: your browser already holds another draft. Create this ticket, or finish or discard the other draft and try again.";
 const REFUSED = "Not kept: your browser would not store it. Create the ticket, or copy your text somewhere safe.";
 
-type Options = { store: DraftStore; userId: string; key: string; keys: string[] };
+type Options = { store: DraftStore; userId: string; project: ExactProject; projects: ExactProject[] };
 
 const OPEN_AS = "ticket:new";
 
 /** Forms whose text is nowhere else. Next may drop the page of one that is hidden, so they are held here. */
 const unkeptForms = new Set<NewTicketForm>();
-const warn = (e: BeforeUnloadEvent) => { if (!hasSignedOut()) e.preventDefault(); };
 
 /** The form for a New ticket page: one that still has text the browser does not hold, or else a new one. */
 export function openNewTicket(options: Options): NewTicketForm {
@@ -65,7 +64,7 @@ export class NewTicketForm {
   };
 
   constructor(private readonly o: Options) {
-    this.view = this.load(0, o.key);
+    this.view = this.load(0, o.project, o.projects);
   }
 
   get userId(): string { return this.o.userId; }
@@ -78,20 +77,20 @@ export class NewTicketForm {
   };
 
   /**
-   * On screen in the page of project `key`, for the first time or again. The browser says what became of the draft: another page may have written,
+   * On screen in the page of `project`, for the first time or again. The browser says what became of the draft: another page may have written,
    * created or discarded it since. Only text that never got there stays as it is.
    */
-  open(key: string): void {
+  open(project: ExactProject, projects: ExactProject[]): void {
     // Still being created: showing the page again must not unlock it.
     if (this.view.busy && !this.over) return;
-    if (this.over || !this.view.unkept) this.set(this.load(this.view.round + 1, key));
+    if (this.over || !this.view.unkept) this.set(this.load(this.view.round + 1, project, projects));
     this.over = false;
   }
 
   update(patch: Partial<Draft>): void {
     if (this.view.busy) return;
     const draft = { ...this.view.draft, ...patch };
-    if (draft.key !== this.view.draft.key) draft.fields = withoutBlocker(draft.fields);
+    if (draft.projectId !== this.view.draft.projectId) draft.fields = withoutBlocker(draft.fields);
     this.set({ ...this.view, draft, unkept: !this.keep(draft), needsTitle: this.view.needsTitle && !draft.title.trim(), message: "" });
   }
 
@@ -104,7 +103,7 @@ export class NewTicketForm {
   }
 
   /** The new ticket, or null when nothing was created by this call. Stays busy afterwards, until the page is opened again. */
-  async create(add: (key: string, input: TicketInput) => Promise<Added>): Promise<TicketRef | null> {
+  async create(add: (project: ExactProject, input: TicketInput) => Promise<Added>): Promise<TicketRef | null> {
     if (this.view.busy) return null;
     const { draft } = this.view;
     if (!draft.title.trim()) {
@@ -112,8 +111,8 @@ export class NewTicketForm {
       return null;
     }
     this.set({ ...this.view, busy: true, message: "" });
-    const { key, fields, ...rest } = draft;
-    const result = await add(key, { ...rest, ...fields });
+    const { key, projectId, fields, ...rest } = draft;
+    const result = await add({ key, id: projectId }, { ...rest, ...fields });
     if (!result.ok) {
       this.set({ ...this.view, busy: false, message: result.message });
       return null;
@@ -169,14 +168,16 @@ export class NewTicketForm {
     return stored !== null && stored.at === at && sameText(stored, draft);
   }
 
-  private load(round: number, page: string): NewTicketView {
+  private load(round: number, page: ExactProject, projects: ExactProject[]): NewTicketView {
     const stored = readNewDraft(this.o.store, this.o.userId);
     this.own = stored && JSON.stringify(stored);
     let draft = blank(page);
     if (stored) {
-      const { key, title, description, type, status, showOnToday, fields } = stored;
-      const there = this.o.keys.includes(key);
-      draft = { key: there ? key : page, title, description, type, status, showOnToday, fields: there ? fields : withoutBlocker(fields) };
+      const { title, description, type, status, showOnToday, fields } = stored;
+      // Its code alone may belong to a new project by now.
+      const there = projects.find((p) => p.id === stored.projectId);
+      const { key, id } = there ?? page;
+      draft = { key, projectId: id, title, description, type, status, showOnToday, fields: there ? fields : withoutBlocker(fields) };
     }
     return { draft, restored: !!stored, busy: false, needsTitle: false, message: "", unkept: false, round };
   }
@@ -190,10 +191,7 @@ export class NewTicketForm {
       unkeptForms.delete(this);
       untrackOpenPage(OPEN_AS, this.page);
     }
-    if (typeof window !== "undefined") {
-      if (unkeptForms.size) window.addEventListener("beforeunload", warn);
-      else window.removeEventListener("beforeunload", warn);
-    }
+    askBeforeClosing(this, () => this.view.unkept);
     this.listeners.forEach((listener) => listener());
   }
 }

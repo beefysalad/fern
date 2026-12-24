@@ -179,10 +179,11 @@ export class TextSaver<B> {
   }
 }
 
-/** What sign-out needs from one text being edited. Track each text of a ticket by itself, under "ticket:" and the ticket's id. */
-export const openText = <B>(title: () => string, saver: TextSaver<B>): OpenPage => ({
+/** What sign-out needs from one text being edited. Track each text of a ticket by itself, under "ticket:" and the ticket's id. `isStored` is whether the browser holds a copy of it. */
+export const openText = <B>(title: () => string, saver: TextSaver<B>, isStored = () => true): OpenPage => ({
   title,
   hasUnsaved: () => saver.hasUnsaved,
   flush: () => saver.flush(),
   needsPerson: () => saver.needsPerson,
+  unstored: () => (isStored() ? "" : saver.unsaved?.text ?? ""),
 });

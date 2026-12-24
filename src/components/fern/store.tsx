@@ -77,7 +77,7 @@ function quickItems(text: string, now: QuickNow, list: ListName): PalItem[] {
 }
 
 /** Active projects only, and the tickets a search of `q` found. */
-type PalExtra = { projects: { key: string; name: string }[]; found: TicketCard[] };
+type PalExtra = { projects: { key: string; id: string; name: string }[]; found: TicketCard[] };
 
 /** The project and ticket rows: those that lead the list, and those that follow everything else. */
 function projectItems(q: string, { projects, found }: PalExtra): { first: PalItem[]; last: PalItem[] } {

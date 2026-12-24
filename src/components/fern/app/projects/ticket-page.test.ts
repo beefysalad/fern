@@ -12,7 +12,10 @@ vi.mock("@/lib/auth-client", () => ({ authClient: { useSession: () => shared.ses
 vi.mock("@/components/fern/store", () => { const context = { toast: shared.toast }; return { useFern: () => context }; });
 vi.mock("@/components/fern/hooks/projects", () => ({ useProjects: () => ({ projects: shared.projects }) }));
 vi.mock("@/components/fern/hooks/pages", () => ({ usePageTree: () => ({ rows: [] }) }));
-vi.mock("@/components/fern/fields", () => ({ Choice: () => null, DateChoice: () => null }));
+vi.mock("@/components/fern/fields", async () => {
+  const { createElement: draw } = await import("react");
+  return { Choice: (props: object) => draw("b", { ...props, className: "choice" }), DateChoice: () => null };
+});
 vi.mock("next/navigation", () => ({ useRouter: () => shared.router }));
 vi.mock("next/link", () => ({ default: () => null }));
 vi.mock("./today-tickets", async () => { const { createElement: draw } = await import("react"); return { ShowOnToday: () => draw("i", { className: "today" }) }; });
@@ -266,7 +269,7 @@ describe("Keep as draft on a new ticket", () => {
 
   it("stays and says why while the browser does not hold the draft, and goes once it does", async () => {
     page = await openPage();
-    shared.projects = [{ key: "FERN", name: "Fern", parked: false }];
+    shared.projects = [{ key: "FERN", id: "p1", name: "Fern", parked: false }];
     const refuse = vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("full"); });
     const client = new QueryClient();
     root.render(createElement(QueryClientProvider, { client } as { client: QueryClient; children: ReactNode }, createElement(NewTicketPage, { projectKey: "FERN" })));
@@ -282,6 +285,43 @@ describe("Keep as draft on a new ticket", () => {
     expect(shared.router.push).toHaveBeenCalledWith("/projects/FERN");
     root.unmount();
     localStorage.removeItem("fern.ticket.draft.u1.new");
+    shared.projects = [];
+  });
+});
+
+describe("a new ticket whose project was deleted and made again while it was being written", () => {
+  it("is not filed, says so, and goes to the new project once that is picked", async () => {
+    page = await openPage();
+    const box: any = document.createElement("div");
+    const root = createRoot(box);
+    const client = new QueryClient();
+    const draw = (id: string) => {
+      shared.projects = [{ key: "FERN", id, name: "Fern", parked: false }];
+      root.render(createElement(QueryClientProvider, { client } as { client: QueryClient; children: ReactNode }, createElement(NewTicketPage, { projectKey: "FERN" })));
+    };
+    const find = (is: (tag: string, props: any) => boolean): any => drawn(box).find(({ tag, props }) => is(tag, props))!.props;
+    const picker = () => find((_tag, p) => /-project$/.test(p.id ?? "") && "options" in p);
+    const create = () => find((tag, p) => tag === "BUTTON" && p.children === "Create ticket").onClick();
+    server.addTicket.mockImplementation(async (project: any) =>
+      (project.id === "p2" ? { ok: true, ticket: { ...page.ticket, id: "made", number: 1 } } : { ok: false, rejected: "missing" }));
+    draw("p1");
+    await wait(50);
+    expect(picker().value).toBe("p1");
+    find((_tag, p) => p["aria-label"] === "Title").onChange({ target: { value: "Undo" } });
+    draw("p2");
+    await wait(20);
+    expect(picker()).toMatchObject({ value: null, placeholder: "Choose a project", options: [{ value: "p2", label: "Fern" }] });
+    create();
+    await wait(50);
+    expect(server.addTicket).toHaveBeenLastCalledWith({ key: "FERN", id: "p1" }, expect.objectContaining({ title: "Undo" }));
+    expect(drawn(box).filter(({ props }) => props.role === "alert").map(({ props }) => props.children)).toEqual(["That project is no longer there"]);
+    picker().onChange("p2");
+    await wait(20);
+    create();
+    await wait(50);
+    expect(server.addTicket).toHaveBeenLastCalledWith({ key: "FERN", id: "p2" }, expect.objectContaining({ title: "Undo" }));
+    expect(shared.router.replace).toHaveBeenCalledWith("/projects/FERN/1");
+    root.unmount();
     shared.projects = [];
   });
 });

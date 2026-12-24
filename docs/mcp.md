@@ -155,9 +155,11 @@ Write tools (read and write access only). The task, habit and ticket tools, `pau
 - `update_night` (Sleep): replace the times of a night already logged for that wake day, saved as an edit the way the app does. Refused if none is logged (use `log_night`).
 - `going_to_bed` (Sleep): records the same tap as the app's Going to bed button, which Fern uses to guess last night's sleep the next morning. It does not log a night.
 - `add_ticket` (Projects): add a ticket to a project, with any of its fields. Refused if the project is parked. Without a `status` it goes to the Backlog.
-- `update_ticket` (Projects): change a ticket. Only the fields you give change; `null` clears an optional field. Changing `title`, `leftOff` or `description` also needs what the assistant read: `previousTitle`, `previousLeftOff` or `revision`. If any of these is out of date, or any part is refused, nothing changes at all. `blockedBy` is the number of another ticket in the same project (12 for `FERN-12`).
-- `set_ticket_step` (Projects): tick or untick one step, by its text from `get_ticket`. Refused if no step or more than one has that text.
-- `add_ticket_note` (Projects): add a note to a ticket's activity.
+- `update_ticket` (Projects): change a ticket, named by its code and its `id` from `get_ticket` or `list_tickets`. Only the fields you give change; `null` clears an optional field. Changing `title`, `leftOff` or `description` also needs what the assistant read: `previousTitle`, `previousLeftOff` or `revision`. If any of these is out of date, or any part is refused, nothing changes at all. `blockedBy` is the number of another ticket in the same project (12 for `FERN-12`).
+- `set_ticket_step` (Projects): tick or untick one step, by its text from `get_ticket`. Needs the ticket's code and `id`. Refused if no step or more than one has that text.
+- `add_ticket_note` (Projects): add a note to a ticket's activity. Needs the ticket's code and `id`.
+
+The `id` is there because a deleted project's code, and with it `FERN-1`, can be used again. A change meant for the old ticket is then refused with "Ticket not found".
 
 A ticket can link to one of your pages. An app or token with Projects but not Pages does not see that link or the page's title, and can only clear the link, not set it.
 

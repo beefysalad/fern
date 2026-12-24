@@ -117,11 +117,13 @@ export function ProjectPage({ projectKey }: { projectKey: string }) {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!parsed || adding) return;
+    // The projects could not be read, though the board could.
+    if (!project) return setProblem("Could not add the ticket. Please try again.");
     const sent = line;
     setAdding(true);
     setProblem("");
     setAdded("");
-    const result = await add({ ...parsed, status: "BACKLOG" });
+    const result = await add(project, { ...parsed, status: "BACKLOG" });
     setAdding(false);
     if (!result.ok) return setProblem(result.message);
     // Only what was sent is cleared, and the filters that could hide the new ticket with it.

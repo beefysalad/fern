@@ -17,8 +17,9 @@ const stored = async () => [await testDb.project.findMany(), await testDb.ticket
 
 async function make() {
   const project = await addProject({ key: "FERN", name: "Fern", color: "#7a2fc2" });
-  const ticket = await addTicket("FERN", { title: "Same title", description: "- [ ] a", showOnToday: true });
-  if (!project.ok || !ticket.ok) throw new Error("not made");
+  if (!project.ok) throw new Error("not made");
+  const ticket = await addTicket({ key: "FERN", id: project.project.id }, { title: "Same title", description: "- [ ] a", showOnToday: true });
+  if (!ticket.ok) throw new Error("not made");
   return { project: { key: "FERN", id: project.project.id }, ticket: { key: "FERN", number: ticket.ticket.number, id: ticket.ticket.id } };
 }
 type Made = Awaited<ReturnType<typeof make>>;
@@ -92,4 +93,14 @@ it("a write without an id is refused", async () => {
     expect(await removeProject({ key: "FERN", id }, "FERN")).toMatchObject({ ok: false, rejected: "invalid" });
   }
   expect(await stored()).toEqual(was);
+});
+
+it("a new ticket written for the old project is not filed under the new one", async () => {
+  await removeProject(old.project, "FERN");
+  const now = await make();
+  const was = await stored();
+  expect(await addTicket(old.project, { title: "Late", blockedBy: 1 })).toEqual(missing);
+  for (const id of [undefined, null, 1, ""] as never[]) expect(await addTicket({ key: "FERN", id }, { title: "Late" })).toMatchObject({ ok: false, rejected: "invalid" });
+  expect(await stored()).toEqual(was);
+  expect(await addTicket(now.project, { title: "In time" })).toMatchObject({ ok: true });
 });

@@ -27,6 +27,9 @@ function toRef(ticket: string): TicketRef {
 
 // Every message here is a sentence, because it is shown as it is (plainMessages).
 const ticket = z.string({ error: REF_MESSAGE }).describe("The ticket's code, like FERN-12");
+const ID_MESSAGE = "Send the ticket's id from get_ticket or list_tickets";
+const id = z.string({ error: ID_MESSAGE }).min(1, ID_MESSAGE)
+  .describe("The ticket's id from get_ticket or list_tickets, sent with its code because a deleted project's codes can be used again");
 const project = z.string({ error: "A project must be a short code, like FERN" }).trim().toUpperCase()
   .regex(TICKET_LIMITS.key, "A project must be a short code, like FERN").describe("The project's short code from list_projects, like FERN");
 const previous = z.string({ error: "The previous value must be text" }).optional();
@@ -119,8 +122,6 @@ export const ticketTools: ToolDef[] = [
     input: { project, title: input.title, description, status: input.status, ...fields },
     run: async (auth, { project: key, ...ticketInput }) => {
       checkPageLink(auth, ticketInput.pageId);
-      const found = (await listProjects(auth.userId)).find((p) => p.key === key);
-      if (found?.parked) throw new RefusedError("That project is parked");
       return view(auth, await createTicket(auth.userId, key, ticketInput, await actorOf(auth)));
     },
   }),
@@ -131,6 +132,7 @@ export const ticketTools: ToolDef[] = [
     destructive: true,
     input: {
       ticket,
+      id,
       title: input.title.optional(),
       previousTitle: previous.describe("The title you read; needed to change title"),
       leftOff: z.string({ error: "Where you left off must be text" }).optional().describe(`What is next, at most ${TICKET_LIMITS.leftOff} characters; empty clears it`),
@@ -140,8 +142,8 @@ export const ticketTools: ToolDef[] = [
       status: input.status,
       ...fields,
     },
-    run: async (auth, { ticket: code, title, previousTitle, leftOff, previousLeftOff, description: text, revision, status, ...rest }) => {
-      const ref = toRef(code);
+    run: async (auth, { ticket: code, id, title, previousTitle, leftOff, previousLeftOff, description: text, revision, status, ...rest }) => {
+      const ref = { ...toRef(code), id };
       checkPageLink(auth, rest.pageId);
       const hasFields = Object.values(rest).some((value) => value !== undefined);
       if ([title, leftOff, text, status].every((value) => value === undefined) && !hasFields) throw new RefusedError("Nothing to update");
@@ -164,16 +166,17 @@ export const ticketTools: ToolDef[] = [
     destructive: true,
     input: {
       ticket,
+      id,
       step: z.string({ error: "A step must be text" }).trim().min(1, "A step is needed").describe("The step's text from get_ticket"),
       done: z.boolean({ error: "Done must be true or false" }).describe("true ticks it, false unticks it"),
     },
-    run: async (auth, a) => view(auth, await setTicketStep(auth.userId, toRef(a.ticket), a.step, a.done)),
+    run: async (auth, a) => view(auth, await setTicketStep(auth.userId, { ...toRef(a.ticket), id: a.id }, a.step, a.done)),
   }),
   tool({
     name: "add_ticket_note",
     description: "Add a note to a ticket's activity, such as what was done or decided. Notes cannot be changed afterwards.",
     write: true,
-    input: { ticket, note: noteSchema.describe(`At most ${TICKET_LIMITS.activity} characters`) },
-    run: async (auth, a) => view(auth, await addTicketNote(auth.userId, toRef(a.ticket), a.note, await actorOf(auth))),
+    input: { ticket, id, note: noteSchema.describe(`At most ${TICKET_LIMITS.activity} characters`) },
+    run: async (auth, a) => view(auth, await addTicketNote(auth.userId, { ...toRef(a.ticket), id: a.id }, a.note, await actorOf(auth))),
   }),
 ];

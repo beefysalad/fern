@@ -4,7 +4,7 @@ import type { TicketFields, TicketPriority, TicketSize, TicketStatus, TicketType
 
 /** A new ticket being written. Nothing of it is saved until Create, so there is one per person. */
 export type NewTicketDraft = {
-  key: string; title: string; description: string; type: TicketType; status: TicketStatus; showOnToday: boolean;
+  key: string; projectId: string; title: string; description: string; type: TicketType; status: TicketStatus; showOnToday: boolean;
   fields: Partial<TicketFields>; at: number;
 };
 
@@ -48,7 +48,7 @@ const FIELD_IS: Record<keyof TicketFields, (value: unknown) => boolean> = {
 };
 
 function isNewDraft(value: unknown): value is NewTicketDraft {
-  return isRecord(value) && typeof value.key === "string" && typeof value.title === "string" && typeof value.description === "string"
+  return isRecord(value) && typeof value.key === "string" && typeof value.projectId === "string" && typeof value.title === "string" && typeof value.description === "string"
     && isOneOf(TYPES, value.type) && isOneOf(STATUSES, value.status) && typeof value.showOnToday === "boolean"
     && isRecord(value.fields) && typeof value.at === "number";
 }
@@ -66,9 +66,26 @@ function read<T extends { at: number }>(store: DraftStore, key: string, is: (val
   } catch { return null; }
 }
 
-function write(store: DraftStore, key: string, value: NewTicketDraft | TextCopy): void {
-  if (signedOut) return;
-  try { store.setItem(key, JSON.stringify(value)); } catch { /* Storage full or blocked: the text on screen still holds. */ }
+/** Whether the browser took it. Storage can be full or blocked, and then only the tab holds the text. */
+function write(store: DraftStore, key: string, value: NewTicketDraft | TextCopy): boolean {
+  if (signedOut) return false;
+  try {
+    store.setItem(key, JSON.stringify(value));
+    return true;
+  } catch { return false; }
+}
+
+/** What holds text that is nowhere but in this tab. */
+const onlyHere = new Map<object, () => boolean>();
+const ask = (e: BeforeUnloadEvent) => { if (!signedOut && [...onlyHere.values()].some((needed) => needed())) e.preventDefault(); };
+
+/** Has the browser ask before this tab closes, whatever page is on screen, while `needed`. Call it when that may have changed. */
+export function askBeforeClosing(holder: object, needed: () => boolean): void {
+  if (needed()) onlyHere.set(holder, needed);
+  else onlyHere.delete(holder);
+  if (typeof window === "undefined") return;
+  if (onlyHere.size) window.addEventListener("beforeunload", ask);
+  else window.removeEventListener("beforeunload", ask);
 }
 
 function remove(store: DraftStore, key: string): void {
@@ -109,13 +126,22 @@ export function clearNewDraft(store: DraftStore, userId: string): void {
   remove(store, newKey(userId));
 }
 
-export function writeCopy(store: DraftStore, userId: string, ticketId: string, tabId: string, copy: TextCopy): void {
-  write(store, copyKey(userId, ticketId, tabId, copy.field), copy);
+/** Whether the browser now holds the copy. */
+export function writeCopy(store: DraftStore, userId: string, ticketId: string, tabId: string, copy: TextCopy): boolean {
+  return write(store, copyKey(userId, ticketId, tabId, copy.field), copy);
 }
 
 /** Only once the server has confirmed the text, or the person has chosen to drop it. */
 export function clearCopy(store: DraftStore, userId: string, ticketId: string, tabId: string, field: TextCopy["field"]): void {
   remove(store, copyKey(userId, ticketId, tabId, field));
+}
+
+/** Removes another tab's copy, unless that tab has typed on since it was read: then it stays, and this gives false. */
+export function clearSeenCopy(store: DraftStore, userId: string, ticketId: string, tabId: string, seen: TextCopy, now = Date.now()): boolean {
+  const stored = read(store, copyKey(userId, ticketId, tabId, seen.field), isCopy, now);
+  if (stored && stored.text !== seen.text) return false;
+  clearCopy(store, userId, ticketId, tabId, seen.field);
+  return true;
 }
 
 /** Copies for one ticket left by other tabs or earlier visits, newest first. Also drops expired and unreadable ones of any ticket. */

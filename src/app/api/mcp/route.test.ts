@@ -549,10 +549,10 @@ describe("/api/mcp: tickets", () => {
     await project(userId);
     const added = await call(token, "add_ticket", { project: "FERN", title: "Fix undo", description: "- [ ] one\n", type: "BUG", labels: [" ui "] });
     expect(added.isError).toBeFalsy();
-    const { revision } = JSON.parse(added.content[0].text);
-    await call(token, "update_ticket", { ticket: "FERN-1", status: "DOING", description: "- [ ] one\n- [ ] two\n", revision });
-    await call(token, "set_ticket_step", { ticket: "FERN-1", step: "two", done: true });
-    await call(token, "add_ticket_note", { ticket: "FERN-1", note: "Half done" });
+    const { id, revision } = JSON.parse(added.content[0].text);
+    await call(token, "update_ticket", { ticket: "FERN-1", id, status: "DOING", description: "- [ ] one\n- [ ] two\n", revision });
+    await call(token, "set_ticket_step", { ticket: "FERN-1", id, step: "two", done: true });
+    await call(token, "add_ticket_note", { ticket: "FERN-1", id, note: "Half done" });
     const got = JSON.parse((await call(token, "get_ticket", { ticket: "FERN-1" })).content[0].text);
     expect(got).toMatchObject({
       ticket: "FERN-1", title: "Fix undo", type: "BUG", labels: ["ui"], status: "DOING", steps: [{ text: "one", done: false }, { text: "two", done: true }],
@@ -573,7 +573,7 @@ describe("/api/mcp: tickets", () => {
   it("answers bad arguments and refusals with one plain sentence", async () => {
     const { token, userId } = await tokenFor({ canWrite: true, areas: ["projects"] });
     await project(userId);
-    await call(token, "add_ticket", { project: "FERN", title: "a" });
+    const { id } = JSON.parse((await call(token, "add_ticket", { project: "FERN", title: "a" })).content[0].text);
     for (const [name, args, sentence] of [
       ["get_ticket", {}, "A ticket looks like FERN-12"],
       ["get_ticket", { ticket: 1 }, "A ticket looks like FERN-12"],
@@ -584,13 +584,14 @@ describe("/api/mcp: tickets", () => {
       ["list_tickets", { status: "LATER" }, "Status must be Backlog, Next, Doing or Done"],
       ["add_ticket", { project: "FERN", title: "", labels: "ui" }, "A title is needed"],
       ["add_ticket", { project: "SIDE", title: "a" }, "Project not found"],
-      ["update_ticket", { ticket: "FERN-1", blockedBy: "FERN-2" }, "Blocked by must be a ticket number"],
-      ["update_ticket", { ticket: "FERN-1", title: "x".repeat(201), previousTitle: "a" }, "A title is at most 200 characters"],
-      ["update_ticket", { ticket: "FERN-1", title: "b", previousTitle: "old" }, "This ticket changed since you read it. Read it again with get_ticket."],
-      ["update_ticket", { ticket: "FERN-1", status: "DONE", doneAt: "2026-12-01T00:00:00Z" }, "Unknown field: doneAt"],
-      ["set_ticket_step", { ticket: "FERN-1", step: "one", done: "yes" }, "Done must be true or false"],
-      ["set_ticket_step", { ticket: "FERN-1", step: "one", done: true }, "No step matches that text"],
-      ["add_ticket_note", { ticket: "FERN-1", note: " " }, "A note is needed"],
+      ["update_ticket", { ticket: "FERN-1", id, blockedBy: "FERN-2" }, "Blocked by must be a ticket number"],
+      ["update_ticket", { ticket: "FERN-1", id, title: "x".repeat(201), previousTitle: "a" }, "A title is at most 200 characters"],
+      ["update_ticket", { ticket: "FERN-1", id, title: "b", previousTitle: "old" }, "This ticket changed since you read it. Read it again with get_ticket."],
+      ["update_ticket", { ticket: "FERN-1", id, status: "DONE", doneAt: "2026-12-01T00:00:00Z" }, "Unknown field: doneAt"],
+      ["set_ticket_step", { ticket: "FERN-1", id, step: "one", done: "yes" }, "Done must be true or false"],
+      ["set_ticket_step", { ticket: "FERN-1", id, step: "one", done: true }, "No step matches that text"],
+      ["add_ticket_note", { ticket: "FERN-1", note: "Hi" }, "Send the ticket's id from get_ticket or list_tickets"],
+      ["add_ticket_note", { ticket: "FERN-1", id, note: " " }, "A note is needed"],
     ] as const) {
       expect(await call(token, name, args), `${name} ${JSON.stringify(args)}`).toEqual({ isError: true, content: [{ type: "text", text: sentence }] });
     }

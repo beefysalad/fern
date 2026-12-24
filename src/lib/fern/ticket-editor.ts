@@ -3,7 +3,7 @@
 import { trackOpenPage, untrackOpenPage, type OpenPage } from "./open-pages";
 import type { DraftStore } from "./page-drafts";
 import { openText, type TextSaver, type TextStatus } from "./text-saver";
-import { clearCopy, findCopies, writeCopy, type TextCopy } from "./ticket-drafts";
+import { askBeforeClosing, clearCopy, clearSeenCopy, findCopies, writeCopy, type TextCopy } from "./ticket-drafts";
 import { mergeTicks } from "./ticket-markdown";
 import { TEMPLATES, TICKET_LIMITS, type TicketType } from "./tickets";
 
@@ -59,10 +59,12 @@ type TextOptions<B> = {
   baseOf: (copy: TextCopy) => B;
   trackAs: string;
   title: () => string;
-  /** Writes this tab's browser copy. */
-  keep: (copy: Omit<TextCopy, "projectKey">) => void;
-  /** Removes a copy: this tab's own when no tab is named. */
-  drop: (tabId?: string) => void;
+  /** Writes this tab's browser copy. False when the browser would not take it. */
+  keep: (copy: Omit<TextCopy, "projectKey">) => boolean;
+  /** Removes this tab's copy. */
+  drop: () => void;
+  /** Removes the copies that were brought back here, and offers what their tabs typed since. */
+  dropBroughtBack: (offers: Offer[]) => void;
   onChange: () => void;
 };
 
@@ -75,8 +77,10 @@ class TicketText<B extends string | number> {
   private known!: Typed<B>;
   /** The text last given to the saver, until it is saved. */
   private held: string | null = null;
-  /** Tabs whose copy was brought back here. Theirs go when this text is saved. */
-  private broughtBack: string[] = [];
+  /** Copies of other tabs that were brought back here. They go when this text is saved. */
+  private broughtBack: Offer[] = [];
+  /** The browser holds a copy of what is unsaved. */
+  private stored = true;
   private status: TextStatus = "saved";
   private shown = false;
 
@@ -122,7 +126,7 @@ class TicketText<B extends string | number> {
     if (this.held !== null) return false;
     const base = this.o.baseOf(copy);
     if (base !== this.known.base) this.start({ text: copy.baseText, base });
-    this.broughtBack.push(tabId);
+    this.broughtBack.push({ tabId, copy });
     this.text = copy.text;
     this.hand(copy.text);
     this.changed();
@@ -135,11 +139,11 @@ class TicketText<B extends string | number> {
    * goes with the next save, which for a copy of the stored text is one more save of that text.
    */
   covers(tabId: string, copy: TextCopy): boolean {
-    if (this.broughtBack.includes(tabId)) return true;
+    if (this.broughtBack.some((b) => b.tabId === tabId && b.copy.text === copy.text)) return true;
     const plain = (text: string) => (this.o.field === "description" ? text : text.trim());
     const text = this.held ?? this.known.text;
     if (plain(copy.text) !== plain(text)) return plain(copy.text) === plain(this.known.text);
-    this.broughtBack.push(tabId);
+    this.broughtBack.push({ tabId, copy });
     if (this.held === null) {
       this.hand(text);
       void this.saver.flush();
@@ -172,6 +176,9 @@ class TicketText<B extends string | number> {
     this.letGo();
   }
 
+  /** Unsaved text that closing the tab would lose. */
+  get onlyInTab(): boolean { return this.saver.hasUnsaved && !this.stored; }
+
   private isBlank = () => this.o.field === "title" && !this.text.trim();
   private fallback = () => this.saver.latest ?? this.known.text;
 
@@ -189,7 +196,7 @@ class TicketText<B extends string | number> {
       },
     });
     this.saver = saver;
-    this.page = openText(this.o.title, saver);
+    this.page = openText(this.o.title, saver, () => this.stored);
     if (this.shown) trackOpenPage(this.o.trackAs, this.page);
     if (!saver.hasUnsaved) return;
     // It took over text an earlier editor had not saved.
@@ -216,7 +223,7 @@ class TicketText<B extends string | number> {
     const { text, base, stored } = unsaved;
     // A short text is its own base, as the server stored it.
     this.known = { text: typeof base === "string" ? base : stored, base };
-    this.o.keep({ field: this.o.field, text, baseText: this.known.text, baseRevision: typeof base === "number" ? base : null, at: Date.now() });
+    this.stored = this.o.keep({ field: this.o.field, text, baseText: this.known.text, baseRevision: typeof base === "number" ? base : null, at: Date.now() });
   }
 
   private onStatus(status: TextStatus): void {
@@ -228,7 +235,7 @@ class TicketText<B extends string | number> {
       this.known = { text: typeof base === "string" ? base : this.held, base };
       this.held = null;
       this.o.drop();
-      this.broughtBack.splice(0).forEach((tabId) => this.o.drop(tabId));
+      if (this.broughtBack.length) this.o.dropBroughtBack(this.broughtBack.splice(0));
     }
     if (!this.shown) this.letGo();
     this.changed();
@@ -301,7 +308,8 @@ export class TicketEditor {
       trackAs: `ticket:${ticketId}`,
       title: () => this.title.view.text.trim() || o.name,
       keep: (copy: Omit<TextCopy, "projectKey">) => writeCopy(store, userId, ticketId, this.tabId, { ...copy, projectKey: o.projectKey }),
-      drop: (tabId = this.tabId) => clearCopy(store, userId, ticketId, tabId, field),
+      drop: () => clearCopy(store, userId, ticketId, this.tabId, field),
+      dropBroughtBack: (offers: Offer[]) => { if (!offers.map((offer) => this.dropSeen(offer)).every(Boolean) && this.shown) this.findOffers(); },
       onChange: () => this.changed(),
     });
     const short = (field: "title" | "leftOff") => new TicketText<string>({
@@ -380,12 +388,15 @@ export class TicketEditor {
     return taken;
   }
 
+  /** Only the text that was offered goes. What its tab typed since is offered in its place. */
   discard(offer: Offer): void {
-    clearCopy(this.o.store, this.o.userId, this.o.ticketId, offer.tabId, offer.copy.field);
-    this.withdraw(offer);
+    if (this.dropSeen(offer)) this.withdraw(offer);
+    else this.findOffers();
   }
 
   private texts = () => [this.title, this.description, this.leftOff] as const;
+
+  private dropSeen = ({ tabId, copy }: Offer) => clearSeenCopy(this.o.store, this.o.userId, this.o.ticketId, tabId, copy);
 
   private findOffers(): void {
     const { store, userId, ticketId } = this.o;
@@ -416,6 +427,7 @@ export class TicketEditor {
   private changed(): void {
     this.draw();
     this.letGo();
+    askBeforeClosing(this, () => this.texts().some((text) => text.onlyInTab));
     this.listeners.forEach((listener) => listener());
   }
 }

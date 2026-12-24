@@ -17,7 +17,7 @@ function memory(): DraftStore & { keys: () => string[] } {
 const DAY = 86_400_000;
 const NOW = 100 * DAY;
 const draft = (over: Partial<NewTicketDraft> = {}): NewTicketDraft => ({
-  key: "FERN", title: "Undo gets stuck", description: "- [ ] a", type: "BUG", status: "NEXT", showOnToday: false,
+  key: "FERN", projectId: "p1", title: "Undo gets stuck", description: "- [ ] a", type: "BUG", status: "NEXT", showOnToday: false,
   fields: { labels: ["ui"], priority: "HIGH" }, at: NOW, ...over,
 });
 const copy = (over: Partial<TextCopy> = {}): TextCopy => ({ field: "description", projectKey: "FERN", text: "mine", baseText: "start", baseRevision: 3, at: NOW, ...over });

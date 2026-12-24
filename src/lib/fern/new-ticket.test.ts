@@ -3,7 +3,7 @@ import type { DraftStore } from "./page-drafts";
 import { NewTicketForm, openNewTicket } from "./new-ticket";
 import { pagesNeedingPerson, saveOpenPages, unstoredPrint } from "./open-pages";
 import { clearNewDraft, clearTicketDrafts, readNewDraft } from "./ticket-drafts";
-import type { TicketInput } from "./tickets";
+import type { ExactProject, TicketInput } from "./tickets";
 
 function fakeStore(): DraftStore {
   const data = new Map<string, string>();
@@ -16,13 +16,16 @@ function fakeStore(): DraftStore {
   };
 }
 
+const named = (key: string) => ({ key, id: `p-${key}` });
+const BOTH = [named("FERN"), named("TRIP")];
+
 const made: NewTicketForm[] = [];
 // A form with text that is stored nowhere is held for the next page.
 afterEach(() => { made.splice(0).forEach((form) => form.discard()); });
 
-const open = (store: DraftStore, key = "FERN", keys = ["FERN", "TRIP"]) => {
-  const form = new NewTicketForm({ store, userId: "u1", key, keys });
-  form.open(key);
+const open = (store: DraftStore, key = "FERN", projects = BOTH) => {
+  const form = new NewTicketForm({ store, userId: "u1", project: projects.find((p) => p.key === key)!, projects });
+  form.open(projects.find((p) => p.key === key)!, projects);
   made.push(form);
   return form;
 };
@@ -47,9 +50,34 @@ describe("NewTicketForm", () => {
     const store = fakeStore();
     open(store).update({ title: "Undo", fields: { blockedBy: 4, branch: "fix/undo" } });
     // FERN-4 was the blocking ticket; TRIP-4 has nothing to do with it.
-    expect(open(store, "TRIP", ["TRIP"]).getView().draft).toMatchObject({ key: "TRIP", title: "Undo", fields: { branch: "fix/undo" } });
-    expect(open(store, "TRIP", ["TRIP"]).getView().draft.fields).not.toHaveProperty("blockedBy");
+    expect(open(store, "TRIP", [named("TRIP")]).getView().draft).toMatchObject({ key: "TRIP", title: "Undo", fields: { branch: "fix/undo" } });
+    expect(open(store, "TRIP", [named("TRIP")]).getView().draft.fields).not.toHaveProperty("blockedBy");
     expect(open(store, "TRIP").getView().draft).toMatchObject({ key: "FERN", fields: { blockedBy: 4 } });
+  });
+
+  it("keeps to the project it was written for when that one is deleted and made again, until the person picks another", async () => {
+    const store = fakeStore();
+    const form = open(store);
+    form.update({ title: "Undo", fields: { blockedBy: 4, branch: "x" } });
+    const again = { key: "FERN", id: "p-new" };
+    const add = vi.fn(async (project: ExactProject) =>
+      (project.id === again.id ? { ok: true as const, ticket: { key: "FERN", number: 1 } } : { ok: false as const, message: "That project is no longer there" }));
+    expect(await form.create(add)).toBeNull();
+    expect(add).toHaveBeenLastCalledWith(named("FERN"), expect.anything());
+    expect(form.getView()).toMatchObject({ busy: false, message: "That project is no longer there", draft: { title: "Undo" } });
+    form.update({ key: again.key, projectId: again.id });
+    expect(form.getView().draft.fields).toEqual({ branch: "x" });
+    expect(await form.create(add)).toEqual({ key: "FERN", number: 1 });
+  });
+
+  it("goes to the project of the page, without its blocker, when opened after its own was made again", () => {
+    const store = fakeStore();
+    const form = open(store);
+    form.update({ title: "Undo", fields: { blockedBy: 4, branch: "x" } });
+    const again = { key: "FERN", id: "p-new" };
+    form.open(again, [again]);
+    expect(form.getView().draft).toMatchObject({ key: "FERN", projectId: "p-new", title: "Undo", fields: { branch: "x" } });
+    expect(form.getView().draft.fields).not.toHaveProperty("blockedBy");
   });
 
   it("creates one ticket for a double click, and clears the draft only once it is confirmed", async () => {
@@ -57,7 +85,7 @@ describe("NewTicketForm", () => {
     const form = open(store);
     form.update({ title: "Undo", fields: { branch: "fix/undo" } });
     let answer = () => {};
-    const add = vi.fn<(key: string, input: TicketInput) => ReturnType<typeof saved>>(() => new Promise<Awaited<ReturnType<typeof saved>>>((resolve) => { answer = () => void saved().then(resolve); }));
+    const add = vi.fn<(project: ExactProject, input: TicketInput) => ReturnType<typeof saved>>(() => new Promise<Awaited<ReturnType<typeof saved>>>((resolve) => { answer = () => void saved().then(resolve); }));
     const first = form.create(add);
     expect(await form.create(add)).toBeNull();
     expect(readNewDraft(store, "u1")).not.toBeNull();
@@ -65,9 +93,9 @@ describe("NewTicketForm", () => {
     answer();
     expect(await first).toEqual({ key: "FERN", number: 7 });
     expect(await form.create(add)).toBeNull(); // the page has not moved on yet
-    expect(add.mock.calls).toEqual([["FERN", expect.objectContaining({ title: "Undo", branch: "fix/undo", type: "BUG", status: "BACKLOG" })]]);
+    expect(add.mock.calls).toEqual([[named("FERN"), expect.objectContaining({ title: "Undo", branch: "fix/undo", type: "BUG", status: "BACKLOG" })]]);
     expect(readNewDraft(store, "u1")).toBeNull();
-    form.open("FERN"); // shown again later
+    form.open(named("FERN"), BOTH); // shown again later
     expect(form.getView()).toMatchObject({ busy: false, restored: false, draft: { title: "", description: "", fields: {} } });
   });
 
@@ -104,7 +132,7 @@ describe("NewTicketForm", () => {
     const form = open(store);
     form.update({ title: "Undo" });
     open(store).discard();
-    form.open("FERN");
+    form.open(named("FERN"), BOTH);
     expect(form.getView().draft.title).toBe("");
   });
 
@@ -112,7 +140,7 @@ describe("NewTicketForm", () => {
     const store = { ...fakeStore(), setItem: () => { throw new Error("full"); } };
     const form = open(store);
     form.update({ title: "Undo" });
-    form.open("FERN");
+    form.open(named("FERN"), BOTH);
     expect(form.getView().draft.title).toBe("Undo");
   });
 
@@ -122,7 +150,7 @@ describe("NewTicketForm", () => {
     let answer = () => {};
     const add = vi.fn(() => new Promise<Awaited<ReturnType<typeof saved>>>((resolve) => { answer = () => void saved().then(resolve); }));
     const first = form.create(add);
-    form.open("FERN");
+    form.open(named("FERN"), BOTH);
     expect(await form.create(add)).toBeNull();
     expect(form.getView()).toMatchObject({ busy: true, draft: { title: "Undo" } });
     answer();
@@ -138,7 +166,7 @@ describe("NewTicketForm", () => {
     expect(form.getView()).toMatchObject({ busy: true, draft: { title: "Undo" } }); // until the next page has arrived
     expect(readNewDraft(store, "u1")).toBeNull();
     expect(undo()).toBe(true);
-    form.open("FERN");
+    form.open(named("FERN"), BOTH);
     expect(form.getView().draft.title).toBe("Undo");
   });
 
@@ -147,7 +175,7 @@ describe("NewTicketForm", () => {
     const one = open(store);
     const two = open(store, "TRIP");
     two.update({ title: "Long draft", description: "Lots" });
-    one.open("FERN");
+    one.open(named("FERN"), BOTH);
     expect(one.getView()).toMatchObject({ restored: true, draft: { key: "TRIP", title: "Long draft" } });
     one.update({ title: "Longer draft" });
     expect(readNewDraft(store, "u1")).toMatchObject({ title: "Longer draft", description: "Lots" });
@@ -160,7 +188,7 @@ describe("NewTicketForm", () => {
     form.update({ title: "Mine" });
     expect(readNewDraft(store, "u1")).toMatchObject({ title: "Other tab" });
     expect(form.getView()).toMatchObject({ unkept: true, draft: { title: "Mine" } });
-    form.open("FERN"); // text that is nowhere else stays on screen
+    form.open(named("FERN"), BOTH); // text that is nowhere else stays on screen
     expect(form.getView().draft.title).toBe("Mine");
     form.update({ title: "" }); // nor does emptying it clear the other one
     expect(readNewDraft(store, "u1")).toMatchObject({ title: "Other tab" });
@@ -175,7 +203,7 @@ describe("NewTicketForm", () => {
     const form = open(store);
     form.update({ title: "Old" });
     const undo = form.discard();
-    form.open("FERN");
+    form.open(named("FERN"), BOTH);
     form.update({ title: "Newer" });
     expect(undo()).toBe(false);
     expect(readNewDraft(store, "u1")).toMatchObject({ title: "Newer" });
@@ -185,7 +213,7 @@ describe("NewTicketForm", () => {
   it("forgets the blocking ticket when the project changes, as it is in the old one", () => {
     const form = open(fakeStore());
     form.update({ fields: { blockedBy: 3, branch: "x" } });
-    form.update({ key: "TRIP" });
+    form.update({ key: "TRIP", projectId: "p-TRIP" });
     expect(form.getView().draft).toMatchObject({ key: "TRIP", fields: { branch: "x" } });
     expect(form.getView().draft.fields.blockedBy).toBeUndefined();
   });
@@ -215,7 +243,7 @@ describe("NewTicketForm", () => {
     const undo = form.discard();
     expect(form.getView().unkept).toBe(false);
     expect(undo()).toBe(true);
-    form.open("FERN");
+    form.open(named("FERN"), BOTH);
     expect(form.getView()).toMatchObject({ unkept: true, busy: false, draft: { title: "Mine" } });
     expect(readNewDraft(store, "u1")).toMatchObject({ title: "Other tab" });
   });
@@ -225,7 +253,7 @@ describe("NewTicketForm", () => {
     const form = open(store);
     form.update({ title: "Old" });
     const undo = form.discard();
-    form.open("FERN");
+    form.open(named("FERN"), BOTH);
     form.update({ title: "Newer" });
     expect(undo()).toBe(false);
     expect(form.getView().draft.title).toBe("Newer");
@@ -242,8 +270,8 @@ describe("text that is only in a form", () => {
   };
   vi.stubGlobal("window", { addEventListener: (_: string, l: () => void) => listeners.add(l), removeEventListener: (_: string, l: () => void) => listeners.delete(l) });
   const page = (store: DraftStore, key: string, userId = "u1") => {
-    const form = openNewTicket({ store, userId, key, keys: ["FERN", "TRIP"] });
-    form.open(key);
+    const form = openNewTicket({ store, userId, project: named(key), projects: BOTH });
+    form.open(named(key), BOTH);
     made.push(form);
     return form;
   };
@@ -256,11 +284,11 @@ describe("text that is only in a form", () => {
     expect(warns()).toBe(true);
     form.discard();
     expect(warns()).toBe(false);
-    form.open("FERN");
+    form.open(named("FERN"), BOTH);
     form.update({ title: "Mine" });
     await form.create(saved);
     expect(warns()).toBe(false);
-    form.open("FERN");
+    form.open(named("FERN"), BOTH);
     form.update({ title: "Mine" });
     store.allow();
     form.retryKeep();
@@ -289,7 +317,7 @@ describe("text that is only in a form", () => {
     const next = page(store, "TRIP");
     expect(next.getView().draft).toMatchObject({ key: "FERN", title: "Mine" });
     await next.create(saved);
-    next.open("TRIP");
+    next.open(named("TRIP"), BOTH);
     expect(next.getView().draft).toMatchObject({ key: "TRIP", title: "" });
   });
 
@@ -297,7 +325,7 @@ describe("text that is only in a form", () => {
     const form = page(refusing(), "FERN");
     form.update({ title: "Mine" });
     void form.create(saved);
-    expect(openNewTicket({ store: fakeStore(), userId: "u1", key: "TRIP", keys: ["TRIP"] })).not.toBe(form);
+    expect(openNewTicket({ store: fakeStore(), userId: "u1", project: named("TRIP"), projects: [named("TRIP")] })).not.toBe(form);
   });
 
   // Last: signing out stops drafts being written for good.

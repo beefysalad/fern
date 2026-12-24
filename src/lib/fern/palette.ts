@@ -1,6 +1,6 @@
 // What the Ctrl K box does besides listing rows, kept apart so it can be tested.
 import type { QuickTicket } from "./quick-ticket";
-import { refOf, type ExactTicket, type TicketInput } from "./tickets";
+import { refOf, type ExactProject, type ExactTicket, type TicketInput } from "./tickets";
 
 /** The marked row is remembered by what it is, so rows arriving above it do not move the mark to another. */
 export const markedIndex = (keys: string[], marked: string | null): number => Math.max(0, marked === null ? 0 : keys.indexOf(marked));
@@ -27,7 +27,7 @@ export function searchLater<T>(text: string, search: (q: string) => Promise<T>, 
 }
 
 type Filing = {
-  add: (key: string, input: TicketInput) => Promise<{ ok: true; ticket: ExactTicket } | { ok: false; message: string }>;
+  add: (project: ExactProject, input: TicketInput) => Promise<{ ok: true; ticket: ExactTicket } | { ok: false; message: string }>;
   remove: (ticket: ExactTicket) => unknown;
   toast: (message: string, undo?: () => void) => void;
 };
@@ -35,10 +35,10 @@ type Filing = {
 /** Saves a typed ticket, one at a time: asked again while saving, it says so and saves nothing. */
 export function createTicketFiler() {
   let saving = false;
-  return async ({ key, type, title }: QuickTicket, { add, remove, toast }: Filing): Promise<{ ok: true } | { ok: false; message: string }> => {
+  return async ({ key, projectId, type, title }: QuickTicket, { add, remove, toast }: Filing): Promise<{ ok: true } | { ok: false; message: string }> => {
     if (saving) return { ok: false, message: "Still saving the last ticket" };
     saving = true;
-    const result = await add(key, { type, title });
+    const result = await add({ key, id: projectId }, { type, title });
     saving = false;
     if (!result.ok) return { ok: false, message: result.message };
     toast(`Added ${refOf(result.ticket)}`, () => void remove(result.ticket));

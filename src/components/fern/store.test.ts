@@ -51,7 +51,7 @@ describe("quick add rows", () => {
 
 describe("project and ticket rows", () => {
   const now = { ymd: "2026-12-24", minutes: 13 * 60 };
-  const projects = [{ key: "FERN", name: "Fern" }, { key: "TRIP", name: "Travel App" }];
+  const projects = [{ key: "FERN", id: "p-FERN", name: "Fern" }, { key: "TRIP", id: "p-TRIP", name: "Travel App" }];
   const ticket = (key: string, number: number, title: string) => ({ key, number, title }) as TicketCard;
   const rows = (q: string, found: TicketCard[] = [], active = projects) => palItems(q, now, "Personal", { projects: active, found });
 

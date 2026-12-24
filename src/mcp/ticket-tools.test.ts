@@ -14,7 +14,12 @@ const WRITES = ["add_ticket", "add_ticket_note", "set_ticket_step", "update_tick
 
 type Got = Record<string, unknown> & { ticket: string; activity: { actor: string; actorName: string | null; text: string }[] };
 
-const call = (auth: McpAuth, name: string, args: unknown = {}) => ticketTools.find((t) => t.name === name)!.run(auth, args);
+/** Sends the stored ticket's id along with its code, as an assistant that has read it does, unless the test gives one. */
+async function call(auth: McpAuth, name: string, args: object = {}) {
+  const code = "ticket" in args && name !== "get_ticket" ? String(args.ticket) : null;
+  const id = code ? { id: (await exactTicket(Number(code.split("-")[1]))).id } : {};
+  return ticketTools.find((t) => t.name === name)!.run(auth, { ...id, ...args });
+}
 
 /** Someone with a token named Laptop and a project FERN holding a ticket for each title. */
 async function setup(...titles: string[]) {
@@ -23,8 +28,8 @@ async function setup(...titles: string[]) {
   await createProject(userId, { key: "FERN", name: "Fern", color: "#7a2fc2" });
   for (const title of titles) await createTicket(userId, "FERN", { title });
   const auth: McpAuth = { userId, canWrite: true, areas: ["projects"], key: { tokenId: id } };
-  const run = (name: string, args: unknown = {}) => call(auth, name, args) as Promise<Got>;
-  const names = async (args: unknown = {}) => ((await call(auth, "list_tickets", args)) as Got[]).map((t) => t.ticket);
+  const run = (name: string, args: object = {}) => call(auth, name, args) as Promise<Got>;
+  const names = async (args: object = {}) => ((await call(auth, "list_tickets", args)) as Got[]).map((t) => t.ticket);
   return { userId, auth, run, names, stored: () => getTicket(userId, { key: "FERN", number: 1 }) };
 }
 
@@ -230,4 +235,39 @@ it("treats another person's project and tickets, and deleted tickets, as missing
   expect(await call(other, "list_projects")).toEqual([]);
   expect(await call(other, "list_tickets", { query: "mine" })).toEqual([]);
   expect(await rows()).toEqual(before);
+});
+
+describe("an assistant that read a ticket before its project was deleted and made again", () => {
+  const changes: [string, object][] = [
+    ["update_ticket", { description: "old work", revision: 1 }], ["update_ticket", { status: "DONE" }],
+    ["set_ticket_step", { step: "one", done: true }], ["add_ticket_note", { note: "Done" }],
+  ];
+
+  it.each(changes)("cannot change the new ticket with that code: %s %j", async (name, args) => {
+    const { userId, auth, run } = await setup();
+    await createTicket(userId, "FERN", { title: "a", description: "- [ ] one" });
+    const { id } = await run("get_ticket", { ticket: "FERN-1" });
+    await testDb.project.deleteMany();
+    await createProject(userId, { key: "FERN", name: "Fern", color: "#7a2fc2" });
+    await createTicket(userId, "FERN", { title: "new", description: "- [ ] one" });
+    const before = [await testDb.ticket.findMany(), await testDb.ticketActivity.count()];
+    await expect(call(auth, name, { ticket: "FERN-1", id, ...args })).rejects.toThrow(/^Ticket not found$/);
+    expect([await testDb.ticket.findMany(), await testDb.ticketActivity.count()]).toEqual(before);
+  });
+
+  it.each(changes)("is asked for the id when it leaves it out: %s %j", async (name, args) => {
+    const { auth } = await setup("a");
+    await expect(call(auth, name, { ticket: "FERN-1", id: undefined, ...args })).rejects.toThrow(/Send the ticket's id from get_ticket or list_tickets/);
+  });
+});
+
+it("adds nothing to a project that was parked just before the ticket is stored", async () => {
+  const { run } = await setup();
+  const real = testDb.$transaction.bind(testDb) as (work: unknown) => Promise<unknown>;
+  vi.spyOn(testDb, "$transaction").mockImplementationOnce((async (work: unknown) => {
+    await testDb.project.updateMany({ data: { parkedAt: new Date() } });
+    return real(work);
+  }) as never);
+  await expect(run("add_ticket", { project: "FERN", title: "late" })).rejects.toThrow(/^That project is parked$/);
+  expect(await testDb.ticket.count()).toBe(0);
 });

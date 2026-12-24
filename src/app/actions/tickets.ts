@@ -3,9 +3,9 @@
 import { z } from "zod";
 import {
   descriptionSaveSchema, shortTextSaveSchema, statusSchema, ticketInputSchema, ticketPatchSchema,
-  type ExactTicket, type Place, type TicketCard, type TicketDetail, type TicketInput, type TicketPatch, type TicketRef, type TicketStatus,
+  type ExactProject, type ExactTicket, type Place, type TicketCard, type TicketDetail, type TicketInput, type TicketPatch, type TicketRef, type TicketStatus,
 } from "@/lib/fern/tickets";
-import { answer, exactTicketSchema, keySchema, refSchema, type Rejected } from "@/server/action-reply";
+import { answer, exactProjectSchema, exactTicketSchema, keySchema, refSchema, type Rejected } from "@/server/action-reply";
 import { requireUser } from "@/server/session";
 import {
   completeTicket, createTicket, deleteTicket, findTickets, getTicket, listTickets, listTodayTickets, moveSchema, moveTicket, patchTicket, restoreTicket,
@@ -30,9 +30,12 @@ export async function fetchTicket(ref: TicketRef): Promise<{ ok: true; ticket: T
   return answer(async () => ({ ok: true, ticket: await getTicket(u.id, refSchema.parse(ref)) }));
 }
 
-export async function addTicket(key: string, input: TicketInput): Promise<{ ok: true; ticket: TicketDetail } | Rejected> {
+export async function addTicket(project: ExactProject, input: TicketInput): Promise<{ ok: true; ticket: TicketDetail } | Rejected> {
   const u = await requireUser();
-  return answer(async () => ({ ok: true, ticket: await createTicket(u.id, keySchema.parse(key), ticketInputSchema.parse(input)) }));
+  return answer(async () => {
+    const { key, id } = exactProjectSchema.parse(project);
+    return { ok: true, ticket: await createTicket(u.id, key, ticketInputSchema.parse(input), undefined, id) };
+  });
 }
 
 /** `doneAt` is only for Undo, which puts back the finish time a ticket had before it left Done. */

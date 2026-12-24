@@ -11,7 +11,7 @@ import { markCopies } from "@/lib/fern/ticket-drafts";
 import type { TextSaver, TextSaveReply, TextStatus } from "@/lib/fern/text-saver";
 import {
   placeCard, refOf, STATUSES, ticketPatchSchema,
-  type ExactTicket, type Place, type TicketCard, type TicketDetail, type TicketInput, type TicketPatch, type TicketRef, type TicketStatus,
+  type ExactProject, type ExactTicket, type Place, type TicketCard, type TicketDetail, type TicketInput, type TicketPatch, type TicketRef, type TicketStatus,
 } from "@/lib/fern/tickets";
 import type { Rejected } from "@/server/action-reply";
 import type { TextReply } from "@/server/tickets";
@@ -226,8 +226,8 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
   };
 
   /** Resolves with the saved ticket, or the sentence to show next to the form. Nothing is on the board until it is saved. */
-  const add = (key: string, input: TicketInput) => orMessage(writeInOrder(client, userId, async () => {
-    const result = await addTicket(key, input);
+  const add = ({ key, id }: ExactProject, input: TicketInput) => orMessage(writeInOrder(client, userId, async () => {
+    const result = await addTicket({ key, id }, input);
     // Shown right away, also when a later write is still unfinished; `card` keeps it once that one settles.
     if (result.ok) client.setQueryData<TicketCard[] | null>(qk.tickets(userId, key), (cards) => cards && putCard(cards, cardOf(result.ticket), "top"));
     return result;
@@ -321,7 +321,7 @@ export function useTickets(key: string) {
     // A failed background read must not hide a board that is already showing.
     error: query.isError && query.data === undefined,
     missing: query.data === null,
-    add: (input: TicketInput) => actions.add(key, input),
+    add: actions.add,
     move: actions.move,
     remove: actions.remove,
   };

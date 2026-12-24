@@ -79,14 +79,19 @@ const dateOf = (day: string | null) => (day ? new Date(`${day}T00:00:00.000Z`) :
 const log = (tx: Tx, ticketId: string, actor: Actor, text: string) =>
   tx.ticketActivity.create({ data: { ticketId, text, actor: actor.kind, actorName: actor.kind === "ASSISTANT" ? actor.name : null } });
 
-// Always after the commit: Prisma reads relations side by side, which one transaction connection should not do.
-const readDetail = async (userId: string, id: string) =>
-  toDetail(await db.ticket.findUniqueOrThrow({ where: { id, userId }, include: detailInclude }));
+const textColumns = { title: true, leftOff: true, description: true, revision: true } satisfies Prisma.TicketSelect;
+type StoredTexts = Prisma.TicketGetPayload<{ select: typeof textColumns }>;
 
-export async function createTicket(userId: string, key: string, input: unknown, actor: Actor = OWNER): Promise<TicketDetail> {
+// Always after the commit: Prisma reads relations side by side, which one transaction connection should not do.
+const readDetail = async (userId: string, id: string, texts?: StoredTexts) =>
+  toDetail({ ...await db.ticket.findUniqueOrThrow({ where: { id, userId }, include: detailInclude }), ...texts });
+
+/** With a project id, a project that has the code now but is not that one is missing. An assistant cannot add to a parked project. */
+export async function createTicket(userId: string, key: string, input: unknown, actor: Actor = OWNER, projectId?: string): Promise<TicketDetail> {
   const { blockedBy, pageId, dueDate, status = "BACKLOG", showOnToday, ...fields } = ticketInputSchema.parse(input);
   const id = await db.$transaction(async (tx) => {
-    const project = await lockProject(tx, userId, key);
+    const project = await lockProject(tx, userId, key, projectId);
+    if (actor.kind === "ASSISTANT" && project.parkedAt) throw new RefusedError("That project is parked");
     const links = await resolveLinks(tx, userId, project.id, { pageId, blockedBy });
     await tx.project.update({ where: { id: project.id, userId }, data: { nextNumber: { increment: 1 } } });
     const done = status === "DONE";
@@ -127,15 +132,15 @@ export async function getTicket(userId: string, ref: TicketRef): Promise<TicketD
 
 /**
  * Locks the ticket's project and reads the ticket. Every change to an existing ticket starts here.
- * With an id, a ticket that has the code now but is not that one is missing. Only an assistant's changes come without one.
+ * A ticket that has the code now but another id is missing: a deleted project's code can be used again.
  */
-async function lockTicket(tx: Tx, userId: string, ref: TicketRef & { id?: string }, deleted = false) {
+async function lockTicket(tx: Tx, userId: string, ref: ExactTicket, deleted = false) {
   // A missing project is, to the caller, a missing ticket.
   await lockProject(tx, userId, ref.key).catch((error) => {
     throw error instanceof ProjectNotFoundError ? new TicketNotFoundError() : error;
   });
   const row = await tx.ticket.findFirst({ where: byRef(userId, ref, deleted) });
-  if (!row || (ref.id !== undefined && row.id !== ref.id)) throw new TicketNotFoundError();
+  if (row?.id !== ref.id) throw new TicketNotFoundError();
   return row;
 }
 
@@ -221,13 +226,17 @@ export async function undoComplete(userId: string, ref: ExactTicket, before: Bef
   });
 }
 
-/** Runs one change on a locked ticket and gives back the ticket as it now stands. */
-async function change<T>(userId: string, ref: TicketRef & { id?: string }, work: (tx: Tx, row: Row) => Promise<T>) {
-  const { id, result } = await db.$transaction(async (tx) => {
+/**
+ * Runs one change on a locked ticket and gives back the ticket. Its texts and revision are read before the lock goes: a
+ * later change's would pass for what this one stored, and the next save over them would undo that change unnoticed.
+ */
+async function change<T>(userId: string, ref: ExactTicket, work: (tx: Tx, row: Row) => Promise<T>) {
+  const { id, result, texts } = await db.$transaction(async (tx) => {
     const row = await lockTicket(tx, userId, ref);
-    return { id: row.id, result: await work(tx, row) };
+    const result = await work(tx, row);
+    return { id: row.id, result, texts: await tx.ticket.findUniqueOrThrow({ where: { id: row.id, userId }, select: textColumns }) };
   });
-  return { ticket: await readDetail(userId, id), result };
+  return { ticket: await readDetail(userId, id, texts), result };
 }
 
 /** Refuses a blocker that already waits on the ticket. Deleted tickets count, because restoring one would close the loop. */
@@ -303,11 +312,11 @@ export async function saveShortText(
   return reply(await change(userId, ref, (tx, row) => applyShortText(tx, userId, row, input)));
 }
 
-export async function setTicketStep(userId: string, ref: TicketRef, text: string, done: boolean): Promise<TicketDetail> {
+export async function setTicketStep(userId: string, ref: ExactTicket, text: string, done: boolean): Promise<TicketDetail> {
   return (await change(userId, ref, (tx, row) => applyStep(tx, userId, row, text, done))).ticket;
 }
 
-export async function addTicketNote(userId: string, ref: TicketRef, text: string, actor: Actor): Promise<TicketDetail> {
+export async function addTicketNote(userId: string, ref: ExactTicket, text: string, actor: Actor): Promise<TicketDetail> {
   const note = noteSchema.parse(text);
   return (await change(userId, ref, async (tx, row) => { await log(tx, row.id, actor, note); })).ticket;
 }
@@ -321,7 +330,7 @@ export type TicketChange = {
 };
 
 /** Makes several changes to one ticket, or none of them when any is stale or refused. */
-export async function updateTicketAtOnce(userId: string, ref: TicketRef, changes: TicketChange, actor: Actor): Promise<TicketDetail> {
+export async function updateTicketAtOnce(userId: string, ref: ExactTicket, changes: TicketChange, actor: Actor): Promise<TicketDetail> {
   const { title, leftOff, description, status, patch } = changes;
   return (await change(userId, ref, async (tx, locked) => {
     // Each part decides from the row it is given, so it gets the row as the part before left it.

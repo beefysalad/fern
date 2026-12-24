@@ -33,8 +33,8 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 it("asks first about a new ticket that the browser does not hold, and again when it was typed on since", async () => {
   vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("full"); });
-  const form = new NewTicketForm({ store: localStorage, userId: "u1", key: "FERN", keys: ["FERN"] });
-  form.open("FERN");
+  const form = new NewTicketForm({ store: localStorage, userId: "u1", project: { key: "FERN", id: "p1" }, projects: [{ key: "FERN", id: "p1" }] });
+  form.open({ key: "FERN", id: "p1" }, [{ key: "FERN", id: "p1" }]);
   form.update({ title: "Undo" });
   await press();
   expect(shared.toast).toHaveBeenLastCalledWith(expect.stringMatching(/^"Undo" has changes that could not be saved, and signing out deletes them/));

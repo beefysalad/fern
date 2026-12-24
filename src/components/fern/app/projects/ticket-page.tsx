@@ -332,21 +332,24 @@ export function NewTicketPage({ projectKey }: { projectKey: string }) {
   const { projects, loading, error } = useProjects();
   if (error) return <Failed what="your projects" />;
   if (loading || !userId) return <Loading />;
-  if (!projects.some((p) => p.key === projectKey)) return <Note title="Project not found" text={`There is no project with the code ${projectKey}.`} />;
-  return <NewTicket projectKey={projectKey} userId={userId} projects={projects} />;
+  const page = projects.find((p) => p.key === projectKey);
+  if (!page) return <Note title="Project not found" text={`There is no project with the code ${projectKey}.`} />;
+  return <NewTicket page={page} userId={userId} projects={projects} />;
 }
 
-function NewTicket({ projectKey, userId, projects }: { projectKey: string; userId: string; projects: ProjectView[] }): ReactNode {
+function NewTicket({ page, userId, projects }: { page: ProjectView; userId: string; projects: ProjectView[] }): ReactNode {
+  const projectKey = page.key;
   const router = useRouter();
   const { toast } = useFern();
   const id = useId();
   const title = useRef<HTMLTextAreaElement>(null);
   const [writing, setWriting] = useState(true);
-  const [form] = useState(() => openNewTicket({ store: localStorage, userId, key: projectKey, keys: projects.map((p) => p.key) }));
+  const [form] = useState(() => openNewTicket({ store: localStorage, userId, project: page, projects }));
   const { draft, restored, busy, needsTitle, message, unkept, round } = useSyncExternalStore(form.subscribe, form.getView, form.getView);
   const { tickets, add } = useTickets(draft.key);
   const pages = usePageTree().rows;
-  const project = projects.find((p) => p.key === draft.key);
+  // By id: another project may have the code by now, and the person has to pick where the ticket goes.
+  const project = projects.find((p) => p.id === draft.projectId);
 
   // Next keeps a page you left mounted but hidden: its effects stop, and run again when it is shown.
   const shown = useRef(false);
@@ -356,7 +359,7 @@ function NewTicket({ projectKey, userId, projects }: { projectKey: string; userI
   }, []);
 
   const create = async () => {
-    const made: TicketRef | null = await form.create((_key, input) => add(input));
+    const made: TicketRef | null = await form.create(add);
     if (made) {
       toast(`${refOf(made)} created`);
       // Replaced, so that Back goes to the board and not to an empty form. Not when the person has gone elsewhere meanwhile.
@@ -364,10 +367,14 @@ function NewTicket({ projectKey, userId, projects }: { projectKey: string; userI
     } else if (shown.current && form.getView().needsTitle) title.current?.focus();
   };
   const createRef = useRef(create);
-  useEffect(() => { createRef.current = create; });
+  const now = useRef({ page, projects });
+  useEffect(() => {
+    createRef.current = create;
+    now.current = { page, projects };
+  });
 
   useEffect(() => {
-    form.open(projectKey);
+    form.open(now.current.page, now.current.projects);
     title.current?.focus();
     const save = (e: KeyboardEvent) => {
       if (!isSaveShortcut(e)) return;
@@ -415,12 +422,15 @@ function NewTicket({ projectKey, userId, projects }: { projectKey: string; userI
             <div className="tk-field">
               <label htmlFor={`${id}-project`}>Project</label>
               <Choice<string>
-                id={`${id}-project`} className="tk-pick" value={draft.key} disabled={busy}
-                options={projects.filter((p) => !p.parked || p.key === draft.key || p.key === projectKey).map((p) => ({ value: p.key, label: p.name }))}
-                onChange={(key) => form.update({ key })}
+                id={`${id}-project`} className="tk-pick" value={project?.id ?? null} placeholder="Choose a project" disabled={busy}
+                options={projects.filter((p) => !p.parked || p.id === draft.projectId || p.id === page.id).map((p) => ({ value: p.id, label: p.name }))}
+                onChange={(picked) => {
+                  const to = projects.find((p) => p.id === picked);
+                  if (to) form.update({ key: to.key, projectId: to.id });
+                }}
               />
             </div>
-            <TicketFields drafting self={{ key: draft.key }} status={draft.status} type={draft.type} values={draft.fields} tickets={tickets} pages={pages} onStatus={(status) => form.update({ status })} onPatch={patch} />
+            <TicketFields drafting self={{ key: draft.key }} status={draft.status} type={draft.type} values={draft.fields} tickets={project ? tickets : []} pages={pages} onStatus={(status) => form.update({ status })} onPatch={patch} />
             <ShowOnToday status={draft.status} on={draft.showOnToday} onChange={(showOnToday) => form.update({ showOnToday })} />
           </fieldset>
         </aside>

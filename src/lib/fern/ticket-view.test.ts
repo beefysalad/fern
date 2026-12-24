@@ -201,7 +201,7 @@ describe("draftKeyIn", () => {
       removeItem: (k: string) => void values.delete(k),
     };
   }
-  const draft: NewTicketDraft = { key: "FERN", title: "Half", description: "", type: "IDEA", status: "BACKLOG", showOnToday: false, fields: {}, at: 0 };
+  const draft: NewTicketDraft = { key: "FERN", projectId: "p1", title: "Half", description: "", type: "IDEA", status: "BACKLOG", showOnToday: false, fields: {}, at: 0 };
 
   it("names the project of the draft", () => {
     const store = memory();

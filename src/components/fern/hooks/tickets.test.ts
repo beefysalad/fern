@@ -327,12 +327,13 @@ describe("adding a ticket", () => {
     server.addTicket.mockReturnValue(answer.promise);
     server.relocateTicket.mockReturnValue(move.promise);
     const { t, ids, list, stored } = setup([card(1, { status: "DOING" }), card(2), card(3)]);
-    const added = t.add("FERN", { title: "New" });
+    const added = t.add({ key: "FERN", id: "p1" }, { title: "New" });
     const moved = t.move(ref(3), { status: "BACKLOG", place: "top" });
     await tick();
     expect(ids()).toEqual(["t1", "t3", "t2"]);
     answer.resolve({ ok: true, ticket: detail(4) });
     expect(await added).toMatchObject({ ok: true, ticket: { id: "t4" } });
+    expect(server.addTicket).toHaveBeenCalledExactlyOnceWith({ key: "FERN", id: "p1" }, { title: "New" });
     expect(ids()).toContain("t4");
     expect(list()?.find((c) => c.id === "t4")).not.toHaveProperty("description");
     stored.cards = [card(1, { status: "DOING" }), card(3), card(4), card(2)];
@@ -344,8 +345,8 @@ describe("adding a ticket", () => {
   it("gives the form the sentence to show", async () => {
     const { t, ids, toast } = setup([card(1)]);
     server.addTicket.mockResolvedValueOnce({ ok: false, rejected: "invalid", message: "A title is needed" }).mockRejectedValueOnce(new Error("secret"));
-    expect(await t.add("FERN", { title: "" })).toEqual({ ok: false, message: "A title is needed" });
-    expect(await t.add("FERN", { title: "x" })).toEqual({ ok: false, message: "Could not add the ticket. Please try again." });
+    expect(await t.add({ key: "FERN", id: "p1" }, { title: "" })).toEqual({ ok: false, message: "A title is needed" });
+    expect(await t.add({ key: "FERN", id: "p1" }, { title: "x" })).toEqual({ ok: false, message: "Could not add the ticket. Please try again." });
     expect(ids()).toEqual(["t1"]);
     expect(toast).not.toHaveBeenCalled();
   });

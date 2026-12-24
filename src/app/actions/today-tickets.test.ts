@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { makeUser, resetDb, testDb } from "@/test/db";
+import { exactProject, makeUser, resetDb, testDb } from "@/test/db";
 
 const session = vi.hoisted(() => ({ id: "" }));
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
@@ -15,7 +15,7 @@ beforeEach(async () => {
   await resetDb();
   session.id = (await makeUser()).id;
   await addProject({ key: "FERN", name: "Fern", color: "#7a2fc2" });
-  await addTicket("FERN", { title: "First", showOnToday: true });
+  await addTicket(await exactProject(), { title: "First", showOnToday: true });
   one = { ...one, id: (await testDb.ticket.findFirstOrThrow()).id };
 });
 

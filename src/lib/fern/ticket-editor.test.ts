@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { pagesNeedingPerson, saveOpenPages } from "./open-pages";
+import { pagesNeedingPerson, saveOpenPages, unstoredPrint } from "./open-pages";
 import { forgetTicket, takeOver } from "@/components/fern/hooks/ticket-texts";
 import type { DraftStore } from "./page-drafts";
 import type { TextSaveReply } from "./text-saver";
@@ -421,6 +421,117 @@ describe("text left in the browser", () => {
     expect(copies().map((c) => c.baseText)).toContain("Before");
     await after(0);
     expect(copies()).toEqual([]);
+  });
+});
+
+describe("text the other tab typed on after it was offered here", () => {
+  const offered = (id: string) => {
+    const store = fakeStore();
+    leftCopy(store, id, {});
+    const page = setup(fakeServer(), store, id);
+    expect(page.view().offers).toMatchObject([{ copy: { text: "Typed before" } }]);
+    return { ...page, typeOn: () => leftCopy(store, id, { text: "Typed before, and later" }) };
+  };
+  const newer = [{ tabId: "old", copy: { text: "Typed before, and later" } }];
+
+  it("is offered instead when the earlier text is discarded", () => {
+    const { editor, view, copies, typeOn } = offered("on1");
+    typeOn();
+    editor.discard(view().offers[0]);
+    expect(copies()).toMatchObject([{ text: "Typed before, and later" }]);
+    expect(view().offers).toMatchObject(newer);
+    editor.discard(view().offers[0]);
+    expect([view().offers, copies()]).toEqual([[], []]);
+  });
+
+  it("is offered once the earlier text, brought back here, is saved", async () => {
+    const { editor, view, copies, typeOn, server } = offered("on2");
+    server.online = false;
+    await editor.bringBack(view().offers[0]);
+    typeOn();
+    server.online = true;
+    await after(2000);
+    expect(server.ticket.description).toBe("Typed before");
+    expect(copies()).toMatchObject([{ text: "Typed before, and later" }]);
+    expect(view()).toMatchObject({ unsaved: false, offers: newer });
+  });
+
+  it("is still discarded when only the time of the copy changed, as a retry does", () => {
+    const { store, id, editor, view, copies } = offered("on3");
+    leftCopy(store, id, { at: Date.now() + 5 });
+    editor.discard(view().offers[0]);
+    expect([view().offers, copies()]).toEqual([[], []]);
+  });
+});
+
+describe("unsaved text the browser would not store", () => {
+  const listeners = new Set<(e: { preventDefault: () => void }) => void>();
+  beforeEach(() => {
+    vi.stubGlobal("window", { addEventListener: (_: string, l: () => void) => listeners.add(l), removeEventListener: (_: string, l: () => void) => listeners.delete(l) });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const warns = () => {
+    const preventDefault = vi.fn();
+    listeners.forEach((listener) => listener({ preventDefault }));
+    return preventDefault.mock.calls.length > 0;
+  };
+  const full = () => {
+    const store = fakeStore();
+    const real = store.setItem;
+    store.setItem = () => { throw new Error("full"); };
+    const page = setup(fakeServer(), store);
+    page.server.online = false;
+    return { ...page, free: () => { store.setItem = real; } };
+  };
+
+  it("still asks before the tab closes after leaving the ticket, until it is saved", async () => {
+    const { editor, server } = full();
+    editor.description.edit("Mine");
+    editor.leave();
+    await after(800);
+    expect(warns()).toBe(true);
+    server.online = true;
+    await after(30_000);
+    expect(server.ticket.description).toBe("Mine");
+    expect(warns()).toBe(false);
+  });
+
+  it("stops asking once a later try stores it", async () => {
+    const { editor, copies, free } = full();
+    editor.description.edit("Mine");
+    editor.leave();
+    await after(800);
+    expect(warns()).toBe(true);
+    free();
+    await after(30_000);
+    expect(copies()).toMatchObject([{ text: "Mine" }]);
+    expect(warns()).toBe(false);
+  });
+
+  it("does not ask when the browser holds the text, or its ticket was deleted", async () => {
+    const kept = setup();
+    kept.server.online = false;
+    kept.editor.description.edit("Mine");
+    kept.editor.leave();
+    await after(800);
+    expect(warns()).toBe(false);
+    const { editor, id } = full();
+    editor.description.edit("Mine");
+    forgetTicket(id);
+    expect(warns()).toBe(false);
+  });
+
+  it("is part of what sign-out compares, and changes as you type", async () => {
+    const { editor, server } = full();
+    expect(unstoredPrint()).toBe("");
+    editor.description.edit("Mine");
+    const print = unstoredPrint();
+    expect(print).toContain("Mine");
+    editor.description.edit("Mine too");
+    expect(unstoredPrint()).not.toBe(print);
+    server.online = true;
+    await after(30_000);
+    expect(unstoredPrint()).toBe("");
   });
 });
 
