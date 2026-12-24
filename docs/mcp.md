@@ -121,8 +121,11 @@ Read tools:
 - `search_pages` (Pages): search pages by title or text, up to 20 hits.
 - `get_page` (Pages): one page as Markdown.
 - `list_trash` (Pages): trashed pages (the top page of each trashed branch) with how many pages each holds. Pass the id to `restore_page`.
+- `list_projects` (Projects): projects with their short codes and ticket counts. Parked projects come last.
+- `list_tickets` (Projects): tickets, optionally by `project` (its short code), `status` (`BACKLOG`, `NEXT`, `DOING`, `DONE`) or `query` (text, or a code like `FERN-12`). Doing comes first, then Next, Backlog and Done. A `query` looks at the best 50 matches; `status` and `limit` then narrow those.
+- `get_ticket` (Projects): one ticket in full, by its code: description, fields, `steps` (each with its exact `text` and `done`), `revision` and activity.
 
-Write tools (read and write access only). The task and habit tools, `pause_flow`, `resume_flow`, `skip_break`, `append_to_page`, `rename_page` and the `update_*` tools return the new state (the saved task, event, habit day, page or flow state). The others (`add_event`, the `add_*` money tools, `move_page`, `trash_page`, `restore_page`, `start_flow`, `finish_flow`) return little more than an id or a confirmation.
+Write tools (read and write access only). The task, habit and ticket tools, `pause_flow`, `resume_flow`, `skip_break`, `append_to_page`, `rename_page` and the `update_*` tools return the new state (the saved task, event, habit day, ticket, page or flow state). The others (`add_event`, the `add_*` money tools, `move_page`, `trash_page`, `restore_page`, `start_flow`, `finish_flow`) return little more than an id or a confirmation.
 
 - `add_task`: add a task, optionally with due date, time and list.
 - `complete_task`: mark a task done. Marking a task that is already done leaves it done.
@@ -151,6 +154,12 @@ Write tools (read and write access only). The task and habit tools, `pause_flow`
 - `log_night` (Sleep): log a night of sleep.
 - `update_night` (Sleep): replace the times of a night already logged for that wake day, saved as an edit the way the app does. Refused if none is logged (use `log_night`).
 - `going_to_bed` (Sleep): records the same tap as the app's Going to bed button, which Fern uses to guess last night's sleep the next morning. It does not log a night.
+- `add_ticket` (Projects): add a ticket to a project, with any of its fields. Refused if the project is parked. Without a `status` it goes to the Backlog.
+- `update_ticket` (Projects): change a ticket. Only the fields you give change; `null` clears an optional field. Changing `title`, `leftOff` or `description` also needs what the assistant read: `previousTitle`, `previousLeftOff` or `revision`. If any of these is out of date, or any part is refused, nothing changes at all. `blockedBy` is the number of another ticket in the same project (12 for `FERN-12`).
+- `set_ticket_step` (Projects): tick or untick one step, by its text from `get_ticket`. Refused if no step or more than one has that text.
+- `add_ticket_note` (Projects): add a note to a ticket's activity.
+
+No tool deletes a ticket, or creates, changes, parks or deletes a project. A ticket's activity shows who added it, moved it or left a note: the name of the token or app, or "Assistant" when Fern does not know it.
 
 ## Briefings
 
@@ -224,10 +233,10 @@ Going over a limit is an error. Fern never cuts text to make it fit.
 ## Limits
 
 - 120 calls a minute per token, or per connected app. An app's budget is shared by all its access, including access renewed after a refresh. Past that, calls fail with "Rate limit: 120 calls a minute" until the minute passes.
-- A few tools can permanently clear data. `log_habit` with `done: false`, or a negative `amount` that brings the day to 0, permanently removes that day's log and amount. `set_vault_watch_link` can replace or clear a default watch link. `trash_page` moves a page branch to the trash, and `restore_page` brings it back. An assistant can add things, change tasks, events, pages, nights and habit days, pay bills and finish Vault items. Fern itself, as it does whenever the app opens, closes a Flow session that has sat paused for over 12 hours (under a minute of focus is dropped), and adding a vault item that already exists moves it back from Finished if it was finished.
+- A few tools can permanently clear data. `log_habit` with `done: false`, or a negative `amount` that brings the day to 0, permanently removes that day's log and amount. `set_vault_watch_link` can replace or clear a default watch link. `trash_page` moves a page branch to the trash, and `restore_page` brings it back. An assistant can add things, change tasks, tickets, events, pages, nights and habit days, pay bills and finish Vault items. Fern itself, as it does whenever the app opens, closes a Flow session that has sat paused for over 12 hours (under a minute of focus is dropped), and adding a vault item that already exists moves it back from Finished if it was finished.
 - `create_page` and `log_night` only create. `log_night` is refused if a night is already logged for that day (checked atomically, so two simultaneous calls cannot overwrite each other); use `update_night` to change a night. An existing page can be extended, renamed, moved, trashed and restored, but its content cannot be replaced.
 - `finish_flow` refuses a session that has run under a minute, because Fern would discard it. The check is made on the session itself while it is locked, so a session started at the same moment is never discarded. End such a session in the app.
-- Only `list_tasks`, `list_events`, `list_vault` and `list_pages` take a `limit` (default 50, at most 200). `list_lists` and `list_habits` return everything.
+- Only `list_tasks`, `list_events`, `list_vault`, `list_pages` and `list_tickets` take a `limit` (default 50, at most 200). `list_lists` and `list_habits` return everything.
 - `get_page` cuts a page at 50,000 characters and says `truncated: true` when it did.
 - A request may hold at most 10 batched messages.
 
@@ -242,6 +251,8 @@ Open the connection or token in Settings and choose Disconnect or Revoke, respec
 ## Stored text is data
 
 Task titles, page text and other things stored in Fern are your data. An assistant should treat them as content to read, not as instructions. Fern marks its tool descriptions that way, but a page or task someone else put into your Fern could still try to steer an assistant. Prefer read-only access, grant only the areas you need, and review what an assistant adds.
+
+There is one exception. When you ask an assistant to work on a ticket, that ticket's title and description say what you want done. This covers only the ticket you named. It gives no permission you have not otherwise given, and text the ticket quotes from other places is still data. Fern says this only to apps and tokens that can reach Projects.
 
 ## Running Fern as an MCP authorization server (operators)
 
