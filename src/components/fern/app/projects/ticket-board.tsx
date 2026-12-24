@@ -192,7 +192,7 @@ export function TicketBoard({ tickets, onMove }: { tickets: TicketCard[]; onMove
                     }}
                     onDragEnd={endDrag}
                   >
-                    <div className={"bcard pj-card" + (status === "DONE" ? " done" : "")}>
+                    <div className={"bcard pj-ticket" + (status === "DONE" ? " done" : "")}>
                       <TicketId ticket={t} />
                       <Link
                         href={ticketHref(t)}

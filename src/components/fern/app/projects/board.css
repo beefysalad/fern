@@ -27,10 +27,10 @@
 .pj-st-next .bdot{background:var(--accent)}
 .pj-st-doing .bdot{background:var(--warn)}
 .pj-st-done .bdot{background:var(--good)}
-.pj-card{position:relative;border-radius:10px;overflow-wrap:anywhere}
-.pj-card .ttitle{margin:2px 0 6px}
-.pj-card .tg,.pj-row .tg{border:0}
-.pj-card.done .ttitle,.pj-row.done .ttitle{color:var(--text-3);text-decoration:line-through}
+.pj-ticket{position:relative;border-radius:10px;overflow-wrap:anywhere}
+.pj-ticket .ttitle{margin:2px 0 6px}
+.pj-ticket .tg,.pj-row .tg{border:0}
+.pj-ticket.done .ttitle,.pj-row.done .ttitle{color:var(--text-3);text-decoration:line-through}
 /* The title link covers the whole card; the move buttons sit above it. */
 .pj-link::after{content:"";position:absolute;inset:0;border-radius:10px}
 .pj-link:focus-visible{outline:0}
