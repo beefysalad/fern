@@ -74,17 +74,17 @@ export function mergeTicks(base: string, latest: string, mine: string): string |
   const unticked = (markdown: string, steps: Found[]) => steps.reduce((out, s) => setMark(out, s.mark, " "), markdown);
   if (unticked(base, before) !== unticked(latest, after)) return null;
 
+  // A line typed directly under a step becomes part of it, so a step may have grown by whole lines.
+  const alike = (steps: Found[], step: Found) => steps.filter((s) => s.lines === step.lines || s.lines.startsWith(`${step.lines}\n`));
   const typed = findSteps(mine);
-  const ticks = new Map<Found, boolean>();
+  let merged = mine;
   for (const [i, step] of before.entries()) {
     const { done } = after[i];
     if (step.done === done) continue;
-    // A line typed directly under a step becomes part of it, so the step may have grown by whole lines.
-    const matches = typed.filter((s) => s.lines === step.lines || s.lines.startsWith(`${step.lines}\n`));
-    if (matches.length !== 1) return null;
-    const earlier = ticks.get(matches[0]);
-    if (earlier !== undefined && earlier !== done) return null;
-    ticks.set(matches[0], done);
+    // Look-alikes in either text leave no way to know which one was meant.
+    const matches = alike(typed, step);
+    if (alike(before, step).length !== 1 || matches.length !== 1) return null;
+    merged = tick(merged, matches[0], done);
   }
-  return [...ticks].reduce((out, [step, done]) => tick(out, step, done), mine);
+  return merged;
 }

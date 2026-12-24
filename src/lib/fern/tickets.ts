@@ -37,7 +37,7 @@ export type Place = "top" | { before: string } | { after: string };
 
 export const TICKET_LIMITS = {
   key: /^[A-Z]{2,5}$/, projectName: 40, projectDescription: 500, title: 200, description: 20000, leftOff: 500, branch: 200,
-  labels: 10, label: 30, shipsIn: 40, environment: 120, activity: 1000, deletedDays: 30, doneShown: 20, doingNudge: 2, url: 2000,
+  labels: 10, label: 30, shipsIn: 40, environment: 120, activity: 1000, deletedDays: 30, doneShown: 20, doingNudge: 2, url: 2000, pageId: 100,
 } as const;
 
 export const STATUSES: { value: TicketStatus; label: string }[] = [
@@ -166,7 +166,7 @@ const fieldShape = {
   blockedBy: z.int({ error: BLOCKED_MESSAGE }).positive(BLOCKED_MESSAGE).max(2147483647, BLOCKED_MESSAGE).nullable().optional(),
   shipsIn: optionalText("Ships in", TICKET_LIMITS.shipsIn).optional(),
   environment: optionalText("Where it happens", TICKET_LIMITS.environment).optional(),
-  pageId: optionalText("A page", 100).optional(),
+  pageId: optionalText("A page", TICKET_LIMITS.pageId).optional(),
   linkUrl: optional("A link", webUrl("A link")).optional(),
 };
 

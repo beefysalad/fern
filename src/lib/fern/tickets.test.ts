@@ -16,7 +16,7 @@ describe("constants", () => {
   it("holds the limits and choices", () => {
     expect(TICKET_LIMITS).toMatchObject({
       projectName: 40, projectDescription: 500, title: 200, description: 20000, leftOff: 500, branch: 200, labels: 10, label: 30,
-      shipsIn: 40, environment: 120, activity: 1000, deletedDays: 30, doneShown: 20, doingNudge: 2, url: 2000,
+      shipsIn: 40, environment: 120, activity: 1000, deletedDays: 30, doneShown: 20, doingNudge: 2, url: 2000, pageId: 100,
     });
     expect(TICKET_LIMITS.key.test("FERN")).toBe(true);
     expect(TICKET_LIMITS.key.test("FERNAN")).toBe(false);
@@ -104,6 +104,11 @@ describe("ticket schemas", () => {
     [{ status: "DONE" }], [{ title: "x" }], [{ description: "x" }], [{ leftOff: "x" }],
   ])("patch refuses %j", (bad) => {
     expect(ticketPatchSchema.safeParse(bad).success).toBe(false);
+  });
+  it("bounds the blocking number and the page id", () => {
+    expect(ticketPatchSchema.safeParse({ blockedBy: 2147483647, pageId: "a".repeat(100) }).success).toBe(true);
+    expect(message(ticketPatchSchema.safeParse({ blockedBy: 2147483648 }))).toBe("Blocked by must be a ticket number");
+    expect(message(ticketPatchSchema.safeParse({ pageId: "a".repeat(101) }))).toBe("A page is at most 100 characters");
   });
   it("trims labels and drops repeats", () => {
     expect(ticketPatchSchema.parse({ labels: [" mobile", "mobile ", "sync"] })).toEqual({ labels: ["mobile", "sync"] });

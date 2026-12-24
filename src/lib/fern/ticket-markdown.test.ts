@@ -61,4 +61,13 @@ describe("mergeTicks", () => {
     expect(mergeTicks("- [ ] a", "- [x] a", "- [ ] a\n- [ ] a")).toBeNull();
     expect(mergeTicks("- [ ] a\n- [x] a", "- [x] a\n- [ ] a", "- [ ] a")).toBeNull();
   });
+  it.each([
+    ["a section was deleted", "## Mac\n- [ ] test\n## Win\n- [ ] test", "## Mac\n- [ ] test\n## Win\n- [x] test", "## Mac\n- [ ] test"],
+    ["links differ only in address", "- [ ] read [doc](a)\n- [ ] read [doc](b)", "- [x] read [doc](a)\n- [ ] read [doc](b)", "- [ ] read [doc](b)"],
+    ["a sub-step was deleted", "- [ ] Mac\n  - [ ] test\n- [ ] Win\n  - [ ] test", "- [ ] Mac\n  - [ ] test\n- [ ] Win\n  - [x] test", "- [ ] Mac\n  - [ ] test\n- [ ] Win"],
+    ["steps are only images", "- [ ] ![](a.png)\n- [ ] ![](b.png)", "- [x] ![](a.png)\n- [ ] ![](b.png)", "- [ ] ![](b.png)"],
+    ["one step starts like another", "- [ ] Deploy\n- [ ] Deploy\n  the docs", "- [x] Deploy\n- [ ] Deploy\n  the docs", "- [ ] Deploy\n  the docs"],
+  ])("does not guess between look-alike steps when %s", (_, base, latest, mine) => {
+    expect(mergeTicks(base, latest, mine)).toBeNull();
+  });
 });
