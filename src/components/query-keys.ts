@@ -18,6 +18,7 @@ export const qk = {
   projects: (userId: string) => ["projects", userId] as const,
   tickets: (userId: string, key: string) => ["tickets", userId, "list", key] as const,
   ticket: (userId: string, key: string, number: number) => ["tickets", userId, "one", key, number] as const,
+  ticketsToday: (userId: string) => ["tickets", userId, "today"] as const,
   vault: (userId: string) => ["vault", userId] as const,
   preferences: (userId: string) => ["preferences", userId] as const,
   tokens: (userId: string) => ["tokens", userId] as const,
