@@ -581,3 +581,13 @@ describe("finding tickets by status", () => {
     expect(await titles("DONE")).toEqual([]);
   });
 });
+
+it("a description nested too deep to read is stored, and breaks neither the board nor Today", async () => {
+  const userId = await setup("a");
+  await patchTicket(userId, await exactTicket(1), { showOnToday: true });
+  for (const [i, text] of [">".repeat(6000), `${"- ".repeat(9990)}[ ] a`].entries()) {
+    expect(await saveDescription(userId, await exactTicket(1), { text, baseRevision: i + 1 })).toMatchObject({ ok: true, ticket: { description: text } });
+    expect(await listTickets(userId, "FERN")).toMatchObject([{ steps: null }]);
+    expect(await listTodayTickets(userId)).toMatchObject([{ steps: null }]);
+  }
+});

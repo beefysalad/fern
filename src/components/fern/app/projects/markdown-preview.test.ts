@@ -154,3 +154,19 @@ describe("MarkdownPreview: steps", () => {
     expect(onTick).toHaveBeenCalledWith(2, false);
   });
 });
+
+describe("MarkdownPreview: text it cannot draw", () => {
+  it.each([
+    ["6,000 quote marks", ">".repeat(6000)],
+    ["9,999 list marks", "- ".repeat(9999)],
+    ["emphasis inside emphasis", `${"*a ".repeat(3000)}${"b* ".repeat(3000)}`],
+    ["emphasis just shallow enough to be read", `${"*a ".repeat(900)}${"b* ".repeat(900)}`],
+  ])("shows %s as it was typed, without hanging or failing", (_name, text) => {
+    const box = document.createElement("div");
+    const from = performance.now();
+    flushSync(() => createRoot(box).render(createElement(MarkdownPreview, { source: text })));
+    expect(drawn(box)[0]?.props.className).toBe("tk-md");
+    if (!_name.includes("shallow")) expect(drawn(box).at(-1)).toMatchObject({ tag: "P", props: { className: "tk-plain", children: text } });
+    expect(performance.now() - from).toBeLessThan(10_000);
+  }, 60_000);
+});

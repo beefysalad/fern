@@ -31,6 +31,7 @@
 .tk-md h1{font-size:20px}
 .tk-md h2{font-size:17.5px}
 .tk-md>:first-child{margin-top:0}
+.tk-plain{white-space:pre-wrap}
 .tk-md :is(ul,ol){padding-left:22px}
 .tk-md li+li,.tk-md li :is(ul,ol){margin-top:4px}
 .tk-md .contains-task-list{list-style:none;padding-left:0}

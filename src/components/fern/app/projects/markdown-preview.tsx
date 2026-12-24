@@ -3,7 +3,7 @@
 import { createContext, useContext, type ComponentProps, type ReactNode } from "react";
 import Markdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { listSteps } from "@/lib/fern/ticket-markdown";
+import { isTooNested, listSteps } from "@/lib/fern/ticket-markdown";
 
 type Node = {
   type: string; value?: string; tagName?: string; properties?: Record<string, unknown>; children?: Node[];
@@ -57,13 +57,23 @@ function Anchor({ href, title, children }: ComponentProps<"a">) {
 // Made once. A new component on each drawing would replace every checkbox, also between pressing the mouse on it and letting go.
 const COMPONENTS: Components = { a: Anchor, input: Step };
 
+/** The text drawn, or null when it is nested too deeply to read. Called rather than drawn as a component, to catch what it throws. */
+function read(source: string): ReactNode {
+  if (isTooNested(source)) return null;
+  try {
+    return Markdown({ remarkPlugins: [remarkGfm], rehypePlugins: [prepare], urlTransform: safeUrl, components: COMPONENTS, children: source });
+  } catch {
+    return null;
+  }
+}
+
 /** `onTick` gets the step's line as `listSteps` reports it; without it the checkboxes are disabled. */
 export function MarkdownPreview({ source, onTick }: { source: string; onTick?: Ticking["onTick"] }): ReactNode {
   const names = new Map(listSteps(source).map((step) => [step.line, step.text]));
   return (
     <div className="tk-md">
       <Steps value={{ names, onTick }}>
-        <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[prepare]} urlTransform={safeUrl} components={COMPONENTS}>{source}</Markdown>
+        {read(source) ?? <p className="tk-plain">{source}</p>}
       </Steps>
     </div>
   );

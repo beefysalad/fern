@@ -71,3 +71,32 @@ describe("mergeTicks", () => {
     expect(mergeTicks(base, latest, mine)).toBeNull();
   });
 });
+
+describe("text nested deeper than anyone writes", () => {
+  const deep: [string, string][] = [
+    ["6,000 quote marks", ">".repeat(6000)],
+    ["9,999 list marks", "- ".repeat(9999)],
+    ["9,999 list marks around a step", `${"- ".repeat(9990)}[ ] a`],
+    ["numbered and quoted marks, indented", ` ${"> 1. ".repeat(3900)}[ ] a`],
+  ];
+  it.each(deep)("%s has no steps, and is quick to find out", (_name, text) => {
+    const from = performance.now();
+    expect(countSteps(text)).toBeNull();
+    expect(listSteps(text)).toEqual([]);
+    expect(setStepAt(text, 1, true)).toBe(text);
+    expect(() => setStepByText(text, "a", true)).toThrow("No step matches that text");
+    expect(mergeTicks(text, text, "mine")).toBe("mine");
+    expect(mergeTicks(text, `${text} `, "mine")).toBeNull();
+    expect(performance.now() - from).toBeLessThan(200);
+  }, 60_000);
+
+  it("gives up on text that only the parser finds too deep", () => {
+    const from = performance.now();
+    expect(countSteps(`- [ ] a\n\n${"*a ".repeat(3000)}${"b* ".repeat(3000)}`)).toBeNull();
+    expect(performance.now() - from).toBeLessThan(20_000);
+  }, 60_000);
+
+  it("still counts steps that are nested as people do, next to a long line of dashes", () => {
+    expect(countSteps(`> > - [ ] a\n> > - [x] b\n\n${"- ".repeat(40)}\n\n1. - * + [ ] c`)).toMatchObject({ total: 3, done: 1 });
+  });
+});

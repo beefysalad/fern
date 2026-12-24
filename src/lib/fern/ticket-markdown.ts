@@ -24,7 +24,32 @@ function visibleText(node: Node): string {
   return node.value ?? node.alt ?? (node.children ?? []).map(visibleText).join("");
 }
 
+const MOST_NESTED = 50;
+/** The quote and list marks a line starts with. */
+const MARKS = /[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t]|$))/y;
+
+/** Whether a line opens more quotes and lists inside each other than anyone writes. Reading those can take the parser many seconds, or all of the stack. */
+export function isTooNested(markdown: string): boolean {
+  return markdown.split(/[\r\n]/).some((line) => {
+    MARKS.lastIndex = 0;
+    let marks = 0;
+    while (marks <= MOST_NESTED && MARKS.test(line)) marks++;
+    return marks > MOST_NESTED;
+  });
+}
+
+/** None in text that cannot be read, because every read of a board counts them. */
 function findSteps(markdown: string): Found[] {
+  // Most text has no step in it, and then there is nothing to parse.
+  if (!/\[[ \t\r\nxX]\]/.test(markdown) || isTooNested(markdown)) return [];
+  try {
+    return readSteps(markdown);
+  } catch {
+    return [];
+  }
+}
+
+function readSteps(markdown: string): Found[] {
   const steps: Found[] = [];
   const visit = (node: Node) => {
     if (node.type === "listItem" && typeof node.checked === "boolean" && node.position?.start.offset !== undefined) {
