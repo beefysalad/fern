@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import { applyFormat, type Format } from "./markdown-edit";
+
+/** `«` and `»` mark the selection, so a case reads like the textarea. */
+function run(marked: string, format: Format): string {
+  const from = marked.indexOf("«");
+  const to = marked.indexOf("»") - 1;
+  const out = applyFormat(marked.replace(/[«»]/g, ""), from, to, format);
+  return `${out.text.slice(0, out.from)}«${out.text.slice(out.from, out.to)}»${out.text.slice(out.to)}`;
+}
+
+describe("applyFormat: bold, italic and code", () => {
+  it.each([
+    ["bold", "a «word» b", "a **«word»** b"],
+    ["italic", "a «word» b", "a *«word»* b"],
+    ["code", "a «word» b", "a `«word»` b"],
+  ] as const)("%s wraps the selection and removes it again", (format, plain, formatted) => {
+    expect(run(plain, format)).toBe(formatted);
+    expect(run(formatted, format)).toBe(plain);
+  });
+  it("removes it when the marks were selected too", () => {
+    expect(run("a «**word**» b", "bold")).toBe("a «word» b");
+    expect(run("«`x`»", "code")).toBe("«x»");
+  });
+  it("tells bold from italic", () => {
+    expect(run("**«word»**", "italic")).toBe("***«word»***");
+    expect(run("***«word»***", "italic")).toBe("**«word»**");
+    expect(run("***«word»***", "bold")).toBe("*«word»*");
+    expect(run("*«word»*", "bold")).toBe("***«word»***");
+    expect(run("«**word**»", "italic")).toBe("*«**word**»*");
+  });
+  it("leaves spaces at the ends outside the marks", () => {
+    expect(run("«word »next", "bold")).toBe("**«word»** next");
+  });
+  it("puts the cursor between the marks of an empty selection, and takes them back", () => {
+    expect(run("a «»", "bold")).toBe("a **«»**");
+    expect(run("a **«»**", "bold")).toBe("a «»");
+    expect(run("«»", "italic")).toBe("*«»*");
+    expect(run("«»", "code")).toBe("`«»`");
+  });
+});
+
+describe("applyFormat: lines", () => {
+  it.each([
+    ["heading", "## "],
+    ["list", "- "],
+    ["step", "- [ ] "],
+  ] as const)("%s goes at the start of the line, from the middle of it", (format, prefix) => {
+    expect(run("one\ntw«»o\nthree", format)).toBe(`one\n${prefix}tw«»o\nthree`);
+  });
+  it("applies to every selected line, keeping the same words selected", () => {
+    expect(run("o«ne\ntwo\nthr»ee\nfour", "list")).toBe("- o«ne\n- two\n- thr»ee\nfour");
+  });
+  it("leaves out a line the selection only reaches the start of", () => {
+    expect(run("«one\n»two", "list")).toBe("- «one\n»two");
+  });
+  it("skips blank lines in a selection, but marks a blank line on its own", () => {
+    expect(run("«a\n\nb»", "step")).toBe("- [ ] «a\n\n- [ ] b»");
+    expect(run("a\n«»", "step")).toBe("a\n- [ ] «»");
+  });
+  it("removes the mark when every selected line has it", () => {
+    expect(run("- [ ] «a\n- [x] b»", "step")).toBe("«a\nb»");
+    expect(run("## Ti«»tle", "heading")).toBe("Ti«»tle");
+  });
+  it("replaces another line mark instead of stacking", () => {
+    expect(run("- [ ] a«»", "list")).toBe("- a«»");
+    expect(run("- a«»", "step")).toBe("- [ ] a«»");
+    expect(run("«- [x] a\nb»", "step")).toBe("- [x] «a\n- [ ] b»");
+  });
+  it("keeps the indent of a nested line", () => {
+    expect(run("  a«»", "list")).toBe("  - a«»");
+  });
+});
+
+describe("applyFormat: link", () => {
+  it("wraps the words and keeps them selected", () => {
+    expect(run("see «the docs» now", "link")).toBe("see [«the docs»]() now");
+  });
+  it("puts the cursor in the label when nothing is selected", () => {
+    expect(run("«»", "link")).toBe("[«»]()");
+  });
+});

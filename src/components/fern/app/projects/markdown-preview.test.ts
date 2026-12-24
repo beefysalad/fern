@@ -1,0 +1,146 @@
+import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { countSteps, listSteps, setStepAt } from "@/lib/fern/ticket-markdown";
+import { MarkdownPreview } from "./markdown-preview";
+
+type Onticks = (line: number, done: boolean) => void;
+type Box = { checked: boolean; disabled: boolean; "aria-label": string; onChange?: (e: unknown) => void };
+
+const html = (source: string, onTick?: Onticks) => renderToStaticMarkup(createElement(MarkdownPreview, { source, onTick }));
+
+/** The rendered checkboxes' props. Nothing in the tree uses hooks, so its components can be called here. */
+function boxes(source: string, onTick?: Onticks): Box[] {
+  const found: Box[] = [];
+  const visit = (node: ReactNode) => {
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (!isValidElement(node)) return;
+    const { type, props } = node as ReactElement<Record<string, unknown>>;
+    if (typeof type === "function") return visit((type as (p: unknown) => ReactNode)(props));
+    if (type === "input") found.push(props as unknown as Box);
+    visit(props.children as ReactNode);
+  };
+  visit(createElement(MarkdownPreview, { source, onTick }));
+  return found;
+}
+
+const hrefs = (out: string) => [...out.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
+
+describe("MarkdownPreview: safety", () => {
+  it("shows raw HTML as text", () => {
+    const out = html('<script>alert(1)</script>\n\nhi <img src=x onerror="alert(1)">');
+    expect(out).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(out).toContain("&lt;img src=x onerror=");
+    expect(out).not.toMatch(/<script|<img/);
+  });
+
+  it.each(["https://x.test/a", "http://x.test/a", "HTTPS://x.test/a", "mailto:me@x.test"])("links %s in a new tab", (url) => {
+    const out = html(`[go](${url})`);
+    expect(hrefs(out)).toEqual([url]);
+    expect(out).toContain('target="_blank" rel="noopener noreferrer"');
+  });
+
+  it.each([
+    "javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,x", "vbscript:x", "file:///etc/passwd", "ftp://x.test", "irc://x.test",
+    "xmpp:a@b.test", "/settings", "settings", "#top", "?a=1", "//x.test/a", "\\\\x.test\\a", "https:x.test", "&#106;avascript:alert(1)",
+  ])("gives %s no href but keeps its text", (url) => {
+    const out = html(`[the words](${url})`);
+    expect(out).not.toContain("href");
+    expect(out).toContain("the words");
+  });
+
+  it("keeps the rule for reference links and autolinks", () => {
+    expect(hrefs(html("[a][r] <javascript:alert(1)> <ftp://x.test>\n\n[r]: javascript:alert(1)"))).toEqual([]);
+    expect(hrefs(html("www.x.test and me@x.test"))).toEqual(["http://www.x.test", "mailto:me@x.test"]);
+  });
+
+  it("draws an image as a link to it, never loading it", () => {
+    const out = html("![a chart](https://x.test/a.png) ![](https://x.test/b.png)\n\n![ref][r]\n\n[r]: https://x.test/c.png");
+    expect(out).not.toContain("<img");
+    expect(out).not.toContain("src=");
+    expect(out).not.toContain('rel="preload"');
+    expect(hrefs(out)).toEqual(["https://x.test/a.png", "https://x.test/b.png", "https://x.test/c.png"]);
+    expect(out).toContain(">a chart</a>");
+    expect(out).toContain(">https://x.test/b.png</a>");
+  });
+
+  it("gives an image with a disallowed address no href but keeps its words", () => {
+    const out = html("![a chart](/a.png) ![](data:image/png;base64,AAAA)");
+    expect(out).not.toMatch(/<img|href|src=/);
+    expect(out).toContain("a chart");
+    expect(out).toContain("data:image/png;base64,AAAA");
+  });
+
+  it("does not put a link inside a link for a linked image", () => {
+    const out = html("[![badge](https://x.test/a.png)](https://y.test)");
+    expect(hrefs(out)).toEqual(["https://y.test"]);
+    expect(out).toContain(">badge</a>");
+  });
+});
+
+describe("MarkdownPreview: content", () => {
+  it("renders tables", () => {
+    expect(html("| a | b |\n| - | - |\n| 1 | 2 |")).toContain("<table>");
+  });
+
+  it("wraps everything in tk-md", () => {
+    expect(html("hi")).toBe('<div class="tk-md"><p>hi</p></div>');
+  });
+});
+
+const STEPS = [
+  "- [ ] top",
+  "- [x] already",
+  "  - [ ] nested **bold** step",
+  "",
+  "1. [ ] numbered",
+  "",
+  "> - [ ] quoted",
+  "> > * [ ] quoted twice",
+  "",
+  "- [ ] loose",
+  "",
+  "- [ ] loose again",
+  "",
+  "  - [ ] under a loose one",
+  "",
+  "a note[^n]",
+  "",
+  "[^n]: - [ ] in a footnote",
+  "",
+  "```",
+  "- [ ] only code",
+  "```",
+  "",
+  "- [ ] last",
+].join("\n");
+
+describe("MarkdownPreview: steps", () => {
+  it.each([["\n", STEPS], ["\r\n", STEPS.replaceAll("\n", "\r\n")]])("ticks the step that was clicked (%j line ends)", (_, source) => {
+    const onTick = vi.fn();
+    const found = boxes(source, onTick);
+    const steps = listSteps(source);
+    expect(found).toHaveLength(countSteps(source)!.total);
+    expect(steps).toHaveLength(11);
+    const lines = found.map((box) => {
+      onTick.mockClear();
+      box.onChange!({ target: { checked: !box.checked } });
+      expect(onTick).toHaveBeenCalledTimes(1);
+      const [line, done] = onTick.mock.calls[0];
+      const step = steps.find((s) => s.line === line)!;
+      expect(box["aria-label"]).toBe(step.text);
+      expect(box.checked).toBe(step.done);
+      expect(box.disabled).toBe(false);
+      expect(done).toBe(!step.done);
+      const changed = listSteps(setStepAt(source, line, done)).filter((s, i) => s.done !== steps[i].done);
+      expect(changed.map((s) => s.text)).toEqual([box["aria-label"]]);
+      return line;
+    });
+    expect(lines.toSorted((a, b) => a - b)).toEqual(steps.map((s) => s.line));
+  });
+
+  it("disables the checkboxes without onTick", () => {
+    const found = boxes("- [ ] a\n- [x] b");
+    expect(found.map((b) => [b.disabled, b.checked, b["aria-label"]])).toEqual([[true, false, "a"], [true, true, "b"]]);
+  });
+});
