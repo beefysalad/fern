@@ -140,29 +140,33 @@ export const moveSchema = z.object({
   place: z.union([z.literal("top"), z.object({ before: z.string() }), z.object({ after: z.string() })], { error: "That is not a place in a column" }).optional(),
 });
 
+type Row = Awaited<ReturnType<typeof lockTicket>>;
+
 /** Without a place, a ticket changing column goes on top and one staying in its column does not move. */
+async function applyMove(tx: Tx, userId: string, row: Row, { status, place }: z.output<typeof moveSchema>, actor: Actor): Promise<void> {
+  const changed = row.status !== status;
+  const position = !changed && place === undefined ? row.position : await positionFor(tx, row.projectId, status, place ?? "top", row.id);
+  const done = status === "DONE";
+  // Writing nothing for a move that changes nothing keeps updatedAt, which picks the current ticket.
+  if (!changed && position === row.position && !(done && row.showOnToday)) return;
+  await tx.ticket.update({
+    where: { id: row.id, userId },
+    data: { status, position, doneAt: done ? (row.doneAt ?? new Date()) : null, showOnToday: done ? false : row.showOnToday },
+  });
+  if (changed) await log(tx, row.id, actor, `Moved to ${STATUSES.find((s) => s.value === status)!.label}`);
+}
+
 export async function moveTicket(
   userId: string, ref: TicketRef, to: { status: TicketStatus; place?: Place }, actor: Actor = OWNER,
 ): Promise<TicketCard> {
-  const { status, place } = moveSchema.parse(to);
+  const move = moveSchema.parse(to);
   const id = await db.$transaction(async (tx) => {
     const row = await lockTicket(tx, userId, ref);
-    const changed = row.status !== status;
-    const position = !changed && place === undefined ? row.position : await positionFor(tx, row.projectId, status, place ?? "top", row.id);
-    const done = status === "DONE";
-    // Writing nothing for a move that changes nothing keeps updatedAt, which picks the current ticket.
-    if (!changed && position === row.position && !(done && row.showOnToday)) return row.id;
-    await tx.ticket.update({
-      where: { id: row.id, userId },
-      data: { status, position, doneAt: done ? (row.doneAt ?? new Date()) : null, showOnToday: done ? false : row.showOnToday },
-    });
-    if (changed) await log(tx, row.id, actor, `Moved to ${STATUSES.find((s) => s.value === status)!.label}`);
+    await applyMove(tx, userId, row, move, actor);
     return row.id;
   });
   return toCard(await db.ticket.findUniqueOrThrow({ where: { id, userId }, include: cardInclude }));
 }
-
-type Row = Awaited<ReturnType<typeof lockTicket>>;
 
 /** Runs one change on a locked ticket and gives back the ticket as it now stands. */
 async function change<T>(userId: string, ref: TicketRef, work: (tx: Tx, row: Row) => Promise<T>) {
@@ -253,6 +257,31 @@ export async function setTicketStep(userId: string, ref: TicketRef, text: string
 export async function addTicketNote(userId: string, ref: TicketRef, text: string, actor: Actor): Promise<TicketDetail> {
   const note = noteSchema.parse(text);
   return (await change(userId, ref, async (tx, row) => { await log(tx, row.id, actor, note); })).ticket;
+}
+
+export type TicketChange = {
+  title?: { text: string; previous: string };
+  leftOff?: { text: string; previous: string };
+  description?: { text: string; baseRevision: number };
+  status?: TicketStatus;
+  patch?: unknown;
+};
+
+/** Makes several changes to one ticket, or none of them when any is stale or refused. */
+export async function updateTicketAtOnce(userId: string, ref: TicketRef, changes: TicketChange, actor: Actor): Promise<TicketDetail> {
+  const { title, leftOff, description, status, patch } = changes;
+  return (await change(userId, ref, async (tx, locked) => {
+    // Each part decides from the row it is given, so it gets the row as the part before left it.
+    const now = () => tx.ticket.findUniqueOrThrow({ where: { id: locked.id, userId } });
+    // The status goes before the fields, because it decides whether the ticket can be on Today.
+    if (status !== undefined) await applyMove(tx, userId, locked, moveSchema.parse({ status }), actor);
+    if (patch !== undefined) await applyPatch(tx, userId, await now(), patch);
+    const saved = (title === undefined || await applyShortText(tx, userId, await now(), { field: "title", ...title }))
+      && (leftOff === undefined || await applyShortText(tx, userId, await now(), { field: "leftOff", ...leftOff }))
+      && (description === undefined || await applyDescription(tx, userId, await now(), description));
+    // Throwing undoes the parts already written.
+    if (!saved) throw new RefusedError("This ticket changed since you read it. Read it again with get_ticket.");
+  })).ticket;
 }
 
 /** Hides the ticket so that it can be restored, and drops the person's tickets whose time to be restored has passed. */

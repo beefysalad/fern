@@ -6,7 +6,7 @@ vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 import { createProject, listProjects, updateProject } from "./projects";
 import {
   addTicketNote, createTicket, deleteTicket, findTickets, getTicket, listTickets, patchTicket, restoreTicket, saveDescription,
-  saveShortText, setTicketStep, TicketNotFoundError,
+  saveShortText, setTicketStep, TicketNotFoundError, updateTicketAtOnce,
 } from "./tickets";
 
 beforeEach(resetDb);
@@ -234,6 +234,84 @@ describe("steps and notes", () => {
   });
 });
 
+describe("several changes at once", () => {
+  const claude = { kind: "ASSISTANT", name: "Claude" } as const;
+  const STALE = /^This ticket changed since you read it\. Read it again with get_ticket\.$/;
+  const activity = async (userId: string) => (await get(userId)).activity.map((a) => [a.actor, a.actorName, a.text]);
+
+  it("applies them all, each on top of the one before, and logs the move under the assistant's name", async () => {
+    const userId = await setup("a", "blocker");
+    const all = {
+      title: { text: " b ", previous: "a" },
+      leftOff: { text: "halfway", previous: "" },
+      description: { text: "- [ ] one", baseRevision: 1 },
+      status: "DOING" as const,
+      patch: { showOnToday: true, branch: "fix/undo", blockedBy: 2, labels: ["ui"] },
+    };
+    const after = {
+      title: "b", leftOff: "halfway", description: "- [ ] one", revision: 2, status: "DOING", showOnToday: true, branch: "fix/undo",
+      blockedBy: 2, labels: ["ui"], steps: { done: 0, total: 1 },
+    };
+    expect(await updateTicketAtOnce(userId, ref(1), all, claude)).toMatchObject(after);
+    expect(await get(userId)).toMatchObject(after);
+    expect(await activity(userId)).toEqual([["OWNER", null, "Created"], ["ASSISTANT", "Claude", "Moved to Doing"]]);
+    // The same call again, as a retry would send it.
+    expect(await updateTicketAtOnce(userId, ref(1), all, claude)).toMatchObject(after);
+    expect(await activity(userId)).toHaveLength(2);
+  });
+
+  it("follows the new status when it sets Show on Today", async () => {
+    const userId = await setup("a");
+    expect(await updateTicketAtOnce(userId, ref(1), { status: "DONE", patch: { showOnToday: true } }, claude))
+      .toMatchObject({ status: "DONE", showOnToday: false, doneAt: expect.any(String) });
+    expect(await updateTicketAtOnce(userId, ref(1), { status: "NEXT", patch: { showOnToday: true } }, claude))
+      .toMatchObject({ status: "NEXT", showOnToday: true, doneAt: null });
+  });
+
+  it("puts a ticket that changes column on top, and leaves one that does not where it is", async () => {
+    const userId = await setup("a", "b");
+    await createTicket(userId, "FERN", { title: "c", status: "NEXT" });
+    await updateTicketAtOnce(userId, ref(1), { status: "NEXT" }, claude);
+    await updateTicketAtOnce(userId, ref(3), { status: "NEXT" }, claude);
+    expect((await listTickets(userId, "FERN")).filter((t) => t.status === "NEXT").map((t) => t.title)).toEqual(["a", "c"]);
+  });
+
+  it("changes nothing when any one part is stale", async () => {
+    const userId = await setup("a");
+    await saveDescription(userId, ref(1), { text: "theirs", baseRevision: 1 });
+    const before = await rows();
+    const good = {
+      title: { text: "b", previous: "a" }, leftOff: { text: "here", previous: "" }, description: { text: "mine", baseRevision: 2 },
+      status: "DONE" as const, patch: { branch: "x" },
+    };
+    for (const stale of [
+      { title: { text: "b", previous: "old" } },
+      { leftOff: { text: "here", previous: "old" } },
+      { description: { text: "mine", baseRevision: 1 } },
+    ]) await expect(updateTicketAtOnce(userId, ref(1), { ...good, ...stale }, claude)).rejects.toThrow(STALE);
+    expect(await rows()).toEqual(before);
+    expect(await activity(userId)).toHaveLength(1);
+  });
+
+  it("changes nothing when any one part is refused, and says why", async () => {
+    const userId = await setup("a");
+    const before = await rows();
+    const good = { title: { text: "b", previous: "a" }, description: { text: "mine", baseRevision: 1 }, status: "DONE" as const, patch: { branch: "x" } };
+    const refused: [object, RegExp][] = [
+      [{ patch: { blockedBy: 1 } }, /block each other/],
+      [{ patch: { blockedBy: 9 } }, /^No ticket with that number in this project$/],
+      [{ patch: { pageId: "nope" } }, /^Page not found$/],
+      [{ patch: { branch: "x".repeat(201) } }, /at most 200/],
+      [{ title: { text: " ", previous: "a" } }, /^Invalid title$/],
+      [{ leftOff: { text: "x".repeat(501), previous: "" } }, /at most 500/],
+      [{ status: "LATER" }, /Status must be/],
+    ];
+    for (const [part, message] of refused) await expect(updateTicketAtOnce(userId, ref(1), { ...good, ...part }, claude)).rejects.toThrow(message);
+    expect(await rows()).toEqual(before);
+    expect(await activity(userId)).toHaveLength(1);
+  });
+});
+
 describe("deleting and restoring", () => {
   it("hides a deleted ticket from every read and count, and refuses changes to it", async () => {
     const userId = await setup("gone");
@@ -354,6 +432,7 @@ it("keeps every change and search inside the person's own tickets", async () => 
     () => saveShortText(other, ref(1), { field: "title", text: "x", previous: "mine" }),
     () => setTicketStep(other, ref(1), "x", true),
     () => addTicketNote(other, ref(1), "x", { kind: "OWNER" }),
+    () => updateTicketAtOnce(other, ref(1), { status: "DONE" }, { kind: "OWNER" }),
     () => deleteTicket(other, ref(1)),
     () => restoreTicket(other, ref(2)),
   ]) await expect(change()).rejects.toThrow(TicketNotFoundError);
