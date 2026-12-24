@@ -31,6 +31,7 @@ describe("projects", () => {
     const userId = await person();
     const results = await Promise.allSettled([createProject(userId, fern), createProject(userId, fern)]);
     expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(results.find((r) => r.status === "rejected")?.reason.message).toBe("You already use that short code");
     await expect(createProject(userId, fern)).rejects.toThrow(/^You already use that short code$/);
     expect(await testDb.project.count()).toBe(1);
     // Another person can use the same one.

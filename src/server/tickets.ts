@@ -2,9 +2,10 @@ import "server-only";
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
-import { countSteps } from "@/lib/fern/ticket-markdown";
+import { countSteps, setStepByText } from "@/lib/fern/ticket-markdown";
 import {
-  STATUSES, ticketInputSchema,
+  descriptionSaveSchema, noteSchema, parseRef, shortTextSaveSchema, STATUSES, statusSchema, TICKET_LIMITS, ticketInputSchema,
+  ticketPatchSchema,
   type Place, type TicketCard, type TicketDetail, type TicketRef, type TicketStatus,
 } from "@/lib/fern/tickets";
 import { lockProject, positionFor, ProjectNotFoundError, TICKET_ORDER, type Tx } from "./ticket-order";
@@ -68,8 +69,16 @@ export async function resolveLinks(
   return { pageId, blockedById };
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const dateOf = (day: string | null) => (day ? new Date(`${day}T00:00:00.000Z`) : null);
+
 const log = (tx: Tx, ticketId: string, actor: Actor, text: string) =>
   tx.ticketActivity.create({ data: { ticketId, text, actor: actor.kind, actorName: actor.kind === "ASSISTANT" ? actor.name : null } });
+
+// Always after the commit: Prisma reads relations side by side, which one transaction connection should not do.
+const readDetail = async (userId: string, id: string) =>
+  toDetail(await db.ticket.findUniqueOrThrow({ where: { id, userId }, include: detailInclude }));
 
 export async function createTicket(userId: string, key: string, input: unknown, actor: Actor = OWNER): Promise<TicketDetail> {
   const { blockedBy, pageId, dueDate, status = "BACKLOG", showOnToday, ...fields } = ticketInputSchema.parse(input);
@@ -82,7 +91,7 @@ export async function createTicket(userId: string, key: string, input: unknown, 
       data: {
         ...fields, ...links, userId, projectId: project.id, number: project.nextNumber, status,
         position: await positionFor(tx, project.id, status, "top"),
-        dueDate: dueDate ? new Date(`${dueDate}T00:00:00.000Z`) : null,
+        dueDate: dateOf(dueDate ?? null),
         doneAt: done ? new Date() : null,
         showOnToday: done ? false : showOnToday,
       },
@@ -91,8 +100,7 @@ export async function createTicket(userId: string, key: string, input: unknown, 
     await log(tx, id, actor, "Created");
     return id;
   });
-  // Read after the commit: Prisma reads relations side by side, which one transaction connection should not do.
-  return toDetail(await db.ticket.findUniqueOrThrow({ where: { id, userId }, include: detailInclude }));
+  return readDetail(userId, id);
 }
 
 /** Every column of a project in order; Done is re-sorted by `sortColumn`. */
@@ -105,7 +113,8 @@ export async function listTickets(userId: string, key: string): Promise<TicketCa
   return rows.map(toCard);
 }
 
-const byRef = (userId: string, { key, number }: TicketRef) => ({ userId, number, deletedAt: null, project: { userId, key } });
+const byRef = (userId: string, { key, number }: TicketRef, deleted = false) =>
+  ({ userId, number, deletedAt: deleted ? { not: null } : null, project: { userId, key } });
 
 export async function getTicket(userId: string, ref: TicketRef): Promise<TicketDetail> {
   const row = await db.ticket.findFirst({ where: byRef(userId, ref), include: detailInclude });
@@ -114,18 +123,18 @@ export async function getTicket(userId: string, ref: TicketRef): Promise<TicketD
 }
 
 /** Locks the ticket's project and reads the ticket. Every change to an existing ticket starts here. */
-async function lockTicket(tx: Tx, userId: string, ref: TicketRef) {
+async function lockTicket(tx: Tx, userId: string, ref: TicketRef, deleted = false) {
   // A missing project is, to the caller, a missing ticket.
   await lockProject(tx, userId, ref.key).catch((error) => {
     throw error instanceof ProjectNotFoundError ? new TicketNotFoundError() : error;
   });
-  const row = await tx.ticket.findFirst({ where: byRef(userId, ref) });
+  const row = await tx.ticket.findFirst({ where: byRef(userId, ref, deleted) });
   if (!row) throw new TicketNotFoundError();
   return row;
 }
 
 const moveSchema = z.object({
-  status: z.enum(["BACKLOG", "NEXT", "DOING", "DONE"], { error: "Status must be Backlog, Next, Doing or Done" }),
+  status: statusSchema,
   place: z.union([z.literal("top"), z.object({ before: z.string() }), z.object({ after: z.string() })], { error: "That is not a place in a column" }).optional(),
 });
 
@@ -149,4 +158,140 @@ export async function moveTicket(
     return row.id;
   });
   return toCard(await db.ticket.findUniqueOrThrow({ where: { id, userId }, include: cardInclude }));
+}
+
+type Row = Awaited<ReturnType<typeof lockTicket>>;
+
+/** Runs one change on a locked ticket and gives back the ticket as it now stands. */
+async function change<T>(userId: string, ref: TicketRef, work: (tx: Tx, row: Row) => Promise<T>) {
+  const { id, result } = await db.$transaction(async (tx) => {
+    const row = await lockTicket(tx, userId, ref);
+    return { id: row.id, result: await work(tx, row) };
+  });
+  return { ticket: await readDetail(userId, id), result };
+}
+
+/** Refuses a blocker that already waits on the ticket. Deleted tickets count, because restoring one would close the loop. */
+async function refuseLoop(tx: Tx, userId: string, projectId: string, ticketId: string, blockedById: string): Promise<void> {
+  const links = await tx.ticket.findMany({ where: { userId, projectId }, select: { id: true, blockedById: true } });
+  const next = new Map(links.map((link) => [link.id, link.blockedById]));
+  const seen = new Set<string>();
+  for (let id: string | null | undefined = blockedById; id && !seen.has(id); id = next.get(id)) {
+    if (id === ticketId) throw new Error("That would make the tickets block each other");
+    seen.add(id);
+  }
+}
+
+async function applyPatch(tx: Tx, userId: string, row: Row, patch: unknown): Promise<void> {
+  const { pageId, blockedBy, dueDate, showOnToday, ...fields } = ticketPatchSchema.parse(patch);
+  const links = await resolveLinks(tx, userId, row.projectId, { pageId, blockedBy });
+  if (links.blockedById) await refuseLoop(tx, userId, row.projectId, row.id, links.blockedById);
+  await tx.ticket.update({
+    where: { id: row.id, userId },
+    data: {
+      ...fields, ...links,
+      dueDate: dueDate === undefined ? undefined : dateOf(dueDate),
+      showOnToday: row.status === "DONE" ? false : showOnToday,
+    },
+  });
+}
+
+/** False when the text was typed over an older revision. Text that is already stored counts as saved. */
+async function applyDescription(tx: Tx, userId: string, row: Row, input: unknown): Promise<boolean> {
+  const { text, baseRevision } = descriptionSaveSchema.parse(input);
+  if (text === row.description) return true;
+  if (baseRevision !== row.revision) return false;
+  await writeDescription(tx, userId, row.id, text);
+  return true;
+}
+
+const writeDescription = (tx: Tx, userId: string, id: string, description: string) =>
+  tx.ticket.update({ where: { id, userId }, data: { description, revision: { increment: 1 } } });
+
+/** False when the value being replaced is no longer the stored one. */
+async function applyShortText(tx: Tx, userId: string, row: Row, input: { field: "title" | "leftOff"; text: string; previous: string }) {
+  if (input.field === "title" && typeof input.text === "string" && !input.text.trim()) throw new Error("Invalid title");
+  const { field, text, previous } = shortTextSaveSchema.parse(input);
+  if (text === row[field]) return true;
+  if (previous !== row[field]) return false;
+  await tx.ticket.update({ where: { id: row.id, userId }, data: { [field]: text } });
+  return true;
+}
+
+async function applyStep(tx: Tx, userId: string, row: Row, text: string, done: boolean): Promise<void> {
+  const description = setStepByText(row.description, text, done);
+  if (description !== row.description) await writeDescription(tx, userId, row.id, description);
+}
+
+export async function patchTicket(userId: string, ref: TicketRef, patch: unknown): Promise<TicketDetail> {
+  return (await change(userId, ref, (tx, row) => applyPatch(tx, userId, row, patch))).ticket;
+}
+
+export type TextReply = { ok: true; ticket: TicketDetail } | { ok: false; latest: TicketDetail };
+
+const reply = ({ ticket, result }: { ticket: TicketDetail; result: boolean }): TextReply =>
+  (result ? { ok: true, ticket } : { ok: false, latest: ticket });
+
+export async function saveDescription(userId: string, ref: TicketRef, input: { text: string; baseRevision: number }): Promise<TextReply> {
+  return reply(await change(userId, ref, (tx, row) => applyDescription(tx, userId, row, input)));
+}
+
+export async function saveShortText(
+  userId: string, ref: TicketRef, input: { field: "title" | "leftOff"; text: string; previous: string },
+): Promise<TextReply> {
+  return reply(await change(userId, ref, (tx, row) => applyShortText(tx, userId, row, input)));
+}
+
+export async function setTicketStep(userId: string, ref: TicketRef, text: string, done: boolean): Promise<TicketDetail> {
+  return (await change(userId, ref, (tx, row) => applyStep(tx, userId, row, text, done))).ticket;
+}
+
+export async function addTicketNote(userId: string, ref: TicketRef, text: string, actor: Actor): Promise<TicketDetail> {
+  const note = noteSchema.parse(text);
+  return (await change(userId, ref, async (tx, row) => { await log(tx, row.id, actor, note); })).ticket;
+}
+
+/** Hides the ticket so that it can be restored, and drops the person's tickets whose time to be restored has passed. */
+export async function deleteTicket(userId: string, ref: TicketRef, now: Date = new Date()): Promise<void> {
+  await db.$transaction(async (tx) => {
+    const { id } = await lockTicket(tx, userId, ref);
+    await tx.ticket.update({ where: { id, userId }, data: { deletedAt: now } });
+  });
+  // After the commit, so that no project stays locked while rows of other projects go.
+  await db.ticket.deleteMany({ where: { userId, deletedAt: { lt: new Date(now.getTime() - TICKET_LIMITS.deletedDays * DAY_MS) } } });
+}
+
+/** Comes back with the status, position and Today setting it had. */
+export async function restoreTicket(userId: string, ref: TicketRef): Promise<TicketDetail> {
+  const id = await db.$transaction(async (tx) => {
+    const { id } = await lockTicket(tx, userId, ref, true);
+    await tx.ticket.update({ where: { id, userId }, data: { deletedAt: null } });
+    return id;
+  });
+  return readDetail(userId, id);
+}
+
+/**
+ * Tickets whose title, description, labels or branch hold the text, or whose ref it is: that one first, then the latest changed.
+ * Parked projects are searched too.
+ */
+export async function findTickets(userId: string, q: string, key?: string): Promise<TicketCard[]> {
+  const text = q.trim();
+  if (!text) return [];
+  const ref = parseRef(text);
+  const isRef = ref ? Prisma.sql`(p."key" = ${ref.key} AND t."number" = ${ref.number})` : Prisma.sql`FALSE`;
+  // strpos, not LIKE, so that % and _ are ordinary characters.
+  const holds = (column: Prisma.Sql) => Prisma.sql`strpos(lower(${column}), lower(${text})) > 0`;
+  const found = await db.$queryRaw<{ id: string }[]>`
+    SELECT t."id" FROM "Ticket" t JOIN "Project" p ON p."id" = t."projectId"
+    WHERE t."userId" = ${userId} AND p."userId" = ${userId} AND t."deletedAt" IS NULL
+      ${key === undefined ? Prisma.empty : Prisma.sql`AND p."key" = ${key}`}
+      AND (${isRef}
+        OR ${holds(Prisma.sql`t."title"`)} OR ${holds(Prisma.sql`t."description"`)} OR ${holds(Prisma.sql`t."branch"`)}
+        OR EXISTS (SELECT 1 FROM unnest(t."labels") AS label WHERE ${holds(Prisma.sql`label`)}))
+    ORDER BY ${ref ? Prisma.sql`${isRef} DESC,` : Prisma.empty} t."updatedAt" DESC, t."id"
+    LIMIT 50`;
+  const cards = await db.ticket.findMany({ where: { userId, id: { in: found.map((f) => f.id) } }, include: cardInclude });
+  const byId = new Map(cards.map((card) => [card.id, card]));
+  return found.flatMap(({ id }) => (byId.has(id) ? [toCard(byId.get(id)!)] : []));
 }

@@ -144,11 +144,15 @@ export const projectPatchSchema = strict({
 });
 
 const typeSchema = z.enum(["BUG", "FEATURE", "IDEA", "CHORE"], { error: "Type must be Bug, Feature, Idea or Chore" });
-const statusSchema = z.enum(["BACKLOG", "NEXT", "DOING", "DONE"], { error: "Status must be Backlog, Next, Doing or Done" });
+export const statusSchema = z.enum(["BACKLOG", "NEXT", "DOING", "DONE"], { error: "Status must be Backlog, Next, Doing or Done" });
 
 const labelsSchema = z.array(required("A label", TICKET_LIMITS.label), { error: "Labels must be a list" })
   .transform((labels) => [...new Set(labels)])
   .pipe(z.array(z.string()).max(TICKET_LIMITS.labels, `At most ${TICKET_LIMITS.labels} labels`));
+
+const titleSchema = required("A title", TICKET_LIMITS.title);
+// Markdown is stored exactly as typed, so it is never trimmed.
+const descriptionSchema = text("A description", TICKET_LIMITS.description);
 
 const BLOCKED_MESSAGE = "Blocked by must be a ticket number";
 
@@ -171,14 +175,29 @@ const fieldShape = {
 };
 
 export const ticketInputSchema = strict({
-  title: required("A title", TICKET_LIMITS.title),
-  // Markdown is stored exactly as typed, so it is never trimmed.
-  description: text("A description", TICKET_LIMITS.description).optional(),
+  title: titleSchema,
+  description: descriptionSchema.optional(),
   status: statusSchema.optional(),
   ...fieldShape,
 });
 
 export const ticketPatchSchema = strict(fieldShape);
+
+/** A save of the description says which revision it was typed over. */
+export const descriptionSaveSchema = strict({ text: descriptionSchema, baseRevision: z.int({ error: "A revision must be a whole number" }) });
+
+const previous = z.string({ error: "The previous value must be text" });
+
+const leftOffSchema = z.string({ error: "Where you left off must be text" }).trim()
+  .pipe(text("Where you left off", TICKET_LIMITS.leftOff));
+
+/** The title and left off are short, so their saves send the value they replace instead of a revision. */
+export const shortTextSaveSchema = z.discriminatedUnion("field", [
+  strict({ field: z.literal("title"), text: titleSchema, previous }),
+  strict({ field: z.literal("leftOff"), text: leftOffSchema, previous }),
+], { error: "Only the title and left off are saved this way" });
+
+export const noteSchema = required("A note", TICKET_LIMITS.activity);
 
 /** The cards of one column in the order given by the server, except Done: newest finished first. */
 export function sortColumn(cards: TicketCard[], status: TicketStatus): TicketCard[] {

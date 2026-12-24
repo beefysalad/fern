@@ -1,0 +1,333 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { makeUser, resetDb, testDb } from "@/test/db";
+
+vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
+import { createProject, listProjects, updateProject } from "./projects";
+import {
+  addTicketNote, createTicket, deleteTicket, findTickets, getTicket, listTickets, patchTicket, restoreTicket, saveDescription,
+  saveShortText, setTicketStep, TicketNotFoundError,
+} from "./tickets";
+
+beforeEach(resetDb);
+
+const fern = { key: "FERN", name: "Fern", color: "#7a2fc2" };
+const ref = (number: number, key = "FERN") => ({ key, number });
+const DAY = 24 * 60 * 60 * 1000;
+
+async function setup(...titles: string[]) {
+  const userId = (await makeUser()).id;
+  await createProject(userId, fern);
+  for (const title of titles) await createTicket(userId, "FERN", { title });
+  return userId;
+}
+const get = (userId: string, number = 1) => getTicket(userId, ref(number));
+const rows = () => testDb.ticket.findMany({ orderBy: [{ projectId: "asc" }, { number: "asc" }] });
+
+describe("patching a ticket", () => {
+  it("changes only the fields it names, and null or empty clears one", async () => {
+    const userId = await setup("a");
+    const page = await testDb.page.create({ data: { userId, title: "Notes" } });
+    const fields = {
+      type: "BUG", priority: "HIGH", prUrl: "https://github.com/a/b/pull/7", branch: "fix/undo", dueDate: "2026-12-31", size: "SMALL",
+      labels: ["ui"], shipsIn: "1.2.0", environment: "Safari", pageId: page.id, linkUrl: "https://example.com", showOnToday: true,
+    };
+    expect(await patchTicket(userId, ref(1), fields)).toMatchObject({ ...fields, title: "a", revision: 1, status: "BACKLOG" });
+    expect(await patchTicket(userId, ref(1), { priority: null })).toMatchObject({ ...fields, priority: null });
+    const cleared = {
+      priority: null, prUrl: null, branch: "", dueDate: null, size: null, labels: [], shipsIn: null, environment: "", pageId: null, linkUrl: "",
+    };
+    expect(await patchTicket(userId, ref(1), cleared)).toMatchObject({
+      ...cleared, branch: null, environment: null, linkUrl: null, page: null, type: "BUG", showOnToday: true,
+    });
+  });
+
+  it("refuses values over each limit and fields it may not change", async () => {
+    const userId = await setup("a");
+    const before = await rows();
+    const bad: [object, RegExp][] = [
+      [{ branch: "x".repeat(201) }, /at most 200/],
+      [{ labels: Array.from({ length: 11 }, (_, i) => `l${i}`) }, /At most 10 labels/],
+      [{ labels: ["x".repeat(31)] }, /at most 30/],
+      [{ shipsIn: "x".repeat(41) }, /at most 40/],
+      [{ environment: "x".repeat(121) }, /at most 120/],
+      [{ branch: "a\u0000" }, /NUL/],
+      [{ title: "new" }, /Unknown field: title/],
+      [{ description: "new" }, /Unknown field: description/],
+      [{ leftOff: "new" }, /Unknown field: leftOff/],
+      [{ status: "DONE" }, /Unknown field: status/],
+    ];
+    for (const [patch, message] of bad) await expect(patchTicket(userId, ref(1), patch)).rejects.toThrow(message);
+    expect(await rows()).toEqual(before);
+  });
+
+  it("keeps a finished ticket off Today", async () => {
+    const userId = await setup();
+    await createTicket(userId, "FERN", { title: "done", status: "DONE" });
+    expect(await patchTicket(userId, ref(1), { showOnToday: true })).toMatchObject({ showOnToday: false });
+  });
+
+  it("only takes the person's own page and a live blocker of the project", async () => {
+    const userId = await setup("a", "b");
+    const theirs = await testDb.page.create({ data: { userId: (await makeUser()).id } });
+    await expect(patchTicket(userId, ref(1), { pageId: theirs.id })).rejects.toThrow(/^Page not found$/);
+    await deleteTicket(userId, ref(2));
+    for (const blockedBy of [2, 9]) {
+      await expect(patchTicket(userId, ref(1), { blockedBy })).rejects.toThrow(/^No ticket with that number in this project$/);
+    }
+  });
+
+  it("refuses a ticket that would block itself, directly or through others", async () => {
+    const userId = await setup("a", "b", "c");
+    const loop = /^That would make the tickets block each other$/;
+    await expect(patchTicket(userId, ref(1), { blockedBy: 1 })).rejects.toThrow(loop);
+    await patchTicket(userId, ref(1), { blockedBy: 2 });
+    await expect(patchTicket(userId, ref(2), { blockedBy: 1 })).rejects.toThrow(loop);
+    await patchTicket(userId, ref(2), { blockedBy: 3 });
+    await expect(patchTicket(userId, ref(3), { blockedBy: 1 })).rejects.toThrow(loop);
+    expect(await get(userId, 3)).toMatchObject({ blockedBy: null });
+    expect(await get(userId, 1)).toMatchObject({ blockedBy: 2 });
+  });
+
+  it("walks through deleted tickets when looking for a loop", async () => {
+    const userId = await setup("a", "b", "c");
+    await patchTicket(userId, ref(1), { blockedBy: 2 });
+    await patchTicket(userId, ref(2), { blockedBy: 3 });
+    await deleteTicket(userId, ref(2));
+    await expect(patchTicket(userId, ref(3), { blockedBy: 1 })).rejects.toThrow(/block each other/);
+  });
+
+  it("finishes when the data already holds a loop", async () => {
+    const userId = await setup("a", "b", "c");
+    const [a, b] = await rows();
+    await testDb.ticket.update({ where: { id: a.id }, data: { blockedById: b.id } });
+    await testDb.ticket.update({ where: { id: b.id }, data: { blockedById: a.id } });
+    expect(await patchTicket(userId, ref(3), { blockedBy: 1 })).toMatchObject({ blockedBy: 1 });
+  });
+
+  it("waits on nothing once the blocker is deleted", async () => {
+    const userId = await setup("blocker", "blocked");
+    await patchTicket(userId, ref(2), { blockedBy: 1 });
+    expect(await get(userId, 2)).toMatchObject({ waitsOn: 1 });
+    await deleteTicket(userId, ref(1));
+    expect(await get(userId, 2)).toMatchObject({ blockedBy: null, waitsOn: null });
+  });
+
+  it("still reads a ticket whose page was trashed or deleted for good", async () => {
+    const userId = await setup("a");
+    const page = await testDb.page.create({ data: { userId, title: "Notes" } });
+    await patchTicket(userId, ref(1), { pageId: page.id });
+    await testDb.page.update({ where: { id: page.id }, data: { deletedAt: new Date(), trashRootId: page.id } });
+    expect((await get(userId)).page).toEqual({ id: page.id, title: "Notes", trashed: true });
+    await testDb.page.delete({ where: { id: page.id } });
+    expect(await get(userId)).toMatchObject({ page: null, pageId: null });
+  });
+});
+
+describe("saving the description", () => {
+  const save = (userId: string, text: string, baseRevision: number) => saveDescription(userId, ref(1), { text, baseRevision });
+
+  it("stores the text exactly and raises the revision only when it changes", async () => {
+    const userId = await setup("a");
+    const text = "  indented\n\n- [ ] one  \n\n";
+    expect(await save(userId, text, 1)).toMatchObject({ ok: true, ticket: { description: text, revision: 2 } });
+    // The same text again, as a retry would send it.
+    expect(await save(userId, text, 1)).toMatchObject({ ok: true, ticket: { revision: 2 } });
+    expect(await save(userId, text, 2)).toMatchObject({ ok: true, ticket: { revision: 2 } });
+  });
+
+  it("gives back the newer ticket for a stale revision and changes nothing", async () => {
+    const userId = await setup("a");
+    await save(userId, "theirs", 1);
+    const before = await rows();
+    expect(await save(userId, "mine", 1)).toMatchObject({ ok: false, latest: { description: "theirs", revision: 2 } });
+    expect(await rows()).toEqual(before);
+  });
+
+  it("lets exactly one of two saves at once win", async () => {
+    const userId = await setup("a");
+    const replies = await Promise.all([save(userId, "one", 1), save(userId, "two", 1)]);
+    const won = replies.flatMap((r) => (r.ok ? [r.ticket.description] : []));
+    const lost = replies.flatMap((r) => (r.ok ? [] : [r.latest.description]));
+    expect(won).toHaveLength(1);
+    expect(lost).toEqual(won);
+    expect(await get(userId)).toMatchObject({ description: won[0], revision: 2 });
+  });
+
+  it("refuses text over the limit or holding NUL, rather than cutting it", async () => {
+    const userId = await setup("a");
+    await expect(save(userId, "x".repeat(20001), 1)).rejects.toThrow(/at most 20000/);
+    await expect(save(userId, "a\u0000", 1)).rejects.toThrow(/NUL/);
+    expect(await get(userId)).toMatchObject({ description: "", revision: 1 });
+    expect(await save(userId, "x".repeat(20000), 1)).toMatchObject({ ok: true });
+  });
+});
+
+describe("saving the title and left off", () => {
+  const save = (userId: string, field: "title" | "leftOff", text: string, previous: string) =>
+    saveShortText(userId, ref(1), { field, text, previous });
+
+  it("trims, leaves the revision alone and accepts a retry", async () => {
+    const userId = await setup("a");
+    expect(await save(userId, "title", " b ", "a")).toMatchObject({ ok: true, ticket: { title: "b", revision: 1 } });
+    expect(await save(userId, "title", "b ", "a")).toMatchObject({ ok: true, ticket: { title: "b" } });
+    expect(await save(userId, "leftOff", " halfway ", "")).toMatchObject({ ok: true, ticket: { leftOff: "halfway", revision: 1 } });
+    expect(await save(userId, "leftOff", "  ", "halfway")).toMatchObject({ ok: true, ticket: { leftOff: "", title: "b" } });
+  });
+
+  it("refuses a stale previous value and changes nothing", async () => {
+    const userId = await setup("a");
+    await save(userId, "title", "theirs", "a");
+    await save(userId, "leftOff", "there", "");
+    const before = await rows();
+    expect(await save(userId, "title", "mine", "a")).toMatchObject({ ok: false, latest: { title: "theirs" } });
+    expect(await save(userId, "leftOff", "here", "")).toMatchObject({ ok: false, latest: { leftOff: "there" } });
+    expect(await rows()).toEqual(before);
+  });
+
+  it("refuses an empty title and text over a limit", async () => {
+    const userId = await setup("a");
+    for (const title of ["", "   "]) await expect(save(userId, "title", title, "a")).rejects.toThrow(/^Invalid title$/);
+    await expect(save(userId, "title", "x".repeat(201), "a")).rejects.toThrow(/at most 200/);
+    await expect(save(userId, "leftOff", "x".repeat(501), "")).rejects.toThrow(/at most 500/);
+    for (const field of ["title", "leftOff"] as const) await expect(save(userId, field, "a\u0000", "a")).rejects.toThrow(/NUL/);
+    await expect(save(userId, "description" as "title", "x", "")).rejects.toThrow();
+    expect(await get(userId)).toMatchObject({ title: "a", leftOff: "", description: "" });
+    expect(await save(userId, "title", "x".repeat(200), "a")).toMatchObject({ ok: true });
+    expect(await save(userId, "leftOff", "x".repeat(500), "")).toMatchObject({ ok: true });
+  });
+});
+
+describe("steps and notes", () => {
+  const description = "- [ ] one\n- [ ] twin\n- [ ] twin\n";
+
+  it("ticks one step by its text and raises the revision, once", async () => {
+    const userId = await setup("a");
+    await saveDescription(userId, ref(1), { text: description, baseRevision: 1 });
+    const ticked = await setTicketStep(userId, ref(1), "one", true);
+    expect(ticked).toMatchObject({ description: "- [x] one\n- [ ] twin\n- [ ] twin\n", revision: 3, steps: { done: 1, total: 3 } });
+    const before = await rows();
+    expect(await setTicketStep(userId, ref(1), "one", true)).toEqual(ticked);
+    expect(await rows()).toEqual(before);
+  });
+
+  it("changes nothing when no step or several match", async () => {
+    const userId = await setup("a");
+    await saveDescription(userId, ref(1), { text: description, baseRevision: 1 });
+    const before = await rows();
+    await expect(setTicketStep(userId, ref(1), "missing", true)).rejects.toThrow(/^No step matches that text$/);
+    await expect(setTicketStep(userId, ref(1), "twin", true)).rejects.toThrow(/^More than one step matches that text$/);
+    expect(await rows()).toEqual(before);
+  });
+
+  it("adds a trimmed note under the name of who wrote it", async () => {
+    const userId = await setup("a");
+    const noted = await addTicketNote(userId, ref(1), "  Shipped it  ", { kind: "ASSISTANT", name: "Claude" });
+    expect(noted.activity.map((a) => [a.actor, a.actorName, a.text])).toEqual([["OWNER", null, "Created"], ["ASSISTANT", "Claude", "Shipped it"]]);
+    for (const bad of ["  ", "x".repeat(1001), "a\u0000"]) await expect(addTicketNote(userId, ref(1), bad, { kind: "OWNER" })).rejects.toThrow();
+    expect((await addTicketNote(userId, ref(1), "x".repeat(1000), { kind: "OWNER" })).activity).toHaveLength(3);
+  });
+});
+
+describe("deleting and restoring", () => {
+  it("hides a deleted ticket from every read and count, and refuses changes to it", async () => {
+    const userId = await setup("gone");
+    await deleteTicket(userId, ref(1));
+    await expect(get(userId)).rejects.toThrow(TicketNotFoundError);
+    expect(await listTickets(userId, "FERN")).toEqual([]);
+    expect(await findTickets(userId, "gone")).toEqual([]);
+    expect((await listProjects(userId))[0]).toMatchObject({ open: 0, total: 0 });
+    for (const change of [
+      () => deleteTicket(userId, ref(1)),
+      () => deleteTicket(userId, ref(9)),
+      () => patchTicket(userId, ref(1), { branch: "x" }),
+      () => saveDescription(userId, ref(1), { text: "x", baseRevision: 1 }),
+      () => saveShortText(userId, ref(1), { field: "title", text: "x", previous: "gone" }),
+      () => setTicketStep(userId, ref(1), "x", true),
+      () => addTicketNote(userId, ref(1), "x", { kind: "OWNER" }),
+    ]) await expect(change()).rejects.toThrow(TicketNotFoundError);
+  });
+
+  it("restores a ticket as it was", async () => {
+    const userId = await setup();
+    await createTicket(userId, "FERN", { title: "doing", status: "DOING", showOnToday: true });
+    await createTicket(userId, "FERN", { title: "done", status: "DONE" });
+    for (const number of [1, 2]) {
+      const [before, row] = [await get(userId, number), (await rows())[number - 1]];
+      await deleteTicket(userId, ref(number));
+      expect(await restoreTicket(userId, ref(number))).toEqual(before);
+      expect((await rows())[number - 1]).toMatchObject({ position: row.position, deletedAt: null });
+      await expect(restoreTicket(userId, ref(number))).rejects.toThrow(TicketNotFoundError);
+    }
+  });
+
+  it("removes for good the person's tickets deleted more than 30 days ago", async () => {
+    const userId = await setup("29 days", "31 days", "trigger");
+    await createProject(userId, { ...fern, key: "SIDE" });
+    await createTicket(userId, "SIDE", { title: "31 days elsewhere" });
+    const other = await setup("theirs");
+    const now = new Date();
+    const age = (title: string, days: number) => testDb.ticket.updateMany({ where: { title }, data: { deletedAt: new Date(now.getTime() - days * DAY) } });
+    await age("29 days", 29);
+    for (const title of ["31 days", "31 days elsewhere", "theirs"]) await age(title, 31);
+    await deleteTicket(userId, ref(3), now);
+    expect((await testDb.ticket.findMany({ orderBy: { title: "asc" } })).map((t) => t.title)).toEqual(["29 days", "theirs", "trigger"]);
+    expect(await testDb.ticket.count({ where: { userId: other } })).toBe(1);
+  });
+});
+
+describe("finding tickets", () => {
+  const titles = async (userId: string, q: string, key?: string) => (await findTickets(userId, q, key)).map((t) => t.title);
+
+  it("matches title, description, labels, branch and ref in any case, parked projects included", async () => {
+    const userId = await setup();
+    await createTicket(userId, "FERN", { title: "Undo gets stuck" });
+    await createTicket(userId, "FERN", { title: "b", description: "the UNDO stack" });
+    await createTicket(userId, "FERN", { title: "c", labels: ["ui", "Undoable"] });
+    await createTicket(userId, "FERN", { title: "d", branch: "fix/undo" });
+    await createTicket(userId, "FERN", { title: "e" });
+    await updateProject(userId, "FERN", { parked: true });
+    expect((await titles(userId, "  unDO ")).sort()).toEqual(["Undo gets stuck", "b", "c", "d"]);
+    expect(await titles(userId, "fern-5")).toEqual(["e"]);
+    expect(await titles(userId, "   ")).toEqual([]);
+    const [card] = await findTickets(userId, "stuck");
+    expect(card).toMatchObject({ key: "FERN", number: 1 });
+    expect(card).not.toHaveProperty("description");
+  });
+
+  it("takes % and _ literally", async () => {
+    const userId = await setup("100% sure", "1000 sure", "snake_case", "snakeXcase");
+    expect(await titles(userId, "0%")).toEqual(["100% sure"]);
+    expect(await titles(userId, "e_c")).toEqual(["snake_case"]);
+    expect(await titles(userId, "\\")).toEqual([]);
+  });
+
+  it("puts the ref asked for first, then the newest change, narrows to a project and stops at 50", async () => {
+    const userId = await setup("first", "about FERN-1", "third about FERN-1");
+    await createProject(userId, { ...fern, key: "SIDE" });
+    await createTicket(userId, "SIDE", { title: "side about FERN-1" });
+    expect(await titles(userId, "FERN-1")).toEqual(["first", "side about FERN-1", "third about FERN-1", "about FERN-1"]);
+    expect(await titles(userId, "about", "SIDE")).toEqual(["side about FERN-1"]);
+    for (let i = 0; i < 51; i++) await createTicket(userId, "SIDE", { title: `many ${i}` });
+    expect(await findTickets(userId, "many")).toHaveLength(50);
+  });
+});
+
+it("keeps every change and search inside the person's own tickets", async () => {
+  const owner = await setup("mine");
+  await createTicket(owner, "FERN", { title: "mine deleted" });
+  await deleteTicket(owner, ref(2));
+  const other = (await makeUser()).id;
+  const before = await rows();
+  for (const change of [
+    () => patchTicket(other, ref(1), { branch: "x" }),
+    () => saveDescription(other, ref(1), { text: "x", baseRevision: 1 }),
+    () => saveShortText(other, ref(1), { field: "title", text: "x", previous: "mine" }),
+    () => setTicketStep(other, ref(1), "x", true),
+    () => addTicketNote(other, ref(1), "x", { kind: "OWNER" }),
+    () => deleteTicket(other, ref(1)),
+    () => restoreTicket(other, ref(2)),
+  ]) await expect(change()).rejects.toThrow(TicketNotFoundError);
+  expect(await findTickets(other, "mine")).toEqual([]);
+  expect(await findTickets(other, "FERN-1")).toEqual([]);
+  expect(await rows()).toEqual(before);
+});
