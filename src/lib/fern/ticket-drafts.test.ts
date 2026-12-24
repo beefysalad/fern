@@ -58,6 +58,18 @@ describe("the draft of a new ticket", () => {
     d.writeNewDraft(store, "u1", draft());
     expect(d.readNewDraft(store, "u1", NOW + 30 * DAY)).not.toBeNull();
     expect(d.readNewDraft(store, "u1", NOW + 30 * DAY + 1)).toBeNull();
+    expect(store.keys()).toEqual([]); // not kept on a shared device either
+  });
+
+  it("loses only the damaged fields, so it cannot break the form", () => {
+    const good = { labels: ["ui"], priority: "HIGH", size: null, blockedBy: 3, branch: "b", dueDate: "2026-12-31", prUrl: null, shipsIn: "1.2", environment: "Mac", pageId: "p", linkUrl: "https://x.test" };
+    d.writeNewDraft(store, "u1", draft({ fields: good as NewTicketDraft["fields"] }));
+    expect(d.readNewDraft(store, "u1", NOW)?.fields).toEqual(good);
+    const bad = { labels: "x", priority: "URGENT", size: 1, blockedBy: "3", branch: {}, dueDate: 5, extra: true, environment: "Mac" };
+    d.writeNewDraft(store, "u1", draft({ fields: bad as never }));
+    expect(d.readNewDraft(store, "u1", NOW)).toEqual(draft({ fields: { environment: "Mac" } }));
+    d.writeNewDraft(store, "u1", draft({ fields: { labels: ["a", 1] } as never }));
+    expect(d.readNewDraft(store, "u1", NOW)?.fields).toEqual({});
   });
 });
 

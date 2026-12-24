@@ -61,17 +61,12 @@ export async function writeInOrder<R>(client: QueryClient, userId: string, send:
   }
 }
 
-/** Query options that never read in the middle of a write, when the answer could be older than what is on screen. */
-export const readBetweenWrites = <T,>(read: () => Promise<T>) => ({
-  queryFn: async ({ signal }: QueryFunctionContext): Promise<T> => {
-    while (group.count > 0) await last.settled;
-    signal.throwIfAborted();
-    return read();
-  },
-  refetchOnWindowFocus: () => group.count === 0,
-  refetchOnReconnect: () => group.count === 0,
-  refetchOnMount: () => group.count === 0,
-});
+/** A query function that waits for unfinished writes, because an answer from the middle of one could be older than what is on screen. */
+export const readBetweenWrites = <T,>(read: () => Promise<T>) => async ({ signal }: QueryFunctionContext): Promise<T> => {
+  while (group.count > 0) await last.settled;
+  signal.throwIfAborted();
+  return read();
+};
 
 export type Failed = { ok: false; message: string };
 

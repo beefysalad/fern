@@ -30,7 +30,8 @@ export async function addTicket(key: string, input: TicketInput): Promise<{ ok: 
   return answer(async () => ({ ok: true, ticket: await createTicket(u.id, keySchema.parse(key), ticketInputSchema.parse(input)) }));
 }
 
-export async function relocateTicket(ref: TicketRef, to: { status: TicketStatus; place?: Place }): Promise<{ ok: true; ticket: TicketCard } | Rejected> {
+/** `doneAt` is only for Undo, which puts back the finish time a ticket had before it left Done. */
+export async function relocateTicket(ref: TicketRef, to: { status: TicketStatus; place?: Place; doneAt?: string }): Promise<{ ok: true; ticket: TicketCard } | Rejected> {
   const u = await requireUser();
   return answer(async () => ({ ok: true, ticket: await moveTicket(u.id, refSchema.parse(ref), moveSchema.parse(to)) }));
 }

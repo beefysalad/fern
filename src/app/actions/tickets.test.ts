@@ -38,6 +38,14 @@ it("each action gives back what it did", async () => {
   expect(await bringBackTicket(one)).toMatchObject({ ok: true, ticket: { number: 1, branch: "fix/undo" } });
 });
 
+it("a move can carry the finish time an undo restores, and only a real one", async () => {
+  const doneAt = "2026-12-01T08:30:00.000Z";
+  expect(await relocateTicket(one, { status: "DONE", doneAt })).toMatchObject({ ok: true, ticket: { status: "DONE", doneAt } });
+  expect(await relocateTicket(one, { status: "NEXT", doneAt })).toEqual(invalid("Only a ticket moved to Done has a finish time"));
+  expect(await relocateTicket(one, { status: "DONE", doneAt: "yesterday" })).toEqual(invalid("That is not a finish time"));
+  expect(await relocateTicket(one, { status: "DONE", doneAt: new Date(Date.now() + 3_600_000).toISOString() })).toEqual(invalid("A finish time cannot be in the future"));
+});
+
 it("a text save says whether it was stored, and gives the newer ticket when it was not", async () => {
   expect(await saveTicketDescription(one, { text: "mine", baseRevision: 1 })).toMatchObject({ ok: true, ticket: { description: "mine", revision: 2 } });
   expect(await saveTicketDescription(one, { text: "late", baseRevision: 1 })).toMatchObject({ ok: false, latest: { description: "mine", revision: 2 } });

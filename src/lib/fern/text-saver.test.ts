@@ -274,6 +274,43 @@ describe("TextSaver", () => {
   });
 });
 
+describe("handing text over to a new editor", () => {
+  it.each([
+    ["waiting", async () => ({ ok: true, base: 2 }) as Reply, false, null],
+    ["failed", async () => { throw new Error("offline"); }, true, "mine"],
+    ["refused", async () => ({ ok: false, rejected: "invalid" }) as Reply, true, null],
+    ["in conflict", async () => newer("theirs", 5), true, null],
+  ])("gives up %s text with the base it was typed over", async (_name, save, flush, sent) => {
+    const { saver, send } = setup(save);
+    saver.edit("mine");
+    if (flush) await saver.flush();
+    const calls = send.mock.calls.length;
+    expect(saver.handOver()).toEqual({ text: "mine", base: 1, stored: "start", sent });
+    expect(saver).toMatchObject({ hasUnsaved: false, needsPerson: false, unsaved: null, latest: null });
+    await after(60_000);
+    expect(send).toHaveBeenCalledTimes(calls);
+  });
+
+  it("has nothing to give once saved", async () => {
+    const { saver } = setup(accept);
+    saver.edit("mine");
+    await saver.flush();
+    expect(saver.base).toBe(2);
+    expect(saver.handOver()).toBeNull();
+  });
+
+  it("the new editor saves that text by itself, and knows its own earlier save when the server has it", async () => {
+    const send = vi.fn(async (_t: string, base: number): Promise<Reply> => (base === 1 ? newer("one", 2) : { ok: true, base: 3 }));
+    const statuses: TextStatus[] = [];
+    const saver = new TextSaver<number>({ base: 1, text: "start", unsaved: { text: "one two", sent: " one " }, save: send, onStatus: (s) => statuses.push(s) });
+    expect(saver.hasUnsaved).toBe(true);
+    await after(800);
+    expect(send.mock.calls).toEqual([["one two", 1], ["one two", 2]]);
+    expect(statuses.at(-1)).toBe("saved");
+    expect(statuses).not.toContain("conflict");
+  });
+});
+
 describe("openText", () => {
   it("lets sign-out save the text, and tells it which text only the person can settle", async () => {
     const fine = setup(accept).saver;

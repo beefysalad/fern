@@ -7,11 +7,16 @@ export type TextSaveReply<B> =
   | { ok: false; latest: { text: string; base: B } }
   | { ok: false; rejected: "invalid" | "missing"; message?: string };
 
+/** Unsaved text, and what it was typed over. `sent` is the part of it that may have reached the server without an answer. */
+export type Unsaved<B> = { text: string; base: B; stored: string; sent: string | null };
+
 type Options<B> = {
   /** What the server compares to notice a change made elsewhere: a revision, or the stored text itself. */
   base: B;
   /** The text stored under `base`. */
   text: string;
+  /** Text typed over `base` in an earlier editor, to go on with. */
+  unsaved?: Pick<Unsaved<B>, "text" | "sent">;
   save: (text: string, base: B) => Promise<TextSaveReply<B>>;
   /** Combines a change made elsewhere with the text being typed, or gives null when only the person can. */
   merge?: (base: string, latest: string, mine: string) => string | null;
@@ -28,13 +33,15 @@ type Options<B> = {
  * at a time, and a save that failed is sent again. Text the server has not confirmed is never dropped.
  */
 export class TextSaver<B> {
-  private base: B;
+  private over: B;
   /** The text the server is known to hold, which a merge compares with. */
   private stored: string;
   private pending: string | null = null;
   private inflight: string | null = null;
-  /** Why the server refused the last text sent. That text counts as unsaved until the next edit replaces it. */
-  private refused: "invalid" | "missing" | null = null;
+  /** The last text sent, when the server refused it. It counts as unsaved until the next edit replaces it. */
+  private refused: { text: string; reason: "invalid" | "missing" } | null = null;
+  /** Text an earlier editor sent without hearing back, so that finding it on the server is no surprise. */
+  private earlier: string | null = null;
   private conflict: { text: string; base: B } | null = null;
   private running: Promise<void> | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -43,18 +50,30 @@ export class TextSaver<B> {
   private readonly o: Options<B> & { delay: number; retryDelays: number[] };
 
   constructor(options: Options<B>) {
-    this.base = options.base;
+    this.over = options.base;
     this.stored = options.text;
     this.o = { ...options, delay: options.delay ?? 800, retryDelays: options.retryDelays ?? [2000, 5000, 15_000, 30_000] };
+    if (options.unsaved) {
+      this.earlier = options.unsaved.sent;
+      this.edit(options.unsaved.text);
+    }
   }
 
-  get hasUnsaved(): boolean { return this.pending !== null || this.inflight !== null || this.refused !== null || this.conflict !== null; }
+  /** What the next save is based on. */
+  get base(): B { return this.over; }
+
+  get unsaved(): Unsaved<B> | null {
+    const text = this.pending ?? this.inflight ?? this.refused?.text;
+    return this.stopped || text === undefined ? null : { text, base: this.over, stored: this.stored, sent: this.inflight ?? this.earlier };
+  }
+
+  get hasUnsaved(): boolean { return this.unsaved !== null; }
 
   /** Unsaved text that no retry will send: a conflict, or text the server refused. */
-  get needsPerson(): boolean { return this.conflict !== null || this.refused !== null; }
+  get needsPerson(): boolean { return !this.stopped && (this.conflict !== null || this.refused !== null); }
 
   /** The newer text of an open conflict. */
-  get latest(): string | null { return this.conflict?.text ?? null; }
+  get latest(): string | null { return this.stopped ? null : this.conflict?.text ?? null; }
 
   edit(text: string): void {
     if (this.stopped) return;
@@ -79,7 +98,7 @@ export class TextSaver<B> {
     if (!this.conflict || this.stopped) return;
     const { text, base } = this.conflict;
     this.conflict = null;
-    this.base = base;
+    this.over = base;
     this.stored = text;
     if (choice === "mine") {
       void this.flush();
@@ -90,7 +109,14 @@ export class TextSaver<B> {
     this.o.onStatus("saved");
   }
 
-  /** Stops timers and callbacks. A save already sent still completes on the server. */
+  /** Gives the unsaved text up to another editor, and stops. */
+  handOver(): Unsaved<B> | null {
+    const unsaved = this.unsaved;
+    this.dispose();
+    return unsaved;
+  }
+
+  /** Stops, and drops unsaved text. A save already sent still completes on the server. */
   dispose(): void {
     this.stopped = true;
     clearTimeout(this.timer);
@@ -111,7 +137,7 @@ export class TextSaver<B> {
       this.o.onStatus("saving");
       let reply: TextSaveReply<B>;
       try {
-        reply = await this.o.save(sent, this.base);
+        reply = await this.o.save(sent, this.over);
       } catch {
         if (this.stopped) return;
         this.o.onStatus("retrying");
@@ -121,29 +147,33 @@ export class TextSaver<B> {
       this.failures = 0;
       this.inflight = null;
       if (reply.ok) {
-        this.base = reply.base;
+        this.over = reply.base;
         this.stored = sent;
+        this.earlier = null;
       } else if ("rejected" in reply) {
         // A correction typed meanwhile goes straight out instead.
-        if (this.pending === null) this.refused = reply.rejected;
+        if (this.pending === null) this.refused = { text: sent, reason: reply.rejected };
       } else {
         this.settle(reply.latest, this.pending ?? sent);
       }
     }
     if (this.stopped || this.conflict) return;
-    this.o.onStatus(this.refused ?? "saved");
+    this.o.onStatus(this.refused?.reason ?? "saved");
   }
 
   /** The text changed elsewhere: saves the merged text next, or stops for the person to choose. */
   private settle(latest: { text: string; base: B }, mine: string): void {
-    const merged = latest.text === mine ? mine : this.o.merge?.(this.stored, latest.text, mine) ?? null;
+    // The server trims short texts, so an earlier save may come back without its spaces.
+    const ours = latest.text === mine || (this.earlier !== null && (latest.text === this.earlier || latest.text === this.earlier.trim()));
+    this.earlier = null;
+    const merged = ours ? mine : this.o.merge?.(this.stored, latest.text, mine) ?? null;
     this.pending = merged ?? mine;
     if (merged === null) {
       this.conflict = latest;
       if (!this.stopped) this.o.onStatus("conflict");
       return;
     }
-    this.base = latest.base;
+    this.over = latest.base;
     this.stored = latest.text;
     if (merged !== mine && !this.stopped) this.o.onText?.(merged);
   }

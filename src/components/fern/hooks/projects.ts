@@ -7,12 +7,13 @@ import { qk } from "@/components/query-keys";
 import { authClient } from "@/lib/auth-client";
 import type { ProjectInput, ProjectPatch, ProjectView } from "@/lib/fern/tickets";
 import { orMessage, readBetweenWrites, writeInOrder } from "./project-writes";
+import { forgetProject } from "./ticket-texts";
 
 const GONE = "That project is no longer there";
 
 export const projectsQuery = (userId: string) => ({
   queryKey: qk.projects(userId),
-  ...readBetweenWrites(async () => {
+  queryFn: readBetweenWrites(async () => {
     const result = await fetchProjects();
     if (!result.ok) throw new Error("Could not read the projects");
     return result.projects;
@@ -44,6 +45,7 @@ export function createProjectActions(client: QueryClient, userId: string) {
     const result = await removeProject(key, confirm);
     if (result.ok) {
       update((projects) => projects.filter((p) => p.key !== key));
+      forgetProject(userId, key);
       // The code can be used again, and a new project must not open with these tickets.
       client.removeQueries({ queryKey: qk.tickets(userId, key) });
       client.removeQueries({ queryKey: qk.ticket(userId, key, 0).slice(0, -1) });

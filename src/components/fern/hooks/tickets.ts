@@ -7,7 +7,7 @@ import {
 } from "@/app/actions/tickets";
 import { qk } from "@/components/query-keys";
 import { authClient } from "@/lib/auth-client";
-import type { TextSaveReply } from "@/lib/fern/text-saver";
+import type { TextSaver, TextSaveReply, TextStatus } from "@/lib/fern/text-saver";
 import {
   placeCard, refOf, STATUSES, ticketPatchSchema,
   type Place, type TicketCard, type TicketDetail, type TicketInput, type TicketPatch, type TicketRef, type TicketStatus,
@@ -16,29 +16,20 @@ import type { Rejected } from "@/server/action-reply";
 import type { TextReply } from "@/server/tickets";
 import { useFern } from "../store";
 import { orMessage, readBetweenWrites, writeInOrder, type Views } from "./project-writes";
+import { forgetTicket, keepUnsent, takeOver, type TextField } from "./ticket-texts";
 
-type TextField = "title" | "description" | "leftOff";
+type OnText = { onStatus: (status: TextStatus) => void; onText: (text: string) => void };
+type OnDescription = OnText & { merge: (base: string, latest: string, mine: string) => string | null };
 type Toast = (message: string, undo?: () => void) => void;
 
 const GONE = "That ticket is no longer there";
 
-/** Text sent by this tab that the server has not answered for. It is laid over whatever is read until then. */
-const unsent = new Map<string, Partial<Record<TextField, string>>>();
-const unsentKey = (userId: string, { key, number }: TicketRef) => JSON.stringify([userId, key, number]);
-
-function keepUnsent<T extends TicketCard>(userId: string, ticket: T): T {
-  const text = unsent.get(unsentKey(userId, ticket));
-  if (!text) return ticket;
-  const { description, ...short } = text;
-  return { ...ticket, ...short, ...("description" in ticket && description !== undefined ? { description } : {}) };
-}
-
 /** Null when there is no such project. Always read again on opening, because an assistant may have changed it. */
 export const ticketsQuery = (userId: string, key: string) => ({
   queryKey: qk.tickets(userId, key),
-  ...readBetweenWrites(async () => {
+  queryFn: readBetweenWrites(async () => {
     const result = await fetchTickets(key);
-    return result.ok ? result.tickets.map((ticket) => keepUnsent(userId, ticket)) : null;
+    return result.ok ? result.tickets.map(keepUnsent) : null;
   }),
   enabled: !!userId,
   staleTime: 0,
@@ -47,9 +38,9 @@ export const ticketsQuery = (userId: string, key: string) => ({
 /** Null when there is no such ticket. Read fresh each time it opens, as pages are, so nobody types over a stale copy. */
 export const ticketQuery = (userId: string, ref: TicketRef) => ({
   queryKey: qk.ticket(userId, ref.key, ref.number),
-  ...readBetweenWrites(async () => {
+  queryFn: readBetweenWrites(async () => {
     const result = await fetchTicket({ key: ref.key, number: ref.number });
-    return result.ok ? keepUnsent(userId, result.ticket) : null;
+    return result.ok ? keepUnsent(result.ticket) : null;
   }),
   enabled: !!userId,
   staleTime: 0,
@@ -114,19 +105,20 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
   const notUndone = (failed: { message: string }): Undone => ({ message: failed.message, again: failed.message !== GONE });
   const UNDO_FAILED = { missing: GONE, failed: "Could not undo that. Please try again." };
 
-  const relocate = (ref: TicketRef, status: TicketStatus, place?: Place) => {
+  const relocate = (ref: TicketRef, status: TicketStatus, place?: Place, doneAt?: string) => {
     const shown = place ?? "top";
-    return writeInOrder(client, userId, () => relocateTicket(ref, place === undefined ? { status } : { status, place }), {
+    const at = <T extends TicketCard>(ticket: T): T => (doneAt === undefined ? ticket : { ...ticket, doneAt });
+    return writeInOrder(client, userId, () => relocateTicket(ref, { status, ...(place === undefined ? {} : { place }), ...(doneAt === undefined ? {} : { doneAt }) }), {
       ref,
       card: (cards, reply) => {
         if (reply && !reply.ok) return cards;
         const card = cards.find((c) => c.number === ref.number);
         const moved = card ? placeCard(cards, card.id, status, shown) : cards;
-        return reply ? moved.map((c) => (c.number === ref.number ? keepUnsent(userId, reply.ticket) : c)) : moved;
+        return moved.map((c) => (c.number === ref.number ? (reply ? keepUnsent(reply.ticket) : at(c)) : c));
       },
       ticket: (ticket, reply) => {
         if (!ticket || (reply && !reply.ok)) return ticket;
-        return { ...ticket, ...(reply ? keepUnsent(userId, reply.ticket) : placeCard([ticket], ticket.id, status, "top")[0]) };
+        return { ...ticket, ...(reply ? keepUnsent(reply.ticket) : at(placeCard([ticket], ticket.id, status, "top")[0])) };
       },
     });
   };
@@ -136,7 +128,7 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
     return writeInOrder(client, userId, () => editTicket(ref, patch), both(ref, (ticket, reply) => {
       if (reply) {
         if (!reply.ok) return ticket;
-        const server = keepUnsent(userId, reply.ticket);
+        const server = keepUnsent(reply.ticket);
         return { ...ticket, ...("description" in ticket ? server : cardOf(server)) };
       }
       return {
@@ -166,7 +158,7 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
       const message = before.status === status ? "Moved" : `Moved to ${STATUSES.find((s) => s.value === status)!.label}`;
       offerUndo(message, async () => {
         if (!(await saving).ok) return null;
-        const back = await orMessage(relocate(ref, before.status, placeAgain(cardsOf(ref.key))), UNDO_FAILED);
+        const back = await orMessage(relocate(ref, before.status, placeAgain(cardsOf(ref.key)), before.doneAt ?? undefined), UNDO_FAILED);
         if (!back.ok) return notUndone(back);
         if (before.showOnToday && status === "DONE") {
           const onToday = await orMessage(change(ref, { showOnToday: true }), UNDO_FAILED);
@@ -185,7 +177,12 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
     const ref = refFor(ticket);
     const before = cardsOf(ref.key).find((c) => c.number === ref.number);
     const placeAgain = before ? rememberPlace(cardsOf(ref.key), before) : () => "top" as const;
-    const saving = orMessage(writeInOrder(client, userId, () => removeTicket(ref), {
+    const id = find(ref)?.id;
+    const saving = orMessage(writeInOrder(client, userId, async () => {
+      const result = await removeTicket(ref);
+      if (result.ok && id) forgetTicket(id);
+      return result;
+    }, {
       ref,
       card: (cards, reply) => (reply && !reply.ok ? cards : cards.filter((c) => c.number !== ref.number)),
       // The open page stays until the delete is certain.
@@ -197,13 +194,13 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
       const back = await orMessage(writeInOrder(client, userId, () => bringBackTicket(ref), {
         ref,
         card: (cards, reply) => {
-          const card = reply ? reply.ok && cardOf(keepUnsent(userId, reply.ticket)) : before;
+          const card = reply ? reply.ok && cardOf(keepUnsent(reply.ticket)) : before;
           return card ? putCard(cards, card, place) : cards;
         },
       }), UNDO_FAILED);
       if (!back.ok) return notUndone(back);
       // The open page was set to missing by the delete.
-      client.setQueryData<TicketDetail | null>(qk.ticket(userId, ref.key, ref.number), (old) => (old === null ? keepUnsent(userId, back.ticket) : old));
+      client.setQueryData<TicketDetail | null>(qk.ticket(userId, ref.key, ref.number), (old) => (old === null ? keepUnsent(back.ticket) : old));
       return { message: `${refOf(ref)} is back` };
     });
     const result = await saving;
@@ -233,36 +230,23 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
   };
 
   /**
-   * One attempt at saving a text, for a `TextSaver`. While the server has not answered, and after an attempt that threw
-   * (which the saver repeats), the caches keep showing this text, whatever is read or answered meanwhile.
+   * One attempt at saving a text. The caches show it at once, with the base it was typed over. After an attempt that threw,
+   * they go on showing it only while a saver opened with `editText` still means to send it.
    */
-  const saveText = async (ref: TicketRef, field: TextField, text: string, send: () => Promise<TextReply | Rejected>): Promise<TextReply | Rejected> => {
-    const id = unsentKey(userId, ref);
-    unsent.set(id, { ...unsent.get(id), [field]: text });
-    const answered = () => {
-      const { [field]: mine, ...rest } = unsent.get(id) ?? {};
-      if (mine !== text) return; // newer text is waiting already
-      if (Object.keys(rest).length) unsent.set(id, rest);
-      else unsent.delete(id);
-    };
+  const saveText = async (
+    ref: TicketRef, field: TextField, text: string, base: { revision?: number }, send: () => Promise<TextReply | Rejected>,
+  ): Promise<TextReply | Rejected> => {
     type Sent = TextReply | Rejected | { failed: unknown };
     const show = <T extends TicketCard>(ticket: T, reply?: Sent): T => {
-      if (reply && "rejected" in reply) return ticket;
       const isPage = "description" in ticket;
-      if (!reply || "failed" in reply) return field === "description" && !isPage ? ticket : { ...ticket, [field]: text };
+      if (!reply) return field === "description" && !isPage ? ticket : { ...ticket, [field]: text, ...(isPage ? base : {}) };
+      if ("failed" in reply) return keepUnsent(ticket);
+      if ("rejected" in reply) return ticket;
       const server = reply.ok ? reply.ticket : reply.latest;
       if (field !== "description") return { ...ticket, [field]: server[field] };
       return { ...ticket, steps: server.steps, ...(isPage ? { description: server.description, revision: server.revision } : {}) };
     };
-    const reply = await writeInOrder<Sent>(client, userId, async () => {
-      try {
-        const result = await send();
-        answered();
-        return result;
-      } catch (error) {
-        return { failed: error };
-      }
-    }, both(ref, show));
+    const reply = await writeInOrder<Sent>(client, userId, () => send().catch((failed: unknown) => ({ failed })), both(ref, show));
     if ("failed" in reply) throw reply.failed;
     return reply;
   };
@@ -275,17 +259,31 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
   /** `save` for a `TextSaver<number>` whose base is the ticket's revision. */
   const saveDescription = async (ticket: TicketRef, text: string, baseRevision: number): Promise<TextSaveReply<number>> => {
     const ref = refFor(ticket);
-    return forSaver(await saveText(ref, "description", text, () => saveTicketDescription(ref, { text, baseRevision })), "description", (t) => t.revision);
+    return forSaver(await saveText(ref, "description", text, { revision: baseRevision }, () => saveTicketDescription(ref, { text, baseRevision })), "description", (t) => t.revision);
   };
 
   /** `save` for a `TextSaver<string>` whose base is the stored value, which the server trims. An empty title is not sent. */
   const saveShortText = async (ticket: TicketRef, field: "title" | "leftOff", text: string, previous: string): Promise<TextSaveReply<string>> => {
     if (field === "title" && !text.trim()) return { ok: false, rejected: "invalid" };
     const ref = refFor(ticket);
-    return forSaver(await saveText(ref, field, text, () => saveTicketShortText(ref, { field, text, previous })), field, (t) => t[field]);
+    return forSaver(await saveText(ref, field, text, {}, () => saveTicketShortText(ref, { field, text, previous })), field, (t) => t[field]);
   };
 
-  return { add, move, remove, patch, saveDescription, saveShortText };
+  /**
+   * Starts an editor for one text of a loaded ticket: show `text`, and pass every change to `saver.edit`. Text that an
+   * earlier editor has not saved comes back here with the base it was typed over, and is saved (or asked about) again.
+   */
+  function editText(ticket: TicketDetail, field: "description", on: OnDescription): { saver: TextSaver<number>; text: string };
+  function editText(ticket: TicketDetail, field: "title" | "leftOff", on: OnText): { saver: TextSaver<string>; text: string };
+  function editText(ticket: TicketDetail, field: TextField, on: OnText | OnDescription) {
+    const ref = refFor(ticket);
+    if (field === "description") {
+      return takeOver<number>(userId, ticket, field, { ...on, base: ticket.revision, text: ticket.description, save: (text, base) => saveDescription(ref, text, base) });
+    }
+    return takeOver<string>(userId, ticket, field, { ...on, base: ticket[field], text: ticket[field], save: (text, base) => saveShortText(ref, field, text, base) });
+  }
+
+  return { add, move, remove, patch, saveDescription, saveShortText, editText };
 }
 
 function useTicketActions() {
@@ -312,7 +310,7 @@ export function useTickets(key: string) {
   };
 }
 
-/** One ticket. While a text is being edited, show the editor's own text: `ticket` only has what was sent to the server. */
+/** One ticket. Start every text editor with `editText`, and show the editor's own text while it is being edited. */
 export function useTicket({ key, number }: TicketRef) {
   const { userId, actions } = useTicketActions();
   const query = useQuery(ticketQuery(userId, { key, number }));
@@ -331,6 +329,7 @@ export function useTicket({ key, number }: TicketRef) {
     loading: query.isPending,
     error: query.isError && query.data === undefined,
     missing: query.data === null,
+    editText: actions.editText,
     ...bound,
   };
 }

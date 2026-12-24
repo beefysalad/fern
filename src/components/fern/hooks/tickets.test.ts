@@ -199,6 +199,20 @@ describe("undoing a move", () => {
     expect(toast.mock.lastCall).toEqual(["Moved back"]);
   });
 
+  it("gives a ticket moved out of Done its earlier finish time back", async () => {
+    const doneAt = "2026-12-01T08:30:00.000Z";
+    const back = deferred<{ ok: true; ticket: TicketCard }>();
+    const { t, undo, find } = setup([card(1, { status: "DONE", doneAt })]);
+    server.relocateTicket.mockResolvedValueOnce({ ok: true, ticket: card(1, { status: "NEXT" }) }).mockReturnValueOnce(back.promise);
+    await settled(t.move(ref(1), { status: "NEXT" }));
+    undo();
+    await tick();
+    expect(server.relocateTicket.mock.lastCall).toEqual([ref(1), { status: "DONE", place: "top", doneAt }]);
+    expect(find(1)).toMatchObject({ status: "DONE", doneAt });
+    back.resolve({ ok: true, ticket: card(1, { status: "DONE", doneAt }) });
+    await tick();
+  });
+
   it.each([
     ["the one below when the one above has left the column", [card(1, { status: "NEXT" }), card(3)], { before: "t3" }],
     ["the top when both have gone", [card(1, { status: "NEXT" })], "top"],
@@ -381,13 +395,19 @@ describe("saving text", () => {
     expect(one()).toMatchObject({ description: "ab", revision: 3 });
   });
 
+  const quiet = { onStatus: () => {}, onText: () => {} };
+
   it("a background read, or another change, never replaces text whose save failed", async () => {
-    server.saveTicketShortText.mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new Error("offline"));
-    server.saveTicketDescription.mockRejectedValueOnce(new Error("offline"));
+    server.saveTicketShortText.mockRejectedValue(new Error("offline"));
+    server.saveTicketDescription.mockRejectedValue(new Error("offline"));
     server.editTicket.mockResolvedValue(saved({ type: "BUG" }));
-    const { t, one, find, client } = setup([card(1)], detail(1));
-    await expect(t.saveShortText(ref(1), "title", "typed", "Ticket 1")).rejects.toThrow("offline");
-    await expect(t.saveDescription(ref(1), "long", 1)).rejects.toThrow("offline");
+    const { t, one, find, client, stored } = setup([card(1)], detail(1));
+    const title = t.editText(detail(1), "title", quiet).saver;
+    const description = t.editText(detail(1), "description", { ...quiet, merge: () => null }).saver;
+    cleanups.push(() => { title.dispose(); description.dispose(); });
+    title.edit("typed");
+    description.edit("long");
+    await Promise.all([title.flush(), description.flush()]);
     await tick();
     expect(server.fetchTicket).toHaveBeenCalled(); // read again, and the server still has the old text
     expect(one()).toMatchObject({ title: "typed", description: "long", revision: 1 });
@@ -397,11 +417,139 @@ describe("saving text", () => {
     await client.refetchQueries();
     expect(one()).toMatchObject({ title: "typed", description: "long" });
 
-    // Once the server has answered for good, what it holds is shown again.
+    // Once the person has to choose, what the server holds is shown again.
     server.saveTicketShortText.mockReset();
     server.saveTicketShortText.mockResolvedValueOnce({ ok: false, latest: detail(1, { title: "theirs" }) });
-    await t.saveShortText(ref(1), "title", "typed", "Ticket 1");
+    stored.cards = [card(1, { title: "theirs" })];
+    // A real read always takes longer than handing the answer to the saver.
+    server.fetchTickets.mockImplementation(async () => { await tick(); return { ok: true, tickets: stored.cards }; });
+    await title.flush();
     expect(find(1)?.title).toBe("theirs");
+    await tick();
+    await tick();
+    expect(find(1)?.title).toBe("theirs");
+  });
+
+  /** A server that keeps one ticket and refuses text typed over an older version, as the real one does. */
+  function liveServer(stored: { cards: TicketCard[]; open: TicketDetail | null }) {
+    const state = { online: true };
+    const write = (over: Partial<TicketDetail>) => {
+      stored.open = { ...stored.open!, ...over };
+      stored.cards = [{ ...stored.cards[0], title: stored.open.title }];
+    };
+    server.saveTicketDescription.mockImplementation(async (_r, { text, baseRevision }) => {
+      if (!state.online) throw new Error("offline");
+      if (text !== stored.open!.description) {
+        if (baseRevision !== stored.open!.revision) return { ok: false, latest: stored.open! };
+        write({ description: text, revision: baseRevision + 1 });
+      }
+      return { ok: true, ticket: stored.open! };
+    });
+    server.saveTicketShortText.mockImplementation(async (_r, { text, previous }) => {
+      if (!state.online) throw new Error("offline");
+      if (text.trim() !== stored.open!.title) {
+        if (previous !== stored.open!.title) return { ok: false, latest: stored.open! };
+        write({ title: text.trim() });
+      }
+      return { ok: true, ticket: stored.open! };
+    });
+    return { write, online: (value: boolean) => { state.online = value; } };
+  }
+
+  /** Opens an editor the way the ticket page does: from what the query gives. */
+  async function openEditor(s: ReturnType<typeof setup>, field: "title" | "description") {
+    const statuses: string[] = [];
+    const on = { onStatus: (status: string) => { statuses.push(status); }, onText: () => {} };
+    const ticket = (await s.client.fetchQuery(ticketQuery(s.userId, ref(1))))!;
+    const { saver, text } = field === "title" ? s.t.editText(ticket, field, on) : s.t.editText(ticket, field, { ...on, merge: () => null });
+    cleanups.push(() => saver.dispose());
+    return { saver, text, statuses, ticket };
+  }
+
+  it.each([
+    ["description", { description: "assistant", revision: 2 }],
+    ["title", { title: "assistant" }],
+  ] as const)("reopening a ticket with a failed %s save asks, and never overwrites what an assistant wrote", async (field, theirs) => {
+    for (const oldSaverFirst of [true, false]) {
+      const s = setup([card(1)], detail(1, { description: "start", title: "start" }));
+      const live = liveServer(s.stored);
+      const left = await openEditor(s, field);
+      live.online(false);
+      left.saver.edit("mine");
+      await left.saver.flush();
+      live.write(theirs);
+      live.online(true);
+      if (oldSaverFirst) await left.saver.flush(); // ends in a conflict that nobody is there to see
+      const again = await openEditor(s, field);
+      expect(again.text).toBe("mine");
+      expect(left.saver.hasUnsaved).toBe(false); // the new editor has it now, so it is not asked about twice
+      again.saver.edit("mine, more");
+      await again.saver.flush();
+      await left.saver.flush();
+      expect(again.statuses.at(-1)).toBe("conflict");
+      expect(again.saver.latest).toBe("assistant");
+      expect(s.stored.open![field]).toBe("assistant");
+      again.saver.resolve("latest");
+      expect((await openEditor(s, field)).text).toBe("assistant");
+    }
+  });
+
+  it("what the caches show always keeps the revision it was typed over", async () => {
+    const s = setup([card(1)], detail(1, { description: "start" }));
+    const live = liveServer(s.stored);
+    const { saver } = await openEditor(s, "description");
+    live.online(false);
+    saver.edit("mine");
+    await saver.flush();
+    live.write({ description: "assistant", revision: 2 });
+    await s.client.refetchQueries();
+    expect(s.one()).toMatchObject({ description: "mine", revision: 1 });
+    saver.dispose(); // given up
+    await s.client.refetchQueries();
+    expect(s.one()).toMatchObject({ description: "assistant", revision: 2 });
+  });
+
+  it("reopening while the old save is still out goes on from it without asking", async () => {
+    const s = setup([card(1)], detail(1, { description: "start" }));
+    const live = liveServer(s.stored);
+    const ticket = s.stored.open!;
+    const on = { ...quiet, merge: () => null };
+    const left = s.t.editText(ticket, "description", on).saver;
+    left.edit("one");
+    void left.flush();
+    left.edit("one two");
+    const statuses: string[] = [];
+    const { saver, text } = s.t.editText(ticket, "description", { ...on, onStatus: (status) => statuses.push(status) });
+    cleanups.push(() => saver.dispose());
+    expect(text).toBe("one two");
+    await tick();
+    await saver.flush();
+    expect(statuses.at(-1)).toBe("saved");
+    expect(s.stored.open).toMatchObject({ description: "one two" });
+    live.online(false);
+  });
+
+  it("forgets unsent text when its ticket or project is deleted, also when the code is used again", async () => {
+    for (const how of ["ticket", "project"] as const) {
+      const s = setup([card(1)], detail(1));
+      const live = liveServer(s.stored);
+      const { saver } = await openEditor(s, "title");
+      live.online(false);
+      saver.edit("typed");
+      await saver.flush();
+      server.removeTicket.mockResolvedValue({ ok: true });
+      projects.removeProject.mockResolvedValue({ ok: true });
+      if (how === "ticket") await s.t.remove(ref(1));
+      else await createProjectActions(s.client, s.userId).remove("FERN", "FERN");
+      expect(saver.hasUnsaved, how).toBe(false);
+    }
+    const s = setup([card(1)], detail(1));
+    const { saver } = await openEditor(s, "title");
+    server.saveTicketShortText.mockRejectedValue(new Error("offline"));
+    saver.edit("typed");
+    await saver.flush();
+    s.stored.open = detail(1, { id: "another", title: "New project's first" });
+    expect(await s.client.fetchQuery(ticketQuery(s.userId, ref(1)))).toMatchObject({ title: "New project's first" });
   });
 });
 
@@ -420,6 +568,23 @@ describe("reading", () => {
     expect(await read).toBeNull();
     server.fetchTickets.mockResolvedValue({ ok: false, rejected: "missing" });
     expect(await client.fetchQuery({ ...ticketsQuery(userId, "NOPE") })).toBeNull();
+  });
+});
+
+describe("reading during a write", () => {
+  it("reads another project's board once the write is settled, instead of leaving it stale", async () => {
+    const answer = deferred<{ ok: true; ticket: TicketCard }>();
+    server.relocateTicket.mockReturnValue(answer.promise);
+    const { t, client, userId } = setup([card(1)]);
+    client.setQueryData(qk.tickets(userId, "SIDE"), [card(5, { key: "SIDE" })], { updatedAt: 1 });
+    const moved = t.move(ref(1), { status: "NEXT" });
+    cleanups.push(new QueryObserver(client, ticketsQuery(userId, "SIDE")).subscribe(() => {}));
+    await tick();
+    expect(server.fetchTickets).not.toHaveBeenCalled();
+    answer.resolve({ ok: true, ticket: card(1, { status: "NEXT" }) });
+    await moved;
+    await tick();
+    expect(server.fetchTickets).toHaveBeenCalledWith("SIDE");
   });
 });
 
@@ -466,5 +631,7 @@ describe("projects", () => {
     const { client, userId } = openProjects([]);
     projects.fetchProjects.mockResolvedValueOnce({ ok: true, projects: [project("AA")] });
     expect(await client.fetchQuery({ ...projectsQuery(userId), staleTime: 0 })).toMatchObject([{ key: "AA" }]);
+    projects.fetchProjects.mockResolvedValueOnce({ ok: false, rejected: "invalid" });
+    await expect(client.fetchQuery({ ...projectsQuery(userId), staleTime: 0 })).rejects.toThrow("Could not read the projects");
   });
 });
