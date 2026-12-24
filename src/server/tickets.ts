@@ -138,7 +138,7 @@ async function lockTicket(tx: Tx, userId: string, ref: TicketRef, deleted = fals
 export const moveSchema = z.object({
   status: statusSchema,
   place: z.union([z.literal("top"), z.object({ before: z.string() }), z.object({ after: z.string() })], { error: "That is not a place in a column" }).optional(),
-  doneAt: z.iso.datetime({ error: "That is not a finish time" }).optional(),
+  doneAt: z.iso.datetime({ error: "That is not a finish time", abort: true }).optional(),
 }).refine((to) => to.doneAt === undefined || to.status === "DONE", "Only a ticket moved to Done has a finish time")
   // The minute allows for clocks that differ.
   .refine((to) => to.doneAt === undefined || Date.parse(to.doneAt) <= Date.now() + 60_000, "A finish time cannot be in the future");
