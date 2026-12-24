@@ -40,3 +40,15 @@ export async function makeUser(
     select: { id: true, email: true },
   });
 }
+
+/** Names a stored ticket the way a page does, whoever owns it. */
+export async function exactTicket(number: number, key = "FERN") {
+  const row = await testDb.ticket.findFirst({ where: { number, project: { key } }, select: { id: true } });
+  return { key, number, id: row?.id ?? "none" };
+}
+
+/** Names a stored project the way a page does, whoever owns it. */
+export async function exactProject(key = "FERN") {
+  const row = await testDb.project.findFirst({ where: { key }, select: { id: true } });
+  return { key, id: row?.id ?? "none" };
+}

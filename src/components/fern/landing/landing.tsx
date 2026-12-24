@@ -664,7 +664,7 @@ export function Landing() {
             </Rv>
             <Rv as="ul" className="vault-pts">
               <li>One command to connect, then approve on a Fern page. No token to paste</li>
-              <li>You choose read only or read and write, and which of Sleep, Money, Vault and Pages it can reach</li>
+              <li>You choose read only or read and write, and which of Sleep, Money, Vault, Pages and Projects it can reach</li>
               <li>It can add, edit and reopen things. It has no way to delete your tasks, events, money or pages for good (a removed page goes to the trash), and you can disconnect it in Settings</li>
             </Rv>
           </div>

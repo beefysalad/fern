@@ -1,0 +1,104 @@
+/* The ticket page, for new and existing tickets. */
+.tk-cols{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:36px;align-items:start}
+.tk-main,.tk-side{min-width:0}
+.tk .pg-crumbs span{min-width:0}
+.tk .pg-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tk-marks{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:6px}
+.tk-marks .tg{border:0}
+.page .tk-new{font-size:14px;font-weight:500;letter-spacing:0;color:var(--text-2);margin-bottom:6px}
+.tk-title{font-size:28px;letter-spacing:-.03em;border-radius:6px;overflow-wrap:anywhere}
+.tk-title:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+
+.tk-label,.tk label{font-size:13px;font-weight:500;color:var(--text-2)}
+.tk-desc{margin-top:14px}
+.tk-desc-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.tk-ed{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg)}
+.tk-ed:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.tk-tools{display:flex;flex-wrap:wrap;gap:2px;padding:5px 6px;border-bottom:1px solid var(--line);background:var(--bg-soft)}
+.tk-tools button{min-width:32px;height:32px;padding:0 9px;border-radius:7px;font-size:13px;color:var(--text-2)}
+.tk-tools button:hover:not(:disabled){background:var(--bg-hover);color:var(--text)}
+.tk-tools button:focus-visible{outline-offset:-2px}
+.tk-tools button:disabled{opacity:.5;cursor:default}
+.tk-tools .tk-tpl{margin-left:auto;color:var(--accent)}
+.tk-ed textarea{display:block;width:100%;min-height:260px;padding:12px 14px;border:0;outline:0;resize:vertical;background:none;color:var(--text);font:16px/1.6 var(--mono);field-sizing:content;overflow-wrap:anywhere}
+.tk-ed textarea::placeholder,.tk-in::placeholder{color:var(--text-3)}
+.tk-none{padding:14px 0;color:var(--text-3)}
+.tk-skel-md{height:140px}
+
+.tk-md{font-size:15.5px;line-height:1.6;overflow-wrap:anywhere}
+.tk-md>*+*{margin-top:12px}
+.tk-md :is(h1,h2,h3,h4,h5,h6){font-size:16px;letter-spacing:-.01em;line-height:1.35;margin-top:20px}
+.tk-md h1{font-size:20px}
+.tk-md h2{font-size:17.5px}
+.tk-md>:first-child{margin-top:0}
+.tk-plain{white-space:pre-wrap}
+.tk-md :is(ul,ol){padding-left:22px}
+.tk-md li+li,.tk-md li :is(ul,ol){margin-top:4px}
+.tk-md .contains-task-list{list-style:none;padding-left:0}
+.tk-md .task-list-item{position:relative;padding-left:26px}
+.tk-md .task-list-item input{position:absolute;left:0;top:.28em;width:17px;height:17px;accent-color:var(--accent);cursor:pointer}
+.tk-md input:disabled{cursor:default}
+.tk-md a{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+.tk-md code{font:.88em var(--mono);padding:2px 5px;border-radius:5px;background:var(--bg-hover)}
+.tk-md pre{padding:12px 14px;border-radius:10px;background:var(--bg-soft);border:1px solid var(--line);overflow-x:auto}
+.tk-md pre code{padding:0;background:none;overflow-wrap:normal}
+.tk-md blockquote{padding-left:14px;border-left:3px solid var(--line);color:var(--text-2)}
+.tk-md hr{border:0;border-top:1px solid var(--line)}
+.tk-md table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse;font-size:14px}
+.tk-md :is(th,td){padding:6px 12px;border:1px solid var(--line);text-align:left}
+.tk-md th{background:var(--bg-soft);font-weight:600}
+.tk-md .footnotes{padding-top:12px;border-top:1px solid var(--line);font-size:13.5px;color:var(--text-2)}
+/* The heading over footnotes is only for screen readers. */
+.tk-md .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+.tk-field{margin-top:18px}
+.tk-field>label,.tk-field>.tk-label{display:block;margin-bottom:6px}
+.tk-field-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.tk-field-h button{padding:2px 4px;font-size:13px;color:var(--text-3)}
+.tk-field-h button:hover{color:var(--bad)}
+.tk-in{width:100%;height:36px;padding:0 11px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--text);font:inherit;font-size:14.5px}
+.tk-in:focus-visible{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.tk-in[aria-invalid=true]{border-color:var(--bad)}
+.tk .tk-pick{width:100%;height:36px;border-radius:9px;font-size:14.5px}
+.tk-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tk-two .tk-field{margin-top:0}
+.tk-set{border:0;min-width:0}
+.tk-set>.tk-field:first-child{margin:0 0 18px}
+.tk-more{display:flex;flex-wrap:wrap;gap:6px}
+.tk-more button{padding:5px 10px;border:1px dashed var(--line);border-radius:8px;font-size:13px;color:var(--text-2)}
+.tk-more button:hover{border-color:var(--text-3);color:var(--text);background:var(--bg-soft)}
+.tk-note{margin-top:6px;font-size:13px;color:var(--text-2)}
+.tk-note a{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+.tk-err{margin-top:6px;font-size:13px;color:var(--bad)}
+.tk-see{margin-top:6px}
+.tk-see summary{cursor:pointer;color:var(--text)}
+.tk-see pre{max-height:220px;margin-top:6px;padding:10px 12px;border-radius:8px;background:var(--bg);color:var(--text);font:13px/1.5 var(--mono);white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere}
+.tk .pg-banner>div:first-child{flex:1 1 280px;min-width:0}
+
+.tk-log{list-style:none;padding:0}
+.tk-log li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px;padding:7px 0;border-top:1px solid var(--line);font-size:14px;color:var(--text-2)}
+.tk-log li:first-child{border-top:0}
+.tk-log span{min-width:0;overflow-wrap:anywhere}
+.tk-log b{font-weight:500;color:var(--text)}
+.tk-log time{font-size:13px;color:var(--text-3)}
+.tk-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.tk-end{margin-left:auto}
+.tk .tk-today{margin:18px 0 0}
+.tk-hand{margin-top:22px;padding:14px;border-radius:12px;background:var(--accent-soft);font-size:14px}
+.tk-hand b{font-weight:600}
+.tk-hand>p:not(.tk-note){margin:3px 0 10px;color:var(--text-2)}
+.tk-hand .btn{max-width:100%;height:auto;min-height:32px;padding:5px 12px;white-space:normal;text-align:left}
+.tk-del{margin-top:16px;color:var(--bad)}
+
+@media (max-width:860px){.tk-cols{grid-template-columns:minmax(0,1fr) 240px;gap:24px}}
+@media (max-width:720px){
+  .tk-cols{grid-template-columns:minmax(0,1fr);gap:28px}
+  .tk .pg-bar{flex-wrap:wrap}
+  .tk-title{font-size:25px}
+  .tk-in,.tk .tk-pick{height:44px;font-size:16px}
+  .tk-tools button{min-width:40px;height:40px}
+  .tk-field-h button,.tk-more button{min-height:36px}
+  .tk-tools .tk-tpl{margin-left:0}
+}
+/* After the heights above, which are for one line. */
+.tk .tk-area{height:auto;min-height:62px;padding:9px 11px;line-height:1.5;resize:vertical;field-sizing:content;overflow-wrap:anywhere}

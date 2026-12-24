@@ -9,6 +9,7 @@ const AREAS: Record<McpArea, { label: string; hint: string }> = {
   money: { label: "Money", hint: "Spending, bills and subscriptions" },
   vault: { label: "Vault", hint: "Saved links, movies and series" },
   pages: { label: "Pages", hint: "Your pages and what is in them" },
+  projects: { label: "Projects", hint: "Your projects, tickets and their notes" },
 };
 
 const muted: CSSProperties = { color: "var(--text-2)", fontSize: 13.5, lineHeight: 1.5, margin: 0 };

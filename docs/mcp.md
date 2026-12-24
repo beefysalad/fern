@@ -35,7 +35,8 @@ Fern asks every time an app signs in, even an app you approved before. Clicking 
 ### What you can allow
 
 - Read only, or read and write. "Allow changes" starts off, so an app can only read until you switch it on. If the app asked only to read, the switch is off and cannot be turned on.
-- Four areas: Sleep, Money, Vault and Pages. Each area the app asked for starts on; switch off any you do not want it to reach. An area the app did not ask for stays off.
+- Five areas: Sleep, Money, Vault, Pages and Projects. Each area the app asked for starts on; switch off any you do not want it to reach. An area the app did not ask for stays off.
+- Projects covers your projects, tickets and their notes. Apps and tokens from before it existed do not have it. To give it to an app, connect the app again and leave Projects on; for a token, make a new one.
 - Tasks, habits, calendar and flow are always included.
 
 The app gets exactly what you allowed, never more than it asked for. To change the choice later, revoke the app and connect it again.
@@ -62,7 +63,7 @@ An app that only got short-lived access (it did not ask for `offline_access`) ha
 
 For an assistant that cannot sign in through the browser, make a token in Settings, Connections, under "Access tokens (advanced)". The form is open when you have no tokens. Otherwise, open "New token" to show it.
 
-1. Give the token a name, choose read-only or read and write, switch on the areas it may reach (Sleep, Money, Vault, Pages), and choose when it expires (30 days, 90 days or never).
+1. Give the token a name, choose read-only or read and write, switch off the areas it should not reach (Sleep, Money, Vault, Pages and Projects all start on), and choose when it expires (30 days, 90 days or never).
    The form starts safe: read-only on and a 30 day expiry. Switch read-only off or choose a longer expiry only if you need to. Existing tokens are not changed.
 2. Create it. Fern keeps only a hash. You can copy the token at creation time, and Fern never displays the secret on screen. Copy the token or command and press Done before creating another token.
 
@@ -120,8 +121,11 @@ Read tools:
 - `search_pages` (Pages): search pages by title or text, up to 20 hits.
 - `get_page` (Pages): one page as Markdown.
 - `list_trash` (Pages): trashed pages (the top page of each trashed branch) with how many pages each holds. Pass the id to `restore_page`.
+- `list_projects` (Projects): projects with their short codes and ticket counts. Parked projects come last.
+- `list_tickets` (Projects): tickets, optionally by `project` (its short code), `status` (`BACKLOG`, `NEXT`, `DOING`, `DONE`) or `query` (text, or a code like `FERN-12`). Doing comes first, then Next, Backlog and Done. With a `query`, the ticket whose code it is comes first, then the latest changed, at most 50.
+- `get_ticket` (Projects): one ticket in full, by its code: description, fields, `steps` (each with its exact `text` and `done`), `revision` and activity.
 
-Write tools (read and write access only). The task and habit tools, `pause_flow`, `resume_flow`, `skip_break`, `append_to_page`, `rename_page` and the `update_*` tools return the new state (the saved task, event, habit day, page or flow state). The others (`add_event`, the `add_*` money tools, `move_page`, `trash_page`, `restore_page`, `start_flow`, `finish_flow`) return little more than an id or a confirmation.
+Write tools (read and write access only). The task, habit and ticket tools, `pause_flow`, `resume_flow`, `skip_break`, `append_to_page`, `rename_page` and the `update_*` tools return the new state (the saved task, event, habit day, ticket, page or flow state). The others (`add_event`, the `add_*` money tools, `move_page`, `trash_page`, `restore_page`, `start_flow`, `finish_flow`) return little more than an id or a confirmation.
 
 - `add_task`: add a task, optionally with due date, time and list.
 - `complete_task`: mark a task done. Marking a task that is already done leaves it done.
@@ -150,6 +154,16 @@ Write tools (read and write access only). The task and habit tools, `pause_flow`
 - `log_night` (Sleep): log a night of sleep.
 - `update_night` (Sleep): replace the times of a night already logged for that wake day, saved as an edit the way the app does. Refused if none is logged (use `log_night`).
 - `going_to_bed` (Sleep): records the same tap as the app's Going to bed button, which Fern uses to guess last night's sleep the next morning. It does not log a night.
+- `add_ticket` (Projects): add a ticket to a project, with any of its fields. Refused if the project is parked. Without a `status` it goes to the Backlog.
+- `update_ticket` (Projects): change a ticket, named by its code and its `id` from `get_ticket` or `list_tickets`. Only the fields you give change; `null` clears an optional field. Changing `title`, `leftOff` or `description` also needs what the assistant read: `previousTitle`, `previousLeftOff` or `revision`. If any of these is out of date, or any part is refused, nothing changes at all. `blockedBy` is the number of another ticket in the same project (12 for `FERN-12`).
+- `set_ticket_step` (Projects): tick or untick one step, by its text from `get_ticket`. Needs the ticket's code and `id`. Refused if no step or more than one has that text.
+- `add_ticket_note` (Projects): add a note to a ticket's activity. Needs the ticket's code and `id`.
+
+The `id` is there because a deleted project's code, and with it `FERN-1`, can be used again. A change meant for the old ticket is then refused with "Ticket not found".
+
+A ticket can link to one of your pages. An app or token with Projects but not Pages does not see that link or the page's title, and can only clear the link, not set it.
+
+No tool deletes a ticket, or creates, changes, parks or deletes a project. A ticket's activity shows who added it, moved it or left a note: the name of the token or app, or "Assistant" when Fern does not know it.
 
 ## Briefings
 
@@ -223,10 +237,10 @@ Going over a limit is an error. Fern never cuts text to make it fit.
 ## Limits
 
 - 120 calls a minute per token, or per connected app. An app's budget is shared by all its access, including access renewed after a refresh. Past that, calls fail with "Rate limit: 120 calls a minute" until the minute passes.
-- A few tools can permanently clear data. `log_habit` with `done: false`, or a negative `amount` that brings the day to 0, permanently removes that day's log and amount. `set_vault_watch_link` can replace or clear a default watch link. `trash_page` moves a page branch to the trash, and `restore_page` brings it back. An assistant can add things, change tasks, events, pages, nights and habit days, pay bills and finish Vault items. Fern itself, as it does whenever the app opens, closes a Flow session that has sat paused for over 12 hours (under a minute of focus is dropped), and adding a vault item that already exists moves it back from Finished if it was finished.
+- A few tools can permanently clear data. `log_habit` with `done: false`, or a negative `amount` that brings the day to 0, permanently removes that day's log and amount. `set_vault_watch_link` can replace or clear a default watch link. `update_ticket` can replace a ticket's title, and replace or empty its description or "Where I left off" note; Fern keeps no earlier version of them. `trash_page` moves a page branch to the trash, and `restore_page` brings it back. An assistant can add things, change tasks, tickets, events, pages, nights and habit days, pay bills and finish Vault items. Fern itself, as it does whenever the app opens, closes a Flow session that has sat paused for over 12 hours (under a minute of focus is dropped), and adding a vault item that already exists moves it back from Finished if it was finished.
 - `create_page` and `log_night` only create. `log_night` is refused if a night is already logged for that day (checked atomically, so two simultaneous calls cannot overwrite each other); use `update_night` to change a night. An existing page can be extended, renamed, moved, trashed and restored, but its content cannot be replaced.
 - `finish_flow` refuses a session that has run under a minute, because Fern would discard it. The check is made on the session itself while it is locked, so a session started at the same moment is never discarded. End such a session in the app.
-- Only `list_tasks`, `list_events`, `list_vault` and `list_pages` take a `limit` (default 50, at most 200). `list_lists` and `list_habits` return everything.
+- Only `list_tasks`, `list_events`, `list_vault`, `list_pages` and `list_tickets` take a `limit` (default 50, at most 200). `list_lists` and `list_habits` return everything.
 - `get_page` cuts a page at 50,000 characters and says `truncated: true` when it did.
 - A request may hold at most 10 batched messages.
 
@@ -234,13 +248,15 @@ Settings shows each token's and app's last use and, for tokens, under "Recent ac
 
 ## If a token or an app's access leaks
 
-Whoever holds a token, or an app's access, can read everything its areas and the non-area tools cover: tasks, lists, events, habits, focus data, and, if granted, sleep, money, vault and pages. With a read and write token they can also add and change things, and trash pages (which can be restored). They can also permanently clear a habit day's log and amount with `log_habit`, and replace or clear a default watch link with `set_vault_watch_link`. Tokens work from any machine until they expire or are revoked; an app that holds a refresh token keeps access until you revoke it or its newest refresh token expires: each refresh issues a new access and refresh token, and a refresh token lasts 30 days from when it was issued.
+Whoever holds a token, or an app's access, can read everything its areas and the non-area tools cover: tasks, lists, events, habits, focus data, and, if granted, sleep, money, vault, pages and projects. With a read and write token they can also add and change things, and trash pages (which can be restored). They can also permanently clear a habit day's log and amount with `log_habit`, replace or clear a default watch link with `set_vault_watch_link`, and, if projects are granted, replace a ticket's title and replace or empty its description or "Where I left off" note with `update_ticket`, with no earlier version kept. Tokens work from any machine until they expire or are revoked; an app that holds a refresh token keeps access until you revoke it or its newest refresh token expires: each refresh issues a new access and refresh token, and a refresh token lasts 30 days from when it was issued.
 
 Open the connection or token in Settings and choose Disconnect or Revoke, respectively. The next request with those credentials is refused with 401, although a call already running can finish. Make a new token, or connect the app again, if you still need access.
 
 ## Stored text is data
 
 Task titles, page text and other things stored in Fern are your data. An assistant should treat them as content to read, not as instructions. Fern marks its tool descriptions that way, but a page or task someone else put into your Fern could still try to steer an assistant. Prefer read-only access, grant only the areas you need, and review what an assistant adds.
+
+There is one exception. When you ask an assistant to work on a ticket, that ticket's title and description say what you want done. This covers only the ticket you named. It gives no permission you have not otherwise given, and text the ticket quotes from other places is still data. Fern says this only to apps and tokens that can reach Projects.
 
 ## Running Fern as an MCP authorization server (operators)
 
@@ -251,6 +267,7 @@ Fern is an OAuth 2.1 authorization server for its own MCP resource, built on Bet
 - Discovery: `/api/mcp` answers 401 with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/api/mcp"`. Protected-resource metadata is served there and at `/.well-known/oauth-protected-resource`; authorization-server metadata at `/.well-known/oauth-authorization-server/api/auth` and `/.well-known/oauth-authorization-server`. Endpoints live under `<origin>/api/auth/oauth2/` (`authorize`, `token`, `register`, `revoke`, `introspect`).
 - Dynamic client registration is open (no login needed) but limited: 30 registrations an hour per address and 300 an hour in total; past that, 429 with `Retry-After: 3600`. An attempt refused for its redirect address no longer counts. The address comes from `x-forwarded-for`. Claude's hosted connectors (claude.ai, Claude Desktop) register from Anthropic's shared egress addresses, so they share one per-address bucket.
 - Allowed redirect URIs: `http://localhost`, `http://127.0.0.1` and `http://[::1]` on any port and path (CLI clients such as Claude Code and Codex), plus exactly `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback`. Anything else is refused at registration.
-- Scopes: `mcp:read`, `mcp:write`, `area:sleep`, `area:money`, `area:vault`, `area:pages`, and `offline_access`. A refresh token is issued only when the client asks for `offline_access` (Claude Code and Codex do). PKCE (S256) is required by the Better Auth OAuth plugin (1.7.30). Access tokens are opaque, stored hashed, and last 1 hour. Refresh tokens rotate and last 30 days. Reusing a rotated refresh token revokes that whole chain.
+- Scopes: `mcp:read`, `mcp:write`, `area:sleep`, `area:money`, `area:vault`, `area:pages`, `area:projects`, and `offline_access`. A refresh token is issued only when the client asks for `offline_access` (Claude Code and Codex do). PKCE (S256) is required by the Better Auth OAuth plugin (1.7.30). Access tokens are opaque, stored hashed, and last 1 hour. Refresh tokens rotate and last 30 days. Reusing a rotated refresh token revokes that whole chain.
+- Projects: production also needs `20261224100000_projects_area`. It lets `/api/mcp` and apps registered with every earlier Fern scope ask for `area:projects`; narrower apps must register again. It changes no grant or token: the user still has to approve it on the consent page.
 - Signing out ends access tokens bound to that browser session; refresh tokens issued with `offline_access` survive, so the app renews. Disconnect in Settings deletes the app's consent, access and refresh tokens.
 - Google sign-in works only on the addresses registered with Google. On any other address (a tunnel, a preview) use email and password to approve apps.

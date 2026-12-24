@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
+import { MCP_AREAS, type McpArea } from "@/lib/fern/api-token-shape";
 import { approveConsent, forceConsentPrompt, searchToQuery } from "./oauth-consent";
 
-const ALL = ["mcp:read", "mcp:write", "area:sleep", "area:money", "area:vault", "area:pages", "offline_access"];
-const everything = { canWrite: true, areas: ["sleep", "money", "vault", "pages"] as ("sleep" | "money" | "vault" | "pages")[] };
+const ALL = ["mcp:read", "mcp:write", "area:sleep", "area:money", "area:vault", "area:pages", "area:projects", "offline_access"];
+const everything = { canWrite: true, areas: [...MCP_AREAS] };
 
 describe("approveConsent", () => {
   it("never grants write when the user chose read-only, even if the client asked for it", async () => {
@@ -15,6 +16,14 @@ describe("approveConsent", () => {
   it("never grants an area the client did not ask for", async () => {
     const { grantedScopes } = await approveConsent("u1", { clientId: "c", requestedScopes: ["mcp:read", "area:sleep"], chosen: everything });
     expect(grantedScopes).toEqual(["mcp:read", "area:sleep"]);
+  });
+
+  it("grants projects only when the client asked for it and the user chose it", async () => {
+    const grant = async (requestedScopes: string[], areas: McpArea[]) =>
+      (await approveConsent("u1", { clientId: "c", requestedScopes, chosen: { canWrite: true, areas } })).grantedScopes;
+    expect(await grant(ALL, ["projects"])).toEqual(["mcp:read", "mcp:write", "area:projects"]);
+    expect(await grant(ALL, ["sleep", "money", "vault", "pages"])).not.toContain("area:projects");
+    expect(await grant(ALL.filter((s) => s !== "area:projects"), [...MCP_AREAS])).not.toContain("area:projects");
   });
 
   it("never grants write the client did not ask for", async () => {

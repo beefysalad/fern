@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { NAVMETA } from "@/lib/fern/data";
+import { openProjectKey } from "@/lib/fern/project-view";
 import type { ViewKey } from "@/lib/fern/types";
 import { Icon, type IconName } from "../icon";
 import { ThemeToggle } from "../theme";
@@ -52,9 +53,10 @@ export function MobileNav({ view, userSlot }: { view: string; userSlot: ReactNod
 
 function MoreSheet({ view, userSlot }: { view: string; userSlot: ReactNode }) {
   const { s, setSideOpen, leaveForView, goList } = useFern();
-  const { counts, sections, lists } = useNavData();
+  const { counts, sections, lists, projects, showProjects } = useNavData();
   const { signingOut, signOut } = useSignOut();
   const pathname = usePathname();
+  const openKey = openProjectKey(pathname);
   const sheet = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setSideOpen(false), [setSideOpen]);
   const rest = sections.flatMap((x) => x.pages).filter(([k]) => !TABS.includes(k));
@@ -103,6 +105,24 @@ function MoreSheet({ view, userSlot }: { view: string; userSlot: ReactNode }) {
             <span className="cnt" />
           </button>
         </div>
+        {showProjects && (
+          <>
+            <div className="mre-lh">Projects</div>
+            <div className="mre-lists">
+              {projects.map(({ key, name, color, open }) => (
+                <Link key={key} href={"/projects/" + key} className={"mre-l pj-nav-m" + (openKey === key ? " on" : "")} aria-current={openKey === key ? "page" : undefined} onClick={leaveForView}>
+                  <span className="dot" style={{ background: color }} />
+                  <span className="pj-nav-n">{name}</span>
+                  <small>{open}</small>
+                </Link>
+              ))}
+              <Link href="/projects/new" className="mre-l" onClick={leaveForView}>
+                <Icon n="plus" />
+                New project
+              </Link>
+            </div>
+          </>
+        )}
         <div className="mre-lh">Lists</div>
         <div className="mre-lists">
           {lists.map(({ name, color, open }) => (

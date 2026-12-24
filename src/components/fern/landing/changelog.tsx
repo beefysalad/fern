@@ -7,6 +7,40 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 
 const LOG: Entry[] = [
   {
+    date: "December 24, 2026",
+    title: "Hand a ticket to Claude or Codex",
+    points: [
+      "Claude and Codex can now work on your tickets: add them to a project you have made, change them, tick off steps and leave notes in the ticket's activity. Adding or changing anything only works if you let them make changes.",
+      "Open a ticket, press Copy “Work on FERN-12” (with your ticket's code) and paste it to your assistant.",
+      "Apps you connected before cannot see your projects yet. Connect them again, or make a new token, with Projects allowed.",
+      "They cannot delete tickets, or make, park or delete projects.",
+      "A ticket's linked Fern page is only shown to them, or set by them, if Pages is allowed too.",
+    ],
+  },
+  {
+    date: "December 24, 2026",
+    title: "Tickets on Today and in Ctrl K",
+    points: [
+      "Turn on Show on Today and a ticket appears on Today. One with a due date appears by itself when that day comes.",
+      "Check it off there, or press Done in the evening wrap-up, to finish it. Undo is there for a few seconds.",
+      "Press Ctrl K and type \"fern bug: undo gets stuck\" (a project's name or short code, then bug, feature, idea or chore and a colon) to add a ticket to its Backlog.",
+      "Type a ticket's code, like FERN-12, to open it. You can also find tickets and projects there by name.",
+      "Tickets from parked projects stay off Today and out of Ctrl K.",
+    ],
+  },
+  {
+    date: "December 24, 2026",
+    title: "Projects and tickets",
+    points: [
+      "Projects is a new page for the things you are building. Give a project a name and a short code, and its tickets are numbered like FERN-1, FERN-2.",
+      "Write a ticket in Markdown with steps to tick off, and note where you left off. Add only what you need: priority, due date, size, labels, a GitHub PR, a Fern page and more.",
+      "Move tickets through Backlog, Next, Doing and Done by dragging, with the arrow buttons or with the keyboard. There is a list view, type filters and search.",
+      "Park a project to set it aside. A deleted ticket has Undo for a few seconds; deleting a project removes it and its tickets for good.",
+      "Unsaved ticket text is kept in your browser and offered back, and a new ticket you have not created yet stays as a draft.",
+      "Projects are just for you. There is no sharing or assigning.",
+    ],
+  },
+  {
     date: "December 21, 2026",
     title: "Quick add understands what you type",
     points: [

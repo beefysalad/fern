@@ -25,6 +25,8 @@ import { fmt, nextSlot } from "@/lib/fern/utils";
 import { DEFAULT_EVENT_MINUTES, parseQuickAdd, quickDay, quickTimes, type QuickAdd, type QuickNow } from "@/lib/fern/quick-add";
 import { startCreate, type PendingCreate } from "@/lib/fern/pending-create";
 import { toClientEvents } from "@/lib/fern/event-view";
+import { parseQuickTicket, type QuickTicket } from "@/lib/fern/quick-ticket";
+import { parseRef, refOf, TYPES, type TicketCard, type TicketRef } from "@/lib/fern/tickets";
 
 /** false during SSR/hydration, true afterwards. Gates anything that reads the clock. */
 export function useHydrated() {
@@ -39,13 +41,17 @@ import { curTheme, setTheme } from "./theme-dom";
 export { curTheme, setTheme, originOf } from "./theme-dom";
 
 export interface PalItem {
-  /** "task" and "event" save at once; "form" opens the full dialog, filled in. */
-  k: "task" | "event" | "form" | "nav" | "theme" | "flow";
+  /** "task", "event" and "ticket" save at once; "form" opens the full dialog, filled in. */
+  k: "task" | "event" | "form" | "nav" | "theme" | "flow" | "ticket" | "open";
   label: string;
   hint?: string;
   v?: ViewKey;
   /** For "task", "event" and "form": what the typed line means. */
   quick?: QuickAdd;
+  /** For "ticket": what will be saved. */
+  ticket?: QuickTicket;
+  /** For "open": the project or ticket page. */
+  href?: string;
   /** For "form": which dialog to open. */
   as?: "task" | "event";
   /** The line under the label. `got` marks what was read from the typed text, not filled in. */
@@ -70,8 +76,37 @@ function quickItems(text: string, now: QuickNow, list: ListName): PalItem[] {
   return [...rows, { k: "form", as: rows[0].k === "event" ? "event" : "task", label: "Open the full form", quick: task.quick }];
 }
 
+/** Active projects only, and the tickets a search of `q` found. */
+type PalExtra = { projects: { key: string; id: string; name: string }[]; found: TicketCard[] };
+
+/** The project and ticket rows: those that lead the list, and those that follow everything else. */
+function projectItems(q: string, { projects, found }: PalExtra): { first: PalItem[]; last: PalItem[] } {
+  const typed = q.trim().toLowerCase();
+  const first: PalItem[] = [];
+  const last: PalItem[] = projects
+    .filter((p) => p.name.toLowerCase().includes(typed) || p.key.toLowerCase().startsWith(typed))
+    .map((p) => ({ k: "open", label: `Open ${p.name}`, hint: "Project", href: `/projects/${p.key}` }));
+  const row = (t: TicketRef, title?: string): PalItem => ({
+    k: "open", label: `Open ${refOf(t)}`, hint: "Ticket", href: `/projects/${t.key}/${t.number}`,
+    ...(title === undefined ? {} : { facts: [{ text: title, got: false }] }),
+  });
+  const active = (key: string) => projects.some((p) => p.key === key);
+  // A line that is just an id opens it at once, without waiting for the search, which only adds the title.
+  const id = parseRef(q);
+  const isId = (t: TicketRef) => t.key === id?.key && t.number === id.number;
+  if (id && active(id.key)) first.push(row(id, found.find(isId)?.title));
+  // The search also finds tickets of parked projects, which are left out here.
+  for (const t of found) if (active(t.key) && !isId(t)) last.push(row(t, t.title));
+  const ticket = parseQuickTicket(q, projects);
+  if (ticket) {
+    const facts = [{ text: TYPES.find((t) => t.value === ticket.type)!.label, got: true }, { text: ticket.title, got: false }];
+    first.push({ k: "ticket", label: `Add ticket to ${ticket.projectName}`, ticket, facts });
+  }
+  return { first, last };
+}
+
 /** `now` is null until the account's day is known; until then there is nothing to measure a date from. */
-export function palItems(q: string, now: QuickNow | null = null, list: ListName = "Personal"): PalItem[] {
+export function palItems(q: string, now: QuickNow | null = null, list: ListName = "Personal", extra: PalExtra = { projects: [], found: [] }): PalItem[] {
   const items: PalItem[] = [];
   const typed = q.trim().toLowerCase();
   (
@@ -82,6 +117,7 @@ export function palItems(q: string, now: QuickNow | null = null, list: ListName 
       ["Open Vault", "vault"],
       ["Open Passwords", "passwords"],
       ["Go to Tasks", "tasks"],
+      ["Go to Projects", "projects"],
       ["Go to Calendar", "calendar"],
       ["Go to Flow", "flow"],
       ["Go to Habits", "habits"],
@@ -93,12 +129,14 @@ export function palItems(q: string, now: QuickNow | null = null, list: ListName 
   });
   if ("start a flow session focus timer pomodoro".includes(typed)) items.push({ k: "flow", label: "Start a Flow session" });
   if ("toggle theme dark light / toggle light and dark theme".includes(typed)) items.push({ k: "theme", label: "Toggle light and dark theme" });
-  if (!typed || !now) return items;
+  if (!typed) return items;
+  const { first, last } = projectItems(q, extra);
+  if (!now) return [...first, ...items, ...last];
   // Enter saves at once, so typing the name of a page or command has to lead there, not to a task called "calendar".
   const names = (it: PalItem) => (it.k === "nav" ? [it.v!] : it.k === "flow" ? ["flow", "timer", "pomodoro"] : ["theme", "dark", "light", "toggle theme"]);
   // Short beginnings only count for the name itself: "go to" is also how a task starts, "go to cal" is not.
   const named = (it: PalItem) => (typed.length > 1 && names(it).some((w) => w.startsWith(typed))) || (typed.length > 6 && it.label.toLowerCase().startsWith(typed));
-  return [...items.filter(named), ...quickItems(q.trim(), now, list), ...items.filter((it) => !named(it))];
+  return [...first, ...items.filter(named), ...quickItems(q.trim(), now, list), ...items.filter((it) => !named(it)), ...last];
 }
 
 const UNDO_MS = 6000;
@@ -711,6 +749,9 @@ export function FernProvider({ children }: { children: ReactNode }) {
         setEvDraft({ day: diffDays(q.date, today), start: q.time, dur: q.dur ?? DEFAULT_EVENT_MINUTES, kind: "meeting", title: q.title, isNew: true, baseToday: today });
       } else if (q) {
         setTaskDraft({ title: q.title, date: q.date, time: q.time, list: q.list ?? undefined });
+      } else if (it.href) {
+        leaveForView();
+        router.push(it.href);
       } else if (it.k === "nav" && it.v) {
         goView(it.v);
       } else if (it.k === "flow") {

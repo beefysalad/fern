@@ -2973,3 +2973,7 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 .hero-dl-logos{display:inline-flex;align-items:center;gap:6px;color:var(--text-2)}
 .hero-dl svg:last-child{color:var(--accent)}
 @media (prefers-reduced-motion:reduce){.hero-dl{transition:none}.hero-dl:hover{transform:none}}
+
+/* Projects */
+.sbtn.pj-nav .lbl,.pj-nav-n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pj-nav-m{max-width:100%}

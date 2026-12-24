@@ -15,7 +15,7 @@ import { useAssistant } from "../hooks/assistant";
 import { useFern } from "../store";
 import { qk } from "../../query-keys";
 
-const AREA_LABEL: Record<McpArea, string> = { sleep: "Sleep", money: "Money", vault: "Vault", pages: "Pages" };
+const AREA_LABEL: Record<McpArea, string> = { sleep: "Sleep", money: "Money", vault: "Vault", pages: "Pages", projects: "Projects" };
 
 /** "Dec 18", with the year when it is not this year. */
 const day = (d: Date | string) => {

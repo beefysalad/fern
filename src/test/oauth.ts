@@ -22,10 +22,10 @@ export type OAuthGrantFixture = {
   clientId: string;
   accessToken: string;
   refreshToken: string | undefined;
-  /** Grant for a different scope set later, through the same user and client: runs authorize, consent and token again. */
-  reapprove: (scope: string) => Promise<{ accessToken: string; refreshToken: string | undefined }>;
-  /** The provider's refresh_token grant; the response is returned as is. */
-  refresh: (refreshToken: string) => Promise<Response>;
+  /** Grant for a different scope set later, through the same user and client: runs authorize, consent and token again. `requested` is what the client asks for this time. */
+  reapprove: (scope: string, requested?: string) => Promise<{ accessToken: string; refreshToken: string | undefined }>;
+  /** The provider's refresh_token grant, asking for `scope` if given; the response is returned as is. */
+  refresh: (refreshToken: string, scope?: string) => Promise<Response>;
 };
 
 /**
@@ -78,14 +78,14 @@ export async function obtainOAuthGrant(opts: {
       }),
     );
 
-  async function approve(scope: string) {
+  async function approve(scope: string, requested = opts.requested ?? OAUTH_SCOPES.join(" ")) {
     const verifier = randomBytes(32).toString("base64url");
     const authorize = new URL(`${issuer}/oauth2/authorize`);
     const params: Record<string, string> = {
       response_type: "code",
       client_id: clientId,
       redirect_uri: LOOPBACK,
-      scope: opts.requested ?? OAUTH_SCOPES.join(" "),
+      scope: requested,
       state: "s",
       code_challenge: createHash("sha256").update(verifier).digest("base64url"),
       code_challenge_method: "S256",
@@ -119,9 +119,10 @@ export async function obtainOAuthGrant(opts: {
     clientId,
     ...first,
     reapprove: approve,
-    refresh: (refreshToken: string) => {
+    refresh: (refreshToken: string, scope?: string) => {
       const form: Record<string, string> = { grant_type: "refresh_token", refresh_token: refreshToken, client_id: clientId };
       if (resource !== null) form.resource = resource;
+      if (scope) form.scope = scope;
       return token(form);
     },
   };

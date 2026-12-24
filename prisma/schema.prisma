@@ -64,6 +64,39 @@ enum VaultKind {
   ARTICLE
 }
 
+enum TicketStatus {
+  BACKLOG
+  NEXT
+  DOING
+  DONE
+}
+
+enum TicketType {
+  BUG
+  FEATURE
+  IDEA
+  CHORE
+}
+
+enum TicketPriority {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+/// Under an hour, an evening, a few days.
+enum TicketSize {
+  SMALL
+  MEDIUM
+  LARGE
+}
+
+/// Who did something to a ticket: its owner, or an assistant acting for them.
+enum TicketActor {
+  OWNER
+  ASSISTANT
+}
+
 model User {
   id            String    @id
   name          String
@@ -103,6 +136,8 @@ model User {
   briefings              Briefing[]
   desktopAuthCodes       DesktopAuthCode[]
   desktopCalendarIntents DesktopCalendarIntent[]
+  projects               Project[]
+  tickets                Ticket[]
 
   @@unique([email])
   @@map("user")
@@ -549,6 +584,7 @@ model Page {
   trashRootId String?
   createdAt   DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+  tickets     Ticket[]
 
   @@index([userId, parentId, position])
   @@index([userId, deletedAt])
@@ -689,7 +725,7 @@ model ApiToken {
   /// First characters of the token, to recognise it in the list.
   prefix     String
   canWrite   Boolean
-  /// Which parts of Fern the token may reach: sleep, money, vault, pages (CHECK in the migration).
+  /// Which parts of Fern the token may reach: sleep, money, vault, pages, projects (CHECK in the migration).
   areas      String[]
   expiresAt  DateTime? @db.Timestamptz(3)
   lastUsedAt DateTime? @db.Timestamptz(3)
@@ -963,4 +999,84 @@ model DesktopCalendarIntent {
 
   @@index([expiresAt])
   @@map("desktop_calendar_intent")
+}
+
+/// One person's own project; its tickets are numbered KEY-1, KEY-2 and so on.
+model Project {
+  id          String    @id @default(uuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// 2 to 5 capital letters, never changed after creation (it ends up in branches and commits).
+  key         String
+  name        String
+  color       String
+  description String?
+  repoUrl     String?
+  parkedAt    DateTime? @db.Timestamptz(3)
+  /// Taken in the same transaction as the ticket insert, so a number is never reused.
+  nextNumber  Int       @default(1)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+  tickets     Ticket[]
+
+  @@unique([userId, key])
+}
+
+model Ticket {
+  id          String          @id @default(uuid())
+  userId      String
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId   String
+  project     Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  number      Int
+  title       String
+  /// Markdown, stored exactly as typed.
+  description String          @default("")
+  status      TicketStatus    @default(BACKLOG)
+  type        TicketType      @default(IDEA)
+  priority    TicketPriority?
+  leftOff     String          @default("")
+  /// Order inside a status column of its project.
+  position    Int
+  showOnToday Boolean         @default(false)
+  /// Set exactly when status is DONE (CHECK in the migration).
+  doneAt      DateTime?       @db.Timestamptz(3)
+  revision    Int             @default(1)
+  deletedAt   DateTime?       @db.Timestamptz(3)
+  prUrl       String?
+  branch      String?
+  dueDate     DateTime?       @db.Date
+  size        TicketSize?
+  labels      String[]        @default([])
+  /// A ticket in the same project, never itself.
+  blockedById String?
+  blockedBy   Ticket?         @relation("TicketBlocks", fields: [blockedById], references: [id], onDelete: SetNull)
+  blocks      Ticket[]        @relation("TicketBlocks")
+  shipsIn     String?
+  environment String?
+  pageId      String?
+  page        Page?           @relation(fields: [pageId], references: [id], onDelete: SetNull)
+  linkUrl     String?
+  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime        @updatedAt @db.Timestamptz(3)
+  activity    TicketActivity[]
+
+  @@unique([projectId, number])
+  @@index([projectId, status, position])
+  @@index([userId, status, dueDate])
+  @@index([blockedById])
+  @@index([pageId])
+}
+
+/// Creation, status changes and assistants' notes on a ticket.
+model TicketActivity {
+  id        String      @id @default(uuid())
+  ticketId  String
+  ticket    Ticket      @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  actor     TicketActor
+  actorName String?
+  text      String
+  createdAt DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@index([ticketId, createdAt])
 }

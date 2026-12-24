@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** The pages that have a first-visit intro, in sidebar order. Also the allowlist for `Preference.introsSeen`. */
-export const INTRO_PAGES = ["today", "tasks", "calendar", "pages", "briefings", "vault", "passwords", "flow", "habits", "sleep", "money"] as const;
+export const INTRO_PAGES = ["today", "tasks", "projects", "calendar", "pages", "briefings", "vault", "passwords", "flow", "habits", "sleep", "money"] as const;
 export type IntroPage = (typeof INTRO_PAGES)[number];
 
 /** One spotlight stop. `target` matches a `data-tour` attribute on the page; `optional` stops need data a new account lacks. */
@@ -73,6 +73,14 @@ export const INTROS: Record<IntroPage, Intro> = {
       { target: "tasks-tabs", title: "All, Today, Upcoming, Completed", body: "Switch what you're looking at." },
       { target: "tasks-view", title: "List or Board", body: "The same tasks, two ways to see them." },
       { target: "tasks-new", title: "New task", body: "Add a due date, a list and a reminder." },
+    ],
+  },
+  projects: {
+    summary: "The things you are building, one ticket at a time.",
+    title: "This is Projects",
+    body: "Track the things you are building, one ticket at a time. Tickets stay out of your tasks until you put one on Today.",
+    stops: [
+      { target: "projects-new", title: "Start with a project", body: "Give it a name and a short code. Tickets get numbers like FERN-12." },
     ],
   },
   calendar: {

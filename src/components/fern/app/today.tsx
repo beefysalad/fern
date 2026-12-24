@@ -9,6 +9,8 @@ import { fireAt, leadLabel, wallParts, type ReminderItem, type ReminderRule, typ
 import { fmt, usd } from "@/lib/fern/utils";
 import { whenLabel } from "@/lib/fern/money-ui";
 import { pageTitle } from "@/lib/fern/page-tree";
+import type { TicketCard } from "@/lib/fern/tickets";
+import { focusView, wrapUpView } from "@/lib/fern/today-tickets";
 import type { CalEvent } from "@/lib/fern/types";
 import { BrandMark } from "../brand-mark";
 import { Icon, type IconName } from "../icon";
@@ -26,6 +28,8 @@ import { SleepToday } from "./sleep-today";
 import { FlowBar } from "./flow-bar";
 import { BriefingCard } from "./briefing-card";
 import { useFlow } from "../hooks/flow";
+import { useTodayTickets } from "../hooks/today-tickets";
+import { OpenTicketRows, TicketGroup } from "./projects/today-tickets";
 
 const EVENING_FROM = 19 * 60;
 
@@ -107,23 +111,27 @@ function NextUp({ ev, now, rules, today }: { ev: CalEvent; now: number; rules: R
   );
 }
 
-function FocusCard() {
+type Tickets = { tickets: TicketCard[]; onTicketDone: (ticket: TicketCard) => void };
+
+function FocusCard({ tickets, onTicketDone }: Tickets) {
   const { s, openTaskDialog } = useFern();
   const list = s.tasks.filter((t) => t.due != null && t.due <= 0).sort((a, b) => (a.time ?? 9999) - (b.time ?? 9999));
   const open = list.filter((t) => !t.done);
   const finished = list.filter((t) => t.done);
   const overdue = open.filter((t) => t.due! < 0);
   const dueToday = open.filter((t) => t.due === 0);
-  if (list.length === 0) return <Tile title="Focus" big="Clear" note="Nothing due today" action="New task" onAction={() => openTaskDialog()} />;
+  const view = focusView({ total: list.length, open: open.length }, tickets.length);
+  if (view.clear) return <Tile title="Focus" big="Clear" note="Nothing due today" action="New task" onAction={() => openTaskDialog()} />;
   return (
-    <Card title="Focus" icon="tasks" extra={`${finished.length} of ${list.length} done`}>
+    <Card title="Focus" icon="tasks" extra={view.progress ? `${finished.length} of ${list.length} done` : undefined}>
       <div className="td-pad">
-        <div className="bar"><i style={{ width: `${Math.round((finished.length / list.length) * 100)}%` }} /></div>
+        {view.progress && <div className="bar"><i style={{ width: `${Math.round((finished.length / list.length) * 100)}%` }} /></div>}
         {overdue.length > 0 && <div className="td-grp bad">Overdue · {overdue.length}</div>}
         {overdue.map((t) => <TaskRow key={t.id} t={t} />)}
         {overdue.length > 0 && dueToday.length > 0 && <div className="td-grp">Today · {dueToday.length}</div>}
         {dueToday.map((t) => <TaskRow key={t.id} t={t} />)}
-        {open.length === 0 && <div className="empty">All done. Nothing left for today.</div>}
+        {view.allDone && <div className="empty">All done. Nothing left for today.</div>}
+        {tickets.length > 0 && <TicketGroup tickets={tickets} onDone={onTicketDone} />}
         {finished.length > 0 && (
           <details className="td-done">
             <summary>Done today · {finished.length}</summary>
@@ -243,7 +251,7 @@ function PinnedPagesCard() {
   );
 }
 
-function WrapUp({ today, onTimeline }: { today: string; onTimeline: () => void }) {
+function WrapUp({ today, onTimeline, tickets, onTicketDone }: { today: string; onTimeline: () => void } & Tickets) {
   const { s, rescheduleTask, toggleTask } = useFern();
   const { due, toggle, add } = useHabits();
   const { items } = useReminders();
@@ -253,6 +261,7 @@ function WrapUp({ today, onTimeline }: { today: string; onTimeline: () => void }
   const total = tasks.length + due.length;
   const finished = tasks.filter((t) => t.done).length + due.filter((h) => h.doneToday).length;
   const pct = total ? Math.round((finished / total) * 100) : 100;
+  const view = wrapUpView({ tasks: openTasks.length, habits: openHabits.length }, tickets.length, { finished, total });
   const tomorrow = addDays(today, 1);
   const rows: { key: string; minutes: number | null; title: string; sub: string }[] = [
     ...items.filter((i: ReminderItem) => i.state === "soon" && wallParts(i.fireAt).ymd === tomorrow).map((i) => ({ key: i.key, minutes: wallParts(i.fireAt).minutes, title: "Reminder: " + i.headline, sub: i.target.detail ?? "" })),
@@ -264,14 +273,14 @@ function WrapUp({ today, onTimeline }: { today: string; onTimeline: () => void }
       <div className="td-wrap">
         <span className="td-ring" style={{ background: `conic-gradient(var(--good) 0 ${pct}%, var(--bg) 0)` }}><b>{finished}/{total}</b></span>
         <div>
-          <b>{total ? `You finished ${finished} of ${total} things today` : "Nothing was planned today"}</b>
-          <p>{openTasks.length + openHabits.length ? `${openTasks.length} task${openTasks.length === 1 ? "" : "s"} and ${openHabits.length} habit${openHabits.length === 1 ? "" : "s"} are still open. Move them, or tick them off now.` : "Everything is done. Enjoy your evening."}</p>
+          <b>{view.title}</b>
+          <p>{view.note}</p>
         </div>
         <button type="button" className="btn btn-s btn-sm" onClick={onTimeline}>See today&apos;s timeline</button>
       </div>
       <Card title="Still open" icon="tasks" extra="Move to tomorrow, or finish tonight">
         <div className="td-pad">
-          {openTasks.length + openHabits.length === 0 && <div className="empty">Nothing left open.</div>}
+          {view.empty && <div className="empty">Nothing left open.</div>}
           {openTasks.map((t) => (
             <div className="td-line" key={t.id}>
               <button type="button" className="td-ck" aria-label={`Mark ${t.title} done`} onClick={() => toggleTask(t.id)} />
@@ -287,6 +296,7 @@ function WrapUp({ today, onTimeline }: { today: string; onTimeline: () => void }
               {h.target != null ? <button type="button" className="btn btn-s btn-sm" onClick={() => add(h.id, today, h.step ?? 1)}>+{formatAmount(h.step ?? 1, h.unit)}</button> : <button type="button" className="btn btn-a btn-sm" onClick={() => toggle(h.id, today)}>Mark done</button>}
             </div>
           ))}
+          <OpenTicketRows tickets={tickets} onDone={onTicketDone} />
         </div>
       </Card>
       <Card title="Tomorrow" icon="cal" extra={toDbDate(tomorrow).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long" })}>
@@ -317,6 +327,7 @@ export function TodayView({ briefingHello = null }: { briefingHello?: ReactNode 
   const { money, pay } = useMoney();
   const sleep = useSleep();
   const flow = useFlow();
+  const { tickets, complete } = useTodayTickets();
   const { rulesFor } = useReminders();
   const [timeline, setTimeline] = useState(false);
 
@@ -352,6 +363,7 @@ export function TodayView({ briefingHello = null }: { briefingHello?: ReactNode 
         <div className="td-chips" data-tour="today-chips">
           <span className="td-chip"><b>{eventsLeft.length}</b> event{eventsLeft.length === 1 ? "" : "s"} left</span>
           <span className="td-chip"><b>{tasksDue}</b> task{tasksDue === 1 ? "" : "s"} due</span>
+          {tickets.length > 0 && <span className="td-chip"><b>{tickets.length}</b> ticket{tickets.length === 1 ? "" : "s"}</span>}
           {billsToday.length > 0 && <span className="td-chip"><b>{billsToday.length === 1 ? usd(billsToday[0].amt, false) : billsToday.length}</b> {billsToday.length === 1 ? "bill today" : "bills today"}</span>}
           <span className="td-chip"><b>{Math.max(0, habitsToGo)}</b> habit{habitsToGo === 1 ? "" : "s"} to go</span>
           {lastNight && <span className="td-chip"><b>{fmtDuration(lastNight.minutes)}</b> slept</span>}
@@ -370,7 +382,7 @@ export function TodayView({ briefingHello = null }: { briefingHello?: ReactNode 
         <BriefingCard hello={briefingHello} />
         <FlowBar />
         {evening ? (
-          <WrapUp today={today} onTimeline={() => setTimeline(true)} />
+          <WrapUp today={today} onTimeline={() => setTimeline(true)} tickets={tickets} onTicketDone={complete} />
         ) : (
           <>
             {focusEvent && <NextUp ev={focusEvent} now={m} today={today} rules={rulesFor("EVENT", focusEvent.id)} />}
@@ -400,7 +412,7 @@ export function TodayView({ briefingHello = null }: { briefingHello?: ReactNode 
         )}
       </div>
       <div className="td-cols">
-        <FocusCard />
+        <FocusCard tickets={tickets} onTicketDone={complete} />
         <aside className="td-side" aria-label="At a glance">
           <HabitsCard today={today} />
           <div className="td-pair">

@@ -15,7 +15,7 @@ import { useAssistant } from "../hooks/assistant";
 import { useFern } from "../store";
 import { qk } from "../../query-keys";
 
-const AREA_LABEL: Record<McpArea, string> = { sleep: "Sleep", money: "Money", vault: "Vault", pages: "Pages" };
+const AREA_LABEL: Record<McpArea, string> = { sleep: "Sleep", money: "Money", vault: "Vault", pages: "Pages", projects: "Projects" };
 const EXPIRY = [
   { value: "30", label: "30 days" },
   { value: "90", label: "90 days" },

@@ -6,6 +6,7 @@ import { MotionConfig } from "framer-motion";
 import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { NAVMETA } from "@/lib/fern/data";
 import { isIntroPage } from "@/lib/fern/intros";
+import { openProjectKey } from "@/lib/fern/project-view";
 import type { ViewKey } from "@/lib/fern/types";
 import { Icon, type IconName } from "../icon";
 import { ThemeToggle } from "../theme";
@@ -46,10 +47,12 @@ function useSidebarCollapsed() {
   return [collapsed, set] as const;
 }
 
-function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
+function Sidebar({ view, openKey, userSlot }: { view: string; openKey?: string; userSlot: ReactNode }) {
   const { s, leaveForView, goList } = useFern();
   const { signingOut, signOut } = useSignOut();
-  const { counts, sections, lists } = useNavData();
+  const { counts, sections, lists, projects, showProjects } = useNavData();
+  // With one project open, its own link is the highlighted one, as a list is on All tasks.
+  const inProject = showProjects && projects.some((p) => p.key === openKey);
   return (
     <aside className="side" id="side" data-tour="sidebar">
       <div className="ws">{userSlot}</div>
@@ -66,7 +69,7 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
             <Link
               key={k}
               href={"/" + k}
-              className={"sbtn" + (view === k && !(k === "tasks" && s.list !== "all") ? " on" : "")}
+              className={"sbtn" + (view === k && !(k === "tasks" && s.list !== "all") && !(k === "projects" && inProject) ? " on" : "")}
               onClick={leaveForView}
               prefetch
               title={l}
@@ -87,6 +90,23 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
           <span className="cnt">{open}</span>
         </button>
       ))}
+      {showProjects && (
+        <>
+          <div className="sgap" />
+          <div className="sh">Projects</div>
+          {projects.map(({ key, name, color, open }) => (
+            <Link key={key} href={"/projects/" + key} className={"sbtn pj-nav" + (openKey === key ? " on" : "")} aria-current={openKey === key ? "page" : undefined} onClick={leaveForView} title={name}>
+              <span className="dot" style={{ background: color, margin: "0 4px" }} />
+              <span className="lbl">{name}</span>
+              <span className="cnt">{open}</span>
+            </Link>
+          ))}
+          <Link href="/projects/new" className="sbtn" onClick={leaveForView} title="New project">
+            <Icon n="plus" />
+            <span className="lbl">New project</span>
+          </Link>
+        </>
+      )}
       <div className="spacer" />
       <Link href="/settings" className={"sbtn" + (view === "settings" ? " on" : "")} onClick={leaveForView} prefetch title="Settings">
         <Icon n="sliders" />
@@ -109,6 +129,7 @@ function Sidebar({ view, userSlot }: { view: string; userSlot: ReactNode }) {
 export function AppShell({ children, userSlot }: { children: ReactNode; userSlot: ReactNode }) {
   const pathname = usePathname();
   const view = pathname.split("/")[1] || "today";
+  const openKey = openProjectKey(pathname);
   const hydrated = useHydrated();
   const { s, openPal } = useFern();
   const [collapsed, setCollapsed] = useSidebarCollapsed();
@@ -164,7 +185,7 @@ export function AppShell({ children, userSlot }: { children: ReactNode; userSlot
 
   return (
     <div id="app" ref={app} data-fab="top" className={(collapsed ? "collapsed" : "") + (animate ? " animate" : "")}>
-      <Sidebar view={view} userSlot={userSlot} />
+      <Sidebar view={view} openKey={openKey} userSlot={userSlot} />
       <div className="main">
         <div className="topbar">
           <button

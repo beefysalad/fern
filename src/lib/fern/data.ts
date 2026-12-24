@@ -88,6 +88,7 @@ export const NAVMETA = {
   vault: ["Vault", "bookmark"],
   passwords: ["Passwords", "lock"],
   tasks: ["Tasks", "tasks"],
+  projects: ["Projects", "ticket"],
   calendar: ["Calendar", "cal"],
   flow: ["Flow", "timer"],
   habits: ["Habits", "flame"],
@@ -103,6 +104,7 @@ export const NAVMETA = {
 export const SIDEBAR_NAV = [
   ["today", "Today", "sun"],
   ["tasks", "All tasks", "tasks"],
+  ["projects", "Projects", "ticket"],
   ["calendar", "Calendar", "cal"],
   ["pages", "Pages", "doc"],
   ["briefings", "Briefings", "spark"],
