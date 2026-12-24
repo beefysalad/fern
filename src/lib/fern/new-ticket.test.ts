@@ -44,8 +44,11 @@ describe("NewTicketForm", () => {
 
   it("moves a draft whose project is gone to this one", () => {
     const store = fakeStore();
-    open(store).update({ title: "Undo" });
-    expect(open(store, "TRIP", ["TRIP"]).getView().draft).toMatchObject({ key: "TRIP", title: "Undo" });
+    open(store).update({ title: "Undo", fields: { blockedBy: 4, branch: "fix/undo" } });
+    // FERN-4 was the blocking ticket; TRIP-4 has nothing to do with it.
+    expect(open(store, "TRIP", ["TRIP"]).getView().draft).toMatchObject({ key: "TRIP", title: "Undo", fields: { branch: "fix/undo" } });
+    expect(open(store, "TRIP", ["TRIP"]).getView().draft.fields).not.toHaveProperty("blockedBy");
+    expect(open(store, "TRIP").getView().draft).toMatchObject({ key: "FERN", fields: { blockedBy: 4 } });
   });
 
   it("creates one ticket for a double click, and clears the draft only once it is confirmed", async () => {

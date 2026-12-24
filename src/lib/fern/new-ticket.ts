@@ -21,6 +21,12 @@ export type NewTicketView = {
 };
 
 const blank = (key: string): Draft => ({ key, title: "", description: "", type: "BUG", status: "BACKLOG", showOnToday: false, fields: {} });
+/** Without the blocking ticket, which is one of the project the draft was in. */
+const withoutBlocker = (fields: Draft["fields"]): Draft["fields"] => {
+  const rest = { ...fields };
+  delete rest.blockedBy;
+  return rest;
+};
 const isEmpty = (draft: Draft) => !draft.title.trim() && !draft.description.trim() && !Object.keys(draft.fields).length;
 const sameText = (a: Draft, b: Draft) => a.title === b.title && a.description === b.description;
 
@@ -73,11 +79,7 @@ export class NewTicketForm {
   update(patch: Partial<Draft>): void {
     if (this.view.busy) return;
     const draft = { ...this.view.draft, ...patch };
-    if (draft.key !== this.view.draft.key) {
-      // A blocking ticket is in the same project.
-      draft.fields = { ...draft.fields };
-      delete draft.fields.blockedBy;
-    }
+    if (draft.key !== this.view.draft.key) draft.fields = withoutBlocker(draft.fields);
     this.set({ ...this.view, draft, unkept: !this.keep(draft), needsTitle: this.view.needsTitle && !draft.title.trim(), message: "" });
   }
 
@@ -161,7 +163,8 @@ export class NewTicketForm {
     let draft = blank(page);
     if (stored) {
       const { key, title, description, type, status, showOnToday, fields } = stored;
-      draft = { key: this.o.keys.includes(key) ? key : page, title, description, type, status, showOnToday, fields };
+      const there = this.o.keys.includes(key);
+      draft = { key: there ? key : page, title, description, type, status, showOnToday, fields: there ? fields : withoutBlocker(fields) };
     }
     return { draft, restored: !!stored, busy: false, needsTitle: false, message: "", unkept: false, round };
   }
