@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { AboutNav } from "./site-nav";
 import { SiteFooter } from "./site-footer";
 
-const UPDATED = "December 14, 2026";
+const UPDATED = "December 24, 2026";
 const CONTACT = process.env.NEXT_PUBLIC_CONTACT_EMAIL;
 
 function Contact() {
@@ -34,7 +34,7 @@ export function PrivacyPage() {
       <h2>What Fern collects</h2>
       <ul>
         <li><b>Account details.</b> Your name and email address, and a password if you sign up with email. Passwords are stored only as a one-way hash. If you sign in with Google, Fern receives your name, email address and profile picture from Google.</li>
-        <li><b>What you add.</b> Tasks, lists, notes, habits, bills and spending entries, calendar events, and your settings (theme, accent colour, time zone, monthly budget, dashboard layout).</li>
+        <li><b>What you add.</b> Tasks, lists, notes, projects and tickets (with their text, links and activity), habits, bills and spending entries, calendar events, and your settings (theme, accent colour, time zone, monthly budget, dashboard layout).</li>
         <li><b>Google Calendar, only if you connect it.</b> Events from your primary calendar (title, start and end time, repeat rule and any meeting link), plus the permission token Google gives Fern so it can keep your calendar in sync.</li>
         <li><b>Emails.</b> When you sign up with a password or ask to reset it, Fern sends you a one-off confirmation or reset link through Resend, an email delivery service. Fern does not send marketing email.</li>
         <li><b>Technical data.</b> A session cookie that keeps you signed in, and ordinary server logs. Fern has no analytics, advertising or tracking scripts.</li>
@@ -67,11 +67,12 @@ export function PrivacyPage() {
       <p>Fern does not sell or rent your information to anyone.</p>
 
       <h2>Cookies and storage</h2>
-      <p>Fern uses the essential session cookie that keeps you signed in, and your browser&apos;s local storage to remember your theme. There are no tracking or advertising cookies.</p>
+      <p>Fern uses the essential session cookie that keeps you signed in, and your browser&apos;s local storage to remember your theme and to keep text you have not saved yet, such as a page or ticket you are writing. That text is removed from the browser once it is saved or when you sign out. There are no tracking or advertising cookies.</p>
 
       <h2>Keeping and deleting your data</h2>
       <ul>
         <li>Your data stays until you delete it or ask me to delete your account. Email <Contact /> to ask, and I will delete your account and its data.</li>
+        <li>A ticket you delete is hidden right away. Fern keeps it for at least 30 days, and removes it for good the next time you delete a ticket after that. Deleting a project removes it and all its tickets right away.</li>
         <li>Disconnecting Google Calendar in Settings removes Fern&apos;s stored Google link and tokens. Events already in Fern stay until you delete them, and nothing is deleted in Google.</li>
         <li>You can also withdraw Fern&apos;s access at any time at <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">myaccount.google.com/permissions</a>.</li>
       </ul>

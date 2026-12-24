@@ -1,0 +1,409 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { authClient } from "@/lib/auth-client";
+import { NewTicketForm } from "@/lib/fern/new-ticket";
+import { isSaveShortcut } from "@/lib/fern/save-shortcut";
+import { settingsTabHref } from "@/lib/fern/settings-tabs";
+import type { TextStatus } from "@/lib/fern/text-saver";
+import { isSet, type FieldKey } from "@/lib/fern/ticket-fields";
+import { openTicketEditor, textsOf, type Offer, type TextView } from "@/lib/fern/ticket-editor";
+import { refOf, type ProjectView, type TicketActivityView, type TicketDetail, type TicketFields as Fields, type TicketRef, type TicketType } from "@/lib/fern/tickets";
+import { Choice } from "../../fields";
+import { usePageTree } from "../../hooks/pages";
+import { useProjects } from "../../hooks/projects";
+import { useTicket, useTickets } from "../../hooks/tickets";
+import { Icon } from "../../icon";
+import { useFern } from "../../store";
+import { MarkdownField } from "./markdown-field";
+import { PriorityMark, TicketId, TypeMark } from "./ticket-bits";
+import { TicketFields } from "./ticket-fields";
+import "./ticket.css";
+
+const STATUS: Record<TextStatus, string> = {
+  saved: "Saved", saving: "Saving…", retrying: "Not saved, retrying", conflict: "Not saved", invalid: "Not saved", missing: "Not saved",
+};
+const NAMES: Record<Offer["copy"]["field"], string> = { title: "title", description: "description", leftOff: "“Where I left off” note" };
+
+function Note({ title, text, retry }: { title: string; text: string; retry?: boolean }) {
+  return (
+    <div className="page">
+      <section className="vault-empty" role="alert">
+        <p className="vault-empty-t">{title}</p>
+        <p className="vault-empty-s">{text}</p>
+        {retry
+          ? <button type="button" className="btn btn-s btn-sm vault-retry" onClick={() => location.reload()}>Try again</button>
+          : <Link href="/projects" className="btn btn-s btn-sm vault-retry">Back to Projects</Link>}
+      </section>
+    </div>
+  );
+}
+const NotFound = () => <Note title="Ticket not found" text="It may have been deleted, or the address is not right." />;
+const Failed = ({ what }: { what: string }) => <Note title={`Could not load ${what}`} text="Check your connection and try again." retry />;
+const Loading = () => <div className="page"><div className="pg-skel" aria-busy="true" role="status" aria-label="Loading ticket" /></div>;
+
+function Crumbs({ projectKey, project, last }: { projectKey: string; project?: ProjectView; last: string }) {
+  return (
+    <nav className="pg-crumbs" aria-label="Breadcrumb">
+      <Link href="/projects">Projects</Link>
+      <span><Icon n="chevr" /><Link href={`/projects/${projectKey}`}><span className="pg-t">{project?.name ?? projectKey}</span></Link></span>
+      <span aria-current="page"><Icon n="chevr" />{last}</span>
+    </nav>
+  );
+}
+
+/** One line while typing, as many as it needs to be read. */
+function TitleBox({ value, onChange, describedBy, invalid, disabled, focusRef }: {
+  value: string; onChange: (text: string) => void; describedBy?: string; invalid: boolean; disabled?: boolean; focusRef?: React.Ref<HTMLTextAreaElement>;
+}) {
+  return (
+    <textarea
+      ref={focusRef}
+      className="pg-title tk-title"
+      rows={1}
+      value={value}
+      readOnly={disabled}
+      placeholder="What needs doing?"
+      aria-label="Title"
+      aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
+      onChange={(e) => onChange(e.target.value.replace(/\s*\n\s*/g, " "))}
+      onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
+    />
+  );
+}
+
+/** An existing ticket. */
+export function TicketPage({ projectKey, number }: { projectKey: string; number: number | null }) {
+  return number === null ? <NotFound /> : <LoadTicket projectKey={projectKey} number={number} />;
+}
+
+type Actions = ReturnType<typeof useTicket>;
+
+function LoadTicket({ projectKey, number }: { projectKey: string; number: number }) {
+  const userId = authClient.useSession().data?.user.id ?? "";
+  const actions = useTicket({ key: projectKey, number });
+  // The last ticket read stays while it is read again, and when it turns out to be gone: text may still be unsaved in it.
+  const [last, setLast] = useState<TicketDetail | null>(null);
+  if (actions.ticket && actions.ticket !== last) setLast(actions.ticket);
+  const ticket = actions.ticket ?? last;
+  if (ticket && userId) return <OpenTicket key={ticket.id} ticket={ticket} userId={userId} actions={actions} />;
+  if (actions.missing) return <NotFound />;
+  return actions.error ? <Failed what="the ticket" /> : <Loading />;
+}
+
+function OpenTicket({ ticket, userId, actions }: { ticket: TicketDetail; userId: string; actions: Actions }) {
+  const router = useRouter();
+  const { toast } = useFern();
+  const name = refOf(ticket);
+  const gone = actions.missing;
+  const project = useProjects().projects.find((p) => p.key === ticket.key);
+  // Also lets Undo put a moved or deleted ticket back in its old place.
+  const { tickets } = useTickets(ticket.key);
+  const pages = usePageTree().rows;
+  const id = useId();
+  const [writing, setWriting] = useState(false);
+  const [choosing, setChoosing] = useState(0);
+
+  const [editor] = useState(() => {
+    const { editText } = actions;
+    return openTicketEditor({
+      store: localStorage, userId, ticketId: ticket.id, name, texts: textsOf(ticket),
+      startDescription: ({ text, base }, on) => editText({ ...ticket, description: text, revision: base }, "description", on),
+      startShortText: (field, { text }, on) => editText({ ...ticket, [field]: text }, field, on),
+    });
+  });
+  const view = useSyncExternalStore(editor.subscribe, editor.getView, editor.getView);
+  const toastRef = useRef(toast);
+  useEffect(() => { toastRef.current = toast; });
+
+  // Next keeps a page you left mounted but hidden: its effects stop, and run again when it is shown.
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    editor.show();
+    const flush = () => void editor.flush();
+    const hide = () => { if (document.visibilityState === "hidden") flush(); };
+    const warn = (e: BeforeUnloadEvent) => { if (editor.getView().unsaved) e.preventDefault(); };
+    const save = (e: KeyboardEvent) => {
+      if (!isSaveShortcut(e)) return;
+      e.preventDefault();
+      void editor.flush().then(() => {
+        const { title, unsaved } = editor.getView();
+        if (title.blank) toastRef.current("A title is needed. The old one is kept.");
+        else if (!unsaved) toastRef.current("Saved");
+      });
+    };
+    document.addEventListener("keydown", save);
+    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("pagehide", flush);
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      document.removeEventListener("keydown", save);
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("beforeunload", warn);
+      shown.current = false;
+      editor.leave();
+    };
+  }, [editor]);
+
+  // Also once the last save is in, for what was read while it ran.
+  useEffect(() => { editor.sync(textsOf(ticket)); }, [editor, ticket, view.unsaved]);
+  // Brought back, here with Undo or somewhere else.
+  const wasGone = useRef(false);
+  useEffect(() => {
+    if (wasGone.current && !gone) editor.resend();
+    wasGone.current = gone;
+  }, [editor, gone]);
+
+  if (gone && !view.unsaved) return <NotFound />;
+
+  /** Choices save at once; the status counts them in. */
+  const saving = async (work: Promise<boolean>) => {
+    setChoosing((n) => n + 1);
+    try { return await work; } finally { setChoosing((n) => n - 1); }
+  };
+  const status: TextStatus = choosing && view.status === "saved" ? "saving" : view.status;
+  const bringBack = async (offer: Offer) => {
+    if (await editor.bringBack(offer)) return;
+    toast("What is on screen is not saved yet. Save that first, then bring this back.");
+  };
+  const copy = async () => {
+    const text = `Work on ${name}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(`Copied “${text}”`);
+    } catch { toast(`Could not copy. Type: ${text}`); }
+  };
+  const remove = async () => {
+    await editor.flush();
+    void actions.remove(); // offers Undo, and says so when it failed
+    if (shown.current) router.push(`/projects/${ticket.key}`);
+  };
+  const problem = (text: TextView, part: string) =>
+    text.message ? <p className="tk-err" id={`${id}-${part}`} role="alert">{text.message}. {text.unsaved && "It is not saved yet."}</p> : null;
+
+  return (
+    <div className="page tk">
+      <div className="pg-bar">
+        <Crumbs projectKey={ticket.key} project={project} last={name} />
+        <span className={"pg-status " + status} role="status">{STATUS[status]}</span>
+        {status === "retrying" && <button type="button" className="btn btn-s btn-sm" onClick={() => void editor.flush()}>Try now</button>}
+      </div>
+
+      {(gone || view.status === "missing") && (
+        <div className="pg-banner warn" role="alert">
+          <div><b>This ticket is no longer here.</b> It was deleted, so what you typed cannot be saved. Your text is kept in this browser. Copy it if you need it.</div>
+          <div className="pg-banner-act"><Link className="btn btn-s btn-sm" href="/projects">Back to Projects</Link></div>
+        </div>
+      )}
+      {view.status === "invalid" && ![view.title, view.description, view.leftOff].some((text) => text.message) && (
+        <div className="pg-banner warn" role="alert"><div><b>Your text cannot be saved as it is.</b> Remove the last thing you added. It is kept in this browser meanwhile.</div></div>
+      )}
+      {(["title", "description", "leftOff"] as const).map((field) => view[field].latest !== null && (
+        <Conflict key={field} name={NAMES[field]} latest={view[field].latest} onChoose={(choice) => editor[field].resolve(choice)} />
+      ))}
+      {view.offers.filter((offer, i, all) => all.findIndex((o) => o.copy.field === offer.copy.field) === i && view[offer.copy.field].latest === null).map((offer) => (
+        <div className="pg-banner" role="status" key={offer.tabId + offer.copy.field}>
+          <div>
+            <b>Unsaved text found for the {NAMES[offer.copy.field]}.</b> It was not saved last time.
+            <details className="tk-see"><summary>See it</summary><pre>{offer.copy.text}</pre></details>
+          </div>
+          <div className="pg-banner-act">
+            <button type="button" className="btn btn-s btn-sm" onClick={() => editor.discard(offer)}>Discard</button>
+            <button type="button" className="btn btn-a btn-sm" onClick={() => void bringBack(offer)}>Bring it back</button>
+          </div>
+        </div>
+      ))}
+
+      <div className="tk-cols">
+        <section className="tk-main" aria-label="Ticket" onBlur={() => editor.blur()}>
+          <div className="tk-marks"><TicketId ticket={ticket} /><TypeMark type={ticket.type} /><PriorityMark priority={ticket.priority} /></div>
+          <TitleBox value={view.title.text} onChange={(text) => editor.title.edit(text)} invalid={view.title.blank || !!view.title.message} describedBy={`${id}-title`} />
+          {view.title.blank ? <p className="tk-err" id={`${id}-title`} role="alert">A title is needed, so an empty one is not saved. The old one is kept.</p> : problem(view.title, "title")}
+
+          <MarkdownField
+            value={view.description.text}
+            type={ticket.type}
+            writing={writing}
+            onWriting={setWriting}
+            describedBy={`${id}-description`}
+            onChange={(text, how) => {
+              editor.description.edit(text);
+              if (how === "ticked") void editor.description.flush();
+            }}
+          />
+          {problem(view.description, "description")}
+
+          <div className="tk-field">
+            <label htmlFor={`${id}-left`}>Where I left off</label>
+            <textarea id={`${id}-left`} className="tk-in tk-area" rows={2} value={view.leftOff.text} placeholder="A note for the next time you open this" aria-invalid={!!view.leftOff.message || undefined} aria-describedby={`${id}-leftOff`} onChange={(e) => editor.leftOff.edit(e.target.value)} />
+            {problem(view.leftOff, "leftOff")}
+          </div>
+
+          <Activity items={ticket.activity} />
+        </section>
+
+        <aside className="tk-side" aria-label="Ticket details">
+          <TicketFields
+            self={ticket}
+            status={ticket.status}
+            type={ticket.type}
+            values={ticket}
+            page={ticket.page}
+            tickets={tickets}
+            pages={pages}
+            onStatus={(next) => void saving(actions.move({ status: next }))}
+            onPatch={(patch) => saving(actions.patch(patch))}
+          />
+          <div className="tk-hand">
+            <b>Hand it to Claude or Codex</b>
+            <p>It can read this ticket, tick off steps and add the PR link.</p>
+            <button type="button" className="btn btn-a btn-sm" onClick={() => void copy()}>Copy “Work on {name}”</button>
+            <p className="tk-note"><Link href={settingsTabHref("connections")}>Works once Claude or Codex can reach Projects.</Link></p>
+          </div>
+          <button type="button" className="btn btn-s btn-sm tk-del" onClick={() => void remove()}><Icon n="trash" />Delete ticket</button>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+/** Nothing is overwritten until the person has chosen. */
+function Conflict({ name, latest, onChoose }: { name: string; latest: string | null; onChoose: (choice: "mine" | "latest") => void }) {
+  return (
+    <div className="pg-banner warn" role="alert">
+      <div>
+        <b>The {name} changed somewhere else.</b> Yours is still on screen and nothing was overwritten.
+        <details className="tk-see"><summary>See the newer one</summary><pre>{latest || "It is empty now."}</pre></details>
+      </div>
+      <div className="pg-banner-act">
+        <button type="button" className="btn btn-s btn-sm" onClick={() => onChoose("latest")}>Use the newer one</button>
+        <button type="button" className="btn btn-a btn-sm" onClick={() => onChoose("mine")}>Use mine</button>
+      </div>
+    </div>
+  );
+}
+
+function Activity({ items }: { items: TicketActivityView[] }) {
+  return (
+    <section className="tk-field" aria-label="Activity">
+      <span className="tk-label">Activity</span>
+      <ul className="tk-log">
+        {items.toReversed().map((a) => (
+          <li key={a.id}>
+            <span>{a.actor === "ASSISTANT" && <b>{a.actorName ?? "Assistant"}: </b>}{a.text}</span>
+            <time dateTime={a.createdAt}>{new Date(a.createdAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</time>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** A ticket that does not exist yet. */
+export function NewTicketPage({ projectKey }: { projectKey: string }) {
+  const userId = authClient.useSession().data?.user.id ?? "";
+  const { projects, loading, error } = useProjects();
+  if (error) return <Failed what="your projects" />;
+  if (loading || !userId) return <Loading />;
+  if (!projects.some((p) => p.key === projectKey)) return <Note title="Project not found" text={`There is no project with the code ${projectKey}.`} />;
+  return <NewTicket projectKey={projectKey} userId={userId} projects={projects} />;
+}
+
+function NewTicket({ projectKey, userId, projects }: { projectKey: string; userId: string; projects: ProjectView[] }): ReactNode {
+  const router = useRouter();
+  const { toast } = useFern();
+  const id = useId();
+  const title = useRef<HTMLTextAreaElement>(null);
+  const [writing, setWriting] = useState(true);
+  const [form] = useState(() => new NewTicketForm({ store: localStorage, userId, key: projectKey, keys: projects.map((p) => p.key) }));
+  const { draft, restored, busy, needsTitle, message, round } = useSyncExternalStore(form.subscribe, form.getView, form.getView);
+  const { tickets, add } = useTickets(draft.key);
+  const pages = usePageTree().rows;
+  const project = projects.find((p) => p.key === draft.key);
+
+  // Next keeps a page you left mounted but hidden: its effects stop, and run again when it is shown.
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => { shown.current = false; };
+  }, []);
+
+  const create = async () => {
+    const made: TicketRef | null = await form.create((_key, input) => add(input));
+    if (made) {
+      toast(`${refOf(made)} created`);
+      // Replaced, so that Back goes to the board and not to an empty form. Not when the person has gone elsewhere meanwhile.
+      if (shown.current) router.replace(`/projects/${made.key}/${made.number}`);
+    } else if (shown.current && form.getView().needsTitle) title.current?.focus();
+  };
+  const createRef = useRef(create);
+  useEffect(() => { createRef.current = create; });
+
+  useEffect(() => {
+    form.open();
+    title.current?.focus();
+    const save = (e: KeyboardEvent) => {
+      if (!isSaveShortcut(e)) return;
+      e.preventDefault();
+      if (!e.repeat) void createRef.current();
+    };
+    document.addEventListener("keydown", save);
+    return () => {
+      document.removeEventListener("keydown", save);
+      form.leave();
+    };
+  }, [form]);
+
+  const patch = async ({ type, ...fields }: Partial<Fields> & { type?: TicketType }) => {
+    // Read from the form, as Undo may call this long after it was drawn.
+    const next = { ...form.getView().draft.fields, ...fields };
+    // An empty field is not part of the draft, so that emptying everything leaves none.
+    for (const key of Object.keys(next) as (keyof Fields)[]) if (key === "priority" ? !next.priority : !isSet(next, key as FieldKey)) delete next[key];
+    form.update({ ...(type ? { type } : {}), fields: next });
+    return true;
+  };
+  const discard = () => {
+    const undo = form.discard();
+    toast("Draft discarded", undo);
+    router.push(`/projects/${projectKey}`);
+  };
+
+  return (
+    <div className="page tk">
+      <div className="pg-bar"><Crumbs projectKey={draft.key} project={project} last="New ticket" /></div>
+      <div className="tk-cols">
+        <section className="tk-main" aria-label="New ticket">
+          <h1 className="tk-new">New ticket</h1>
+          {restored && <p className="tk-note" role="status">Your draft is back{draft.key !== projectKey && project ? `. It is for ${project.name}` : ""}.</p>}
+          <TitleBox focusRef={title} value={draft.title} onChange={(text) => form.update({ title: text })} invalid={needsTitle} describedBy={`${id}-title`} disabled={busy} />
+          {needsTitle && <p className="tk-err" id={`${id}-title`} role="alert">Give it a title first.</p>}
+          <MarkdownField value={draft.description} type={draft.type} writing={writing} onWriting={setWriting} disabled={busy} onChange={(description) => form.update({ description })} />
+          {message && <p className="tk-err" role="alert">{message}</p>}
+          <div className="tk-acts">
+            <button type="button" className="btn btn-a" disabled={busy} aria-busy={busy} onClick={() => void create()}>{busy ? "Creating…" : "Create ticket"}</button>
+            <button type="button" className="btn btn-s" disabled={busy} onClick={() => router.push(`/projects/${draft.key}`)}>Keep as draft</button>
+            <button type="button" className="btn btn-s tk-end" disabled={busy} onClick={discard}>Discard</button>
+          </div>
+        </section>
+        <aside className="tk-side" aria-label="Ticket details">
+          <fieldset disabled={busy} className="tk-set" key={round}>
+            <div className="tk-field">
+              <label htmlFor={`${id}-project`}>Project</label>
+              <Choice<string>
+                id={`${id}-project`} className="tk-pick" value={draft.key} disabled={busy}
+                options={projects.filter((p) => !p.parked || p.key === draft.key || p.key === projectKey).map((p) => ({ value: p.key, label: p.name }))}
+                onChange={(key) => form.update({ key })}
+              />
+            </div>
+            <TicketFields drafting self={{ key: draft.key }} status={draft.status} type={draft.type} values={draft.fields} tickets={tickets} pages={pages} onStatus={(status) => form.update({ status })} onPatch={patch} />
+          </fieldset>
+        </aside>
+      </div>
+    </div>
+  );
+}
