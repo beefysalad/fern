@@ -24,6 +24,13 @@
 @media (min-width:761px){
   .board.pj-board{grid-template-columns:repeat(4,minmax(170px,1fr));overflow-x:auto;padding:4px;margin:-4px}
 }
+/* Every column is as tall as the tallest, and reaches down a short page, so a card can be dropped anywhere in it. */
+.pj-page:has(.pj-board){display:flex;flex-direction:column;min-height:100%}
+.board.pj-board{flex:1 0 auto;align-items:stretch}
+/* Into the page's bottom padding, which on a phone is needed for the New ticket button. */
+@media (min-width:641px){
+  .board.pj-board{margin-bottom:-60px}
+}
 .pj-st-next .bdot{background:var(--accent)}
 .pj-st-doing .bdot{background:var(--warn)}
 .pj-st-done .bdot{background:var(--good)}
@@ -35,7 +42,11 @@
 .pj-link::after{content:"";position:absolute;inset:0;border-radius:10px}
 .pj-link:focus-visible{outline:0}
 .pj-link:focus-visible::after{outline:2px solid var(--accent)}
-.pj-move{position:relative;z-index:1;justify-content:flex-end;margin-top:4px}
+/* The buttons are always there, only unseen, so showing them moves nothing. A card too narrow for both wraps them. */
+.pj-foot{display:flex;flex-wrap:wrap;align-items:flex-end;gap:4px}
+.pj-foot .tmeta{flex:1 1 84px;margin:0}
+.pj-move{position:relative;z-index:1;gap:0;margin-left:auto}
+.bc-move.pj-move button{width:22px}
 .pj-move button[aria-disabled="true"]{opacity:.35;cursor:default}
 .pj-board .bcard-wrap{position:relative}
 .bcard-wrap.pj-before::before,.bcard-wrap.pj-after::after{content:"";position:absolute;left:0;right:0;height:2px;border-radius:2px;background:var(--accent);z-index:2;pointer-events:none}
@@ -51,7 +62,8 @@
 .pj-row .tmeta{margin:0;justify-content:flex-end}
 
 @media (hover:none){
-  .pj-move button{width:36px;height:36px}
+  .pj-foot .tmeta{flex-basis:100%}
+  .bc-move.pj-move button{width:36px;height:36px}
 }
 @media (max-width:640px){
   .pj-search{margin-left:0;width:100%;height:40px}

@@ -204,19 +204,21 @@ export function TicketBoard({ tickets, onMove }: { tickets: TicketCard[]; onMove
                       >
                         {t.title}
                       </Link>
-                      <TicketChips ticket={t} />
-                      <div className="bc-move pj-move">
-                        {BUTTONS.map(({ direction, icon, style }) => {
-                          if (status === "DONE" && (direction === "up" || direction === "down")) return null;
-                          const to = keyboardMove(tickets, t.id, direction);
-                          const name = buttonLabel(direction, to, status);
-                          return (
-                            // Not `disabled`, which would drop focus when a card reaches an edge.
-                            <button key={direction} type="button" data-move={direction} aria-label={`${name}: ${refOf(t)}`} title={name} aria-disabled={!to || undefined} onClick={() => step(t, direction, `[data-move="${direction}"]`)}>
-                              <Icon n={icon} style={style} />
-                            </button>
-                          );
-                        })}
+                      <div className="pj-foot">
+                        <TicketChips ticket={t} />
+                        <div className="bc-move pj-move">
+                          {BUTTONS.map(({ direction, icon, style }) => {
+                            if (status === "DONE" && (direction === "up" || direction === "down")) return null;
+                            const to = keyboardMove(tickets, t.id, direction);
+                            const name = buttonLabel(direction, to, status);
+                            return (
+                              // Not `disabled`, which would drop focus when a card reaches an edge.
+                              <button key={direction} type="button" data-move={direction} aria-label={`${name}: ${refOf(t)}`} title={name} aria-disabled={!to || undefined} onClick={() => step(t, direction, `[data-move="${direction}"]`)}>
+                                <Icon n={icon} style={style} />
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     </div>
                   </div>
