@@ -149,6 +149,62 @@ describe("changing tickets", () => {
   });
 });
 
+describe("the page a ticket links to", () => {
+  const NEEDS_PAGES = /^Linking a page needs the Pages permission$/;
+  const PAGE_KEYS = ["page", "pageId"];
+
+  async function linked() {
+    const { userId, auth } = await setup("a");
+    const page = await testDb.page.create({ data: { userId, title: "Private notes" } });
+    await testDb.ticket.updateMany({ data: { pageId: page.id } });
+    return { auth, page };
+  }
+  const reads: [string, object][] = [["get_ticket", { ticket: "FERN-1" }], ["list_tickets", {}], ["list_tickets", { query: "a" }], ["list_projects", {}]];
+  const writes: [string, object][] = [
+    ["update_ticket", { ticket: "FERN-1", description: "- [ ] one", revision: 1 }],
+    ["set_ticket_step", { ticket: "FERN-1", step: "one", done: true }],
+    ["add_ticket_note", { ticket: "FERN-1", note: "Hi" }],
+  ];
+
+  it.each([false, true])("is left out of every reply without the Pages permission (write access: %s)", async (canWrite) => {
+    const { auth, page } = await linked();
+    const narrow: McpAuth = { ...auth, canWrite, areas: ["projects"] };
+    const calls = canWrite ? [...reads, ...writes, ["add_ticket", { project: "FERN", title: "b", pageId: null }] as [string, object]] : reads;
+    expect([...new Set(calls.map(([name]) => name))].sort()).toEqual(allowedTools(narrow).filter((t) => t.area === "projects").map((t) => t.name).sort());
+    for (const [name, args] of calls) {
+      const reply = await call(narrow, name, args);
+      const text = JSON.stringify(reply);
+      for (const secret of [page.id, page.title, ...PAGE_KEYS.map((key) => `"${key}":`)]) expect(text, name).not.toContain(secret);
+    }
+  });
+
+  it.each([false, true])("is in the replies with the Pages permission (write access: %s)", async (canWrite) => {
+    const { auth, page } = await linked();
+    const wide: McpAuth = { ...auth, canWrite, areas: ["projects", "pages"] };
+    for (const [name, args] of [...reads.slice(0, 3), ...(canWrite ? writes : [])]) {
+      const reply = await call(wide, name, args);
+      expect(Array.isArray(reply) ? reply[0] : reply, name).toMatchObject({ pageId: page.id });
+      if (!Array.isArray(reply)) expect(reply, name).toMatchObject({ page: { id: page.id, title: "Private notes", trashed: false } });
+    }
+    if (canWrite) {
+      expect(await call(wide, "add_ticket", { project: "FERN", title: "b", pageId: page.id })).toMatchObject({ page: { title: "Private notes" } });
+      expect(await call(wide, "update_ticket", { ticket: "FERN-1", pageId: null })).toMatchObject({ page: null, pageId: null });
+    }
+  });
+
+  it("cannot be set without the Pages permission, whether or not the page exists, but can be cleared", async () => {
+    const { auth, page } = await linked();
+    const narrow: McpAuth = { ...auth, areas: ["projects"] };
+    for (const pageId of [page.id, "missing"]) {
+      await expect(call(narrow, "add_ticket", { project: "FERN", title: "b", pageId })).rejects.toThrow(NEEDS_PAGES);
+      await expect(call(narrow, "update_ticket", { ticket: "FERN-1", status: "DONE", pageId })).rejects.toThrow(NEEDS_PAGES);
+    }
+    expect(await testDb.ticket.findMany()).toMatchObject([{ number: 1, status: "BACKLOG", pageId: page.id }]);
+    await call(narrow, "update_ticket", { ticket: "FERN-1", pageId: null });
+    expect(await testDb.ticket.findFirstOrThrow()).toMatchObject({ pageId: null });
+  });
+});
+
 it("treats another person's project and tickets, and deleted tickets, as missing", async () => {
   const owner = await setup("mine", "deleted");
   await deleteTicket(owner.userId, { key: "FERN", number: 2 });

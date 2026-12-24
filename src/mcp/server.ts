@@ -59,9 +59,15 @@ function zodText(error: z.ZodError): string {
   return `Invalid arguments: ${parts.join("; ")}`.slice(0, MAX_ERROR_TEXT);
 }
 
+/** The first problem, from schemas whose messages are whole sentences. Unknown names are the caller's own text, so they are cut. */
+function plainText(error: z.ZodError): string {
+  const [issue] = error.issues;
+  return (issue.code === "unrecognized_keys" ? `Unknown field: ${issue.keys.join(", ")}` : issue.message).slice(0, MAX_ERROR_TEXT);
+}
+
 /** The text a client sees for a failed tool. Internal-looking failures are logged by name only, never by message. */
 function errorText(def: ToolDef, error: unknown): string {
-  if (error instanceof z.ZodError) return def.plainMessages ? error.issues[0].message : zodText(error);
+  if (error instanceof z.ZodError) return def.plainMessages ? plainText(error) : zodText(error);
   if (error instanceof Error && !isPrismaError(error) && !looksInternal(error.message)) return error.message;
   console.error("[mcp] tool failed", def.name, error instanceof Error ? error.name : typeof error);
   return GENERIC_TOOL_ERROR;

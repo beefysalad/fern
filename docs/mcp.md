@@ -63,7 +63,7 @@ An app that only got short-lived access (it did not ask for `offline_access`) ha
 
 For an assistant that cannot sign in through the browser, make a token in Settings, Connections, under "Access tokens (advanced)". The form is open when you have no tokens. Otherwise, open "New token" to show it.
 
-1. Give the token a name, choose read-only or read and write, switch on the areas it may reach (Sleep, Money, Vault, Pages, Projects), and choose when it expires (30 days, 90 days or never).
+1. Give the token a name, choose read-only or read and write, switch off the areas it should not reach (Sleep, Money, Vault, Pages and Projects all start on), and choose when it expires (30 days, 90 days or never).
    The form starts safe: read-only on and a 30 day expiry. Switch read-only off or choose a longer expiry only if you need to. Existing tokens are not changed.
 2. Create it. Fern keeps only a hash. You can copy the token at creation time, and Fern never displays the secret on screen. Copy the token or command and press Done before creating another token.
 
@@ -158,6 +158,8 @@ Write tools (read and write access only). The task, habit and ticket tools, `pau
 - `update_ticket` (Projects): change a ticket. Only the fields you give change; `null` clears an optional field. Changing `title`, `leftOff` or `description` also needs what the assistant read: `previousTitle`, `previousLeftOff` or `revision`. If any of these is out of date, or any part is refused, nothing changes at all. `blockedBy` is the number of another ticket in the same project (12 for `FERN-12`).
 - `set_ticket_step` (Projects): tick or untick one step, by its text from `get_ticket`. Refused if no step or more than one has that text.
 - `add_ticket_note` (Projects): add a note to a ticket's activity.
+
+A ticket can link to one of your pages. An app or token with Projects but not Pages does not see that link or the page's title, and can only clear the link, not set it.
 
 No tool deletes a ticket, or creates, changes, parks or deletes a project. A ticket's activity shows who added it, moved it or left a note: the name of the token or app, or "Assistant" when Fern does not know it.
 
