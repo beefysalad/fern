@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { DraftStore } from "./page-drafts";
 import { NewTicketForm } from "./new-ticket";
-import { readNewDraft } from "./ticket-drafts";
+import { clearNewDraft, readNewDraft } from "./ticket-drafts";
 import type { TicketInput } from "./tickets";
 
 function fakeStore(): DraftStore {
@@ -88,7 +88,6 @@ describe("NewTicketForm", () => {
     const store = fakeStore();
     const form = open(store);
     form.update({ title: "Undo" });
-    form.leave();
     open(store).discard();
     form.open();
     expect(form.getView().draft.title).toBe("");
@@ -98,7 +97,6 @@ describe("NewTicketForm", () => {
     const store = { ...fakeStore(), setItem: () => { throw new Error("full"); } };
     const form = open(store);
     form.update({ title: "Undo" });
-    form.leave();
     form.open();
     expect(form.getView().draft.title).toBe("Undo");
   });
@@ -109,7 +107,6 @@ describe("NewTicketForm", () => {
     let answer = () => {};
     const add = vi.fn(() => new Promise<Awaited<ReturnType<typeof saved>>>((resolve) => { answer = () => void saved().then(resolve); }));
     const first = form.create(add);
-    form.leave();
     form.open();
     expect(await form.create(add)).toBeNull();
     expect(form.getView()).toMatchObject({ busy: true, draft: { title: "Undo" } });
@@ -125,9 +122,49 @@ describe("NewTicketForm", () => {
     const undo = form.discard();
     expect(form.getView()).toMatchObject({ busy: true, draft: { title: "Undo" } }); // until the next page has arrived
     expect(readNewDraft(store, "u1")).toBeNull();
-    undo();
+    expect(undo()).toBe(true);
     form.open();
     expect(form.getView().draft.title).toBe("Undo");
+  });
+
+  it("shown again blank, takes up a draft written in another project's page and does not write over it", () => {
+    const store = fakeStore();
+    const one = open(store);
+    const two = open(store, "TRIP");
+    two.update({ title: "Long draft", description: "Lots" });
+    one.open();
+    expect(one.getView()).toMatchObject({ restored: true, draft: { key: "TRIP", title: "Long draft" } });
+    one.update({ title: "Longer draft" });
+    expect(readNewDraft(store, "u1")).toMatchObject({ title: "Longer draft", description: "Lots" });
+  });
+
+  it("never writes over a draft from another tab: says this one is not kept, until it can be", () => {
+    const store = fakeStore();
+    const form = open(store);
+    open(store, "TRIP").update({ title: "Other tab" });
+    form.update({ title: "Mine" });
+    expect(readNewDraft(store, "u1")).toMatchObject({ title: "Other tab" });
+    expect(form.getView()).toMatchObject({ unkept: true, draft: { title: "Mine" } });
+    form.open(); // text that is nowhere else stays on screen
+    expect(form.getView().draft.title).toBe("Mine");
+    form.update({ title: "" }); // nor does emptying it clear the other one
+    expect(readNewDraft(store, "u1")).toMatchObject({ title: "Other tab" });
+    clearNewDraft(store, "u1");
+    form.update({ title: "Mine" });
+    expect(form.getView().unkept).toBe(false);
+    expect(readNewDraft(store, "u1")).toMatchObject({ title: "Mine" });
+  });
+
+  it("undoing a discard leaves a newer draft alone", () => {
+    const store = fakeStore();
+    const form = open(store);
+    form.update({ title: "Old" });
+    const undo = form.discard();
+    form.open();
+    form.update({ title: "Newer" });
+    expect(undo()).toBe(false);
+    expect(readNewDraft(store, "u1")).toMatchObject({ title: "Newer" });
+    expect(form.getView().draft.title).toBe("Newer");
   });
 
   it("forgets the blocking ticket when the project changes, as it is in the old one", () => {

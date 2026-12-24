@@ -141,13 +141,14 @@ function TypedField({ id, field, label, value, placeholder, drafting, onPatch, o
   id: string; field: TypedKey; label: string; value: string; placeholder?: string; drafting: boolean;
   onPatch: (patch: Patch) => Promise<boolean>; onRemove: () => void;
 }) {
+  const { toast } = useFern();
   const [text, setText] = useState<string | null>(null);
   const [problem, setProblem] = useState("");
   /** What is typed and not saved. Its own ref, as leaving the page has to see the latest. */
   const typed = useRef<string | null>(null);
   const sending = useRef<string | null>(null);
-  const props = useRef({ value, onPatch });
-  useEffect(() => { props.current = { value, onPatch }; });
+  const props = useRef({ value, onPatch, label, toast });
+  useEffect(() => { props.current = { value, onPatch, label, toast }; });
 
   const type = (next: string | null) => {
     typed.current = next;
@@ -188,8 +189,11 @@ function TypedField({ id, field, label, value, placeholder, drafting, onPatch, o
       window.removeEventListener("pagehide", leave);
       window.removeEventListener("beforeunload", warn);
       leave();
+      // Next may drop the page once it is hidden, and the text with it.
+      const read = !drafting && typed.current !== null ? readField(field, typed.current) : null;
+      if (read && !read.ok) props.current.toast(`${props.current.label} was not saved. ${read.message}.`);
     };
-  }, [drafting]);
+  }, [drafting, field]);
 
   const shown = text ?? value;
   return (

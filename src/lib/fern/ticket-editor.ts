@@ -86,8 +86,6 @@ class TicketText<B extends string | number> {
     this.draw();
   }
 
-  get stored(): string { return this.known.text; }
-
   edit(text: string): void {
     this.text = text;
     // An emptied title is not text to keep: whatever was still going out goes back to the title the ticket has.
@@ -132,12 +130,21 @@ class TicketText<B extends string | number> {
     return true;
   }
 
-  /** A copy that says what the ticket says. One save of that text confirms it, and removes the copy. */
-  confirm(tabId: string): void {
-    if (this.held !== null) return;
+  /**
+   * Whether a copy holds nothing to offer: it was brought back already, or it says what is on screen or stored. It then
+   * goes with the next save, which for a copy of the stored text is one more save of that text.
+   */
+  covers(tabId: string, copy: TextCopy): boolean {
+    if (this.broughtBack.includes(tabId)) return true;
+    const plain = (text: string) => (this.o.field === "description" ? text : text.trim());
+    const text = this.held ?? this.known.text;
+    if (plain(copy.text) !== plain(text)) return plain(copy.text) === plain(this.known.text);
     this.broughtBack.push(tabId);
-    this.hand(this.known.text);
-    void this.saver.flush();
+    if (this.held === null) {
+      this.hand(text);
+      void this.saver.flush();
+    }
+    return true;
   }
 
   /** Sends text again that was refused because the ticket was gone. */
@@ -261,7 +268,7 @@ export type EditorOptions = {
   ticketId: string;
   /** Names the ticket to the person when it has no title. */
   name: string;
-  texts: StoredTexts;
+  ticket: TicketTexts;
   /** Start one saver each, over exactly the text and base given. */
   startDescription: (stored: Typed<number>, on: OnText & { merge: typeof mergeTicks }) => Started<number>;
   startShortText: (field: "title" | "leftOff", stored: Typed<string>, on: OnText) => Started<string>;
@@ -282,9 +289,12 @@ export class TicketEditor {
   private view!: EditorView;
   private readonly listeners = new Set<() => void>();
   private readonly tabId = crypto.randomUUID();
+  private readonly seen = new WeakSet<TicketTexts>();
 
   constructor(private readonly o: EditorOptions) {
     const { store, userId, ticketId } = o;
+    const texts = textsOf(o.ticket);
+    this.seen.add(o.ticket);
     const shared = (field: Field) => ({
       field,
       trackAs: `ticket:${ticketId}`,
@@ -295,16 +305,17 @@ export class TicketEditor {
     });
     const short = (field: "title" | "leftOff") => new TicketText<string>({
       ...shared(field),
-      stored: o.texts[field],
+      stored: texts[field],
       start: (stored, on) => o.startShortText(field, stored, on),
-      isNewer: (incoming, known) => incoming !== known,
+      // The caches show a short text as it was typed, before the server has trimmed it.
+      isNewer: (incoming, known) => incoming.trim() !== known,
       baseOf: (copy) => copy.baseText,
     });
     this.title = short("title");
     this.leftOff = short("leftOff");
     this.description = new TicketText<number>({
       ...shared("description"),
-      stored: o.texts.description,
+      stored: texts.description,
       start: (stored, on) => o.startDescription(stored, { ...on, merge: mergeTicks }),
       isNewer: (incoming, known) => incoming > known,
       // No ticket has revision -1, so a copy without one is always compared.
@@ -335,7 +346,14 @@ export class TicketEditor {
     this.letGo();
   }
 
-  sync(stored: StoredTexts): void {
+  /**
+   * The ticket as it was read or changed. Each one counts once: a title or left off has no revision to tell its age, and
+   * one that was here before the last save is older than what that save stored.
+   */
+  sync(ticket: TicketTexts): void {
+    if (this.seen.has(ticket)) return;
+    this.seen.add(ticket);
+    const stored = textsOf(ticket);
     this.title.sync(stored.title);
     this.description.sync(stored.description);
     this.leftOff.sync(stored.leftOff);
@@ -370,12 +388,7 @@ export class TicketEditor {
 
   private findOffers(): void {
     const { store, userId, ticketId } = this.o;
-    this.offers = findCopies(store, userId, ticketId, this.tabId).filter(({ tabId, copy }) => {
-      const text = this[copy.field];
-      const same = copy.field === "description" ? copy.text === text.stored : copy.text.trim() === text.stored;
-      if (same) text.confirm(tabId);
-      return !same;
-    });
+    this.offers = findCopies(store, userId, ticketId, this.tabId).filter(({ tabId, copy }) => !this[copy.field].covers(tabId, copy));
     this.changed();
   }
 

@@ -4,7 +4,7 @@ import { forgetTicket, takeOver } from "@/components/fern/hooks/ticket-texts";
 import type { DraftStore } from "./page-drafts";
 import type { TextSaveReply } from "./text-saver";
 import { findCopies, writeCopy, type TextCopy } from "./ticket-drafts";
-import { addTemplate, openTicketEditor, textsOf, type EditorOptions, type TicketTexts } from "./ticket-editor";
+import { addTemplate, openTicketEditor, type EditorOptions, type TicketTexts } from "./ticket-editor";
 import { TEMPLATES, type TicketCard } from "./tickets";
 
 function fakeStore(): DraftStore & { data: Map<string, string> } {
@@ -46,7 +46,7 @@ const opened: { editor: ReturnType<typeof openTicketEditor>; server: { online: b
 
 function setup(server = fakeServer(), store = fakeStore(), id = `t${++ids}`) {
   const options: EditorOptions = {
-    store, userId: "u1", ticketId: id, name: "FERN-12", texts: textsOf({ ...server.ticket }),
+    store, userId: "u1", ticketId: id, name: "FERN-12", ticket: { ...server.ticket },
     // As the hook does it.
     startDescription: (stored, on) => takeOver("u1", { id, key: "FERN" } as TicketCard, "description", { ...stored, ...on, save: server.saveDescription }),
     startShortText: (field, stored, on) =>
@@ -147,17 +147,17 @@ describe("typing and saving", () => {
 describe("a change made elsewhere", () => {
   it("shows it while nothing is being typed", () => {
     const { editor, server } = setup();
-    editor.sync(textsOf({ ...server.ticket, description: "From Claude", revision: 4, leftOff: "Step 2" }));
+    editor.sync({ ...server.ticket, description: "From Claude", revision: 4, leftOff: "Step 2" });
     expect(editor.getView()).toMatchObject({ description: { text: "From Claude" }, leftOff: { text: "Step 2" } });
   });
 
   it("never replaces unsaved text with the ticket that was read, and never goes back to an older one", async () => {
     const { editor, server } = setup();
     editor.description.edit("Mine");
-    editor.sync(textsOf({ ...server.ticket, description: "From Claude", revision: 4 }));
+    editor.sync({ ...server.ticket, description: "From Claude", revision: 4 });
     expect(editor.description.view.text).toBe("Mine");
     await after(800); // saved as revision 4
-    editor.sync(textsOf({ ...server.ticket, description: "Intro", revision: 3 }));
+    editor.sync({ ...server.ticket, description: "Intro", revision: 3 });
     expect(editor.description.view.text).toBe("Mine");
   });
 
@@ -246,7 +246,7 @@ describe("leaving and coming back", () => {
     editor.leave();
     await after(0);
     // What a new read gives: the server's text, not knowing about "Mine".
-    const again = openTicketEditor({ ...options, texts: textsOf({ ...server.ticket }) });
+    const again = openTicketEditor({ ...options, ticket: { ...server.ticket } });
     expect(again).toBe(editor);
     again.show();
     expect(again.getView()).toMatchObject({ unsaved: true, offers: [], description: { text: "Mine" } });
@@ -329,6 +329,30 @@ describe("text left in the browser", () => {
     server.online = true;
     await after(2000);
     expect(server.ticket).toMatchObject({ description: "Typed before", revision: 4 });
+    expect(copies()).toEqual([]);
+  });
+
+  it("is not offered again once it is on screen, also after typing on, while the save cannot get through", async () => {
+    const store = fakeStore();
+    const id = "left8";
+    leftCopy(store, id, {});
+    const { editor, server, view, copies } = setup(fakeServer(), store, id);
+    server.online = false;
+    await editor.bringBack(view().offers[0]);
+    editor.leave();
+    editor.show();
+    expect(view().offers).toEqual([]);
+    editor.description.edit("Typed before, and more");
+    editor.leave();
+    editor.show();
+    expect(view().offers).toEqual([]);
+    leftCopy(store, id, { text: "Typed before, and more" }, "third"); // the same text from yet another tab
+    editor.leave();
+    editor.show();
+    expect(view().offers).toEqual([]);
+    server.online = true;
+    await after(30_000);
+    expect(server.ticket.description).toBe("Typed before, and more");
     expect(copies()).toEqual([]);
   });
 

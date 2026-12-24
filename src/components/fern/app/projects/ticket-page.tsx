@@ -9,7 +9,7 @@ import { isSaveShortcut } from "@/lib/fern/save-shortcut";
 import { settingsTabHref } from "@/lib/fern/settings-tabs";
 import type { TextStatus } from "@/lib/fern/text-saver";
 import { isSet, type FieldKey } from "@/lib/fern/ticket-fields";
-import { openTicketEditor, textsOf, type Offer, type TextView } from "@/lib/fern/ticket-editor";
+import { openTicketEditor, type Offer, type TextView } from "@/lib/fern/ticket-editor";
 import { refOf, type ProjectView, type TicketActivityView, type TicketDetail, type TicketFields as Fields, type TicketRef, type TicketType } from "@/lib/fern/tickets";
 import { Choice } from "../../fields";
 import { usePageTree } from "../../hooks/pages";
@@ -107,11 +107,12 @@ function OpenTicket({ ticket, userId, actions }: { ticket: TicketDetail; userId:
   const id = useId();
   const [writing, setWriting] = useState(false);
   const [choosing, setChoosing] = useState(0);
+  const deleting = useRef(false);
 
   const [editor] = useState(() => {
     const { editText } = actions;
     return openTicketEditor({
-      store: localStorage, userId, ticketId: ticket.id, name, texts: textsOf(ticket),
+      store: localStorage, userId, ticketId: ticket.id, name, ticket,
       startDescription: ({ text, base }, on) => editText({ ...ticket, description: text, revision: base }, "description", on),
       startShortText: (field, { text }, on) => editText({ ...ticket, [field]: text }, field, on),
     });
@@ -151,8 +152,7 @@ function OpenTicket({ ticket, userId, actions }: { ticket: TicketDetail; userId:
     };
   }, [editor]);
 
-  // Also once the last save is in, for what was read while it ran.
-  useEffect(() => { editor.sync(textsOf(ticket)); }, [editor, ticket, view.unsaved]);
+  useEffect(() => { editor.sync(ticket); }, [editor, ticket]);
   // Brought back, here with Undo or somewhere else.
   const wasGone = useRef(false);
   useEffect(() => {
@@ -180,9 +180,14 @@ function OpenTicket({ ticket, userId, actions }: { ticket: TicketDetail; userId:
     } catch { toast(`Could not copy. Type: ${text}`); }
   };
   const remove = async () => {
+    // A second press would find the ticket gone, and its message would take the place of Undo.
+    if (deleting.current) return;
+    deleting.current = true;
     await editor.flush();
-    void actions.remove(); // offers Undo, and says so when it failed
+    const removed = actions.remove(); // offers Undo, and says so when it failed
     if (shown.current) router.push(`/projects/${ticket.key}`);
+    await removed;
+    deleting.current = false;
   };
   const problem = (text: TextView, part: string) =>
     text.message ? <p className="tk-err" id={`${id}-${part}`} role="alert">{text.message}. {text.unsaved && "It is not saved yet."}</p> : null;
@@ -249,7 +254,6 @@ function OpenTicket({ ticket, userId, actions }: { ticket: TicketDetail; userId:
         </section>
 
         <aside className="tk-side" aria-label="Ticket details">
-          <ShowOnToday status={ticket.status} on={ticket.showOnToday} onChange={(showOnToday) => void saving(actions.patch({ showOnToday }))} />
           <TicketFields
             self={ticket}
             status={ticket.status}
@@ -261,6 +265,7 @@ function OpenTicket({ ticket, userId, actions }: { ticket: TicketDetail; userId:
             onStatus={(next) => void saving(actions.move({ status: next }))}
             onPatch={(patch) => saving(actions.patch(patch))}
           />
+          <ShowOnToday status={ticket.status} on={ticket.showOnToday} onChange={(showOnToday) => void saving(actions.patch({ showOnToday }))} />
           <div className="tk-hand">
             <b>Hand it to Claude or Codex</b>
             <p>It can read this ticket, tick off steps and add the PR link.</p>
@@ -323,7 +328,7 @@ function NewTicket({ projectKey, userId, projects }: { projectKey: string; userI
   const title = useRef<HTMLTextAreaElement>(null);
   const [writing, setWriting] = useState(true);
   const [form] = useState(() => new NewTicketForm({ store: localStorage, userId, key: projectKey, keys: projects.map((p) => p.key) }));
-  const { draft, restored, busy, needsTitle, message, round } = useSyncExternalStore(form.subscribe, form.getView, form.getView);
+  const { draft, restored, busy, needsTitle, message, unkept, round } = useSyncExternalStore(form.subscribe, form.getView, form.getView);
   const { tickets, add } = useTickets(draft.key);
   const pages = usePageTree().rows;
   const project = projects.find((p) => p.key === draft.key);
@@ -354,10 +359,12 @@ function NewTicket({ projectKey, userId, projects }: { projectKey: string; userI
       e.preventDefault();
       if (!e.repeat) void createRef.current();
     };
+    const warn = (e: BeforeUnloadEvent) => { if (form.getView().unkept) e.preventDefault(); };
     document.addEventListener("keydown", save);
+    window.addEventListener("beforeunload", warn);
     return () => {
       document.removeEventListener("keydown", save);
-      form.leave();
+      window.removeEventListener("beforeunload", warn);
     };
   }, [form]);
 
@@ -371,7 +378,7 @@ function NewTicket({ projectKey, userId, projects }: { projectKey: string; userI
   };
   const discard = () => {
     const undo = form.discard();
-    toast("Draft discarded", undo);
+    toast("Draft discarded", () => { if (!undo()) toast("You have started another draft, so the old one was not brought back."); });
     router.push(`/projects/${projectKey}`);
   };
 
@@ -382,6 +389,7 @@ function NewTicket({ projectKey, userId, projects }: { projectKey: string; userI
         <section className="tk-main" aria-label="New ticket">
           <h1 className="tk-new">New ticket</h1>
           {restored && <p className="tk-note" role="status">Your draft is back{draft.key !== projectKey && project ? `. It is for ${project.name}` : ""}.</p>}
+          {unkept && <p className="tk-err" role="status">This draft is not kept in your browser, because another tab holds one or storage is off. Create the ticket before you close this page.</p>}
           <TitleBox focusRef={title} value={draft.title} onChange={(text) => form.update({ title: text })} invalid={needsTitle} describedBy={`${id}-title`} disabled={busy} />
           {needsTitle && <p className="tk-err" id={`${id}-title`} role="alert">Give it a title first.</p>}
           <MarkdownField value={draft.description} type={draft.type} writing={writing} onWriting={setWriting} disabled={busy} onChange={(description) => form.update({ description })} />
@@ -402,8 +410,8 @@ function NewTicket({ projectKey, userId, projects }: { projectKey: string; userI
                 onChange={(key) => form.update({ key })}
               />
             </div>
-            <ShowOnToday status={draft.status} on={draft.showOnToday} onChange={(showOnToday) => form.update({ showOnToday })} />
             <TicketFields drafting self={{ key: draft.key }} status={draft.status} type={draft.type} values={draft.fields} tickets={tickets} pages={pages} onStatus={(status) => form.update({ status })} onPatch={patch} />
+            <ShowOnToday status={draft.status} on={draft.showOnToday} onChange={(showOnToday) => form.update({ showOnToday })} />
           </fieldset>
         </aside>
       </div>
