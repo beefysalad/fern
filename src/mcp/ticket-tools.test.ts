@@ -66,6 +66,14 @@ describe("reading tickets", () => {
     for (const query of [undefined, "undo"]) await expect(names({ project: "NOPE", query })).rejects.toThrow(/^Project not found$/);
   });
 
+  it("finds a ticket by text and status behind more than 50 newer matches", async () => {
+    const { userId, names } = await setup();
+    await createTicket(userId, "FERN", { title: "undo", status: "DOING" });
+    for (let i = 0; i < 51; i++) await createTicket(userId, "FERN", { title: `undo ${i}` });
+    expect(await names({ query: "undo", status: "DOING" })).toEqual(["FERN-1"]);
+    expect(await names({ query: "undo", limit: 200 })).toHaveLength(50);
+  });
+
   it("gives the whole ticket with the exact text of each step", async () => {
     const { userId, run } = await setup();
     const description = "- [x] **one**\n- [ ] two\n  lines\n";

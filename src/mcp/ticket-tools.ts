@@ -85,7 +85,7 @@ export const ticketTools: ToolDef[] = [
   }),
   tool({
     name: "list_tickets",
-    description: `Tickets without their descriptions, optionally by project, status or text. Doing comes first, then Next, Backlog and Done, each in the user's own order. With query the best match comes first, and status and limit apply to the first ${MOST_FOUND} matches.` + STORED,
+    description: `Tickets without their descriptions, optionally by project, status or text. Doing comes first, then Next, Backlog and Done, each in the user's own order. With query, the ticket whose code it is comes first, then the latest changed, at most ${MOST_FOUND}.` + STORED,
     write: false,
     input: {
       project: project.optional(),
@@ -100,7 +100,7 @@ export const ticketTools: ToolDef[] = [
       if (a.project !== undefined && !keys.length) throw new ProjectNotFoundError();
       const found = a.query === undefined
         ? (await Promise.all(keys.map((key) => listTickets(userId, key)))).flat()
-        : await findTickets(userId, a.query, a.project);
+        : await findTickets(userId, a.query, a.project, a.status);
       const ordered = a.query === undefined ? COLUMNS.flatMap((status) => sortColumn(found, status)) : found;
       return ordered.filter((t) => a.status === undefined || t.status === a.status).slice(0, clamp(a.limit)).map((t) => named(auth, t));
     },

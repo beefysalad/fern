@@ -122,7 +122,7 @@ Read tools:
 - `get_page` (Pages): one page as Markdown.
 - `list_trash` (Pages): trashed pages (the top page of each trashed branch) with how many pages each holds. Pass the id to `restore_page`.
 - `list_projects` (Projects): projects with their short codes and ticket counts. Parked projects come last.
-- `list_tickets` (Projects): tickets, optionally by `project` (its short code), `status` (`BACKLOG`, `NEXT`, `DOING`, `DONE`) or `query` (text, or a code like `FERN-12`). Doing comes first, then Next, Backlog and Done. A `query` looks at the best 50 matches; `status` and `limit` then narrow those.
+- `list_tickets` (Projects): tickets, optionally by `project` (its short code), `status` (`BACKLOG`, `NEXT`, `DOING`, `DONE`) or `query` (text, or a code like `FERN-12`). Doing comes first, then Next, Backlog and Done. With a `query`, the ticket whose code it is comes first, then the latest changed, at most 50.
 - `get_ticket` (Projects): one ticket in full, by its code: description, fields, `steps` (each with its exact `text` and `done`), `revision` and activity.
 
 Write tools (read and write access only). The task, habit and ticket tools, `pause_flow`, `resume_flow`, `skip_break`, `append_to_page`, `rename_page` and the `update_*` tools return the new state (the saved task, event, habit day, ticket, page or flow state). The others (`add_event`, the `add_*` money tools, `move_page`, `trash_page`, `restore_page`, `start_flow`, `finish_flow`) return little more than an id or a confirmation.
