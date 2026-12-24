@@ -2,8 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { signOutAndClear } from "@/components/query-keys";
-import { draftsFingerprint } from "@/lib/fern/page-drafts";
+import { signOutAndClear, unsavedTextPrint } from "@/components/query-keys";
 import { confirmDesktopSignIn } from "./actions";
 
 export function ConfirmForm({ expectedUserId, challenge, state }: { expectedUserId: string; challenge: string; state: string }) {
@@ -35,11 +34,11 @@ export function ConfirmForm({ expectedUserId, challenge, state }: { expectedUser
     setBusy("switch");
     setError(null);
     try {
-      // As in the app's sign-out, warn before clearing unsaved drafts from this browser.
-      const drafts = draftsFingerprint(localStorage);
+      // As in the app's sign-out, warn before clearing unsaved text from this browser.
+      const drafts = unsavedTextPrint(localStorage);
       if (drafts && drafts !== warnedFor.current) {
         warnedFor.current = drafts;
-        setError("Some page text was never saved to your account. Open your pages to check, or switch accounts again to discard it.");
+        setError("Some page or ticket text was never saved to your account. Open your pages and tickets to check, or switch accounts again to discard it.");
         setBusy(null);
         return;
       }

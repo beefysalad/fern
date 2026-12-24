@@ -1,0 +1,470 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import type { ProjectView, TicketCard, TicketDetail } from "@/lib/fern/tickets";
+
+vi.mock("@/app/actions/tickets", () => ({
+  fetchTickets: vi.fn(), fetchTicket: vi.fn(), addTicket: vi.fn(), relocateTicket: vi.fn(), editTicket: vi.fn(), saveTicketDescription: vi.fn(),
+  saveTicketShortText: vi.fn(), removeTicket: vi.fn(), bringBackTicket: vi.fn(),
+}));
+vi.mock("@/app/actions/projects", () => ({ fetchProjects: vi.fn(), addProject: vi.fn(), editProject: vi.fn(), removeProject: vi.fn() }));
+vi.mock("@/lib/auth-client", () => ({ authClient: { useSession: () => ({ data: null }) } }));
+vi.mock("../store", () => ({ useFern: () => ({ toast: vi.fn() }) }));
+
+import * as projectActions from "@/app/actions/projects";
+import * as actions from "@/app/actions/tickets";
+import { qk } from "@/components/query-keys";
+import { createProjectActions, projectsQuery } from "./projects";
+import { createTicketActions, ticketQuery, ticketsQuery } from "./tickets";
+
+const server = vi.mocked(actions);
+const projects = vi.mocked(projectActions);
+
+const card = (number: number, over: Partial<TicketCard> = {}): TicketCard => ({
+  id: `t${number}`, key: "FERN", number, title: `Ticket ${number}`, status: "BACKLOG", type: "IDEA", leftOff: "", priority: null, prUrl: null, branch: null,
+  dueDate: null, size: null, labels: [], blockedBy: null, shipsIn: null, environment: null, pageId: null, linkUrl: null, showOnToday: false, doneAt: null,
+  createdAt: "2026-12-24T00:00:00.000Z", steps: null, waitsOn: null, ...over,
+});
+const detail = (number: number, over: Partial<TicketDetail> = {}): TicketDetail =>
+  ({ ...card(number), description: "", revision: 1, page: null, activity: [], ...over });
+const project = (key: string, over: Partial<ProjectView> = {}): ProjectView => ({
+  id: key, key, name: key, color: "#7a2fc2", description: null, repoUrl: null, parked: false, open: 0, doing: 0, done: 0, total: 0, current: null, ...over,
+});
+const ref = (number: number) => ({ key: "FERN", number });
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+let nextUser = 0;
+const cleanups: (() => void)[] = [];
+beforeEach(() => { vi.resetAllMocks(); });
+afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()));
+
+/** A board and an open ticket page, with a server whose stored tickets the test can change. */
+function setup(cards: TicketCard[], open: TicketDetail | null = null) {
+  const userId = `u${++nextUser}`;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const stored = { cards, open };
+  server.fetchTickets.mockImplementation(async () => ({ ok: true, tickets: stored.cards }));
+  server.fetchTicket.mockImplementation(async () => (stored.open ? { ok: true, ticket: stored.open } : { ok: false, rejected: "missing" }));
+  client.setQueryData(qk.tickets(userId, "FERN"), cards);
+  if (open) client.setQueryData(qk.ticket(userId, "FERN", open.number), open);
+  const watch = () => {
+    const stop = [new QueryObserver(client, { ...ticketsQuery(userId, "FERN"), refetchOnMount: false }).subscribe(() => {})];
+    if (open) stop.push(new QueryObserver(client, { ...ticketQuery(userId, ref(open.number)), refetchOnMount: false }).subscribe(() => {}));
+    cleanups.push(() => { stop.forEach((s) => s()); client.clear(); });
+  };
+  watch();
+  const toast = vi.fn<(message: string, undo?: () => void) => void>();
+  const list = () => client.getQueryData<TicketCard[] | null>(qk.tickets(userId, "FERN"));
+  return {
+    userId, client, stored, toast, list, t: createTicketActions(client, userId, toast),
+    ids: () => (list() ?? []).map((c) => c.id),
+    find: (number: number) => list()?.find((c) => c.number === number),
+    one: () => client.getQueryData<TicketDetail | null>(qk.ticket(userId, "FERN", open!.number)),
+    messages: () => toast.mock.calls.map(([message]) => message),
+    undo: () => toast.mock.lastCall![1]!(),
+  };
+}
+
+describe("moving tickets", () => {
+  it("shows a move at once, and a failed one restores the old order and says so", async () => {
+    const answer = deferred<never>();
+    server.relocateTicket.mockReturnValue(answer.promise);
+    const { t, ids, find, messages } = setup([card(1), card(2), card(3), card(4, { status: "DOING" })]);
+    const moved = t.move(ref(3), { status: "BACKLOG", place: { before: "t1" } });
+    await tick();
+    expect(ids()).toEqual(["t3", "t1", "t2", "t4"]);
+    answer.reject(new Error("offline"));
+    expect(await moved).toBe(false);
+    expect(ids()).toEqual(["t1", "t2", "t3", "t4"]);
+    expect(find(3)?.status).toBe("BACKLOG");
+    expect(messages().at(-1)).toBe("Could not move the ticket. Please try again.");
+  });
+
+  it("sends and settles two quick moves in the order they were made", async () => {
+    const first = deferred<{ ok: true; ticket: TicketCard }>();
+    const { t, client, stored, ids } = setup([card(1), card(2), card(3)]);
+    server.relocateTicket.mockImplementationOnce(() => first.promise).mockImplementation(async (r) => ({ ok: true, ticket: card(r.number) }));
+    // Stopping a read holds up the first move before it can show anything; the second must not overtake it.
+    vi.spyOn(client, "cancelQueries").mockImplementationOnce(tick as () => Promise<void>);
+    const moves = [t.move(ref(3), { status: "BACKLOG", place: { before: "t1" } }), t.move(ref(2), { status: "BACKLOG", place: { before: "t1" } })];
+    await tick();
+    await tick();
+    expect(ids()).toEqual(["t3", "t2", "t1"]);
+    expect(server.relocateTicket.mock.calls.map(([r]) => r.number)).toEqual([3]);
+    stored.cards = [card(3), card(2), card(1)];
+    first.resolve({ ok: true, ticket: card(3) });
+    expect(await Promise.all(moves)).toEqual([true, true]);
+    expect(server.relocateTicket.mock.calls.map(([r]) => r.number)).toEqual([3, 2]);
+    expect(ids()).toEqual(["t3", "t2", "t1"]);
+  });
+
+  it("keeps the second move when the first one fails", async () => {
+    const first = deferred<never>();
+    const second = deferred<{ ok: true; ticket: TicketCard }>();
+    server.relocateTicket.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const { t, ids, stored } = setup([card(1), card(2), card(3)]);
+    const moves = [t.move(ref(3), { status: "BACKLOG", place: "top" }), t.move(ref(2), { status: "BACKLOG", place: { after: "t3" } })];
+    await tick();
+    expect(ids()).toEqual(["t3", "t2", "t1"]);
+    first.reject(new Error("offline"));
+    await tick();
+    stored.cards = [card(1), card(3), card(2)];
+    second.resolve({ ok: true, ticket: card(2) });
+    expect(await Promise.all(moves)).toEqual([false, true]);
+    expect(ids()).toEqual(["t1", "t3", "t2"]);
+  });
+
+  it("does not read the board again until every write is settled, then reads projects too", async () => {
+    const answers = [deferred<{ ok: true; ticket: TicketCard }>(), deferred<{ ok: true; ticket: TicketCard }>()];
+    answers.forEach((a) => server.relocateTicket.mockReturnValueOnce(a.promise));
+    const { t, client, userId } = setup([card(1), card(2)]);
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const moves = [t.move(ref(1), { status: "DOING" }), t.move(ref(2), { status: "DOING" })];
+    await tick();
+    answers[0].resolve({ ok: true, ticket: card(1, { status: "DOING" }) });
+    await moves[0];
+    await tick();
+    expect(server.fetchTickets).not.toHaveBeenCalled();
+    expect(invalidate).not.toHaveBeenCalled();
+    answers[1].resolve({ ok: true, ticket: card(2, { status: "DOING" }) });
+    await moves[1];
+    await tick();
+    expect(server.fetchTickets).toHaveBeenCalledTimes(1);
+    expect(invalidate.mock.calls.map(([f]) => f?.queryKey)).toContainEqual(qk.projects(userId));
+  });
+
+  it("sends nothing for a move that changes nothing", async () => {
+    const { t, toast } = setup([card(1), card(2), card(3, { status: "DONE", doneAt: "x" }), card(4, { status: "DONE", doneAt: "y" })]);
+    expect(await t.move(ref(1), { status: "BACKLOG" })).toBe(true);
+    expect(await t.move(ref(2), { status: "BACKLOG", place: { after: "t1" } })).toBe(true);
+    expect(await t.move(ref(4), { status: "DONE", place: "top" })).toBe(true);
+    expect(server.relocateTicket).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("shows the server's reason, and says when the ticket is gone", async () => {
+    const { t, messages } = setup([card(1)]);
+    server.relocateTicket.mockResolvedValueOnce({ ok: false, rejected: "invalid", message: "Some reason" }).mockResolvedValueOnce({ ok: false, rejected: "missing" });
+    expect(await t.move(ref(1), { status: "NEXT" })).toBe(false);
+    expect(messages().at(-1)).toBe("Some reason");
+    expect(await t.move(ref(1), { status: "NEXT" })).toBe(false);
+    expect(messages().at(-1)).toBe("That ticket is no longer there");
+  });
+
+  it("changes the open ticket too, and keeps its text", async () => {
+    const answer = deferred<{ ok: true; ticket: TicketCard }>();
+    server.relocateTicket.mockReturnValue(answer.promise);
+    const { t, one, stored } = setup([card(1, { showOnToday: true })], detail(1, { description: "long", showOnToday: true }));
+    const moved = t.move(ref(1), { status: "DONE" });
+    await tick();
+    expect(one()).toMatchObject({ status: "DONE", showOnToday: false, description: "long", revision: 1 });
+    const done = { status: "DONE", doneAt: "2026-12-24T10:00:00.000Z" } as const;
+    stored.open = detail(1, { ...done, description: "long" });
+    answer.resolve({ ok: true, ticket: card(1, done) });
+    await moved;
+    expect(one()).toMatchObject({ ...done, description: "long" });
+  });
+
+  it("sends a move within a column that this tab has not loaded", async () => {
+    server.relocateTicket.mockResolvedValue({ ok: true, ticket: card(1) });
+    const { t, client, userId } = setup([], detail(1));
+    client.removeQueries({ queryKey: qk.tickets(userId, "FERN") });
+    expect(await t.move(ref(1), { status: "BACKLOG", place: "top" })).toBe(true);
+    expect(server.relocateTicket).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("undoing a move", () => {
+  const settled = async (work: Promise<unknown>) => { await work; await tick(); };
+
+  it("puts the card back beside its old neighbour, and back on Today when Done took it off", async () => {
+    const { t, undo, messages, toast } = setup([card(1), card(2, { showOnToday: true }), card(3)]);
+    server.relocateTicket.mockImplementation(async (r, to) => ({ ok: true, ticket: card(r.number, { status: to.status }) }));
+    server.editTicket.mockImplementation(async (r) => ({ ok: true, ticket: detail(r.number, { showOnToday: true }) }));
+    await settled(t.move(ref(2), { status: "DONE" }));
+    expect(messages()).toEqual(["Moved to Done"]);
+    const press = toast.mock.lastCall![1]!;
+    undo();
+    press(); // pressing twice does not run it twice
+    await tick();
+    await tick();
+    expect(server.relocateTicket.mock.calls.slice(1)).toEqual([[ref(2), { status: "BACKLOG", place: { after: "t1" } }]]);
+    expect(server.editTicket.mock.calls).toEqual([[ref(2), { showOnToday: true }]]);
+    expect(toast.mock.lastCall).toEqual(["Moved back"]);
+  });
+
+  it.each([
+    ["the one below when the one above has left the column", [card(1, { status: "NEXT" }), card(3)], { before: "t3" }],
+    ["the top when both have gone", [card(1, { status: "NEXT" })], "top"],
+  ])("uses %s", async (_name, later, place) => {
+    const { t, undo, stored } = setup([card(1), card(2), card(3)]);
+    server.relocateTicket.mockImplementation(async (r, to) => ({ ok: true, ticket: card(r.number, { status: to.status }) }));
+    stored.cards = [card(2, { status: "DOING" }), ...later];
+    await settled(t.move(ref(2), { status: "DOING" }));
+    undo();
+    await tick();
+    expect(server.relocateTicket.mock.lastCall).toEqual([ref(2), { status: "BACKLOG", place }]);
+    expect(server.editTicket).not.toHaveBeenCalled();
+  });
+
+  it("waits for the move, does nothing when it failed, and offers itself again when undoing fails", async () => {
+    const answer = deferred<never>();
+    server.relocateTicket.mockReturnValueOnce(answer.promise);
+    const { t, undo, toast } = setup([card(1), card(2)]);
+    const moved = t.move(ref(1), { status: "DOING" });
+    undo();
+    await tick();
+    expect(server.relocateTicket).toHaveBeenCalledTimes(1);
+    answer.reject(new Error("offline"));
+    await settled(moved);
+    expect(server.relocateTicket).toHaveBeenCalledTimes(1);
+
+    server.relocateTicket.mockResolvedValueOnce({ ok: true, ticket: card(1, { status: "DOING" }) }).mockRejectedValueOnce(new Error("offline"));
+    await settled(t.move(ref(1), { status: "DOING" }));
+    undo();
+    await tick();
+    expect(toast.mock.lastCall).toEqual(["Could not undo that. Please try again.", expect.any(Function)]);
+  });
+});
+
+describe("deleting a ticket", () => {
+  it("removes it at once, and Undo brings it back to its place", async () => {
+    const gone = deferred<{ ok: true }>();
+    const back = deferred<{ ok: true; ticket: TicketDetail }>();
+    server.removeTicket.mockReturnValue(gone.promise);
+    server.bringBackTicket.mockReturnValue(back.promise);
+    const { t, ids, one, undo, messages, stored } = setup([card(1), card(2), card(3)], detail(2));
+    const removed = t.remove(ref(2));
+    await tick();
+    expect(ids()).toEqual(["t1", "t3"]);
+    expect(messages()).toEqual(["FERN-2 deleted"]);
+    stored.cards = [card(1), card(3)];
+    stored.open = null;
+    undo();
+    await tick();
+    expect(server.bringBackTicket).not.toHaveBeenCalled(); // the delete has not landed yet
+    gone.resolve({ ok: true });
+    expect(await removed).toBe(true);
+    await tick();
+    expect(one()).toBeNull();
+    expect(ids()).toEqual(["t1", "t2", "t3"]);
+    stored.cards = [card(1), card(2), card(3)];
+    stored.open = detail(2);
+    back.resolve({ ok: true, ticket: detail(2) });
+    await tick();
+    await tick();
+    expect(ids()).toEqual(["t1", "t2", "t3"]);
+    expect(one()).toMatchObject({ id: "t2" });
+    expect(messages().at(-1)).toBe("FERN-2 is back");
+  });
+
+  it("puts it back when the delete fails", async () => {
+    server.removeTicket.mockRejectedValue(new Error("offline"));
+    const { t, ids, one, messages } = setup([card(1), card(2), card(3)], detail(2));
+    expect(await t.remove(ref(2))).toBe(false);
+    expect(ids()).toEqual(["t1", "t2", "t3"]);
+    expect(one()).toMatchObject({ id: "t2" });
+    expect(messages().at(-1)).toBe("Could not delete the ticket. Please try again.");
+  });
+});
+
+describe("adding a ticket", () => {
+  it("shows the saved ticket on top of its column, also while an earlier move is unfinished, and never a temporary one", async () => {
+    const answer = deferred<{ ok: true; ticket: TicketDetail }>();
+    const move = deferred<{ ok: true; ticket: TicketCard }>();
+    server.addTicket.mockReturnValue(answer.promise);
+    server.relocateTicket.mockReturnValue(move.promise);
+    const { t, ids, list, stored } = setup([card(1, { status: "DOING" }), card(2), card(3)]);
+    const added = t.add("FERN", { title: "New" });
+    const moved = t.move(ref(3), { status: "BACKLOG", place: "top" });
+    await tick();
+    expect(ids()).toEqual(["t1", "t3", "t2"]);
+    answer.resolve({ ok: true, ticket: detail(4) });
+    expect(await added).toMatchObject({ ok: true, ticket: { id: "t4" } });
+    expect(ids()).toContain("t4");
+    expect(list()?.find((c) => c.id === "t4")).not.toHaveProperty("description");
+    stored.cards = [card(1, { status: "DOING" }), card(3), card(4), card(2)];
+    move.resolve({ ok: true, ticket: card(3) });
+    await moved;
+    expect(ids()).toEqual(["t1", "t3", "t4", "t2"]);
+  });
+
+  it("gives the form the sentence to show", async () => {
+    const { t, ids, toast } = setup([card(1)]);
+    server.addTicket.mockResolvedValueOnce({ ok: false, rejected: "invalid", message: "A title is needed" }).mockRejectedValueOnce(new Error("secret"));
+    expect(await t.add("FERN", { title: "" })).toEqual({ ok: false, message: "A title is needed" });
+    expect(await t.add("FERN", { title: "x" })).toEqual({ ok: false, message: "Could not add the ticket. Please try again." });
+    expect(ids()).toEqual(["t1"]);
+    expect(toast).not.toHaveBeenCalled();
+  });
+});
+
+describe("changing fields", () => {
+  it("shows the change on the ticket and its card at once, and takes it back when refused", async () => {
+    const answer = deferred<{ ok: false; rejected: "invalid"; message: string }>();
+    server.editTicket.mockReturnValue(answer.promise);
+    const { t, one, find, messages } = setup([card(1), card(2)], detail(1, { pageId: "p", page: { id: "p", title: "Notes", trashed: false } }));
+    const patched = t.patch(ref(1), { branch: " fix/undo ", blockedBy: 2, pageId: null });
+    await tick();
+    expect(one()).toMatchObject({ branch: "fix/undo", blockedBy: 2, waitsOn: 2, page: null });
+    expect(find(1)).toMatchObject({ branch: "fix/undo", waitsOn: 2 });
+    expect(find(1)).not.toHaveProperty("page");
+    answer.resolve({ ok: false, rejected: "invalid", message: "That would make the tickets block each other" });
+    expect(await patched).toBe(false);
+    expect(one()).toMatchObject({ branch: null, blockedBy: null, waitsOn: null, page: { title: "Notes" } });
+    expect(messages()).toEqual(["That would make the tickets block each other"]);
+  });
+
+  it("refuses a bad value without sending it", async () => {
+    const { t, messages } = setup([card(1)]);
+    expect(await t.patch(ref(1), { linkUrl: "nope" })).toBe(false);
+    expect(messages()).toEqual(["A link must start with http:// or https://"]);
+    expect(server.editTicket).not.toHaveBeenCalled();
+  });
+});
+
+describe("saving text", () => {
+  const saved = (over: Partial<TicketDetail>) => ({ ok: true as const, ticket: detail(1, over) });
+
+  it("turns the server's answer into what TextSaver needs, with the base the server stored", async () => {
+    const { t, one, find } = setup([card(1)], detail(1));
+    server.saveTicketDescription.mockResolvedValueOnce(saved({ description: "- [x] a", revision: 2, steps: { done: 1, total: 1 } }))
+      .mockResolvedValueOnce({ ok: false, latest: detail(1, { description: "theirs", revision: 9 }) });
+    expect(await t.saveDescription(ref(1), "- [x] a", 1)).toEqual({ ok: true, base: 2 });
+    expect(server.saveTicketDescription).toHaveBeenLastCalledWith(ref(1), { text: "- [x] a", baseRevision: 1 });
+    expect(one()).toMatchObject({ description: "- [x] a", revision: 2 });
+    expect(find(1)?.steps).toEqual({ done: 1, total: 1 });
+    expect(await t.saveDescription(ref(1), "mine", 2)).toEqual({ ok: false, latest: { text: "theirs", base: 9 } });
+
+    server.saveTicketShortText.mockResolvedValueOnce(saved({ title: "Trimmed" })).mockResolvedValueOnce({ ok: false, latest: detail(1, { leftOff: "there" }) })
+      .mockResolvedValueOnce({ ok: false, rejected: "missing" });
+    expect(await t.saveShortText(ref(1), "title", " Trimmed ", "Ticket 1")).toEqual({ ok: true, base: "Trimmed" });
+    expect(server.saveTicketShortText).toHaveBeenLastCalledWith(ref(1), { field: "title", text: " Trimmed ", previous: "Ticket 1" });
+    expect(await t.saveShortText(ref(1), "leftOff", "here", "")).toEqual({ ok: false, latest: { text: "there", base: "there" } });
+    expect(await t.saveShortText(ref(1), "leftOff", "here", "")).toEqual({ ok: false, rejected: "missing" });
+  });
+
+  it("does not send an empty title", async () => {
+    const { t, find } = setup([card(1)]);
+    expect(await t.saveShortText(ref(1), "title", "  ", "Ticket 1")).toMatchObject({ ok: false, rejected: "invalid" });
+    expect(server.saveTicketShortText).not.toHaveBeenCalled();
+    expect(find(1)?.title).toBe("Ticket 1");
+  });
+
+  it("an answer that arrives after newer text never puts the older text back", async () => {
+    const older = deferred<ReturnType<typeof saved>>();
+    const newer = deferred<ReturnType<typeof saved>>();
+    const fields = deferred<ReturnType<typeof saved>>();
+    server.saveTicketDescription.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+    server.editTicket.mockReturnValueOnce(fields.promise);
+    const { t, one, stored } = setup([card(1)], detail(1));
+    const writes = [t.saveDescription(ref(1), "a", 1), t.patch(ref(1), { type: "BUG" }), t.saveDescription(ref(1), "ab", 2)];
+    await tick();
+    expect(one()).toMatchObject({ description: "ab", type: "BUG" });
+    older.resolve(saved({ description: "a", revision: 2 }));
+    await writes[0];
+    await tick();
+    expect(one()?.description).toBe("ab");
+    fields.resolve(saved({ description: "a", revision: 2, type: "BUG" }));
+    await writes[1];
+    await tick();
+    expect(one()).toMatchObject({ description: "ab", type: "BUG" });
+    stored.open = detail(1, { description: "ab", revision: 3, type: "BUG" });
+    newer.resolve(saved({ description: "ab", revision: 3, type: "BUG" }));
+    await writes[2];
+    expect(one()).toMatchObject({ description: "ab", revision: 3 });
+  });
+
+  it("a background read, or another change, never replaces text whose save failed", async () => {
+    server.saveTicketShortText.mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new Error("offline"));
+    server.saveTicketDescription.mockRejectedValueOnce(new Error("offline"));
+    server.editTicket.mockResolvedValue(saved({ type: "BUG" }));
+    const { t, one, find, client } = setup([card(1)], detail(1));
+    await expect(t.saveShortText(ref(1), "title", "typed", "Ticket 1")).rejects.toThrow("offline");
+    await expect(t.saveDescription(ref(1), "long", 1)).rejects.toThrow("offline");
+    await tick();
+    expect(server.fetchTicket).toHaveBeenCalled(); // read again, and the server still has the old text
+    expect(one()).toMatchObject({ title: "typed", description: "long", revision: 1 });
+    expect(find(1)).toMatchObject({ title: "typed" });
+    expect(find(1)).not.toHaveProperty("description");
+    await t.patch(ref(1), { type: "BUG" });
+    await client.refetchQueries();
+    expect(one()).toMatchObject({ title: "typed", description: "long" });
+
+    // Once the server has answered for good, what it holds is shown again.
+    server.saveTicketShortText.mockReset();
+    server.saveTicketShortText.mockResolvedValueOnce({ ok: false, latest: detail(1, { title: "theirs" }) });
+    await t.saveShortText(ref(1), "title", "typed", "Ticket 1");
+    expect(find(1)?.title).toBe("theirs");
+  });
+});
+
+describe("reading", () => {
+  it("gives null for a missing project or ticket, and waits for writes to finish", async () => {
+    const answer = deferred<{ ok: true; ticket: TicketCard }>();
+    server.relocateTicket.mockReturnValue(answer.promise);
+    const { t, client, userId } = setup([card(1)]);
+    const moved = t.move(ref(1), { status: "NEXT" });
+    server.fetchTicket.mockResolvedValue({ ok: false, rejected: "missing" });
+    const read = client.fetchQuery(ticketQuery(userId, ref(9)));
+    await tick();
+    expect(server.fetchTicket).not.toHaveBeenCalled();
+    answer.resolve({ ok: true, ticket: card(1, { status: "NEXT" }) });
+    await moved;
+    expect(await read).toBeNull();
+    server.fetchTickets.mockResolvedValue({ ok: false, rejected: "missing" });
+    expect(await client.fetchQuery({ ...ticketsQuery(userId, "NOPE") })).toBeNull();
+  });
+});
+
+describe("projects", () => {
+  function openProjects(initial: ProjectView[]) {
+    const userId = `u${++nextUser}`;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    client.setQueryData(qk.projects(userId), initial);
+    cleanups.push(() => client.clear());
+    return { userId, client, p: createProjectActions(client, userId), keys: () => client.getQueryData<ProjectView[]>(qk.projects(userId))!.map((x) => x.key) };
+  }
+
+  it("shows a new, parked or deleted project without waiting for the next read, with parked ones last", async () => {
+    const { p, keys, client, userId } = openProjects([project("AA"), project("PP", { parked: true })]);
+    projects.addProject.mockResolvedValue({ ok: true, project: project("NN") });
+    expect(await p.create({ key: "NN", name: "n", color: "#7a2fc2" })).toMatchObject({ ok: true, project: { key: "NN" } });
+    expect(keys()).toEqual(["AA", "NN", "PP"]);
+    projects.editProject.mockResolvedValue({ ok: true, project: project("AA", { parked: true }) });
+    expect(await p.edit("AA", { parked: true })).toMatchObject({ ok: true });
+    expect(keys()).toEqual(["NN", "AA", "PP"]);
+    client.setQueryData(qk.tickets(userId, "NN"), [card(1)]);
+    client.setQueryData(qk.ticket(userId, "NN", 1), detail(1));
+    projects.removeProject.mockResolvedValue({ ok: true });
+    expect(await p.remove("NN", "NN")).toEqual({ ok: true });
+    expect(projects.removeProject).toHaveBeenCalledWith("NN", "NN");
+    expect(keys()).toEqual(["AA", "PP"]);
+    // A later project may take the same code, and must not open with these tickets.
+    expect(client.getQueryData(qk.tickets(userId, "NN"))).toBeUndefined();
+    expect(client.getQueryData(qk.ticket(userId, "NN", 1))).toBeUndefined();
+  });
+
+  it("gives the form the sentence to show, and never an internal one", async () => {
+    const { p, keys } = openProjects([project("AA")]);
+    projects.addProject.mockResolvedValue({ ok: false, rejected: "invalid", message: "You already use that short code" });
+    projects.editProject.mockResolvedValue({ ok: false, rejected: "missing" });
+    projects.removeProject.mockRejectedValue(new Error("secret"));
+    expect(await p.create({ key: "AA", name: "n", color: "#7a2fc2" })).toEqual({ ok: false, message: "You already use that short code" });
+    expect(await p.edit("AA", {})).toEqual({ ok: false, message: "That project is no longer there" });
+    expect(await p.remove("AA", "AA")).toEqual({ ok: false, message: "Could not delete the project. Please try again." });
+    expect(keys()).toEqual(["AA"]);
+  });
+
+  it("reads the list, and throws what cannot be shown as a list", async () => {
+    const { client, userId } = openProjects([]);
+    projects.fetchProjects.mockResolvedValueOnce({ ok: true, projects: [project("AA")] });
+    expect(await client.fetchQuery({ ...projectsQuery(userId), staleTime: 0 })).toMatchObject([{ key: "AA" }]);
+  });
+});

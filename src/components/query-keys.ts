@@ -1,7 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { authClient } from "@/lib/auth-client";
-import { clearAllDrafts } from "@/lib/fern/page-drafts";
+import { clearAllDrafts, draftsFingerprint, type DraftStore } from "@/lib/fern/page-drafts";
 import { announceLock } from "@/lib/fern/passwords/session";
+import { clearTicketDrafts, ticketDraftsFingerprint } from "@/lib/fern/ticket-drafts";
 
 /** Every key is [domain, userId, ...] so one person's cached data can never answer for another's. */
 export const qk = {
@@ -14,16 +15,23 @@ export const qk = {
   page: (userId: string, id: string) => ["pages", userId, "page", id] as const,
   pageTrash: (userId: string) => ["pages", userId, "trash"] as const,
   briefings: (userId: string) => ["briefings", userId] as const,
+  projects: (userId: string) => ["projects", userId] as const,
+  tickets: (userId: string, key: string) => ["tickets", userId, "list", key] as const,
+  ticket: (userId: string, key: string, number: number) => ["tickets", userId, "one", key, number] as const,
   vault: (userId: string) => ["vault", userId] as const,
   preferences: (userId: string) => ["preferences", userId] as const,
   tokens: (userId: string) => ["tokens", userId] as const,
   grants: (userId: string) => ["grants", userId] as const,
 };
 
+/** Describes the unsaved page and ticket text in this browser, which signing out removes; empty when there is none. */
+export const unsavedTextPrint = (store: DraftStore): string =>
+  [draftsFingerprint(store), ticketDraftsFingerprint(store)].filter(Boolean).join("|");
+
 /**
  * Cancels in-flight queries, signs out, then drops every cached query, even if sign-out fails.
  * Rejects when the server did not confirm the sign-out (the client reports that as `error`, not a throw).
- * Page drafts in this browser are removed only once signed out, so a failed attempt never loses unsaved text.
+ * Page drafts and ticket text in this browser are removed only once signed out, so a failed attempt never loses unsaved text.
  * Passwords lock first, in every tab, whether or not the sign-out then succeeds.
  */
 export async function signOutAndClear(queryClient: QueryClient): Promise<void> {
@@ -32,7 +40,10 @@ export async function signOutAndClear(queryClient: QueryClient): Promise<void> {
   try {
     const result = await authClient.signOut();
     if (result?.error) throw new Error(result.error.message || "Sign-out failed");
-    if (typeof localStorage !== "undefined") clearAllDrafts(localStorage);
+    if (typeof localStorage !== "undefined") {
+      clearAllDrafts(localStorage);
+      clearTicketDrafts(localStorage);
+    }
   } finally {
     queryClient.clear();
   }

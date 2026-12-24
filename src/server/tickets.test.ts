@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ZodError } from "zod";
 import { makeUser, resetDb, testDb } from "@/test/db";
 
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
@@ -195,6 +196,11 @@ describe("saving the title and left off", () => {
     expect(await save(userId, "title", "x".repeat(200), "a")).toMatchObject({ ok: true });
     expect(await save(userId, "leftOff", "x".repeat(500), "")).toMatchObject({ ok: true });
   });
+
+  it("refuses something that is not a save as invalid", async () => {
+    const userId = await setup("a");
+    for (const bad of [null, undefined, "title", 1]) await expect(saveShortText(userId, ref(1), bad as never)).rejects.toThrow(ZodError);
+  });
 });
 
 describe("steps and notes", () => {
@@ -273,9 +279,33 @@ describe("deleting and restoring", () => {
     expect((await testDb.ticket.findMany({ orderBy: { title: "asc" } })).map((t) => t.title)).toEqual(["29 days", "theirs", "trigger"]);
     expect(await testDb.ticket.count({ where: { userId: other } })).toBe(1);
   });
+
+  it("still deletes when the clean-up fails, says so in the log, and cleans up on the next delete", async () => {
+    const userId = await setup("old", "first", "second");
+    await testDb.ticket.updateMany({ where: { title: "old" }, data: { deletedAt: new Date(Date.now() - 31 * DAY) } });
+    const cleanUp = vi.spyOn(testDb.ticket, "deleteMany").mockRejectedValueOnce(new Error("private detail"));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await deleteTicket(userId, ref(2));
+      expect(log.mock.calls).toEqual([["[tickets] clean-up failed", "Error"]]);
+    } finally {
+      cleanUp.mockRestore();
+      log.mockRestore();
+    }
+    await expect(get(userId, 2)).rejects.toThrow(TicketNotFoundError);
+    expect(await testDb.ticket.count({ where: { title: "old" } })).toBe(1);
+    await deleteTicket(userId, ref(3));
+    expect(await testDb.ticket.count({ where: { title: "old" } })).toBe(0);
+  });
 });
 
 describe("finding tickets", () => {
+  it("finds nothing for text the database cannot hold", async () => {
+    const userId = await setup("a");
+    expect(await findTickets(userId, "a\u0000")).toEqual([]);
+    expect(await findTickets(userId, "a", "FERN\u0000")).toEqual([]);
+  });
+
   const titles = async (userId: string, q: string, key?: string) => (await findTickets(userId, q, key)).map((t) => t.title);
 
   it("matches title, description, labels, branch and ref in any case, parked projects included", async () => {

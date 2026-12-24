@@ -1,0 +1,122 @@
+// Ticket text the server has not confirmed, kept in this browser in case the tab closes first. Like `page-drafts.ts`.
+import { hashContent, type DraftStore } from "./page-drafts";
+import type { TicketFields, TicketStatus, TicketType } from "./tickets";
+
+/** A new ticket being written. Nothing of it is saved until Create, so there is one per person. */
+export type NewTicketDraft = {
+  key: string; title: string; description: string; type: TicketType; status: TicketStatus; showOnToday: boolean;
+  fields: Partial<TicketFields>; at: number;
+};
+
+/** Unsaved text of an existing ticket, with the stored text (and, for a description, the revision) it was typed over. */
+export type TextCopy = { field: "title" | "description" | "leftOff"; text: string; baseText: string; baseRevision: number | null; at: number };
+
+const PREFIX = "fern.ticket.draft.";
+const MAX_AGE = 30 * 24 * 60 * 60 * 1000;
+
+const newKey = (userId: string) => `${PREFIX}${userId}.new`;
+const copyKey = (userId: string, ticketId: string, tabId: string, field: TextCopy["field"]) => `${PREFIX}${userId}.${ticketId}.${tabId}.${field}`;
+
+/** Set once this tab has signed out: from then on nothing is written, even by a ticket closing as the tab leaves. */
+let signedOut = false;
+
+// Spelled out rather than taken from tickets.ts, which would load the validation library on the sign-in pages.
+const TYPES = { BUG: true, FEATURE: true, IDEA: true, CHORE: true } satisfies Record<TicketType, true>;
+const STATUSES = { BACKLOG: true, NEXT: true, DOING: true, DONE: true } satisfies Record<TicketStatus, true>;
+const FIELDS = { title: true, description: true, leftOff: true } satisfies Record<TextCopy["field"], true>;
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const isOneOf = (options: object, value: unknown) => typeof value === "string" && Object.hasOwn(options, value);
+
+function isNewDraft(value: unknown): value is NewTicketDraft {
+  return isRecord(value) && typeof value.key === "string" && typeof value.title === "string" && typeof value.description === "string"
+    && isOneOf(TYPES, value.type) && isOneOf(STATUSES, value.status) && typeof value.showOnToday === "boolean"
+    && isRecord(value.fields) && typeof value.at === "number";
+}
+
+function isCopy(value: unknown): value is TextCopy {
+  return isRecord(value) && isOneOf(FIELDS, value.field) && typeof value.text === "string" && typeof value.baseText === "string"
+    && (value.baseRevision === null || typeof value.baseRevision === "number") && typeof value.at === "number";
+}
+
+/** What a key holds, or null when it cannot be read or is over 30 days old. */
+function read<T extends { at: number }>(store: DraftStore, key: string, is: (value: unknown) => value is T, now: number): T | null {
+  try {
+    const value: unknown = JSON.parse(store.getItem(key) ?? "null");
+    return is(value) && now - value.at <= MAX_AGE ? value : null;
+  } catch { return null; }
+}
+
+function write(store: DraftStore, key: string, value: NewTicketDraft | TextCopy): void {
+  if (signedOut) return;
+  try { store.setItem(key, JSON.stringify(value)); } catch { /* Storage full or blocked: the text on screen still holds. */ }
+}
+
+function remove(store: DraftStore, key: string): void {
+  try { store.removeItem(key); } catch { /* Nothing to do. */ }
+}
+
+/** Every ticket key in this browser, for every account. */
+function ticketKeys(store: DraftStore): string[] {
+  const keys: string[] = [];
+  try {
+    for (let i = 0; i < store.length; i++) {
+      const key = store.key(i);
+      if (key?.startsWith(PREFIX)) keys.push(key);
+    }
+  } catch { /* Unreadable storage holds nothing. */ }
+  return keys;
+}
+
+const readAny = (store: DraftStore, key: string, now: number) =>
+  read<NewTicketDraft | TextCopy>(store, key, key.endsWith(".new") ? isNewDraft : isCopy, now);
+
+export function readNewDraft(store: DraftStore, userId: string, now = Date.now()): NewTicketDraft | null {
+  return read(store, newKey(userId), isNewDraft, now);
+}
+
+export function writeNewDraft(store: DraftStore, userId: string, draft: NewTicketDraft): void {
+  write(store, newKey(userId), draft);
+}
+
+export function clearNewDraft(store: DraftStore, userId: string): void {
+  remove(store, newKey(userId));
+}
+
+export function writeCopy(store: DraftStore, userId: string, ticketId: string, tabId: string, copy: TextCopy): void {
+  write(store, copyKey(userId, ticketId, tabId, copy.field), copy);
+}
+
+/** Only once the server has confirmed the text, or the person has chosen to drop it. */
+export function clearCopy(store: DraftStore, userId: string, ticketId: string, tabId: string, field: TextCopy["field"]): void {
+  remove(store, copyKey(userId, ticketId, tabId, field));
+}
+
+/** Copies for one ticket left by other tabs or earlier visits, newest first. Also drops expired and unreadable ones of any ticket. */
+export function findCopies(store: DraftStore, userId: string, ticketId: string, ownTabId: string, now = Date.now()): { tabId: string; copy: TextCopy }[] {
+  const prefix = `${PREFIX}${userId}.${ticketId}.`;
+  const found: { tabId: string; copy: TextCopy }[] = [];
+  for (const key of ticketKeys(store)) {
+    const value = readAny(store, key, now);
+    if (!value) remove(store, key);
+    else if (key.startsWith(prefix) && isCopy(value)) {
+      const tabId = key.slice(prefix.length, key.lastIndexOf("."));
+      if (tabId !== ownTabId) found.push({ tabId, copy: value });
+    }
+  }
+  return found.sort((a, b) => b.copy.at - a.copy.at);
+}
+
+/** Removes all ticket text in this browser, for every account, and stops this tab writing more: on sign-out, for a shared device. */
+export function clearTicketDrafts(store: DraftStore): void {
+  signedOut = true;
+  for (const key of ticketKeys(store)) remove(store, key);
+}
+
+/** Describes the text held now without containing it, so that a warning covers exactly this text and nothing typed later. */
+export function ticketDraftsFingerprint(store: DraftStore, now = Date.now()): string {
+  return ticketKeys(store).flatMap((key) => {
+    const value = readAny(store, key, now);
+    return value ? [`${key}@${hashContent("", { ...value, at: 0 })}`] : [];
+  }).sort().join("|");
+}

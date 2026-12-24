@@ -2,12 +2,14 @@ import "server-only";
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
+import { RefusedError } from "@/lib/fern/refused";
 import { countSteps, setStepByText } from "@/lib/fern/ticket-markdown";
 import {
   descriptionSaveSchema, noteSchema, parseRef, shortTextSaveSchema, STATUSES, statusSchema, TICKET_LIMITS, ticketInputSchema,
   ticketPatchSchema,
   type Place, type TicketCard, type TicketDetail, type TicketRef, type TicketStatus,
 } from "@/lib/fern/tickets";
+import { hasNul } from "@/lib/fern/vault";
 import { lockProject, positionFor, ProjectNotFoundError, TICKET_ORDER, type Tx } from "./ticket-order";
 
 export class TicketNotFoundError extends Error {
@@ -59,11 +61,11 @@ export async function resolveLinks(
   tx: Tx, userId: string, projectId: string, links: { pageId?: string | null; blockedBy?: number | null },
 ): Promise<{ pageId?: string | null; blockedById?: string | null }> {
   const { pageId, blockedBy } = links;
-  if (pageId && !(await tx.page.findFirst({ where: { id: pageId, userId }, select: { id: true } }))) throw new Error("Page not found");
+  if (pageId && !(await tx.page.findFirst({ where: { id: pageId, userId }, select: { id: true } }))) throw new RefusedError("Page not found");
   let blockedById: string | null | undefined = blockedBy === null ? null : undefined;
   if (blockedBy) {
     const blocker = await tx.ticket.findFirst({ where: { projectId, userId, number: blockedBy, deletedAt: null }, select: { id: true } });
-    if (!blocker) throw new Error("No ticket with that number in this project");
+    if (!blocker) throw new RefusedError("No ticket with that number in this project");
     blockedById = blocker.id;
   }
   return { pageId, blockedById };
@@ -133,7 +135,7 @@ async function lockTicket(tx: Tx, userId: string, ref: TicketRef, deleted = fals
   return row;
 }
 
-const moveSchema = z.object({
+export const moveSchema = z.object({
   status: statusSchema,
   place: z.union([z.literal("top"), z.object({ before: z.string() }), z.object({ after: z.string() })], { error: "That is not a place in a column" }).optional(),
 });
@@ -177,7 +179,7 @@ async function refuseLoop(tx: Tx, userId: string, projectId: string, ticketId: s
   const next = new Map(links.map((link) => [link.id, link.blockedById]));
   const seen = new Set<string>();
   for (let id: string | null | undefined = blockedById; id && !seen.has(id); id = next.get(id)) {
-    if (id === ticketId) throw new Error("That would make the tickets block each other");
+    if (id === ticketId) throw new RefusedError("That would make the tickets block each other");
     seen.add(id);
   }
 }
@@ -208,9 +210,11 @@ async function applyDescription(tx: Tx, userId: string, row: Row, input: unknown
 const writeDescription = (tx: Tx, userId: string, id: string, description: string) =>
   tx.ticket.update({ where: { id, userId }, data: { description, revision: { increment: 1 } } });
 
+const blankTitleSchema = z.object({ field: z.literal("title"), text: z.string().trim().length(0) });
+
 /** False when the value being replaced is no longer the stored one. */
-async function applyShortText(tx: Tx, userId: string, row: Row, input: { field: "title" | "leftOff"; text: string; previous: string }) {
-  if (input.field === "title" && typeof input.text === "string" && !input.text.trim()) throw new Error("Invalid title");
+async function applyShortText(tx: Tx, userId: string, row: Row, input: unknown): Promise<boolean> {
+  if (blankTitleSchema.safeParse(input).success) throw new RefusedError("Invalid title");
   const { field, text, previous } = shortTextSaveSchema.parse(input);
   if (text === row[field]) return true;
   if (previous !== row[field]) return false;
@@ -258,7 +262,12 @@ export async function deleteTicket(userId: string, ref: TicketRef, now: Date = n
     await tx.ticket.update({ where: { id, userId }, data: { deletedAt: now } });
   });
   // After the commit, so that no project stays locked while rows of other projects go.
-  await db.ticket.deleteMany({ where: { userId, deletedAt: { lt: new Date(now.getTime() - TICKET_LIMITS.deletedDays * DAY_MS) } } });
+  try {
+    await db.ticket.deleteMany({ where: { userId, deletedAt: { lt: new Date(now.getTime() - TICKET_LIMITS.deletedDays * DAY_MS) } } });
+  } catch (error) {
+    // The ticket itself is deleted, and the next delete cleans up again.
+    console.error("[tickets] clean-up failed", error instanceof Error ? error.name : typeof error);
+  }
 }
 
 /** Comes back with the status, position and Today setting it had. */
@@ -277,7 +286,8 @@ export async function restoreTicket(userId: string, ref: TicketRef): Promise<Tic
  */
 export async function findTickets(userId: string, q: string, key?: string): Promise<TicketCard[]> {
   const text = q.trim();
-  if (!text) return [];
+  // Postgres text cannot hold NUL, so nothing stored can match it.
+  if (!text || hasNul(text) || (key !== undefined && hasNul(key))) return [];
   const ref = parseRef(text);
   const isRef = ref ? Prisma.sql`(p."key" = ${ref.key} AND t."number" = ${ref.number})` : Prisma.sql`FALSE`;
   // strpos, not LIKE, so that % and _ are ordinary characters.

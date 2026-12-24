@@ -3,6 +3,7 @@
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
+import { RefusedError } from "./refused";
 
 export type Step = { line: number; text: string; done: boolean };
 
@@ -62,8 +63,8 @@ export function setStepAt(markdown: string, line: number, done: boolean): string
 export function setStepByText(markdown: string, text: string, done: boolean): string {
   const wanted = collapse(text);
   const matches = findSteps(markdown).filter((s) => s.text === wanted);
-  if (matches.length === 0) throw new Error("No step matches that text");
-  if (matches.length > 1) throw new Error("More than one step matches that text");
+  if (matches.length === 0) throw new RefusedError("No step matches that text");
+  if (matches.length > 1) throw new RefusedError("More than one step matches that text");
   return tick(markdown, matches[0], done);
 }
 

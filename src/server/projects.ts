@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
+import { RefusedError } from "@/lib/fern/refused";
 import { projectInputSchema, projectPatchSchema, type ProjectView } from "@/lib/fern/tickets";
 import { lockProject, ProjectNotFoundError } from "./ticket-order";
 
@@ -43,7 +44,7 @@ export async function createProject(userId: string, input: unknown): Promise<Pro
     return (await views(userId, id))[0];
   } catch (error) {
     // The unique index decides, so two requests at once cannot both get the code.
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") throw new Error("You already use that short code");
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") throw new RefusedError("You already use that short code");
     throw error;
   }
 }
@@ -66,7 +67,7 @@ export async function updateProject(userId: string, key: string, patch: unknown)
 export async function deleteProject(userId: string, key: string, confirm: string): Promise<void> {
   await db.$transaction(async (tx) => {
     const project = await lockProject(tx, userId, key);
-    if (confirm !== project.key) throw new Error("Type the short code to delete this project");
+    if (confirm !== project.key) throw new RefusedError("Type the short code to delete this project");
     await tx.project.delete({ where: { id: project.id, userId } });
   });
 }

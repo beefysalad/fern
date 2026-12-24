@@ -1,0 +1,336 @@
+"use client";
+
+import { useMemo } from "react";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import {
+  addTicket, bringBackTicket, editTicket, fetchTicket, fetchTickets, relocateTicket, removeTicket, saveTicketDescription, saveTicketShortText,
+} from "@/app/actions/tickets";
+import { qk } from "@/components/query-keys";
+import { authClient } from "@/lib/auth-client";
+import type { TextSaveReply } from "@/lib/fern/text-saver";
+import {
+  placeCard, refOf, STATUSES, ticketPatchSchema,
+  type Place, type TicketCard, type TicketDetail, type TicketInput, type TicketPatch, type TicketRef, type TicketStatus,
+} from "@/lib/fern/tickets";
+import type { Rejected } from "@/server/action-reply";
+import type { TextReply } from "@/server/tickets";
+import { useFern } from "../store";
+import { orMessage, readBetweenWrites, writeInOrder, type Views } from "./project-writes";
+
+type TextField = "title" | "description" | "leftOff";
+type Toast = (message: string, undo?: () => void) => void;
+
+const GONE = "That ticket is no longer there";
+
+/** Text sent by this tab that the server has not answered for. It is laid over whatever is read until then. */
+const unsent = new Map<string, Partial<Record<TextField, string>>>();
+const unsentKey = (userId: string, { key, number }: TicketRef) => JSON.stringify([userId, key, number]);
+
+function keepUnsent<T extends TicketCard>(userId: string, ticket: T): T {
+  const text = unsent.get(unsentKey(userId, ticket));
+  if (!text) return ticket;
+  const { description, ...short } = text;
+  return { ...ticket, ...short, ...("description" in ticket && description !== undefined ? { description } : {}) };
+}
+
+/** Null when there is no such project. Always read again on opening, because an assistant may have changed it. */
+export const ticketsQuery = (userId: string, key: string) => ({
+  queryKey: qk.tickets(userId, key),
+  ...readBetweenWrites(async () => {
+    const result = await fetchTickets(key);
+    return result.ok ? result.tickets.map((ticket) => keepUnsent(userId, ticket)) : null;
+  }),
+  enabled: !!userId,
+  staleTime: 0,
+});
+
+/** Null when there is no such ticket. Read fresh each time it opens, as pages are, so nobody types over a stale copy. */
+export const ticketQuery = (userId: string, ref: TicketRef) => ({
+  queryKey: qk.ticket(userId, ref.key, ref.number),
+  ...readBetweenWrites(async () => {
+    const result = await fetchTicket({ key: ref.key, number: ref.number });
+    return result.ok ? keepUnsent(userId, result.ticket) : null;
+  }),
+  enabled: !!userId,
+  staleTime: 0,
+  gcTime: 0,
+});
+
+function cardOf(ticket: TicketDetail): TicketCard {
+  const card: TicketCard & Partial<TicketDetail> = { ...ticket };
+  delete card.description;
+  delete card.revision;
+  delete card.page;
+  delete card.activity;
+  return card;
+}
+
+/** The cards with `card` in them at `place`, whether or not it was there before. */
+const putCard = (cards: TicketCard[], card: TicketCard, place: Place) =>
+  placeCard([...cards.filter((c) => c.id !== card.id), card], card.id, card.status, place);
+
+const columnIds = (cards: TicketCard[], status: TicketStatus) => cards.filter((c) => c.status === status).map((c) => c.id);
+
+/** Remembers where a card is, and later finds that place again: by the card above it, else the one below, else the top. */
+function rememberPlace(cards: TicketCard[], card: TicketCard): (now: TicketCard[]) => Place {
+  const column = columnIds(cards, card.status);
+  const at = column.indexOf(card.id);
+  const [above, below] = [column[at - 1], column[at + 1]];
+  return (now) => {
+    const ids = columnIds(now, card.status);
+    if (ids.includes(above)) return { after: above };
+    return ids.includes(below) ? { before: below } : "top";
+  };
+}
+
+type Undone = { message: string; again?: boolean };
+
+/** The query/cache operations are independent of React; the hooks supply the account, client and toast. */
+export function createTicketActions(client: QueryClient, userId: string, toast: Toast) {
+  const cardsOf = (key: string) => client.getQueryData<TicketCard[] | null>(qk.tickets(userId, key)) ?? [];
+  const find = (ref: TicketRef): TicketCard | undefined =>
+    cardsOf(ref.key).find((c) => c.number === ref.number) ?? client.getQueryData<TicketDetail | null>(qk.ticket(userId, ref.key, ref.number)) ?? undefined;
+  const refFor = ({ key, number }: TicketRef): TicketRef => ({ key, number });
+
+  /** Applies one change to the ticket, both as a card and as the open page. */
+  const both = <R,>(ref: TicketRef, show: <T extends TicketCard>(ticket: T, reply?: R) => T): Views<R> => ({
+    ref,
+    card: (cards, reply) => cards.map((c) => (c.number === ref.number ? show(c, reply) : c)),
+    ticket: (ticket, reply) => ticket && show(ticket, reply),
+  });
+
+  /** Shows `message` with an Undo that runs once, and that is offered again when undoing failed. */
+  const offerUndo = (message: string, undo: () => Promise<Undone | null>) => {
+    let pressed = false;
+    toast(message, () => {
+      if (pressed) return;
+      pressed = true;
+      void undo().then((done) => {
+        if (done?.again) offerUndo(done.message, undo);
+        else if (done) toast(done.message);
+      });
+    });
+  };
+  const notUndone = (failed: { message: string }): Undone => ({ message: failed.message, again: failed.message !== GONE });
+  const UNDO_FAILED = { missing: GONE, failed: "Could not undo that. Please try again." };
+
+  const relocate = (ref: TicketRef, status: TicketStatus, place?: Place) => {
+    const shown = place ?? "top";
+    return writeInOrder(client, userId, () => relocateTicket(ref, place === undefined ? { status } : { status, place }), {
+      ref,
+      card: (cards, reply) => {
+        if (reply && !reply.ok) return cards;
+        const card = cards.find((c) => c.number === ref.number);
+        const moved = card ? placeCard(cards, card.id, status, shown) : cards;
+        return reply ? moved.map((c) => (c.number === ref.number ? keepUnsent(userId, reply.ticket) : c)) : moved;
+      },
+      ticket: (ticket, reply) => {
+        if (!ticket || (reply && !reply.ok)) return ticket;
+        return { ...ticket, ...(reply ? keepUnsent(userId, reply.ticket) : placeCard([ticket], ticket.id, status, "top")[0]) };
+      },
+    });
+  };
+
+  const change = (ref: TicketRef, patch: TicketPatch) => {
+    const { pageId, ...fields } = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined)) as Partial<TicketCard>;
+    return writeInOrder(client, userId, () => editTicket(ref, patch), both(ref, (ticket, reply) => {
+      if (reply) {
+        if (!reply.ok) return ticket;
+        const server = keepUnsent(userId, reply.ticket);
+        return { ...ticket, ...("description" in ticket ? server : cardOf(server)) };
+      }
+      return {
+        ...ticket, ...fields,
+        showOnToday: ticket.status !== "DONE" && (fields.showOnToday ?? ticket.showOnToday),
+        waitsOn: fields.blockedBy === undefined ? ticket.waitsOn : fields.blockedBy,
+        ...(pageId === undefined ? {} : { pageId, ...("page" in ticket ? { page: null } : {}) }),
+      };
+    }));
+  };
+
+  /** Without a place, a ticket changing column goes on top. Resolves true once it is saved (or there was nothing to do). */
+  const move = async (ticket: TicketRef, to: { status: TicketStatus; place?: Place }): Promise<boolean> => {
+    const ref = refFor(ticket);
+    const { status, place } = to;
+    const cards = cardsOf(ref.key);
+    const before = find(ref);
+    if (before?.status === status) {
+      // Done is sorted by finish time, so a place in it means nothing.
+      if (place === undefined || status === "DONE") return true;
+      const loaded = cards.some((c) => c.id === before.id);
+      if (loaded && columnIds(placeCard(cards, before.id, status, place), status).join() === columnIds(cards, status).join()) return true;
+    }
+    const saving = orMessage(relocate(ref, status, place), { missing: GONE, failed: "Could not move the ticket. Please try again." });
+    if (before) {
+      const placeAgain = rememberPlace(cards, before);
+      const message = before.status === status ? "Moved" : `Moved to ${STATUSES.find((s) => s.value === status)!.label}`;
+      offerUndo(message, async () => {
+        if (!(await saving).ok) return null;
+        const back = await orMessage(relocate(ref, before.status, placeAgain(cardsOf(ref.key))), UNDO_FAILED);
+        if (!back.ok) return notUndone(back);
+        if (before.showOnToday && status === "DONE") {
+          const onToday = await orMessage(change(ref, { showOnToday: true }), UNDO_FAILED);
+          if (!onToday.ok) return notUndone(onToday);
+        }
+        return { message: "Moved back" };
+      });
+    }
+    const result = await saving;
+    if (!result.ok) toast(result.message);
+    return result.ok;
+  };
+
+  /** Gone from the board at once. Undo brings it back to its place; a failed delete does too. */
+  const remove = async (ticket: TicketRef): Promise<boolean> => {
+    const ref = refFor(ticket);
+    const before = cardsOf(ref.key).find((c) => c.number === ref.number);
+    const placeAgain = before ? rememberPlace(cardsOf(ref.key), before) : () => "top" as const;
+    const saving = orMessage(writeInOrder(client, userId, () => removeTicket(ref), {
+      ref,
+      card: (cards, reply) => (reply && !reply.ok ? cards : cards.filter((c) => c.number !== ref.number)),
+      // The open page stays until the delete is certain.
+      ticket: (current, reply) => (reply?.ok ? null : current),
+    }), { missing: GONE, failed: "Could not delete the ticket. Please try again." });
+    offerUndo(`${refOf(ref)} deleted`, async () => {
+      if (!(await saving).ok) return null;
+      const place = placeAgain(cardsOf(ref.key));
+      const back = await orMessage(writeInOrder(client, userId, () => bringBackTicket(ref), {
+        ref,
+        card: (cards, reply) => {
+          const card = reply ? reply.ok && cardOf(keepUnsent(userId, reply.ticket)) : before;
+          return card ? putCard(cards, card, place) : cards;
+        },
+      }), UNDO_FAILED);
+      if (!back.ok) return notUndone(back);
+      // The open page was set to missing by the delete.
+      client.setQueryData<TicketDetail | null>(qk.ticket(userId, ref.key, ref.number), (old) => (old === null ? keepUnsent(userId, back.ticket) : old));
+      return { message: `${refOf(ref)} is back` };
+    });
+    const result = await saving;
+    if (!result.ok) toast(result.message);
+    return result.ok;
+  };
+
+  /** Resolves with the saved ticket, or the sentence to show next to the form. Nothing is on the board until it is saved. */
+  const add = (key: string, input: TicketInput) => orMessage(writeInOrder(client, userId, async () => {
+    const result = await addTicket(key, input);
+    // Shown right away, also when a later write is still unfinished; `card` keeps it once that one settles.
+    if (result.ok) client.setQueryData<TicketCard[] | null>(qk.tickets(userId, key), (cards) => cards && putCard(cards, cardOf(result.ticket), "top"));
+    return result;
+  }, {
+    ref: { key, number: 0 },
+    card: (cards, reply) => (reply?.ok ? putCard(cards, cardOf(reply.ticket), "top") : cards),
+  }), { missing: "That project is no longer there", failed: "Could not add the ticket. Please try again." });
+
+  /** Changes fields, never text or status. Says why when it is refused; resolves true once it is saved. */
+  const patch = async (ticket: TicketRef, fields: TicketPatch): Promise<boolean> => {
+    const parsed = ticketPatchSchema.safeParse(fields);
+    const result = parsed.success
+      ? await orMessage(change(refFor(ticket), parsed.data), { missing: GONE, failed: "Could not save that change. Please try again." })
+      : { ok: false as const, message: parsed.error.issues[0].message };
+    if (!result.ok) toast(result.message);
+    return result.ok;
+  };
+
+  /**
+   * One attempt at saving a text, for a `TextSaver`. While the server has not answered, and after an attempt that threw
+   * (which the saver repeats), the caches keep showing this text, whatever is read or answered meanwhile.
+   */
+  const saveText = async (ref: TicketRef, field: TextField, text: string, send: () => Promise<TextReply | Rejected>): Promise<TextReply | Rejected> => {
+    const id = unsentKey(userId, ref);
+    unsent.set(id, { ...unsent.get(id), [field]: text });
+    const answered = () => {
+      const { [field]: mine, ...rest } = unsent.get(id) ?? {};
+      if (mine !== text) return; // newer text is waiting already
+      if (Object.keys(rest).length) unsent.set(id, rest);
+      else unsent.delete(id);
+    };
+    type Sent = TextReply | Rejected | { failed: unknown };
+    const show = <T extends TicketCard>(ticket: T, reply?: Sent): T => {
+      if (reply && "rejected" in reply) return ticket;
+      const isPage = "description" in ticket;
+      if (!reply || "failed" in reply) return field === "description" && !isPage ? ticket : { ...ticket, [field]: text };
+      const server = reply.ok ? reply.ticket : reply.latest;
+      if (field !== "description") return { ...ticket, [field]: server[field] };
+      return { ...ticket, steps: server.steps, ...(isPage ? { description: server.description, revision: server.revision } : {}) };
+    };
+    const reply = await writeInOrder<Sent>(client, userId, async () => {
+      try {
+        const result = await send();
+        answered();
+        return result;
+      } catch (error) {
+        return { failed: error };
+      }
+    }, both(ref, show));
+    if ("failed" in reply) throw reply.failed;
+    return reply;
+  };
+
+  const forSaver = <B,>(reply: TextReply | Rejected, field: TextField, baseOf: (ticket: TicketDetail) => B): TextSaveReply<B> => {
+    if ("rejected" in reply) return reply;
+    return reply.ok ? { ok: true, base: baseOf(reply.ticket) } : { ok: false, latest: { text: reply.latest[field], base: baseOf(reply.latest) } };
+  };
+
+  /** `save` for a `TextSaver<number>` whose base is the ticket's revision. */
+  const saveDescription = async (ticket: TicketRef, text: string, baseRevision: number): Promise<TextSaveReply<number>> => {
+    const ref = refFor(ticket);
+    return forSaver(await saveText(ref, "description", text, () => saveTicketDescription(ref, { text, baseRevision })), "description", (t) => t.revision);
+  };
+
+  /** `save` for a `TextSaver<string>` whose base is the stored value, which the server trims. An empty title is not sent. */
+  const saveShortText = async (ticket: TicketRef, field: "title" | "leftOff", text: string, previous: string): Promise<TextSaveReply<string>> => {
+    if (field === "title" && !text.trim()) return { ok: false, rejected: "invalid" };
+    const ref = refFor(ticket);
+    return forSaver(await saveText(ref, field, text, () => saveTicketShortText(ref, { field, text, previous })), field, (t) => t[field]);
+  };
+
+  return { add, move, remove, patch, saveDescription, saveShortText };
+}
+
+function useTicketActions() {
+  const { data } = authClient.useSession();
+  const userId = data?.user.id ?? "";
+  const client = useQueryClient();
+  const { toast } = useFern();
+  return { userId, actions: useMemo(() => createTicketActions(client, userId, toast), [client, userId, toast]) };
+}
+
+/** One project's tickets, in column order (use `sortColumn` for Done). `missing` is a project that does not exist. */
+export function useTickets(key: string) {
+  const { userId, actions } = useTicketActions();
+  const query = useQuery(ticketsQuery(userId, key));
+  return {
+    tickets: query.data ?? [],
+    loading: query.isPending,
+    // A failed background read must not hide a board that is already showing.
+    error: query.isError && query.data === undefined,
+    missing: query.data === null,
+    add: (input: TicketInput) => actions.add(key, input),
+    move: actions.move,
+    remove: actions.remove,
+  };
+}
+
+/** One ticket. While a text is being edited, show the editor's own text: `ticket` only has what was sent to the server. */
+export function useTicket({ key, number }: TicketRef) {
+  const { userId, actions } = useTicketActions();
+  const query = useQuery(ticketQuery(userId, { key, number }));
+  const bound = useMemo(() => {
+    const ref = { key, number };
+    return {
+      patch: (fields: TicketPatch) => actions.patch(ref, fields),
+      move: (to: { status: TicketStatus; place?: Place }) => actions.move(ref, to),
+      remove: () => actions.remove(ref),
+      saveDescription: (text: string, baseRevision: number) => actions.saveDescription(ref, text, baseRevision),
+      saveShortText: (field: "title" | "leftOff", text: string, previous: string) => actions.saveShortText(ref, field, text, previous),
+    };
+  }, [actions, key, number]);
+  return {
+    ticket: query.data ?? null,
+    loading: query.isPending,
+    error: query.isError && query.data === undefined,
+    missing: query.data === null,
+    ...bound,
+  };
+}

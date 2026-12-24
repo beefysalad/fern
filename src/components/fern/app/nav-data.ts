@@ -3,8 +3,7 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { pagesNeedingPerson, saveOpenPages } from "@/lib/fern/open-pages";
-import { draftsFingerprint } from "@/lib/fern/page-drafts";
-import { signOutAndClear } from "../../query-keys";
+import { signOutAndClear, unsavedTextPrint } from "../../query-keys";
 import { getFernDesktop, signedOutPath } from "@/lib/fern/desktop";
 import { LISTS, SIDEBAR_NAV } from "@/lib/fern/data";
 import { fmtDuration } from "@/lib/fern/sleep";
@@ -66,7 +65,7 @@ let warnedFor = "";
 /** Describes the text that sign-out would delete; empty when there is none. */
 export const signOutPrint = (held: string[], drafts: string) => (held.length || drafts ? JSON.stringify([held, drafts]) : "");
 
-/** Signs out after every open page has saved. Stays put, with a message, when a page has unsaved changes or the request fails. */
+/** Signs out after every open page and ticket has saved. Stays put, with a message, when one has unsaved changes or the request fails. */
 export function useSignOut() {
   const { toast } = useFern();
   const queryClient = useQueryClient();
@@ -75,7 +74,7 @@ export function useSignOut() {
     void (async () => {
       if (signingOut) return;
       setSigningOut(true);
-      // Signing out removes this browser's page drafts, so every page with pending changes must reach the server first.
+      // Signing out removes this browser's page drafts and ticket text, so every page and ticket with pending changes must reach the server first.
       const unsaved = await saveOpenPages();
       if (unsaved.length) {
         setSigningOut(false);
@@ -85,13 +84,13 @@ export function useSignOut() {
       // Text a conflict or a refused save is holding, and copies left by closed tabs, exist only in this browser, and signing out
       // removes them. Say so; a second press goes ahead only for the same text, so anything unsaved since asks again.
       const held = pagesNeedingPerson();
-      const print = signOutPrint(held, typeof localStorage !== "undefined" ? draftsFingerprint(localStorage) : "");
+      const print = signOutPrint(held, typeof localStorage !== "undefined" ? unsavedTextPrint(localStorage) : "");
       if (print && print !== warnedFor) {
         warnedFor = print;
         setSigningOut(false);
         toast(held.length
           ? `"${held[0]}" has changes that could not be saved, and signing out deletes them from this browser. Open it to keep them, or sign out again to discard.`
-          : "Some page text was never saved to your account, and signing out deletes it from this browser. Open your pages to check, or sign out again to discard.");
+          : "Some page or ticket text was never saved to your account, and signing out deletes it from this browser. Open your pages and tickets to check, or sign out again to discard.");
         return;
       }
       try {

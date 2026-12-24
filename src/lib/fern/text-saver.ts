@@ -1,0 +1,158 @@
+import type { OpenPage } from "./open-pages";
+
+export type TextStatus = "saved" | "saving" | "retrying" | "conflict" | "invalid" | "missing";
+
+export type TextSaveReply<B> =
+  | { ok: true; base: B }
+  | { ok: false; latest: { text: string; base: B } }
+  | { ok: false; rejected: "invalid" | "missing"; message?: string };
+
+type Options<B> = {
+  /** What the server compares to notice a change made elsewhere: a revision, or the stored text itself. */
+  base: B;
+  /** The text stored under `base`. */
+  text: string;
+  save: (text: string, base: B) => Promise<TextSaveReply<B>>;
+  /** Combines a change made elsewhere with the text being typed, or gives null when only the person can. */
+  merge?: (base: string, latest: string, mine: string) => string | null;
+  /** "saved" is only ever reported when nothing is left to save, so it is the moment to drop the browser's copy. */
+  onStatus: (status: TextStatus) => void;
+  /** The text to show in place of what was typed: a merge, or the newer text the person chose. */
+  onText?: (text: string) => void;
+  delay?: number;
+  retryDelays?: number[];
+};
+
+/**
+ * Keeps the saves of one text in order, like `PageSaver` does for a page: edits wait for a pause in typing, one save runs
+ * at a time, and a save that failed is sent again. Text the server has not confirmed is never dropped.
+ */
+export class TextSaver<B> {
+  private base: B;
+  /** The text the server is known to hold, which a merge compares with. */
+  private stored: string;
+  private pending: string | null = null;
+  private inflight: string | null = null;
+  /** Why the server refused the last text sent. That text counts as unsaved until the next edit replaces it. */
+  private refused: "invalid" | "missing" | null = null;
+  private conflict: { text: string; base: B } | null = null;
+  private running: Promise<void> | null = null;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private failures = 0;
+  private stopped = false;
+  private readonly o: Options<B> & { delay: number; retryDelays: number[] };
+
+  constructor(options: Options<B>) {
+    this.base = options.base;
+    this.stored = options.text;
+    this.o = { ...options, delay: options.delay ?? 800, retryDelays: options.retryDelays ?? [2000, 5000, 15_000, 30_000] };
+  }
+
+  get hasUnsaved(): boolean { return this.pending !== null || this.inflight !== null || this.refused !== null || this.conflict !== null; }
+
+  /** Unsaved text that no retry will send: a conflict, or text the server refused. */
+  get needsPerson(): boolean { return this.conflict !== null || this.refused !== null; }
+
+  /** The newer text of an open conflict. */
+  get latest(): string | null { return this.conflict?.text ?? null; }
+
+  edit(text: string): void {
+    if (this.stopped) return;
+    this.refused = null;
+    this.pending = text;
+    if (!this.conflict) this.schedule(this.o.delay);
+  }
+
+  /** Saves what is waiting now, for blur, tab hide and leaving the page. */
+  flush(): Promise<void> {
+    clearTimeout(this.timer);
+    this.running ??= this.drain().finally(() => {
+      this.running = null;
+      // Something a callback asked for while this was finishing.
+      if (this.pending !== null && this.inflight === null && !this.conflict) this.schedule(0);
+    });
+    return this.running;
+  }
+
+  /** Settles a conflict: "mine" saves over the newer text, "latest" drops what was typed. */
+  resolve(choice: "mine" | "latest"): void {
+    if (!this.conflict || this.stopped) return;
+    const { text, base } = this.conflict;
+    this.conflict = null;
+    this.base = base;
+    this.stored = text;
+    if (choice === "mine") {
+      void this.flush();
+      return;
+    }
+    this.pending = null;
+    this.o.onText?.(text);
+    this.o.onStatus("saved");
+  }
+
+  /** Stops timers and callbacks. A save already sent still completes on the server. */
+  dispose(): void {
+    this.stopped = true;
+    clearTimeout(this.timer);
+  }
+
+  private schedule(ms: number): void {
+    clearTimeout(this.timer);
+    if (!this.stopped) this.timer = setTimeout(() => void this.flush(), ms);
+  }
+
+  private async drain(): Promise<void> {
+    while (!this.stopped && !this.conflict && (this.inflight !== null || this.pending !== null)) {
+      if (this.inflight === null) {
+        this.inflight = this.pending!;
+        this.pending = null;
+      }
+      const sent = this.inflight;
+      this.o.onStatus("saving");
+      let reply: TextSaveReply<B>;
+      try {
+        reply = await this.o.save(sent, this.base);
+      } catch {
+        if (this.stopped) return;
+        this.o.onStatus("retrying");
+        this.schedule(this.o.retryDelays[Math.min(this.failures++, this.o.retryDelays.length - 1)]);
+        return;
+      }
+      this.failures = 0;
+      this.inflight = null;
+      if (reply.ok) {
+        this.base = reply.base;
+        this.stored = sent;
+      } else if ("rejected" in reply) {
+        // A correction typed meanwhile goes straight out instead.
+        if (this.pending === null) this.refused = reply.rejected;
+      } else {
+        this.settle(reply.latest, this.pending ?? sent);
+      }
+    }
+    if (this.stopped || this.conflict) return;
+    this.o.onStatus(this.refused ?? "saved");
+  }
+
+  /** The text changed elsewhere: saves the merged text next, or stops for the person to choose. */
+  private settle(latest: { text: string; base: B }, mine: string): void {
+    const merged = latest.text === mine ? mine : this.o.merge?.(this.stored, latest.text, mine) ?? null;
+    this.pending = merged ?? mine;
+    if (merged === null) {
+      this.conflict = latest;
+      if (!this.stopped) this.o.onStatus("conflict");
+      return;
+    }
+    this.base = latest.base;
+    this.stored = latest.text;
+    if (merged !== mine && !this.stopped) this.o.onText?.(merged);
+  }
+}
+
+/** What sign-out needs from one text being edited. Track each text of a ticket by itself, under "ticket:" and the ticket's id. */
+export const openText = <B>(title: () => string, saver: TextSaver<B>): OpenPage => ({
+  title,
+  hasUnsaved: () => saver.hasUnsaved,
+  flush: () => saver.flush(),
+  needsPerson: () => saver.needsPerson,
+});

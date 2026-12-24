@@ -143,6 +143,9 @@ export const projectPatchSchema = strict({
   parked: flag("Parked").optional(),
 });
 
+export type ProjectInput = z.input<typeof projectInputSchema>;
+export type ProjectPatch = z.input<typeof projectPatchSchema>;
+
 const typeSchema = z.enum(["BUG", "FEATURE", "IDEA", "CHORE"], { error: "Type must be Bug, Feature, Idea or Chore" });
 export const statusSchema = z.enum(["BACKLOG", "NEXT", "DOING", "DONE"], { error: "Status must be Backlog, Next, Doing or Done" });
 
@@ -182,6 +185,9 @@ export const ticketInputSchema = strict({
 });
 
 export const ticketPatchSchema = strict(fieldShape);
+
+export type TicketInput = z.input<typeof ticketInputSchema>;
+export type TicketPatch = z.input<typeof ticketPatchSchema>;
 
 /** A save of the description says which revision it was typed over. */
 export const descriptionSaveSchema = strict({ text: descriptionSchema, baseRevision: z.int({ error: "A revision must be a whole number" }) });
