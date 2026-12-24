@@ -22,7 +22,7 @@
 
 /* Four columns where there is room; on a phone the shared board rule scrolls them sideways. */
 @media (min-width:761px){
-  .board.pj-board{grid-template-columns:repeat(4,minmax(170px,1fr));overflow-x:auto;padding:4px;margin:-4px}
+  .board.pj-board{grid-template-columns:repeat(4,minmax(190px,1fr));overflow-x:auto;padding:4px;margin:-4px}
 }
 /* Every column is as tall as the tallest, and reaches down a short page, so a card can be dropped anywhere in it. */
 .pj-page:has(.pj-board){display:flex;flex-direction:column;min-height:100%}
@@ -34,18 +34,18 @@
 .pj-st-next .bdot{background:var(--accent)}
 .pj-st-doing .bdot{background:var(--warn)}
 .pj-st-done .bdot{background:var(--good)}
-.pj-ticket{position:relative;border-radius:10px;overflow-wrap:anywhere}
+.pj-ticket{position:relative;display:flex;flex-wrap:wrap;align-items:center;column-gap:4px;border-radius:10px;overflow-wrap:anywhere}
+.pj-ticket .ttitle,.pj-ticket .tmeta{flex:0 0 100%;min-width:0;order:1}
 .pj-ticket .ttitle{margin:2px 0 6px}
+.pj-ticket .tmeta{margin:0}
 .pj-ticket .tg,.pj-row .tg{border:0}
 .pj-ticket.done .ttitle,.pj-row.done .ttitle{color:var(--text-3);text-decoration:line-through}
 /* The title link covers the whole card; the move buttons sit above it. */
 .pj-link::after{content:"";position:absolute;inset:0;border-radius:10px}
 .pj-link:focus-visible{outline:0}
 .pj-link:focus-visible::after{outline:2px solid var(--accent)}
-/* The buttons are always there, only unseen, so showing them moves nothing. A card too narrow for both wraps them. */
-.pj-foot{display:flex;flex-wrap:wrap;align-items:flex-end;gap:4px}
-.pj-foot .tmeta{flex:1 1 84px;margin:0}
-.pj-move{position:relative;z-index:1;gap:0;margin-left:auto}
+/* Beside the number, ahead of the title by `order` only. Always there, only unseen, so showing them moves nothing. */
+.pj-move{position:relative;z-index:1;gap:0;margin:-3px -4px -3px auto}
 .bc-move.pj-move button{width:22px}
 .pj-move button[aria-disabled="true"]{opacity:.35;cursor:default}
 .pj-board .bcard-wrap{position:relative}
@@ -62,7 +62,7 @@
 .pj-row .tmeta{margin:0;justify-content:flex-end}
 
 @media (hover:none){
-  .pj-foot .tmeta{flex-basis:100%}
+  .pj-move{margin-block:0}
   .bc-move.pj-move button{width:36px;height:36px}
 }
 @media (max-width:640px){
