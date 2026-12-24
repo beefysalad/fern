@@ -37,7 +37,7 @@ export function createTodayTicketActions(client: QueryClient, userId: string, to
     return there ? others.toSpliced(at, 0, ticket) : others;
   });
 
-  /** Shows the change at once and takes it back when the save fails. The list is read again when the write is over. */
+  /** Shows the change at once and takes it back when the save fails. `writeInOrder` reads the list again afterwards. */
   const write = async <T extends { ok: true }>(ticket: TicketCard, at: number, there: boolean, send: () => Promise<T | Rejected>, say: typeof UNDO_FAILED) => {
     const saving = orMessage(writeInOrder(client, userId, send), say);
     // Cancelled once the write is in line: a read that starts from now on waits for it.
@@ -45,7 +45,6 @@ export function createTodayTicketActions(client: QueryClient, userId: string, to
     put(ticket, at, there);
     const result = await saving;
     if (!result.ok) put(ticket, at, !there);
-    void client.invalidateQueries({ queryKey });
     return result;
   };
 

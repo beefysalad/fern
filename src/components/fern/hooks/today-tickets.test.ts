@@ -8,6 +8,7 @@ vi.mock("../store", () => ({ useFern: () => ({ toast: vi.fn() }) }));
 
 import * as actions from "@/app/actions/tickets";
 import { qk } from "@/components/query-keys";
+import { writeInOrder } from "./project-writes";
 import { createTodayTicketActions, todayTicketsQuery } from "./today-tickets";
 
 const server = vi.mocked(actions);
@@ -134,5 +135,32 @@ describe("checking a ticket off on Today", () => {
     await saving;
     await tick();
     expect(ids()).toEqual([]);
+  });
+});
+
+describe("a ticket changed elsewhere while Today is open", () => {
+  it.each([
+    ["saved", async () => ({ ok: true })],
+    ["failed", async () => { throw new Error("offline"); }],
+  ])("reads the list again once the write has %s", async (_name, send) => {
+    const { client, userId, ids, stored } = setup([card(1)]);
+    stored.cards = [card(1), card(2)];
+    await writeInOrder(client, userId, send).catch(() => {});
+    await tick();
+    expect(ids()).toEqual(["t1", "t2"]);
+  });
+
+  it("waits until no write is left", async () => {
+    const { client, userId } = setup([card(1)]);
+    const second = deferred<void>();
+    const first = writeInOrder(client, userId, async () => {});
+    const later = writeInOrder(client, userId, () => second.promise);
+    await first;
+    await tick();
+    expect(server.fetchTodayTickets).not.toHaveBeenCalled();
+    second.resolve();
+    await later;
+    await tick();
+    expect(server.fetchTodayTickets).toHaveBeenCalledOnce();
   });
 });

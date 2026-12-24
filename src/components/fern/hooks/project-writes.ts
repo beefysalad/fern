@@ -21,8 +21,8 @@ export type Views<R> = { ref: TicketRef; card?: Show<TicketCard[], R>; ticket?: 
 
 /**
  * Runs one write. It shows at once in the caches that are loaded, is sent after every earlier write has settled (so the
- * server sees them in the order they were made), and is undone there when `send` throws. Everything it touched, and the
- * projects with their counts, is read again once no write is left; the answer does not wait for that.
+ * server sees them in the order they were made), and is undone there when `send` throws. Everything it touched, the
+ * projects with their counts and Today's tickets are read again once no write is left; the answer does not wait for that.
  */
 export async function writeInOrder<R>(client: QueryClient, userId: string, send: () => Promise<R>, views?: Views<R>): Promise<R> {
   const before = last;
@@ -57,6 +57,9 @@ export async function writeInOrder<R>(client: QueryClient, userId: string, send:
     shown();
     // Never before an earlier write, or a waiting read would find writes left and nothing to wait for.
     void before.settled.then(settled);
+    // Queued first, so that one flush reads both: a second flush would start the first one's reads over.
+    const today = qk.ticketsToday(userId);
+    group.keys.set(JSON.stringify(today), today);
     void invalidateWhenIdle(client, group, qk.projects(userId));
   }
 }
