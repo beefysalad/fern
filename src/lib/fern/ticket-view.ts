@@ -1,4 +1,6 @@
 // What the board and list show, and what a drop, a key or a button press means there.
+import type { DraftStore } from "./page-drafts";
+import { readNewDraft } from "./ticket-drafts";
 import { dropPlace, stepPlace } from "./ticket-drop";
 import { placeCard, refOf, sortColumn, STATUSES, TICKET_LIMITS, TYPES, type Place, type TicketCard, type TicketStatus, type TicketType } from "./tickets";
 
@@ -74,4 +76,40 @@ export function announcement(visible: TicketCard[], id: string, { status, place 
   const at = column.findIndex((c) => c.id === id);
   if (at < 0) return "";
   return `${refOf(column[at])} moved to ${STATUSES.find((s) => s.value === status)!.label}, ${at + 1} of ${column.length}`;
+}
+
+/** A card's column and its place in it, to tell when it has been drawn somewhere else. */
+export function spot(tickets: TicketCard[], id: string): string {
+  const card = tickets.find((t) => t.id === id);
+  if (!card) return "";
+  return `${card.status}:${tickets.filter((t) => t.status === card.status).indexOf(card)}`;
+}
+
+/** Keyboard focus to hand back to a moved card, which is drawn anew. `failed`: it is on its way back to `home`. */
+export type Follow = { id: string; control: string; home: string; failed: boolean };
+
+/** What is left to follow once the card has been focused on a new drawing of the board. */
+export function followAfterRender(follow: Follow, tickets: TicketCard[]): Follow | null {
+  return follow.failed || spot(tickets, follow.id) !== follow.home ? null : follow;
+}
+
+/** The same once the server has answered. A refused card that is not back yet is followed for one more drawing. */
+export function followAfterSettle(follow: Follow, tickets: TicketCard[], saved: boolean): Follow | null {
+  return saved || spot(tickets, follow.id) === follow.home ? null : { ...follow, failed: true };
+}
+
+export function hasUnknown(found: Found | null, tickets: TicketCard[]): boolean {
+  return !!found && found.tickets.some((t) => !tickets.some((known) => known.id === t.id));
+}
+
+/** The project of the new ticket being written, or "". Removes nothing, so it can be read while drawing. */
+export function draftKeyIn(store: DraftStore, userId: string): string {
+  const readOnly: DraftStore = {
+    get length() { return store.length; },
+    key: (i) => store.key(i),
+    getItem: (key) => store.getItem(key),
+    setItem: () => {},
+    removeItem: () => {},
+  };
+  return readNewDraft(readOnly, userId)?.key ?? "";
 }

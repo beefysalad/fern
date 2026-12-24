@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent } from "react";
-import { announcement, boardDrop, columnCards, keyboardMove, type Direction, type Move } from "@/lib/fern/ticket-view";
+import {
+  announcement, boardDrop, columnCards, followAfterRender, followAfterSettle, keyboardMove, spot, type Direction, type Follow, type Move,
+} from "@/lib/fern/ticket-view";
 import { prNumber, refOf, STATUSES, TICKET_LIMITS, type Place, type TicketCard, type TicketStatus } from "@/lib/fern/tickets";
 import { Icon, type IconName } from "../../icon";
 import { PriorityMark, TicketId, TypeMark } from "./ticket-bits";
@@ -54,13 +56,12 @@ function buttonLabel(direction: Direction, move: Move | null, status: TicketStat
   return `No column to the ${direction} of ${labelOf(status)}`;
 }
 
-/** Where a card was before a move, to know when it has arrived and focus can follow it. */
-const spot = (tickets: TicketCard[], id: string) => {
-  const card = tickets.find((t) => t.id === id);
-  if (!card) return "";
-  const column = tickets.filter((t) => t.status === card.status);
-  return `${card.status}:${column.indexOf(card)}`;
-};
+const cardEl = (board: HTMLElement | null, id: string) => board?.querySelector(`[data-ticket="${CSS.escape(id)}"]`);
+
+function focusCard(board: HTMLElement | null, { id, control }: Follow) {
+  const card = cardEl(board, id);
+  (card?.querySelector<HTMLElement>(control) ?? card?.querySelector<HTMLElement>("a"))?.focus();
+}
 
 type Over = { status: TicketStatus; place: Place | null };
 
@@ -72,9 +73,11 @@ export function TicketBoard({ tickets, onMove }: { tickets: TicketCard[]; onMove
   const [said, setSaid] = useState("");
   const board = useRef<HTMLDivElement>(null);
   // A card that changes column is drawn anew, which drops keyboard focus.
-  const follow = useRef<{ id: string; control: string; from: string } | null>(null);
+  const follow = useRef<Follow | null>(null);
+  const drawn = useRef(tickets);
 
   useLayoutEffect(() => {
+    drawn.current = tickets;
     const wanted = follow.current;
     if (!wanted) return;
     const focused = document.activeElement;
@@ -82,16 +85,24 @@ export function TicketBoard({ tickets, onMove }: { tickets: TicketCard[]; onMove
       follow.current = null;
       return;
     }
-    const card = board.current?.querySelector(`[data-ticket="${CSS.escape(wanted.id)}"]`);
-    (card?.querySelector<HTMLElement>(wanted.control) ?? card?.querySelector<HTMLElement>("a"))?.focus();
-    if (spot(tickets, wanted.id) !== wanted.from) follow.current = null;
+    focusCard(board.current, wanted);
+    follow.current = followAfterRender(wanted, tickets);
   }, [tickets]);
 
   const move = (ticket: TicketCard, to: Move, control?: string) => {
-    if (control) follow.current = { id: ticket.id, control, from: spot(tickets, ticket.id) };
+    const mine = control ? { id: ticket.id, control, home: spot(tickets, ticket.id), failed: false } : null;
+    if (mine) follow.current = mine;
     setSaid(announcement(tickets, ticket.id, to));
     void onMove(ticket, to).then((saved) => {
       if (!saved) setSaid(`${refOf(ticket)} was not moved`);
+      // A later move has its own card to follow.
+      if (!mine || (follow.current && follow.current !== mine)) return;
+      follow.current = followAfterSettle(mine, drawn.current, saved);
+      if (saved) return;
+      // Focus is taken back only if it was not moved elsewhere in the meantime.
+      const focused = document.activeElement;
+      if (focused && focused !== document.body && !cardEl(board.current, mine.id)?.contains(focused)) follow.current = null;
+      else focusCard(board.current, mine);
     });
   };
 

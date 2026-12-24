@@ -2,13 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { searchTickets } from "@/app/actions/tickets";
 import { qk } from "@/components/query-keys";
 import { authClient } from "@/lib/auth-client";
-import { readNewDraft } from "@/lib/fern/ticket-drafts";
-import { quickAdd, visibleTickets, type Found, type Move } from "@/lib/fern/ticket-view";
+import { draftKeyIn, hasUnknown, quickAdd, visibleTickets, type Found, type Move } from "@/lib/fern/ticket-view";
 import { TICKET_LIMITS, TYPES, type TicketCard, type TicketType } from "@/lib/fern/tickets";
 import { Icon } from "../../icon";
 import { useProjects } from "../../hooks/projects";
@@ -45,7 +44,7 @@ const noSubscribe = () => () => {};
 /** The project of the new ticket being written in this browser, or "". Read after mount, as the server has no storage. */
 function useDraftKey(userId: string): string {
   return useSyncExternalStore(noSubscribe, () => {
-    try { return (userId && readNewDraft(localStorage, userId)?.key) || ""; } catch { return ""; }
+    try { return userId ? draftKeyIn(localStorage, userId) : ""; } catch { return ""; }
   }, () => "");
 }
 
@@ -85,6 +84,15 @@ export function ProjectPage({ projectKey }: { projectKey: string }) {
   const [search, setSearch] = useState("");
   const found = useServerSearch(projectKey, search.trim());
   const visible = useMemo(() => visibleTickets(tickets, { type, query: search, found }), [tickets, type, search, found]);
+  const hintId = useId();
+
+  // A ticket made elsewhere since the board was read: read the board again, once per reply, so it can be moved.
+  const checked = useRef<Found | null>(null);
+  useEffect(() => {
+    if (!found || checked.current === found) return;
+    checked.current = found;
+    if (hasUnknown(found, tickets)) void client.refetchQueries({ queryKey: qk.tickets(userId, projectKey), exact: true });
+  }, [found, tickets, client, userId, projectKey]);
 
   const [line, setLine] = useState("");
   const [adding, setAdding] = useState(false);
@@ -160,10 +168,10 @@ export function ProjectPage({ projectKey }: { projectKey: string }) {
       ) : (
         <>
           <form className="pj-add" onSubmit={(e) => void submit(e)}>
-            <input value={line} onChange={(e) => { setLine(e.target.value); setProblem(""); }} aria-label="Quick ticket" aria-describedby="pj-hint" placeholder="Quick one? bug: undo gets stuck" autoComplete="off" />
+            <input value={line} onChange={(e) => { setLine(e.target.value); setProblem(""); }} aria-label="Quick ticket" aria-describedby={hintId} placeholder="Quick one? bug: undo gets stuck" autoComplete="off" />
             <button type="submit" className="btn btn-s btn-sm" aria-disabled={!parsed || adding || undefined}>{adding ? "Adding…" : "Add"}</button>
           </form>
-          <p id="pj-hint" className={"pj-hint" + (problem ? " bad" : "")} aria-live="polite">{hint}</p>
+          <p id={hintId} className={"pj-hint" + (problem ? " bad" : "")} aria-live="polite">{hint}</p>
 
           <div className="pj-bar">
             <div className="seg" role="group" aria-label="View">

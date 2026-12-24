@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { announcement, boardDrop, columnCards, keyboardMove, matchesTicket, quickAdd, visibleTickets } from "./ticket-view";
+import { writeNewDraft, type NewTicketDraft } from "./ticket-drafts";
+import {
+  announcement, boardDrop, columnCards, draftKeyIn, followAfterRender, followAfterSettle, hasUnknown, keyboardMove, matchesTicket, quickAdd,
+  spot, visibleTickets,
+} from "./ticket-view";
 import type { TicketCard, TicketStatus, TicketType } from "./tickets";
 
 function card(number: number, status: TicketStatus, more: Partial<TicketCard> = {}): TicketCard {
@@ -146,5 +150,70 @@ describe("announcement", () => {
 
   it("is empty for a card that is not there", () => {
     expect(announcement(cards, "nope", { status: "DOING" })).toBe("");
+  });
+});
+
+describe("following a moved card with focus", () => {
+  const before = [card(1, "NEXT"), card(2, "NEXT"), card(3, "DOING")];
+  const moved = [card(2, "NEXT"), card(1, "DOING"), card(3, "DOING")];
+  const follow = { id: "t1", control: "a", home: spot(before, "t1"), failed: false };
+
+  it("waits until the card is drawn somewhere else, then stops", () => {
+    expect(followAfterRender(follow, before)).toEqual(follow);
+    expect(followAfterRender(follow, moved)).toBeNull();
+  });
+
+  it("is over once the move is saved, even if the card was never drawn elsewhere", () => {
+    expect(followAfterSettle(follow, moved, true)).toBeNull();
+    expect(followAfterSettle(follow, before, true)).toBeNull();
+  });
+
+  it("waits for a failed move's card to come back, for one drawing only", () => {
+    const failed = followAfterSettle(follow, moved, false);
+    expect(failed).toEqual({ ...follow, failed: true });
+    expect(followAfterRender(failed!, before)).toBeNull();
+  });
+
+  it("is over when a failed move's card is already back", () => {
+    expect(followAfterSettle(follow, before, false)).toBeNull();
+  });
+});
+
+describe("hasUnknown", () => {
+  const board = [card(1, "NEXT")];
+
+  it("says when a search found a ticket the board does not have", () => {
+    expect(hasUnknown({ query: "x", tickets: [card(1, "NEXT"), card(2, "NEXT")] }, board)).toBe(true);
+    expect(hasUnknown({ query: "x", tickets: [card(1, "DONE")] }, board)).toBe(false);
+    expect(hasUnknown(null, board)).toBe(false);
+  });
+});
+
+describe("draftKeyIn", () => {
+  function memory() {
+    const values = new Map<string, string>();
+    return {
+      values,
+      get length() { return values.size; },
+      key: (i: number) => [...values.keys()][i] ?? null,
+      getItem: (k: string) => values.get(k) ?? null,
+      setItem: (k: string, v: string) => void values.set(k, v),
+      removeItem: (k: string) => void values.delete(k),
+    };
+  }
+  const draft: NewTicketDraft = { key: "FERN", title: "Half", description: "", type: "IDEA", status: "BACKLOG", showOnToday: false, fields: {}, at: 0 };
+
+  it("names the project of the draft", () => {
+    const store = memory();
+    writeNewDraft(store, "u1", { ...draft, at: Date.now() });
+    expect(draftKeyIn(store, "u1")).toBe("FERN");
+    expect(draftKeyIn(store, "u2")).toBe("");
+  });
+
+  it("removes nothing, even an expired draft, because it is read while drawing", () => {
+    const store = memory();
+    writeNewDraft(store, "u1", draft);
+    expect(draftKeyIn(store, "u1")).toBe("");
+    expect(store.values.size).toBe(1);
   });
 });
