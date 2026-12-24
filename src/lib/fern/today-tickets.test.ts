@@ -19,15 +19,30 @@ describe("the Focus card", () => {
 
 describe("the evening wrap-up", () => {
   it("is as before without tickets", () => {
-    expect(wrapUpView({ tasks: 0, habits: 0 }, 0)).toEqual({ empty: true, note: "Everything is done. Enjoy your evening." });
-    expect(wrapUpView({ tasks: 1, habits: 2 }, 0)).toEqual({ empty: false, note: "1 task and 2 habits are still open. Move them, or tick them off now." });
+    expect(wrapUpView({ tasks: 0, habits: 0 }, 0, { finished: 0, total: 0 })).toMatchObject({ empty: true, note: "Everything is done. Enjoy your evening." });
+    expect(wrapUpView({ tasks: 1, habits: 2 }, 0, { finished: 0, total: 0 })).toMatchObject({ empty: false, note: "1 task and 2 habits are still open. Move them, or tick them off now." });
   });
   it("leaves tickets out of the sentence about open tasks and habits", () => {
-    expect(wrapUpView({ tasks: 2, habits: 1 }, 3)).toEqual({ empty: false, note: "2 tasks and 1 habit are still open. Move them, or tick them off now." });
+    expect(wrapUpView({ tasks: 2, habits: 1 }, 3, { finished: 0, total: 0 })).toMatchObject({ empty: false, note: "2 tasks and 1 habit are still open. Move them, or tick them off now." });
   });
   it("does not say that everything is done while only tickets are open", () => {
-    expect(wrapUpView({ tasks: 0, habits: 0 }, 1)).toEqual({ empty: false, note: "1 ticket is still open." });
-    expect(wrapUpView({ tasks: 0, habits: 0 }, 2)).toEqual({ empty: false, note: "2 tickets are still open." });
+    expect(wrapUpView({ tasks: 0, habits: 0 }, 1, { finished: 0, total: 0 })).toMatchObject({ empty: false, note: "1 ticket is still open." });
+    expect(wrapUpView({ tasks: 0, habits: 0 }, 2, { finished: 0, total: 0 })).toMatchObject({ empty: false, note: "2 tickets are still open." });
+  });
+});
+
+describe("the evening headline", () => {
+  const title = (tickets: number, finished: number, total: number, tasks = 0) => wrapUpView({ tasks, habits: 0 }, tickets, { finished, total }).title;
+
+  it("counts what was finished, tickets apart", () => {
+    expect(title(0, 2, 3)).toBe("You finished 2 of 3 things today");
+    expect(title(1, 3, 3)).toBe("You finished 3 of 3 things today");
+  });
+  it("says nothing was planned only when that is so", () => {
+    expect(title(0, 0, 0)).toBe("Nothing was planned today");
+    expect(title(1, 0, 0)).toBe("No tasks or habits today");
+    // Overdue tasks are open without being counted for today.
+    expect(title(1, 0, 0, 2)).toBe("Nothing was planned today");
   });
 });
 

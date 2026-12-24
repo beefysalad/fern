@@ -261,7 +261,7 @@ function WrapUp({ today, onTimeline, tickets, onTicketDone }: { today: string; o
   const total = tasks.length + due.length;
   const finished = tasks.filter((t) => t.done).length + due.filter((h) => h.doneToday).length;
   const pct = total ? Math.round((finished / total) * 100) : 100;
-  const view = wrapUpView({ tasks: openTasks.length, habits: openHabits.length }, tickets.length);
+  const view = wrapUpView({ tasks: openTasks.length, habits: openHabits.length }, tickets.length, { finished, total });
   const tomorrow = addDays(today, 1);
   const rows: { key: string; minutes: number | null; title: string; sub: string }[] = [
     ...items.filter((i: ReminderItem) => i.state === "soon" && wallParts(i.fireAt).ymd === tomorrow).map((i) => ({ key: i.key, minutes: wallParts(i.fireAt).minutes, title: "Reminder: " + i.headline, sub: i.target.detail ?? "" })),
@@ -273,7 +273,7 @@ function WrapUp({ today, onTimeline, tickets, onTicketDone }: { today: string; o
       <div className="td-wrap">
         <span className="td-ring" style={{ background: `conic-gradient(var(--good) 0 ${pct}%, var(--bg) 0)` }}><b>{finished}/{total}</b></span>
         <div>
-          <b>{total ? `You finished ${finished} of ${total} things today` : "Nothing was planned today"}</b>
+          <b>{view.title}</b>
           <p>{view.note}</p>
         </div>
         <button type="button" className="btn btn-s btn-sm" onClick={onTimeline}>See today&apos;s timeline</button>

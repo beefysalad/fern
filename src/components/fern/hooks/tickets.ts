@@ -22,7 +22,33 @@ type OnText = { onStatus: (status: TextStatus) => void; onText: (text: string) =
 type OnDescription = OnText & { merge: (base: string, latest: string, mine: string) => string | null };
 type Toast = (message: string, undo?: () => void) => void;
 
-const GONE = "That ticket is no longer there";
+export const GONE = "That ticket is no longer there";
+
+/** `again` offers the Undo once more. */
+export type Undone = { message: string; again?: boolean };
+
+/** Shows `message` with an Undo that runs once, and that is offered again when undoing failed. */
+export function offerUndo(toast: Toast, message: string, undo: () => Promise<Undone | null>): void {
+  let pressed = false;
+  toast(message, () => {
+    if (pressed) return;
+    pressed = true;
+    void undo().then((done) => {
+      if (done?.again) offerUndo(toast, done.message, undo);
+      else if (done) toast(done.message);
+    });
+  });
+}
+
+export const notUndone = (failed: { message: string }): Undone => ({ message: failed.message, again: failed.message !== GONE });
+export const UNDO_FAILED = { missing: GONE, failed: "Could not undo that. Please try again." };
+
+/** Finish times this browser made up while a move was unsaved. They are never sent back, as its clock may be ahead. */
+const guessed = new Set<string>();
+const noteGuess = <T extends TicketCard>(was: T, moved: T): T => {
+  if (moved.doneAt && moved.doneAt !== was.doneAt) guessed.add(moved.doneAt);
+  return moved;
+};
 
 /** Null when there is no such project. Always read again on opening, because an assistant may have changed it. */
 export const ticketsQuery = (userId: string, key: string) => ({
@@ -74,8 +100,6 @@ function rememberPlace(cards: TicketCard[], card: TicketCard): (now: TicketCard[
   };
 }
 
-type Undone = { message: string; again?: boolean };
-
 /** The query/cache operations are independent of React; the hooks supply the account, client and toast. */
 export function createTicketActions(client: QueryClient, userId: string, toast: Toast) {
   const cardsOf = (key: string) => client.getQueryData<TicketCard[] | null>(qk.tickets(userId, key)) ?? [];
@@ -90,21 +114,6 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
     ticket: (ticket, reply) => ticket && show(ticket, reply),
   });
 
-  /** Shows `message` with an Undo that runs once, and that is offered again when undoing failed. */
-  const offerUndo = (message: string, undo: () => Promise<Undone | null>) => {
-    let pressed = false;
-    toast(message, () => {
-      if (pressed) return;
-      pressed = true;
-      void undo().then((done) => {
-        if (done?.again) offerUndo(done.message, undo);
-        else if (done) toast(done.message);
-      });
-    });
-  };
-  const notUndone = (failed: { message: string }): Undone => ({ message: failed.message, again: failed.message !== GONE });
-  const UNDO_FAILED = { missing: GONE, failed: "Could not undo that. Please try again." };
-
   const relocate = (ref: TicketRef, status: TicketStatus, place?: Place, doneAt?: string) => {
     const shown = place ?? "top";
     const at = <T extends TicketCard>(ticket: T): T => (doneAt === undefined ? ticket : { ...ticket, doneAt });
@@ -114,11 +123,11 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
         if (reply && !reply.ok) return cards;
         const card = cards.find((c) => c.number === ref.number);
         const moved = card ? placeCard(cards, card.id, status, shown) : cards;
-        return moved.map((c) => (c.number === ref.number ? (reply ? keepUnsent(reply.ticket) : at(c)) : c));
+        return moved.map((c) => (c.number === ref.number ? (reply ? keepUnsent(reply.ticket) : at(noteGuess(card ?? c, c))) : c));
       },
       ticket: (ticket, reply) => {
         if (!ticket || (reply && !reply.ok)) return ticket;
-        return { ...ticket, ...(reply ? keepUnsent(reply.ticket) : at(placeCard([ticket], ticket.id, status, "top")[0])) };
+        return { ...ticket, ...(reply ? keepUnsent(reply.ticket) : at(noteGuess<TicketCard>(ticket, placeCard([ticket], ticket.id, status, "top")[0]))) };
       },
     });
   };
@@ -156,9 +165,12 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
     if (before) {
       const placeAgain = rememberPlace(cards, before);
       const message = before.status === status ? "Moved" : `Moved to ${STATUSES.find((s) => s.value === status)!.label}`;
-      offerUndo(message, async () => {
+      offerUndo(toast, message, async () => {
         if (!(await saving).ok) return null;
-        const back = await orMessage(relocate(ref, before.status, placeAgain(cardsOf(ref.key)), before.doneAt ?? undefined), UNDO_FAILED);
+        const finished = before.doneAt && !guessed.has(before.doneAt) ? before.doneAt : undefined;
+        const moveBack = (doneAt?: string) => relocate(ref, before.status, placeAgain(cardsOf(ref.key)), doneAt);
+        // A finish time the server will not take must not stop the undo.
+        const back = await orMessage(moveBack(finished).then((r) => (finished && !r.ok && r.rejected === "invalid" ? moveBack() : r)), UNDO_FAILED);
         if (!back.ok) return notUndone(back);
         if (before.showOnToday && status === "DONE") {
           const onToday = await orMessage(change(ref, { showOnToday: true }), UNDO_FAILED);
@@ -188,7 +200,7 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
       // The open page stays until the delete is certain.
       ticket: (current, reply) => (reply?.ok ? null : current),
     }), { missing: GONE, failed: "Could not delete the ticket. Please try again." });
-    offerUndo(`${refOf(ref)} deleted`, async () => {
+    offerUndo(toast, `${refOf(ref)} deleted`, async () => {
       if (!(await saving).ok) return null;
       const place = placeAgain(cardsOf(ref.key));
       const back = await orMessage(writeInOrder(client, userId, () => bringBackTicket(ref), {

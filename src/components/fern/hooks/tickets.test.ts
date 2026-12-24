@@ -213,6 +213,37 @@ describe("undoing a move", () => {
     await tick();
   });
 
+  it("never sends back a finish time that this browser made up, as its clock may be ahead", async () => {
+    const first = deferred<{ ok: true; ticket: TicketCard }>();
+    const { t, undo } = setup([card(1, { status: "NEXT" })]);
+    server.relocateTicket.mockReturnValueOnce(first.promise).mockImplementation(async (r, to) => ({ ok: true, ticket: card(r.number, { status: to.status }) }));
+    const done = t.move(ref(1), { status: "DONE" });
+    await tick();
+    // Moved out again before the server has said when the ticket was finished.
+    const out = t.move(ref(1), { status: "NEXT" });
+    first.resolve({ ok: true, ticket: card(1, { status: "DONE", doneAt: "2026-12-24T10:00:00.000Z" }) });
+    await settled(Promise.all([done, out]));
+    undo();
+    await tick();
+    expect(server.relocateTicket.mock.lastCall).toEqual([ref(1), { status: "DONE", place: "top" }]);
+  });
+
+  it("undoes without the finish time when the server refuses it", async () => {
+    const doneAt = "2126-12-01T08:30:00.000Z";
+    const { t, undo, find, messages } = setup([card(1, { status: "DONE", doneAt })]);
+    server.relocateTicket
+      .mockResolvedValueOnce({ ok: true, ticket: card(1, { status: "NEXT" }) })
+      .mockResolvedValueOnce({ ok: false, rejected: "invalid", message: "A finish time cannot be in the future" })
+      .mockImplementation(async (r, to) => ({ ok: true, ticket: card(r.number, { status: to.status, doneAt: "2026-12-24T10:00:00.000Z" }) }));
+    await settled(t.move(ref(1), { status: "NEXT" }));
+    undo();
+    await tick();
+    await tick();
+    expect(server.relocateTicket.mock.lastCall).toEqual([ref(1), { status: "DONE", place: "top" }]);
+    expect(find(1)).toMatchObject({ status: "DONE" });
+    expect(messages().at(-1)).toBe("Moved back");
+  });
+
   it.each([
     ["the one below when the one above has left the column", [card(1, { status: "NEXT" }), card(3)], { before: "t3" }],
     ["the top when both have gone", [card(1, { status: "NEXT" })], "top"],

@@ -8,12 +8,16 @@ export function focusView(tasks: { total: number; open: number }, tickets: numbe
   return { clear: tasks.total === 0 && tickets === 0, progress: tasks.total > 0, allDone: tasks.total > 0 && tasks.open === 0 && tickets === 0 };
 }
 
-export function wrapUpView(open: { tasks: number; habits: number }, tickets: number): { empty: boolean; note: string } {
+/** `day` is what the ring counts: the tasks and habits planned for today. */
+export function wrapUpView(open: { tasks: number; habits: number }, tickets: number, day: { finished: number; total: number }): { empty: boolean; title: string; note: string } {
   const counted = open.tasks + open.habits;
+  const title = day.total ? `You finished ${day.finished} of ${day.total} things today`
+    : tickets && !counted ? "No tasks or habits today"
+      : "Nothing was planned today";
   const note = counted ? `${count(open.tasks, "task")} and ${count(open.habits, "habit")} are still open. Move them, or tick them off now.`
     : tickets ? `${count(tickets, "ticket")} ${tickets === 1 ? "is" : "are"} still open.`
       : "Everything is done. Enjoy your evening.";
-  return { empty: counted + tickets === 0, note };
+  return { empty: counted + tickets === 0, title, note };
 }
 
 /** A ticket that was Done before it was checked off (a board or an assistant was first) has nothing to go back to. */

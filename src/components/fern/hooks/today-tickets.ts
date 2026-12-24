@@ -11,8 +11,7 @@ import type { Rejected } from "@/server/action-reply";
 import { useFern } from "../store";
 import { orMessage, readBetweenWrites, writeInOrder } from "./project-writes";
 import { keepUnsent } from "./ticket-texts";
-
-const GONE = "That ticket is no longer there";
+import { GONE, notUndone, offerUndo, UNDO_FAILED } from "./tickets";
 
 /** Read again on every visit and focus, because a ticket can be changed on its page, a board or by an assistant. */
 export const todayTicketsQuery = (userId: string) => ({
@@ -39,8 +38,8 @@ export function createTodayTicketActions(client: QueryClient, userId: string, to
   });
 
   /** Shows the change at once and takes it back when the save fails. The list is read again when the write is over. */
-  const write = async <T extends { ok: true }>(ticket: TicketCard, at: number, there: boolean, send: () => Promise<T | Rejected>, failed: string) => {
-    const saving = orMessage(writeInOrder(client, userId, send), { missing: GONE, failed });
+  const write = async <T extends { ok: true }>(ticket: TicketCard, at: number, there: boolean, send: () => Promise<T | Rejected>, say: typeof UNDO_FAILED) => {
+    const saving = orMessage(writeInOrder(client, userId, send), say);
     // Cancelled once the write is in line: a read that starts from now on waits for it.
     await client.cancelQueries({ queryKey });
     put(ticket, at, there);
@@ -56,24 +55,15 @@ export function createTodayTicketActions(client: QueryClient, userId: string, to
     finishing.add(ticket.id);
     const ref = { key: ticket.key, number: ticket.number };
     const at = client.getQueryData<TicketCard[]>(queryKey)?.findIndex((c) => c.id === ticket.id) ?? 0;
-    const done = await write(ticket, at, false, () => finishTicket(ref), "Could not update the ticket. Please try again.");
+    const done = await write(ticket, at, false, () => finishTicket(ref), { missing: GONE, failed: "Could not update the ticket. Please try again." });
     finishing.delete(ticket.id);
     if (!done.ok) return toast(done.message);
     if (!canUndo(done.before)) return toast(`${refOf(ref)} was already done`);
 
-    const offerUndo = (message: string) => {
-      let pressed = false;
-      toast(message, () => {
-        if (pressed) return;
-        pressed = true;
-        void write(ticket, at, true, () => undoFinishTicket(ref, done.before), "Could not undo that. Please try again.").then((back) => {
-          if (back.ok) toast("Moved back");
-          else if (back.message === GONE) toast(GONE);
-          else offerUndo(back.message);
-        });
-      });
-    };
-    offerUndo(`${refOf(ref)} done`);
+    offerUndo(toast, `${refOf(ref)} done`, async () => {
+      const back = await write(ticket, at, true, () => undoFinishTicket(ref, done.before), UNDO_FAILED);
+      return back.ok ? { message: "Moved back" } : notUndone(back);
+    });
   };
 
   return { complete };
