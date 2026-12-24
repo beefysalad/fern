@@ -52,7 +52,7 @@ export function MobileNav({ view, userSlot }: { view: string; userSlot: ReactNod
 
 function MoreSheet({ view, userSlot }: { view: string; userSlot: ReactNode }) {
   const { s, setSideOpen, leaveForView, goList } = useFern();
-  const { counts, sections, lists } = useNavData();
+  const { counts, sections, lists, projects, showProjects } = useNavData();
   const { signingOut, signOut } = useSignOut();
   const pathname = usePathname();
   const sheet = useRef<HTMLDivElement>(null);
@@ -103,6 +103,24 @@ function MoreSheet({ view, userSlot }: { view: string; userSlot: ReactNode }) {
             <span className="cnt" />
           </button>
         </div>
+        {showProjects && (
+          <>
+            <div className="mre-lh">Projects</div>
+            <div className="mre-lists">
+              {projects.map(({ key, name, color, open }) => (
+                <Link key={key} href={"/projects/" + key} className={"mre-l pj-nav-m" + (pathname.split("/")[2] === key && view === "projects" ? " on" : "")} onClick={leaveForView}>
+                  <span className="dot" style={{ background: color }} />
+                  <span className="pj-nav-n">{name}</span>
+                  <small>{open}</small>
+                </Link>
+              ))}
+              <Link href="/projects/new" className="mre-l" onClick={leaveForView}>
+                <Icon n="plus" />
+                New project
+              </Link>
+            </div>
+          </>
+        )}
         <div className="mre-lh">Lists</div>
         <div className="mre-lists">
           {lists.map(({ name, color, open }) => (

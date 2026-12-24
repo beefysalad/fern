@@ -48,6 +48,15 @@ describe("briefings intro", () => {
   });
 });
 
+describe("projects intro", () => {
+  it("introduces Projects with one stop on the New project button", () => {
+    expect(isIntroPage("projects")).toBe(true);
+    expect(INTROS.projects.title).toBe("This is Projects");
+    expect(INTROS.projects.body).toBe("Track the things you are building, one ticket at a time. Tickets stay out of your tasks until you put one on Today.");
+    expect(INTROS.projects.stops).toEqual([{ target: "projects-new", title: "Start with a project", body: "Give it a name and a short code. Tickets get numbers like FERN-12." }]);
+  });
+});
+
 describe("parseIntroPage", () => {
   it("accepts known pages", () => {
     expect(parseIntroPage("vault")).toBe("vault");

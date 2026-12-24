@@ -82,6 +82,7 @@ export function palItems(q: string, now: QuickNow | null = null, list: ListName 
       ["Open Vault", "vault"],
       ["Open Passwords", "passwords"],
       ["Go to Tasks", "tasks"],
+      ["Go to Projects", "projects"],
       ["Go to Calendar", "calendar"],
       ["Go to Flow", "flow"],
       ["Go to Habits", "habits"],

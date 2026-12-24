@@ -11,6 +11,7 @@ import { sidebarLists } from "@/lib/fern/onboarding";
 import { sidebarSections } from "@/lib/fern/sidebar";
 import { openTasks, todayEv } from "@/lib/fern/utils";
 import { recentCount } from "@/lib/fern/briefing-page";
+import { navProjects } from "@/lib/fern/project-view";
 import { useFern } from "../store";
 import { useHabits } from "../hooks/habits";
 import { useMoney } from "../hooks/money";
@@ -19,12 +20,13 @@ import { usePageTree } from "../hooks/pages";
 import { useVault } from "../hooks/vault";
 import { useAccountDay } from "../hooks/account";
 import { useBriefings } from "../hooks/briefings";
+import { useProjects } from "../hooks/projects";
 
 export type NavKey = (typeof SIDEBAR_NAV)[number][0];
 
 /**
  * What the sidebar (desktop) and the More sheet (phone) both show: the count beside each page,
- * the pages grouped and filtered by what the person switched off, and their lists.
+ * the pages grouped and filtered by what the person switched off, their lists and their active projects.
  */
 export function useNavData() {
   const { s } = useFern();
@@ -40,6 +42,8 @@ export function useNavData() {
   const bf = useBriefings();
   // Loading or failed: no count rather than a misleading 0.
   const briefingCount = !bf.loaded || bf.error || !today ? "" : recentCount(bf.briefings, today);
+  // Empty while loading or after a failure, so the other pages' navigation carries on without them.
+  const projects = navProjects(useProjects().projects);
   const counts: Record<NavKey, string | number> = {
     today: open.filter((t) => t.due != null && t.due <= 0).length,
     pages: pageCount || "",
@@ -47,6 +51,7 @@ export function useNavData() {
     vault: vaultCount,
     passwords: "",
     tasks: open.length,
+    projects: projects.count,
     calendar: todayEv(s).length,
     flow: "",
     habits: doneCount + "/" + due.length,
@@ -57,7 +62,9 @@ export function useNavData() {
   const sections = sidebarSections(preferences.data?.hiddenPages ?? []);
   // The lists picked in onboarding or Settings; all four until preferences load or when none were picked.
   const lists = sidebarLists(preferences.data?.useFor ?? []).map((n) => ({ name: n, color: LISTS[n], open: open.filter((t) => t.list === n).length }));
-  return { counts, sections, lists };
+  // Switching Projects off in Settings takes the project links away with it.
+  const showProjects = sections.some((x) => x.pages.some(([k]) => k === "projects"));
+  return { counts, sections, lists, projects: projects.list, showProjects };
 }
 
 /** What the last sign-out warning was about. Kept outside the hook so reopening the mobile menu does not forget it. */

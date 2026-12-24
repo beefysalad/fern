@@ -8,7 +8,7 @@ describe("sidebar", () => {
   it("puts Today alone on top, then Plan and Track", () => {
     expect(keys(sidebarSections([]))).toEqual([
       [null, ["today"]],
-      ["Plan", ["tasks", "calendar", "pages", "briefings", "vault", "passwords"]],
+      ["Plan", ["tasks", "projects", "calendar", "pages", "briefings", "vault", "passwords"]],
       ["Track", ["flow", "habits", "sleep", "money"]],
     ]);
   });
@@ -20,18 +20,18 @@ describe("sidebar", () => {
   it("drops hidden pages, and a group with nothing left in it", () => {
     expect(keys(sidebarSections(["money", "vault"]))).toEqual([
       [null, ["today"]],
-      ["Plan", ["tasks", "calendar", "pages", "briefings", "passwords"]],
+      ["Plan", ["tasks", "projects", "calendar", "pages", "briefings", "passwords"]],
       ["Track", ["flow", "habits", "sleep"]],
     ]);
     expect(keys(sidebarSections(["flow", "habits", "sleep", "money"]))).toEqual([
       [null, ["today"]],
-      ["Plan", ["tasks", "calendar", "pages", "briefings", "vault", "passwords"]],
+      ["Plan", ["tasks", "projects", "calendar", "pages", "briefings", "vault", "passwords"]],
     ]);
   });
 
   it("lets Briefings be hidden like any other page", () => {
     expect(HIDEABLE_PAGES).toContain("briefings");
-    expect(keys(sidebarSections(["briefings"]))[1]).toEqual(["Plan", ["tasks", "calendar", "pages", "vault", "passwords"]]);
+    expect(keys(sidebarSections(["briefings"]))[1]).toEqual(["Plan", ["tasks", "projects", "calendar", "pages", "vault", "passwords"]]);
     expect(cleanHiddenPages(["briefings", "money"])).toEqual(["briefings", "money"]);
   });
 
@@ -49,6 +49,14 @@ describe("sidebar", () => {
     expect(HIDEABLE_PAGES).toContain("passwords");
     expect(sidebarSections(["passwords"]).flatMap((s) => s.pages.map(([key]) => key))).not.toContain("passwords");
     expect(cleanHiddenPages(["passwords", "money", "passwords"])).toEqual(["passwords", "money"]);
+  });
+
+  it("puts Projects after All tasks and lets it be hidden", () => {
+    expect(NAVMETA).toHaveProperty("projects", ["Projects", "ticket"]);
+    expect(SIDEBAR_NAV[2]).toEqual(["projects", "Projects", "ticket"]);
+    expect(HIDEABLE_PAGES).toContain("projects");
+    expect(keys(sidebarSections(["projects"]))[1][1]).not.toContain("projects");
+    expect(cleanHiddenPages(["money", "projects"])).toEqual(["projects", "money"]);
   });
 
   it("cleans a stored list: known hideable pages only, once each, in sidebar order", () => {
