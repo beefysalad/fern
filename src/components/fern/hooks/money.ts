@@ -55,6 +55,8 @@ export function useMoney(on = true) {
       apply: to,
       send,
     });
+  /** The button goes away when it is pressed, not when the server answers, so a second press cannot undo something else. */
+  const toastUndo = (text: string, undo: () => void) => toast(text, () => { toast("Undoing…"); undo(); });
   const unpayment = useMutation({
     mutationFn: (billId: string) => setPaid(billId, () => ({ paidAt: null, paidCents: null }), async () => {
       if ((await undoBillPaid(billId)).status === "newer_paid") throw new NewerPaid();
@@ -71,7 +73,7 @@ export function useMoney(on = true) {
     onSuccess: ({ status, name, nextDue }, { billId }) => {
       requestRefresh(); // the bill may have completed a linked task, which the page state reloads from the server
       if (status !== "paid") return toast("Bill already paid");
-      toast(`${name} paid.${nextDue ? ` Next one is due ${dayParts(nextDue).date}.` : ""}`, () => unpayment.mutate(billId));
+      toastUndo(`${name} paid.${nextDue ? ` Next one is due ${dayParts(nextDue).date}.` : ""}`, () => unpayment.mutate(billId));
     },
     onError: () => toast("Could not pay the bill. Please try again."),
   });
@@ -93,7 +95,7 @@ export function useMoney(on = true) {
   });
   const removal = useMutation({
     mutationFn: ({ kind, id }: Item) => (kind === "bill" ? deleteBill(id) : deleteSubscription(id)),
-    onSuccess: async (_, item) => { await refresh(); toast(item.name + " removed", () => restore.mutate(item)); },
+    onSuccess: async (_, item) => { await refresh(); toastUndo(item.name + " removed", () => restore.mutate(item)); },
     onError: () => toast("Could not remove it. Please try again."),
   });
   /** Saves quietly: the caller says what happened, because it may still have reminders to save. */
@@ -111,7 +113,9 @@ export function useMoney(on = true) {
     mutationFn: ({ id }: { id: string; was: BillInput; anchorDay?: number }) => skipBillOnce(id),
     onSuccess: async ({ dueDate }, { id, was, anchorDay }) => {
       await refresh();
-      toast(`${was.name} skipped. Next one is due ${dayParts(dueDate).date}.`, () => billEdit.mutate({ id, input: was, anchorDay }));
+      toastUndo(`${was.name} skipped. Next one is due ${dayParts(dueDate).date}.`, () => {
+        void billEdit.mutateAsync({ id, input: was, anchorDay }).then(() => toast(`${was.name} is due ${dayParts(was.dueDate).date} again.`), () => {});
+      });
     },
     onError: () => toast("Could not skip it. Please try again."),
   });

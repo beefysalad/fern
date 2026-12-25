@@ -170,5 +170,21 @@ describe("useMoney optimistic paths", () => {
     expect(undoOf().text).toBe("Rent skipped. Next one is due Jan 31.");
     undoOf().undo(); await settle();
     expect(m.editBill).toHaveBeenCalledWith("b1", old, 31);
+    // A new message, so the old Undo button leaves the screen and cannot run twice.
+    await vi.waitFor(() => expect(m.toast).toHaveBeenLastCalledWith("Rent is due Dec 31 again."));
+  });
+
+  it("takes the Undo button away as soon as it is pressed, before the server answers", async () => {
+    setup();
+    m.markBillPaid.mockResolvedValue({ status: "paid", nextId: null, nextDue: null });
+    const back = deferred();
+    m.undoBillPaid.mockReturnValue(back.promise);
+    useMoney().pay("b1");
+    await settle();
+    undoOf().undo();
+    expect(m.toast).toHaveBeenLastCalledWith("Undoing…");
+    back.resolve({ status: "unpaid" });
+    await settle();
+    expect(m.toast).toHaveBeenLastCalledWith("Marked unpaid");
   });
 });

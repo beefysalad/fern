@@ -12,7 +12,12 @@ export function InlineAsk({ label, onCancel, onSubmit, children }: { label: stri
     <form
       className="mn-ask" role="group" aria-label={label} noValidate
       onSubmit={(e: FormEvent) => { e.preventDefault(); onSubmit?.(); }}
-      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); cancel(); } }}
+      onKeyDown={(e) => { 
+        if (e.key !== "Escape") return;
+        // React listens on the document here, so only this keeps the bell's own Escape, on the same document, from closing the panel too.
+        e.nativeEvent.stopImmediatePropagation();
+        cancel();
+       }}
     >
       {children(cancel)}
     </form>

@@ -109,6 +109,7 @@ function DialogBody({ today, item, onClose, onRemove }: { today: string } & Dial
     const before = rulesToSetting(rulesFor(target, id));
     const remindSaved = !remindTouched || (await saveFor(target, id, normalizeSetting(remind, true), true));
     const undo = async () => {
+      toast("Undoing…"); // takes the button away, so it cannot run twice
       const back = oldBill
         ? await editBill(id, { name: oldBill.name, category: oldBill.category, amountCents: oldBill.amountCents, dueDate: oldBill.ymd, repeat: oldBill.repeat, amountVaries: oldBill.varies }, oldBill.anchorDay ?? undefined)
         : await editSubscription(id, { name: oldSub!.name, amountCents: oldSub!.amountCents, renewsOn: oldSub!.renewsOn, interval: oldSub!.interval });

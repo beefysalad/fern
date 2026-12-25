@@ -427,14 +427,15 @@ button.ws{width:100%;flex:none;text-align:left}
 /* A question under the row it is about. The card is a size container, so it wraps by the room it has. */
 .mn-ask{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 18px;background:var(--accent-soft);font-size:14px;animation:rise .3s cubic-bezier(.2,.7,.2,1) both}
 .mn-ask p{flex:1 1 200px}
+.rm-pop .mn-ask,.td-any .mn-ask{flex:1 1 100%;margin-top:8px;padding:12px;border-radius:10px}
 .mn-ask small{display:block;color:var(--text-2);font-size:12.5px}
 .mn-ask small.bad,.mn-ask .del{color:var(--bad)}
 .mn-in{display:flex;align-items:center;height:32px;padding-left:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text-2)}
 .mn-in:focus-within{border-color:var(--accent);outline:2px solid var(--accent)}
 .mn-in input{width:104px;height:30px;border:0;outline:0;background:none;padding:0 8px 0 4px;font-size:14px;color:var(--text);font-variant-numeric:tabular-nums}
 .mn-paid{display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:0 12px;padding:10px 20px;border-top:1px solid var(--line)}
-.mn-paid .link{display:block;margin-left:auto;font:500 12.5px/1.8 var(--font);color:var(--accent)}
-.mn-paid .link:hover{text-decoration:underline}
+.mn-paid .link{display:block;margin-left:auto;padding-inline:0;font:500 12.5px/1.8 var(--font);color:var(--accent)}
+.mn-paid .link:hover{background:none;text-decoration:underline}
 .mn-more{min-height:40px;border-top:1px solid var(--line);color:var(--text-2);font-size:13.5px}
 .mn-more:hover{background:var(--bg-soft);color:var(--text)}
 .brand-mark{display:inline-grid;place-items:center;flex:none;border-radius:22%;font-weight:600;letter-spacing:-.02em;line-height:1;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);user-select:none}
@@ -2081,7 +2082,7 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 .mn-card>.mn-empty,.mn-card>.mn-none{flex:1;justify-content:center}
 .mn-card>.mn-none{display:flex;align-items:center}
 @container (max-width:620px){
-  .mn-row{grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;padding:12px 16px}
+  .mn-row{grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;padding:12px 16px;max-height:260px}
   .mn-row .brand-mark{grid-column:1;grid-row:1 / span 2;align-self:center;margin-right:0}
   .mn-row .mn-nm{grid-column:2;grid-row:1}
   .mn-row .mn-amt{grid-column:3;grid-row:1;min-width:0;align-self:start}
