@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
-  addNote, addTicket, bringBackTicket, editNote, editTicket, fetchTicket, fetchTickets, relocateTicket, removeNote, removeTicket, saveTicketDescription, saveTicketShortText,
+  addNote, addTicket, bringBackTicket, bringBackTickets, editNote, editTicket, editTickets, fetchTicket, fetchTickets, relocateTicket, removeNote, removeTicket, removeTickets, saveTicketDescription, saveTicketShortText,
 } from "@/app/actions/tickets";
 import { qk } from "@/components/query-keys";
 import { markNoteDrafts } from "@/lib/fern/note-drafts";
@@ -12,7 +12,7 @@ import { markCopies } from "@/lib/fern/ticket-drafts";
 import type { TextSaver, TextSaveReply, TextStatus } from "@/lib/fern/text-saver";
 import {
   placeCard, refOf, STATUSES, ticketPatchSchema,
-  type ExactProject, type ExactTicket, type LaneFields, type Place, type TicketCard, type TicketDetail, type TicketInput, type TicketPatch, type TicketRef, type TicketStatus,
+  type BulkChange, type BulkFields, type ExactProject, type ExactTicket, type LaneFields, type Place, type TicketCard, type TicketDetail, type TicketInput, type TicketPatch, type TicketRef, type TicketStatus,
 } from "@/lib/fern/tickets";
 import type { Rejected } from "@/server/action-reply";
 import type { TextReply } from "@/server/tickets";
@@ -84,7 +84,6 @@ function cardOf(ticket: TicketDetail): TicketCard {
   delete card.revision;
   delete card.page;
   delete card.notes;
-  delete card.updatedAt;
   delete card.history;
   delete card.blocks;
   delete card.subTickets;
@@ -244,6 +243,100 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
     return result.ok;
   };
 
+  /** The cards as they will be after a change to many, in the order the server makes it. */
+  const withChanges = (cards: TicketCard[], changes: BulkChange[]) => changes.reduce((now, { id, move, patch }) => {
+    const card = now.find((c) => c.id === id);
+    if (!card) return now;
+    const moves = move && (move.place !== undefined || move.status !== card.status || move.wontDo !== undefined);
+    const next = moves ? placeCard(now, id, move.status, move.place ?? "top", move.wontDo) : now;
+    const fields = Object.fromEntries(Object.entries(patch ?? {}).filter(([, value]) => value !== undefined)) as Partial<TicketCard>;
+    return next.map((c) => (c.id === id ? { ...noteGuess(card, c), ...(move?.doneAt ? { doneAt: move.doneAt } : {}), ...fields } : c));
+  }, cards);
+
+  const sendChanges = (key: string, changes: BulkChange[]) => writeInOrder(client, userId, () => editTickets(key, changes), {
+    ref: { key, number: 0 },
+    card: (cards, reply) => {
+      if (!reply) return withChanges(cards, changes);
+      if (!reply.ok) return cards;
+      const saved = new Map(reply.tickets.map((t) => [t.id, keepUnsent(t)]));
+      return withChanges(cards, changes).map((c) => saved.get(c.id) ?? c);
+    },
+  });
+
+  /** What puts tickets back as they were before `changes`: their fields, and their places from the top of each column down. */
+  const reversed = (key: string, before: TicketCard[], changes: BulkChange[]): BulkChange[] => {
+    const were = new Map(before.map((card) => [card.id, card]));
+    let now = cardsOf(key);
+    return changes.map((change) => ({ change, was: were.get(change.id)! }))
+      .sort((a, b) => before.indexOf(a.was) - before.indexOf(b.was))
+      .map(({ change: { id, number, move, patch }, was }) => {
+        const fields: BulkFields = Object.fromEntries(Object.keys(patch ?? {}).map((field) => [field, was[field as keyof BulkFields]]));
+        if (patch?.type && was.type === "EPIC") fields.color = was.color;
+        if (was.showOnToday && move?.status === "DONE") fields.showOnToday = true;
+        if (!move) return { id, number, patch: fields };
+        const place = rememberPlace(before, was)(now);
+        now = placeCard(now, id, was.status, place);
+        const finished = was.doneAt && !guessed.has(was.doneAt) ? { doneAt: was.doneAt } : {};
+        return { id, number, move: { status: was.status, place, ...finished, ...(was.status === "DONE" ? { wontDo: was.wontDo } : {}) }, patch: fields };
+      });
+  };
+
+  /** Many tickets of one project in one save, all or none, with one Undo. Resolves true once it is saved. */
+  const changeMany = async (key: string, changes: BulkChange[], message: string): Promise<boolean> => {
+    if (!changes.length) return true;
+    const before = cardsOf(key);
+    // One that has gone meanwhile cannot be put back, and the server refuses it.
+    const known = changes.filter(({ id }) => before.some((c) => c.id === id));
+    const saving = orMessage(sendChanges(key, changes), { missing: "One of those tickets is no longer there", failed: "Could not save that change. Please try again." });
+    offerUndo(toast, message, async () => {
+      if (!(await saving).ok) return null;
+      const back = await orMessage(sendChanges(key, reversed(key, before, known)), UNDO_FAILED);
+      return back.ok ? { message: "Changed back" } : notUndone(back);
+    });
+    const result = await saving;
+    if (!result.ok) toast(result.message);
+    return result.ok;
+  };
+
+  const removeMany = async (tickets: ExactTicket[]): Promise<boolean> => {
+    if (!tickets.length) return true;
+    const { key } = tickets[0];
+    const names = tickets.map(({ id, number }) => ({ id, number }));
+    const ids = new Set(names.map((t) => t.id));
+    const before = cardsOf(key);
+    const saving = orMessage(writeInOrder(client, userId, async () => {
+      const result = await removeTickets(key, names);
+      if (result.ok) {
+        ids.forEach((id) => {
+          forgetTicket(id);
+          inBrowser((store) => markCopies(store, userId, id, { gone: true }));
+          markNoteDrafts(id, true);
+        });
+      }
+      return result;
+    }, { ref: { key, number: 0 }, card: (cards, reply) => (reply && !reply.ok ? cards : cards.filter((c) => !ids.has(c.id))) }),
+    { missing: "One of those tickets is no longer there", failed: "Could not delete the tickets. Please try again." });
+    const count = tickets.length === 1 ? refOf(tickets[0]) : `${tickets.length} tickets`;
+    offerUndo(toast, `${count} deleted`, async () => {
+      if (!(await saving).ok) return null;
+      const gone = before.filter((c) => ids.has(c.id));
+      const back = await orMessage(writeInOrder(client, userId, () => bringBackTickets(key, names), {
+        ref: { key, number: 0 },
+        card: (cards, reply) => (reply && !reply.ok ? [] : reply?.ok ? reply.tickets.map(keepUnsent) : gone)
+          .reduce((now, card) => putCard(now, card, rememberPlace(before, before.find((c) => c.id === card.id) ?? card)(now)), cards),
+      }), UNDO_FAILED);
+      if (!back.ok) return notUndone(back);
+      ids.forEach((id) => {
+        inBrowser((store) => markCopies(store, userId, id, { gone: false }));
+        markNoteDrafts(id, false);
+      });
+      return { message: tickets.length === 1 ? `${count} is back` : `${count} are back` };
+    });
+    const result = await saving;
+    if (!result.ok) toast(result.message);
+    return result.ok;
+  };
+
   /** Resolves with the saved ticket, or the sentence to show next to the form. Nothing is on the board until it is saved. */
   const add = ({ key, id }: ExactProject, input: TicketInput) => orMessage(writeInOrder(client, userId, async () => {
     const result = await addTicket({ key, id }, input);
@@ -334,7 +427,7 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
     return takeOver<string>(userId, ticket, field, { ...on, base: ticket[field], text: ticket[field], save: (text, base) => saveShortText(ref, field, text, base) });
   }
 
-  return { add, move, remove, patch, ...notes, saveDescription, saveShortText, editText };
+  return { add, move, remove, patch, changeMany, removeMany, ...notes, saveDescription, saveShortText, editText };
 }
 
 function useTicketActions() {
@@ -359,6 +452,9 @@ export function useTickets(key: string) {
     move: actions.move,
     patch: actions.patch,
     remove: actions.remove,
+    changeMany: actions.changeMany,
+    removeMany: actions.removeMany,
+    saveShortText: actions.saveShortText,
   };
 }
 

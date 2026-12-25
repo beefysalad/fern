@@ -54,6 +54,8 @@ export type TicketCard = TicketFields & {
   /** Only an epic has one. */
   color: string | null;
   noteCount: number;
+  /** When anything about it last changed, a note included. */
+  updatedAt: string;
 };
 
 export type TicketHistoryView = { id: string; actor: "OWNER" | "ASSISTANT"; actorName: string | null; text: string; createdAt: string };
@@ -62,8 +64,6 @@ export type SubTicket = { number: number; title: string; status: TicketStatus; w
 
 export type TicketDetail = TicketCard & {
   description: string; revision: number;
-  /** When anything about it last changed, its notes included. */
-  updatedAt: string;
   page: { id: string; title: string; trashed: boolean } | null;
   /** Both oldest first. */
   notes: TicketNoteView[]; history: TicketHistoryView[];
@@ -77,7 +77,7 @@ export type Place = "top" | { before: string } | { after: string };
 
 export const TICKET_LIMITS = {
   key: /^[A-Z]{2,5}$/, projectName: 40, projectDescription: 500, title: 200, description: 20000, leftOff: 500, branch: 200,
-  labels: 10, label: 30, shipsIn: 40, environment: 120, activity: 10000, links: 20, deletedDays: 30, doneShown: 20, doingNudge: 2, url: 2000, pageId: 100,
+  labels: 10, label: 30, shipsIn: 40, environment: 120, activity: 10000, links: 20, deletedDays: 30, doneShown: 20, bulk: 200, doingNudge: 2, url: 2000, pageId: 100,
 } as const;
 
 export const STATUSES: { value: TicketStatus; label: string }[] = [
@@ -267,6 +267,16 @@ export type TicketPatch = z.input<typeof ticketPatchSchema>;
 /** What a move can change besides the column, because board lanes are drawn by it. */
 export const laneFieldsSchema = strict({ type: fieldShape.type, priority: fieldShape.priority, parent: fieldShape.parent });
 export type LaneFields = z.input<typeof laneFieldsSchema>;
+
+/** What can be changed on many tickets at once. Color and Today are for undoing a change that dropped them. */
+export const bulkFieldsSchema = strict({
+  type: fieldShape.type, priority: fieldShape.priority, size: fieldShape.size, labels: fieldShape.labels, dueDate: fieldShape.dueDate,
+  parent: fieldShape.parent, color: fieldShape.color, showOnToday: fieldShape.showOnToday,
+});
+export type BulkFields = z.input<typeof bulkFieldsSchema>;
+export type TicketName = { id: string; number: number };
+/** One ticket's part of a change to many. */
+export type BulkChange = TicketName & { move?: { status: TicketStatus; place?: Place; doneAt?: string; wontDo?: boolean }; patch?: BulkFields };
 
 /** A save of the description says which revision it was typed over. */
 export const descriptionSaveSchema = strict({ text: descriptionSchema, baseRevision: z.int({ error: "A revision must be a whole number" }) });

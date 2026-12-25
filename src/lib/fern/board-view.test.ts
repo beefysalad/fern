@@ -6,7 +6,7 @@ import type { DraftStore } from "./page-drafts";
 import type { TicketCard } from "./tickets";
 
 const card = (number: number, more: Partial<TicketCard> = {}): TicketCard => ({
-  id: `t${number}`, key: "FERN", number, title: `Ticket ${number}`, status: "BACKLOG", type: "IDEA", leftOff: "", showOnToday: false, doneAt: null, noteCount: 0,
+  id: `t${number}`, key: "FERN", number, title: `Ticket ${number}`, status: "BACKLOG", type: "IDEA", leftOff: "", showOnToday: false, doneAt: null, noteCount: 0, updatedAt: "2026-12-24T00:00:00.000Z",
   createdAt: "2026-01-01T00:00:00.000Z", steps: null, waitsOn: [], wontDo: false, color: null, priority: null, prUrl: null, branch: null, dueDate: null, size: null,
   labels: [], blockedBy: [], relatesTo: [], parent: null, startDate: null, issueUrl: null, shipsIn: null, environment: null, pageId: null, linkUrl: null, ...more,
 });

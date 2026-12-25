@@ -5,6 +5,7 @@ import type { ProjectView, TicketCard, TicketDetail } from "@/lib/fern/tickets";
 vi.mock("@/app/actions/tickets", () => ({
   fetchTickets: vi.fn(), fetchTicket: vi.fn(), addTicket: vi.fn(), relocateTicket: vi.fn(), editTicket: vi.fn(), saveTicketDescription: vi.fn(),
   saveTicketShortText: vi.fn(), removeTicket: vi.fn(), bringBackTicket: vi.fn(), addNote: vi.fn(), editNote: vi.fn(), removeNote: vi.fn(),
+  editTickets: vi.fn(), removeTickets: vi.fn(), bringBackTickets: vi.fn(),
 }));
 vi.mock("@/app/actions/projects", () => ({ fetchProjects: vi.fn(), addProject: vi.fn(), editProject: vi.fn(), removeProject: vi.fn() }));
 vi.mock("@/lib/auth-client", () => ({ authClient: { useSession: () => ({ data: null }) } }));
@@ -23,7 +24,7 @@ const projects = vi.mocked(projectActions);
 const card = (number: number, over: Partial<TicketCard> = {}): TicketCard => ({
   id: `t${number}`, key: "FERN", number, title: `Ticket ${number}`, status: "BACKLOG", type: "IDEA", leftOff: "", priority: null, prUrl: null, branch: null,
   dueDate: null, size: null, labels: [], blockedBy: [], relatesTo: [], parent: null, startDate: null, issueUrl: null, shipsIn: null, environment: null, pageId: null, linkUrl: null, showOnToday: false, doneAt: null,
-  createdAt: "2026-12-24T00:00:00.000Z", steps: null, waitsOn: [], noteCount: 0, wontDo: false, color: null, ...over,
+  createdAt: "2026-12-24T00:00:00.000Z", steps: null, waitsOn: [], noteCount: 0, updatedAt: "2026-12-24T00:00:00.000Z", wontDo: false, color: null, ...over,
 });
 const detail = (number: number, over: Partial<TicketDetail> = {}): TicketDetail =>
   ({ ...card(number), description: "", revision: 1, page: null, updatedAt: "2026-12-24T00:00:00.000Z", notes: [], history: [], blocks: [], subTickets: [], ...over });
@@ -864,4 +865,59 @@ it("counts a new note on the board's card at once", async () => {
   server.addNote.mockResolvedValue({ ok: true, ticket: detail(1, { noteCount: 1 }) });
   await t.addNote(ref(1), "x"); // before the board is read again
   expect(find(1)).toMatchObject({ noteCount: 1 });
+});
+
+describe("changing many tickets", () => {
+  const name = (number: number) => ({ id: `t${number}`, number });
+
+  it("shows the change at once, and puts all of it back when it is refused", async () => {
+    const answer = deferred<Awaited<ReturnType<typeof actions.editTickets>>>();
+    server.editTickets.mockReturnValue(answer.promise);
+    const { t, ids, find, messages } = setup([card(1), card(2, { labels: ["ui"] }), card(3)]);
+    const saved = t.changeMany("FERN", [{ ...name(1), move: { status: "DOING" } }, { ...name(2), patch: { labels: ["ui", "speed"] } }], "2 tickets changed");
+    await tick();
+    expect([find(1)?.status, find(2)?.labels, find(3)?.status]).toEqual(["DOING", ["ui", "speed"], "BACKLOG"]);
+    answer.resolve({ ok: false, rejected: "invalid", message: "FERN-2: At most 10 labels" });
+    expect(await saved).toBe(false);
+    expect([find(1)?.status, find(2)?.labels]).toEqual(["BACKLOG", ["ui"]]);
+    expect(ids()).toEqual(["t1", "t2", "t3"]);
+    expect(messages()).toEqual(["2 tickets changed", "FERN-2: At most 10 labels"]);
+  });
+
+  it("undoes them all in one save, each to its own place and fields", async () => {
+    const done = "2026-12-20T10:00:00.000Z";
+    const { t, stored, ids, undo, messages } = setup([
+      card(1, { showOnToday: true }), card(2), card(3), card(4, { status: "DONE", wontDo: true, doneAt: done, priority: "LOW" }),
+    ]);
+    server.editTickets.mockImplementation(async () => ({ ok: true, tickets: [] }));
+    const cards = stored.cards;
+    stored.cards = [card(3), card(1, { status: "DONE", doneAt: "2026-12-25T00:00:00.000Z" }), card(2, { status: "DONE" }), card(4, { status: "DONE", doneAt: done, priority: "HIGH" })];
+    await t.changeMany("FERN", [2, 1, 4].map((n) => ({ ...name(n), move: { status: "DONE" as const, wontDo: false }, patch: { priority: "HIGH" as const } })), "3 tickets moved");
+    await tick();
+    stored.cards = cards;
+    undo();
+    await vi.waitFor(() => expect(messages().at(-1)).toBe("Changed back"));
+    expect(server.editTickets).toHaveBeenCalledTimes(2);
+    expect(server.editTickets.mock.lastCall).toEqual(["FERN", [
+      { ...name(1), move: { status: "BACKLOG", place: "top" }, patch: { priority: null, showOnToday: true } },
+      { ...name(2), move: { status: "BACKLOG", place: { after: "t1" } }, patch: { priority: null } },
+      { ...name(4), move: { status: "DONE", place: "top", doneAt: done, wontDo: true }, patch: { priority: "LOW" } },
+    ]]);
+    expect(ids()).toEqual(["t1", "t2", "t3", "t4"]);
+  });
+
+  it("deletes many, and brings them back to their places", async () => {
+    const { t, stored, ids, undo, messages } = setup([card(1), card(2), card(3)]);
+    const cards = stored.cards;
+    server.removeTickets.mockResolvedValue({ ok: true });
+    stored.cards = [card(2)];
+    expect(await t.removeMany([ref(1), ref(3)])).toBe(true);
+    expect(ids()).toEqual(["t2"]);
+    server.bringBackTickets.mockResolvedValue({ ok: true, tickets: [card(1), card(3)] });
+    stored.cards = cards;
+    undo();
+    await vi.waitFor(() => expect(messages().at(-1)).toBe("2 tickets are back"));
+    expect(ids()).toEqual(["t1", "t2", "t3"]);
+    expect(server.bringBackTickets).toHaveBeenCalledWith("FERN", [name(1), name(3)]);
+  });
 });

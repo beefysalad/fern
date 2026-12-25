@@ -3,9 +3,10 @@
 import { z } from "zod";
 import {
   descriptionSaveSchema, noteSchema, shortTextSaveSchema, statusSchema, ticketInputSchema, ticketPatchSchema,
-  type ExactProject, type ExactTicket, type LaneFields, type Place, type TicketCard, type TicketDetail, type TicketInput, type TicketPatch, type TicketRef, type TicketStatus,
+  type BulkChange, type ExactProject, type ExactTicket, type LaneFields, type Place, type TicketCard, type TicketDetail, type TicketInput, type TicketName, type TicketPatch, type TicketRef, type TicketStatus,
 } from "@/lib/fern/tickets";
 import { answer, exactProjectSchema, exactTicketSchema, keySchema, refSchema, type Rejected } from "@/server/action-reply";
+import { changesSchema, changeTickets, deleteTickets, namesSchema, restoreTickets } from "@/server/ticket-bulk";
 import { addTicketNote, deleteTicketNote, editTicketNote, noteEditSchema } from "@/server/ticket-notes";
 import { requireUser } from "@/server/session";
 import {
@@ -49,6 +50,25 @@ export async function relocateTicket(ref: ExactTicket, to: { status: TicketStatu
 export async function editTicket(ref: ExactTicket, patch: TicketPatch): Promise<{ ok: true; ticket: TicketDetail } | Rejected> {
   const u = await requireUser();
   return answer(async () => ({ ok: true, ticket: await patchTicket(u.id, exactTicketSchema.parse(ref), ticketPatchSchema.parse(patch)) }));
+}
+
+/** Up to 200 tickets of a project, all or none. */
+export async function editTickets(key: string, changes: BulkChange[]): Promise<{ ok: true; tickets: TicketCard[] } | Rejected> {
+  const u = await requireUser();
+  return answer(async () => ({ ok: true, tickets: await changeTickets(u.id, keySchema.parse(key), changesSchema.parse(changes)) }));
+}
+
+export async function removeTickets(key: string, tickets: TicketName[]): Promise<{ ok: true } | Rejected> {
+  const u = await requireUser();
+  return answer(async () => {
+    await deleteTickets(u.id, keySchema.parse(key), namesSchema.parse(tickets));
+    return { ok: true };
+  });
+}
+
+export async function bringBackTickets(key: string, tickets: TicketName[]): Promise<{ ok: true; tickets: TicketCard[] } | Rejected> {
+  const u = await requireUser();
+  return answer(async () => ({ ok: true, tickets: await restoreTickets(u.id, keySchema.parse(key), namesSchema.parse(tickets)) }));
 }
 
 /** Not stored when the ticket's text changed since `baseRevision`: `latest` is the ticket as it now stands. */

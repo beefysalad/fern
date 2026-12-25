@@ -22,12 +22,13 @@ export type Actor = { kind: "OWNER" } | { kind: "ASSISTANT"; name: string | null
 
 const OWNER: Actor = { kind: "OWNER" };
 
-const cardInclude = {
+export const cardInclude = {
   project: { select: { key: true } },
   parent: { select: { number: true, deletedAt: true } },
   linksFrom: { where: { to: { deletedAt: null } }, select: { kind: true, to: { select: { number: true } } } },
   linksTo: { where: { from: { deletedAt: null } }, select: { kind: true, from: { select: { number: true, status: true } } } },
   _count: { select: { activity: { where: { kind: "NOTE" } } } },
+  activity: { orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } },
 } satisfies Prisma.TicketInclude;
 const detailInclude = {
   ...cardInclude,
@@ -39,9 +40,9 @@ type CardRow = Prisma.TicketGetPayload<{ include: typeof cardInclude }>;
 type DetailRow = Prisma.TicketGetPayload<{ include: typeof detailInclude }>;
 
 const inOrder = (numbers: number[]) => numbers.sort((a, b) => a - b);
-const dayOf = (date: Date | null) => date?.toISOString().slice(0, 10) ?? null;
+export const dayOf = (date: Date | null) => date?.toISOString().slice(0, 10) ?? null;
 
-function toCard(row: CardRow): TicketCard {
+export function toCard(row: Omit<CardRow, "activity"> & { activity: { createdAt: Date }[] }): TicketCard {
   const blockers = row.linksTo.filter((l) => l.kind === "BLOCKS").map((l) => l.from);
   const related = [...row.linksTo.filter((l) => l.kind === "RELATES").map((l) => l.from), ...row.linksFrom.filter((l) => l.kind === "RELATES").map((l) => l.to)];
   return {
@@ -54,6 +55,7 @@ function toCard(row: CardRow): TicketCard {
     parent: row.parent && !row.parent.deletedAt ? row.parent.number : null,
     blockedBy: inOrder(blockers.map((b) => b.number)), relatesTo: inOrder(related.map((t) => t.number)),
     noteCount: row._count.activity,
+    updatedAt: new Date(Math.max(row.updatedAt.getTime(), ...row.activity.map((a) => a.createdAt.getTime()))).toISOString(),
     waitsOn: inOrder(blockers.filter((b) => b.status !== "DONE").map((b) => b.number)),
   };
 }
@@ -79,7 +81,7 @@ async function checkPage(tx: Tx, userId: string, pageId: string | null | undefin
 }
 
 /** An epic always has a color, and nothing else has one. */
-function colorFor(type: TicketType, number: number, wanted: string | null | undefined, stored: string | null): string | null {
+export function colorFor(type: TicketType, number: number, wanted: string | null | undefined, stored: string | null): string | null {
   if (type === "EPIC") return wanted ?? stored ?? PROJECT_COLORS[(number - 1) % PROJECT_COLORS.length];
   if (wanted) throw new RefusedError("Only an epic has a color");
   return null;
@@ -91,7 +93,7 @@ const dateOf = (day: string | null) => (day ? new Date(`${day}T00:00:00.000Z`) :
 
 let lastLogged = 0;
 /** Lines of one change are written within a millisecond, and are read back by time, so each gets its own. */
-const logTime = () => new Date(lastLogged = Math.max(Date.now(), lastLogged + 1));
+export const logTime = () => new Date(lastLogged = Math.max(Date.now(), lastLogged + 1));
 
 export const log = (tx: Tx, ticketId: string, actor: Actor, text: string, kind: "HISTORY" | "NOTE" = "HISTORY") =>
   tx.ticketActivity.create({ data: { ticketId, text, kind, createdAt: logTime(), actor: actor.kind, actorName: actor.kind === "ASSISTANT" ? actor.name : null } });
@@ -180,25 +182,38 @@ export const moveSchema = z.object({
 
 type Row = Awaited<ReturnType<typeof lockTicket>>;
 
+type Standing = Pick<Row, "status" | "wontDo" | "doneAt" | "showOnToday">;
+/** Without `wontDo`, a ticket that stays in Done keeps it and any other loses it. */
+export function standingAfter(row: Standing, { status, doneAt, wontDo }: Pick<z.output<typeof moveSchema>, "status" | "doneAt" | "wontDo">): Standing {
+  const done = status === "DONE";
+  return {
+    status, wontDo: done && (wontDo ?? row.wontDo), showOnToday: done ? false : row.showOnToday,
+    doneAt: !done ? null : doneAt ? new Date(doneAt) : (row.doneAt ?? new Date()),
+  };
+}
+export const sameStanding = (a: Standing, b: Standing) =>
+  a.status === b.status && a.wontDo === b.wontDo && a.showOnToday === b.showOnToday && a.doneAt?.getTime() === b.doneAt?.getTime();
+
+/** What the history says about a move, or null when neither the column nor Won't do changed. */
+export function moveLine(before: Standing, after: Standing): string | null {
+  if (after.wontDo && !before.wontDo) return "Closed as Won't do";
+  if (after.status === before.status && after.wontDo === before.wontDo) return null;
+  return `Moved to ${STATUSES.find((s) => s.value === after.status)!.label}`;
+}
+
 /**
  * Without a place, a ticket changing column goes on top and one staying in its column does not move.
  * `doneAt` is for undoing a move out of Done, so that the ticket gets its earlier finish time back.
- * Without `wontDo`, a ticket that stays in Done keeps it and any other loses it.
  */
-async function applyMove(tx: Tx, userId: string, row: Row, { status, place, doneAt, wontDo: wanted }: z.output<typeof moveSchema>, actor: Actor): Promise<void> {
-  const changed = row.status !== status;
-  const position = !changed && place === undefined ? row.position : await positionFor(tx, row.projectId, status, place ?? "top", row.id);
-  const done = status === "DONE";
-  const wontDo = done && (wanted ?? row.wontDo);
-  const finished = !done ? null : doneAt ? new Date(doneAt) : (row.doneAt ?? new Date());
+async function applyMove(tx: Tx, userId: string, row: Row, to: z.output<typeof moveSchema>, actor: Actor): Promise<void> {
+  const { status, place } = to;
+  const position = row.status === status && place === undefined ? row.position : await positionFor(tx, row.projectId, status, place ?? "top", row.id);
+  const after = standingAfter(row, to);
   // Writing nothing for a move that changes nothing keeps updatedAt, which picks the current ticket.
-  if (!changed && wontDo === row.wontDo && position === row.position && !(done && row.showOnToday) && finished?.getTime() === row.doneAt?.getTime()) return;
-  await tx.ticket.update({
-    where: { id: row.id, userId },
-    data: { status, position, wontDo, doneAt: finished, showOnToday: done ? false : row.showOnToday },
-  });
-  if (wontDo && !row.wontDo) await log(tx, row.id, actor, "Closed as Won't do");
-  else if (changed || wontDo !== row.wontDo) await log(tx, row.id, actor, `Moved to ${STATUSES.find((s) => s.value === status)!.label}`);
+  if (position === row.position && sameStanding(row, after)) return;
+  await tx.ticket.update({ where: { id: row.id, userId }, data: { ...after, position } });
+  const line = moveLine(row, after);
+  if (line) await log(tx, row.id, actor, line);
 }
 
 export async function moveTicket(
@@ -381,7 +396,11 @@ export async function deleteTicket(userId: string, ref: ExactTicket, now: Date =
     const { id } = await lockTicket(tx, userId, ref);
     await tx.ticket.update({ where: { id, userId }, data: { deletedAt: now } });
   });
-  // After the commit, so that no project stays locked while rows of other projects go.
+  await dropOldDeleted(userId, now);
+}
+
+/** After the commit of a delete, so that no project stays locked while rows of other projects go. */
+export async function dropOldDeleted(userId: string, now: Date): Promise<void> {
   try {
     await db.ticket.deleteMany({ where: { userId, deletedAt: { lt: new Date(now.getTime() - TICKET_LIMITS.deletedDays * DAY_MS) } } });
   } catch (error) {
