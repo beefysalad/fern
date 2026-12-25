@@ -15,7 +15,7 @@ const ticket = (title: string) => ({ id: "t1", key: "FERN", number: 1, title }) 
 const draw = (title: string) => flushSync(() => root.render(createElement(TitleInput, { ticket: ticket(title), onSave, onClose })));
 const input = () => drawn(box).find(({ tag }) => tag === "INPUT")!.props;
 const type = (value: string) => flushSync(() => input().onChange({ target: { value } }));
-const press = (key: string) => input().onKeyDown({ key, nativeEvent: {}, preventDefault() {} });
+const press = (key: string, repeat = false) => input().onKeyDown({ key, repeat, nativeEvent: {}, preventDefault() {} });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 beforeEach(() => {
@@ -41,6 +41,7 @@ it("replaces someone else's title only when Enter is pressed again", async () =>
   press("Enter");
   await settle();
   input().onBlur();
+  press("Enter", true); // still held down
   await settle();
   expect([onSave.mock.calls.length, onClose.mock.calls.length, input().value]).toEqual([1, 0, "Mine"]);
   press("Enter");

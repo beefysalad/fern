@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { IMPORT_LIMIT, isRepoName, issueId, notesOf, textOf, titleOf, type IssueRow, type RepoRow } from "@/lib/fern/github-issues";
+import { IMPORT_LIMIT, isRepoName, issueId, labelsOf, notesOf, textOf, titleOf, type IssueRow, type RepoRow } from "@/lib/fern/github-issues";
 import { RefusedError } from "@/lib/fern/refused";
 import { bulkFieldsSchema, projectInputSchema, statusSchema, TICKET_LIMITS, WONT_DO_MESSAGE, type TicketName, type TicketStatus } from "@/lib/fern/tickets";
 import { inTurns, openGithub, readAs, repoPath, type Github } from "./github";
@@ -74,6 +74,8 @@ export type ImportResult = {
   skipped: number;
   /** Titles made shorter, and issues with more comments than are brought over. */
   shortened: number; cutComments: number;
+  /** Labels a ticket has no room for. */
+  droppedLabels: number;
   /** When it was written, which tells Undo what has changed since. */
   at: string;
 };
@@ -88,8 +90,13 @@ async function readIssue(github: Github, repo: string, number: number, withComme
   if (isTooLong(issue)) throw new RefusedError(`The text of #${number} is too long for a ticket`);
   if (!withComments || !issue.comments) return { issue, notes: [], more: false };
   const { items, more } = await github.all(`${path}/issues/${number}/comments`, COMMENT_PAGES);
+  // Notes are shown by their time. GitHub's has no milliseconds, so each comes at least one after the note before it.
+  let last = 0;
   const notes = readAs(z.array(commentSchema), items).filter((c) => c.user?.type !== "Bot" && !c.user?.login.endsWith("[bot]"))
-    .flatMap((c) => notesOf(c.body ?? "").map((text, i) => ({ author: c.user?.login ?? null, at: new Date(Date.parse(c.created_at) + i), text })));
+    .flatMap((c) => notesOf(c.body ?? "").map((text) => {
+      last = Math.max(Date.parse(c.created_at), last + 1);
+      return { author: c.user?.login ?? null, at: new Date(last), text };
+    }));
   return { issue, notes, more };
 }
 
@@ -110,6 +117,7 @@ export async function importIssues(userId: string, input: unknown): Promise<Impo
     const at = new Date();
     const result = {
       key: project.key, at: at.toISOString(), skipped: picked.length - fresh.length, cutComments: fresh.filter((f) => f.more).length,
+      droppedLabels: fresh.reduce((sum, { issue }) => sum + labelsOf(toRow(issue).labels).dropped, 0),
       shortened: fresh.filter(({ issue }) => titleOf(issue.title, keepPrefix).endsWith("…") && !issue.title.trim().endsWith("…")).length,
     };
     if (!fresh.length) return { ...result, tickets: [] };

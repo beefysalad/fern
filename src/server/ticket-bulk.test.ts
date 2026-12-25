@@ -4,7 +4,7 @@ import { exactTicket, makeUser, resetDb, testDb } from "@/test/db";
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 import { createProject } from "./projects";
 import { changeTickets, deleteTickets, restoreTickets } from "./ticket-bulk";
-import { createTicket, getTicket, listTickets, moveTicket, TicketNotFoundError } from "./tickets";
+import { createTicket, getTicket, listTickets, moveTicket, patchTicket, TicketNotFoundError } from "./tickets";
 
 beforeEach(resetDb);
 
@@ -26,7 +26,7 @@ describe("changing many tickets", () => {
   it("gives each ticket its own fields, and gives back the changed cards", async () => {
     const userId = await setup({ labels: ["ui"] }, {}, { priority: "LOW" });
     const [a, b, c] = await some(1, 2, 3);
-    const cards = await changeTickets(userId, "FERN", [
+    const { tickets: cards } = await changeTickets(userId, "FERN", [
       { ...a, patch: { labels: ["ui", "speed"], dueDate: "2026-12-31" } }, { ...b, patch: { priority: "HIGH", size: "SMALL", type: "BUG" } }, { ...c, patch: { priority: null } },
     ]);
     expect(cards.map((t) => t.number).sort()).toEqual([1, 2, 3]);
@@ -114,10 +114,49 @@ describe("changing many tickets", () => {
     await testDb.ticket.createMany({ data: Array.from({ length: 201 }, (_, i) => ({ userId, projectId: project.id, number: i + 1, title: `t${i}`, position: i })) });
     const all = (await stored()).map(({ id, number }) => ({ id, number, move: { status: "NEXT" as const }, patch: { priority: "HIGH" as const, labels: [`l${number}`] } }));
     await expect(changeTickets(userId, "FERN", all)).rejects.toThrow(/At most 200/);
-    expect(await changeTickets(userId, "FERN", all.slice(0, 200))).toHaveLength(200);
+    expect((await changeTickets(userId, "FERN", all.slice(0, 200))).tickets).toHaveLength(200);
     expect(await testDb.ticket.count({ where: { status: "NEXT", priority: "HIGH" } })).toBe(200);
     expect(await column(userId, "NEXT")).toEqual(Array.from({ length: 200 }, (_, i) => 200 - i));
   }, 20_000);
+});
+
+describe("next to someone else's changes", () => {
+  it("adds and takes off a label without touching the others", async () => {
+    const userId = await setup({ labels: ["ui", "urgent"] }, { labels: Array.from({ length: 10 }, (_, i) => `l${i}`) });
+    const [a, b] = await some(1, 2);
+    await changeTickets(userId, "FERN", [{ ...a, label: { name: "docs", on: true } }]);
+    expect((await get(userId, 1)).labels).toEqual(["ui", "urgent", "docs"]);
+    await changeTickets(userId, "FERN", [{ ...a, label: { name: "ui", on: false } }]);
+    expect((await get(userId, 1)).labels).toEqual(["urgent", "docs"]);
+    await expect(changeTickets(userId, "FERN", [{ ...a, label: { name: "more", on: true } }, { ...b, label: { name: "more", on: true } }])).rejects.toThrow("FERN-2: At most 10 labels");
+    expect((await get(userId, 1)).labels).toEqual(["urgent", "docs"]);
+  });
+
+  it("says what each ticket was and became, as stored", async () => {
+    const userId = await setup({ type: "EPIC" }, { priority: "LOW", showOnToday: true, dueDate: "2026-12-30" });
+    const b = await one(2);
+    const { was } = await changeTickets(userId, "FERN", [{ ...b, move: { status: "DONE" }, patch: { priority: "HIGH", parent: 1 } }]);
+    expect(was).toEqual([{
+      id: b.id,
+      before: { type: "IDEA", status: "BACKLOG", wontDo: false, priority: "LOW", size: null, labels: [], dueDate: "2026-12-30", parent: null, color: null, showOnToday: true, doneAt: null },
+      after: { type: "IDEA", status: "DONE", wontDo: false, priority: "HIGH", size: null, labels: [], dueDate: "2026-12-30", parent: 1, color: null, showOnToday: false, doneAt: expect.any(String) },
+    }]);
+  });
+
+  it("puts nothing back when one of them was changed since, but does when that was only sent again", async () => {
+    const userId = await setup({}, {});
+    const [a, b] = await some(1, 2);
+    await changeTickets(userId, "FERN", [{ ...a, patch: { priority: "HIGH" } }, { ...b, patch: { priority: "HIGH" } }]);
+    const back = [a, b].map((t) => ({ ...t, patch: { priority: null }, expect: { priority: "HIGH" as const } }));
+    await patchTicket(userId, { key: "FERN", ...b }, { priority: "URGENT" });
+    await expect(changeTickets(userId, "FERN", back)).rejects.toThrow("FERN-2: It was changed since, so nothing was put back");
+    expect([(await get(userId, 1)).priority, (await get(userId, 2)).priority]).toEqual(["HIGH", "URGENT"]);
+    await patchTicket(userId, { key: "FERN", ...b }, { priority: "HIGH", size: "LARGE" });
+    await changeTickets(userId, "FERN", back);
+    await changeTickets(userId, "FERN", back);
+    expect(await get(userId, 2)).toMatchObject({ priority: null, size: "LARGE" });
+    await expect(changeTickets(userId, "FERN", [{ ...a, move: { status: "NEXT" }, expect: { status: "DONE" } }])).rejects.toThrow("It was changed since");
+  });
 });
 
 describe("deleting many tickets", () => {

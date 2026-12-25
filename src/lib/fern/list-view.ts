@@ -79,17 +79,13 @@ export type Edit =
 
 const nameIn = (options: { value: string; label: string }[], value: string) => options.find((o) => o.value === value)!.label;
 
-function fieldsOf(t: TicketCard, edit: Exclude<Edit, { field: "status" }>): BulkFields | null {
+function fieldsOf(t: TicketCard, edit: Exclude<Edit, { field: "status" | "label" }>): BulkFields | null {
   switch (edit.field) {
     case "type": return t.type === edit.value ? null : { type: edit.value };
     case "priority": return t.priority === edit.value ? null : { priority: edit.value };
     case "size": return t.size === edit.value ? null : { size: edit.value };
     case "parent": return t.parent === edit.value ? null : { parent: edit.value };
     case "due": return t.dueDate === edit.value ? null : { dueDate: edit.value };
-    case "label": {
-      if (t.labels.includes(edit.value) === edit.on) return null;
-      return { labels: edit.on ? [...t.labels, edit.value] : t.labels.filter((label) => label !== edit.value) };
-    }
   }
 }
 
@@ -115,6 +111,10 @@ export function bulkEdit(tickets: TicketCard[], edit: Edit): { changes: BulkChan
       const wontDo = edit.value === "WONT_DO";
       const status = wontDo ? "DONE" : edit.value as TicketStatus;
       if (t.status !== status || t.wontDo !== wontDo) changes.push({ id, number, move: status === "DONE" ? { status, wontDo } : { status } });
+      continue;
+    }
+    if (edit.field === "label") {
+      if (t.labels.includes(edit.value) !== edit.on) changes.push({ id, number, label: { name: edit.value, on: edit.on } });
       continue;
     }
     // A part goes where its ticket goes, and stays a part of it.

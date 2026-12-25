@@ -45,7 +45,7 @@ export function TitleInput({ ticket, onSave, onClose }: { ticket: TicketCard; on
       onChange={(e) => setText(e.target.value)} onBlur={() => void save(false)}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing) return;
-        if (e.key === "Enter") { e.preventDefault(); void save(true); }
+        if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) void save(true); }
         if (e.key === "Escape") { e.preventDefault(); done(true); }
       }}
     />

@@ -1,7 +1,7 @@
 // What the import page shows for each issue, and what was changed there before importing.
 import { labelsOf, statusOf, titleOf, typeOf, type IssueRow } from "./github-issues";
 import { bulkEdit, type Edit } from "./list-view";
-import { TICKET_LIMITS, type TicketCard } from "./tickets";
+import { TICKET_LIMITS, withLabel, type TicketCard } from "./tickets";
 
 export type Choice = Pick<TicketCard, "status" | "wontDo" | "type" | "priority" | "labels">;
 export type Choices = Record<string, Choice>;
@@ -25,7 +25,7 @@ export function choose(choices: Choices, cards: TicketCard[], edit: Edit): { cho
   const next = { ...choices };
   for (const change of bulkEdit(cards, edit).changes) {
     const card = cards.find((c) => c.id === change.id)!;
-    next[card.id] = { ...choiceOf(card), ...change.patch as Partial<Choice>, ...(change.move && { status: change.move.status, wontDo: change.move.wontDo ?? false }) };
+    next[card.id] = { ...choiceOf(card), ...change.patch as Partial<Choice>, ...(change.label && { labels: withLabel(card.labels, change.label) }), ...(change.move && { status: change.move.status, wontDo: change.move.wontDo ?? false }) };
     if (next[card.id].labels.length > TICKET_LIMITS.labels) return { choices, message: `A ticket has at most ${TICKET_LIMITS.labels} labels` };
     if (next[card.id].labels.some((label) => label.length > TICKET_LIMITS.label)) return { choices, message: `A label is at most ${TICKET_LIMITS.label} characters` };
   }

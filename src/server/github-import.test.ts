@@ -140,6 +140,11 @@ describe("importing", () => {
     github([issue(1, { title: "t".repeat(256) })]);
     expect(await importIssues(user, input())).toMatchObject({ shortened: 1, tickets: [{ title: `${"t".repeat(199)}…` }] });
   });
+  it("says how many labels had no room, without those of skipped issues", async () => {
+    github([issue(1, { labels: Array.from({ length: 11 }, (_, i) => `l${i}`) }), issue(2, { labels: ["bug", "x".repeat(31), "ui"] })]);
+    expect(await importIssues(user, input({ issues: [choice(1), choice(2)] }))).toMatchObject({ droppedLabels: 2 });
+    expect(await importIssues(user, input({ issues: [choice(1), choice(2)] }))).toMatchObject({ droppedLabels: 0, skipped: 2 });
+  });
   it("is found by its issue number", async () => {
     github([issue(185)]);
     await importIssues(user, input({ issues: [choice(185)] }));

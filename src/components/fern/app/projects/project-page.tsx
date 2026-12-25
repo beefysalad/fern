@@ -162,7 +162,7 @@ export function ProjectPage({ projectKey }: { projectKey: string }) {
     const saved = await saveShortText(ticket, "title", title, previous).catch(() => null);
     if (saved?.ok) return { ok: true };
     const latest = saved && "latest" in saved ? saved.latest?.text : undefined;
-    toast(latest === undefined ? "Could not save the title. Please try again." : `The title was changed somewhere else to “${latest}”. Press Enter to use yours, or Esc to keep that one.`);
+    toast(latest === undefined ? "Could not save the title. Please try again." : `${refOf(ticket)} was renamed somewhere else to “${latest}”. Press Enter in its title to use yours, or Esc to keep that one.`);
     return { ok: false, latest };
   };
   return (

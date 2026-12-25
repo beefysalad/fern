@@ -8,11 +8,11 @@ import { Icon } from "../../icon";
 import { useFern } from "../../store";
 
 /** Menu item: the project and its tickets as one Markdown file. The desktop window cannot save files, so there it is copied. */
-export function ExportProject({ project }: { project: Pick<ProjectView, "key" | "name"> }) {
+export function ExportProject({ project }: { project: Pick<ProjectView, "id" | "key" | "name"> }) {
   const { toast } = useFern();
   const { present } = useFernDesktop();
   const read = async () => {
-    const reply = await orMessage(projectAsMarkdown(project.key), { missing: "That project is no longer there", failed: "Could not export the project. Please try again." });
+    const reply = await orMessage(projectAsMarkdown({ key: project.key, id: project.id }), { missing: "That project is no longer there", failed: "Could not export the project. Please try again." });
     if (!reply.ok) throw new Error(reply.message);
     return new Blob([reply.markdown], { type: present ? "text/plain" : "text/markdown" });
   };

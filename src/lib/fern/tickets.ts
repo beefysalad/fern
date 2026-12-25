@@ -204,9 +204,11 @@ export type ProjectPatch = z.input<typeof projectPatchSchema>;
 const typeSchema = z.enum(["BUG", "FEATURE", "IDEA", "CHORE", "EPIC"], { error: "Type must be Bug, Feature, Idea, Chore or Epic" });
 export const statusSchema = z.enum(["BACKLOG", "NEXT", "DOING", "DONE"], { error: "Status must be Backlog, Next, Doing or Done" });
 
-const labelsSchema = z.array(required("A label", TICKET_LIMITS.label), { error: "Labels must be a list" })
+const labelSchema = required("A label", TICKET_LIMITS.label);
+export const LABELS_MESSAGE = `At most ${TICKET_LIMITS.labels} labels`;
+const labelsSchema = z.array(labelSchema, { error: "Labels must be a list" })
   .transform((labels) => [...new Set(labels)])
-  .pipe(z.array(z.string()).max(TICKET_LIMITS.labels, `At most ${TICKET_LIMITS.labels} labels`));
+  .pipe(z.array(z.string()).max(TICKET_LIMITS.labels, LABELS_MESSAGE));
 
 const titleSchema = required("A title", TICKET_LIMITS.title);
 // Markdown is stored exactly as typed, so it is never trimmed.
@@ -275,8 +277,25 @@ export const bulkFieldsSchema = strict({
 });
 export type BulkFields = z.input<typeof bulkFieldsSchema>;
 export type TicketName = { id: string; number: number };
+/** One label put on or taken off. The others stay as they are stored, also those this browser has not seen yet. */
+export const labelChangeSchema = strict({ name: labelSchema, on: z.boolean() });
+export type LabelChange = z.input<typeof labelChangeSchema>;
+export const withLabel = (labels: string[], { name, on }: LabelChange): string[] =>
+  on ? (labels.includes(name) ? labels : [...labels, name]) : labels.filter((label) => label !== name);
+/** What Undo found the change had left. When a ticket is no longer like that, nothing is put back. */
+export const expectSchema = strict({
+  type: fieldShape.type, priority: fieldShape.priority, size: fieldShape.size, labels: fieldShape.labels, dueDate: fieldShape.dueDate, parent: fieldShape.parent,
+  status: statusSchema.optional(), wontDo: z.boolean().optional(),
+});
+export type Expected = z.input<typeof expectSchema>;
 /** One ticket's part of a change to many. */
-export type BulkChange = TicketName & { move?: { status: TicketStatus; place?: Place; doneAt?: string; wontDo?: boolean }; patch?: BulkFields };
+export type BulkChange = TicketName & {
+  move?: { status: TicketStatus; place?: Place; doneAt?: string; wontDo?: boolean }; patch?: BulkFields; label?: LabelChange; expect?: Expected;
+};
+/** What a change to many can alter on a ticket. */
+export type Standing = Pick<TicketCard, "type" | "status" | "wontDo" | "priority" | "size" | "labels" | "dueDate" | "parent" | "color" | "showOnToday" | "doneAt">;
+/** A changed ticket as it was stored before and after, which is what Undo goes by. */
+export type WasChanged = { id: string; before: Standing; after: Standing };
 
 /** A save of the description says which revision it was typed over. */
 export const descriptionSaveSchema = strict({ text: descriptionSchema, baseRevision: z.int({ error: "A revision must be a whole number" }) });

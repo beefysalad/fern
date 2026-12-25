@@ -11,7 +11,7 @@ afterAll(() => testDb.$disconnect());
 describe("a project as Markdown", () => {
   it("has every field that is set, sub-tickets and notes, by number, without deleted tickets", async () => {
     const user = (await makeUser()).id;
-    await createProject(user, { key: "APP", name: "App", color: "#2383e2", description: "What it is", repoUrl: "https://github.com/me/app" });
+    const project = await createProject(user, { key: "APP", name: "App", color: "#2383e2", description: "What it is", repoUrl: "https://github.com/me/app" });
     await createTicket(user, "APP", { title: "Big thing", type: "EPIC" });
     await createTicket(user, "APP", { title: "Slow", type: "BUG", status: "DOING", priority: "HIGH", parent: 1, labels: ["ui", "db"], description: "## Steps\n- [ ] a", dueDate: "2026-12-30" });
     await createTicket(user, "APP", { title: "Gone" });
@@ -22,7 +22,7 @@ describe("a project as Markdown", () => {
     await testDb.ticketActivity.updateMany({ where: { kind: "NOTE" }, data: { createdAt: new Date("2026-12-02T00:00:00Z") } });
     const { id } = await exactTicket(2, "APP");
     await testDb.ticketActivity.create({ data: { ticketId: id, actor: "GITHUB", actorName: "bo", kind: "NOTE", text: "Same", createdAt: new Date("2026-12-03T00:00:00Z") } });
-    expect(await exportProject(user, "APP")).toBe(`# App (APP)
+    expect(await exportProject(user, { key: "APP", id: project.id })).toBe(`# App (APP)
 
 What it is
 
@@ -63,6 +63,7 @@ Comment by bo, 2026-12-03
 
 Same
 `);
-    await expect(exportProject((await makeUser()).id, "APP")).rejects.toThrow("Project not found");
+    await expect(exportProject((await makeUser()).id, { key: "APP", id: project.id })).rejects.toThrow("Project not found");
+    await expect(exportProject(user, { key: "APP", id: "another" })).rejects.toThrow("Project not found");
   });
 });

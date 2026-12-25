@@ -75,8 +75,8 @@ describe("one edit on many tickets", () => {
   });
   it("adds or takes off one label and keeps the others", () => {
     const cards = [card(1, { labels: ["ui"] }), card(2, { labels: ["ui", "speed"] })];
-    expect(bulkEdit(cards, { field: "label", value: "speed", on: true }).changes).toEqual([{ id: "t1", number: 1, patch: { labels: ["ui", "speed"] } }]);
-    expect(bulkEdit(cards, { field: "label", value: "ui", on: false }).changes.map((c) => c.patch)).toEqual([{ labels: [] }, { labels: ["speed"] }]);
+    expect(bulkEdit(cards, { field: "label", value: "speed", on: true }).changes).toEqual([{ id: "t1", number: 1, label: { name: "speed", on: true } }]);
+    expect(bulkEdit(cards, { field: "label", value: "ui", on: false }).changes.map((c) => c.label)).toEqual([{ name: "ui", on: false }, { name: "ui", on: false }]);
   });
   it("keeps a sub-ticket under its ticket when both are picked", () => {
     const { changes } = bulkEdit([card(1), card(2, { parent: 1 }), card(3, { parent: 9 })], { field: "parent", value: 5 });

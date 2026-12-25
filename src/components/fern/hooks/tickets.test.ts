@@ -874,7 +874,7 @@ describe("changing many tickets", () => {
     const answer = deferred<Awaited<ReturnType<typeof actions.editTickets>>>();
     server.editTickets.mockReturnValue(answer.promise);
     const { t, ids, find, messages } = setup([card(1), card(2, { labels: ["ui"] }), card(3)]);
-    const saved = t.changeMany("FERN", [{ ...name(1), move: { status: "DOING" } }, { ...name(2), patch: { labels: ["ui", "speed"] } }], "2 tickets changed");
+    const saved = t.changeMany("FERN", [{ ...name(1), move: { status: "DOING" } }, { ...name(2), label: { name: "speed", on: true } }], "2 tickets changed");
     await tick();
     expect([find(1)?.status, find(2)?.labels, find(3)?.status]).toEqual(["DOING", ["ui", "speed"], "BACKLOG"]);
     answer.resolve({ ok: false, rejected: "invalid", message: "FERN-2: At most 10 labels" });
@@ -889,7 +889,13 @@ describe("changing many tickets", () => {
     const { t, stored, ids, undo, messages } = setup([
       card(1, { showOnToday: true }), card(2), card(3), card(4, { status: "DONE", wontDo: true, doneAt: done, priority: "LOW" }),
     ]);
-    server.editTickets.mockImplementation(async () => ({ ok: true, tickets: [] }));
+    const standing = (over: object) => ({ type: "IDEA" as const, status: "BACKLOG" as const, wontDo: false, priority: null, size: null, labels: [], dueDate: null, parent: null, color: null, showOnToday: false, doneAt: null, ...over });
+    const after = standing({ status: "DONE", priority: "HIGH", doneAt: "2026-12-25T00:00:00.000Z" });
+    // An assistant had set 2 to Urgent, which this browser did not know yet.
+    server.editTickets.mockImplementation(async () => ({ ok: true, tickets: [], was: [
+      { id: "t2", before: standing({ priority: "URGENT" }), after }, { id: "t1", before: standing({ showOnToday: true }), after },
+      { id: "t4", before: standing({ status: "DONE", wontDo: true, doneAt: done, priority: "LOW" }), after },
+    ] }));
     const cards = stored.cards;
     stored.cards = [card(3), card(1, { status: "DONE", doneAt: "2026-12-25T00:00:00.000Z" }), card(2, { status: "DONE" }), card(4, { status: "DONE", doneAt: done, priority: "HIGH" })];
     await t.changeMany("FERN", [2, 1, 4].map((n) => ({ ...name(n), move: { status: "DONE" as const, wontDo: false }, patch: { priority: "HIGH" as const } })), "3 tickets moved");
@@ -899,11 +905,21 @@ describe("changing many tickets", () => {
     await vi.waitFor(() => expect(messages().at(-1)).toBe("Changed back"));
     expect(server.editTickets).toHaveBeenCalledTimes(2);
     expect(server.editTickets.mock.lastCall).toEqual(["FERN", [
-      { ...name(1), move: { status: "BACKLOG", place: "top" }, patch: { priority: null, showOnToday: true } },
-      { ...name(2), move: { status: "BACKLOG", place: { after: "t1" } }, patch: { priority: null } },
-      { ...name(4), move: { status: "DONE", place: "top", doneAt: done, wontDo: true }, patch: { priority: "LOW" } },
+      { ...name(1), move: { status: "BACKLOG", place: "top" }, patch: { priority: null, showOnToday: true }, expect: { priority: "HIGH", status: "DONE", wontDo: false } },
+      { ...name(2), move: { status: "BACKLOG", place: { after: "t1" } }, patch: { priority: "URGENT" }, expect: { priority: "HIGH", status: "DONE", wontDo: false } },
+      { ...name(4), move: { status: "DONE", place: "top", doneAt: done, wontDo: true }, patch: { priority: "LOW" }, expect: { priority: "HIGH", status: "DONE", wontDo: false } },
     ]]);
     expect(ids()).toEqual(["t1", "t2", "t3", "t4"]);
+  });
+
+  it("undoes a label by the labels each ticket had", async () => {
+    const { t, undo, messages } = setup([card(1, { labels: ["ui"] })]);
+    const standing = (labels: string[]) => ({ type: "IDEA" as const, status: "BACKLOG" as const, wontDo: false, priority: null, size: null, labels, dueDate: null, parent: null, color: null, showOnToday: false, doneAt: null });
+    server.editTickets.mockResolvedValue({ ok: true, tickets: [], was: [{ id: "t1", before: standing(["ui", "urgent"]), after: standing(["ui", "urgent", "docs"]) }] });
+    await t.changeMany("FERN", [{ ...name(1), label: { name: "docs", on: true } }], "labeled");
+    undo();
+    await vi.waitFor(() => expect(messages().at(-1)).toBe("Changed back"));
+    expect(server.editTickets.mock.lastCall).toEqual(["FERN", [{ ...name(1), patch: { labels: ["ui", "urgent"] }, expect: { labels: ["ui", "urgent", "docs"] } }]]);
   });
 
   it("deletes many, and brings them back to their places", async () => {

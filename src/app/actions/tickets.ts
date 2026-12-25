@@ -3,7 +3,7 @@
 import { z } from "zod";
 import {
   descriptionSaveSchema, noteSchema, shortTextSaveSchema, statusSchema, ticketInputSchema, ticketPatchSchema,
-  type BulkChange, type ExactProject, type ExactTicket, type LaneFields, type Place, type TicketCard, type TicketDetail, type TicketInput, type TicketName, type TicketPatch, type TicketRef, type TicketStatus,
+  type BulkChange, type ExactProject, type ExactTicket, type LaneFields, type Place, type TicketCard, type TicketDetail, type TicketInput, type TicketName, type TicketPatch, type TicketRef, type TicketStatus, type WasChanged,
 } from "@/lib/fern/tickets";
 import { answer, exactProjectSchema, exactTicketSchema, keySchema, refSchema, type Rejected } from "@/server/action-reply";
 import { changesSchema, changeTickets, deleteTickets, namesSchema, restoreTickets } from "@/server/ticket-bulk";
@@ -53,9 +53,9 @@ export async function editTicket(ref: ExactTicket, patch: TicketPatch): Promise<
 }
 
 /** Up to 200 tickets of a project, all or none. */
-export async function editTickets(key: string, changes: BulkChange[]): Promise<{ ok: true; tickets: TicketCard[] } | Rejected> {
+export async function editTickets(key: string, changes: BulkChange[]): Promise<{ ok: true; tickets: TicketCard[]; was: WasChanged[] } | Rejected> {
   const u = await requireUser();
-  return answer(async () => ({ ok: true, tickets: await changeTickets(u.id, keySchema.parse(key), changesSchema.parse(changes)) }));
+  return answer(async () => ({ ok: true, ...await changeTickets(u.id, keySchema.parse(key), changesSchema.parse(changes)) }));
 }
 
 export async function removeTickets(key: string, tickets: TicketName[]): Promise<{ ok: true } | Rejected> {

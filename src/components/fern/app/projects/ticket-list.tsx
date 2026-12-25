@@ -40,7 +40,8 @@ export function TicketList({ tickets, all, setup, narrowed, today, onChange, onE
   const [allDone, setAllDone] = useState(false);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [last, setLast] = useState<string | null>(null);
-  const [renaming, setRenaming] = useState<string | null>(null);
+  // Several, because one that is still being saved, or could not be, stays open while the next is typed.
+  const [renaming, setRenaming] = useState<ReadonlySet<string>>(new Set());
   const { asked, ask, close } = useFieldMenu();
   const { groups, hiddenDone } = useMemo(() => listGroups(tickets, all, { group, sort, allDone, narrowed }), [tickets, all, group, sort, allDone, narrowed]);
   const foldName = (id: string) => `list-${group}:${id}`;
@@ -85,11 +86,11 @@ export function TicketList({ tickets, all, setup, narrowed, today, onChange, onE
         {cell(t, "type", nameIn(TYPES, t.type), <TypeIcon type={t.type} />)}
         <td className="tl-number"><TicketId ticket={t} /></td>
         <td className="tl-title">
-          {renaming === t.id ? <TitleInput ticket={t} onSave={onTitle} onClose={() => setRenaming((id) => (id === t.id ? null : id))} /> : (
+          {renaming.has(t.id) ? <TitleInput ticket={t} onSave={onTitle} onClose={() => setRenaming((ids) => new Set([...ids].filter((id) => id !== t.id)))} /> : (
             <div>
               <Link href={ticketHref(t)} id={`title-${t.id}`} title={t.title}><span className="tl-ref">{refOf(t)} </span>{t.title}</Link>
               {blockers.length > 0 && <span className="tl-blocked" title={`Blocked by ${blockers.map((number) => refOf({ key: t.key, number })).join(", ")}`}>Blocked</span>}
-              <button type="button" className="dm-dots tl-pen" aria-label={`Rename ${refOf(t)}`} title="Rename" onClick={() => setRenaming(t.id)}><Icon n="pen" /></button>
+              <button type="button" className="dm-dots tl-pen" aria-label={`Rename ${refOf(t)}`} title="Rename" onClick={() => setRenaming((ids) => new Set(ids).add(t.id))}><Icon n="pen" /></button>
             </div>
           )}
         </td>

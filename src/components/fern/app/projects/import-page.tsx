@@ -62,11 +62,13 @@ function Problem({ title, text, onRetry }: { title: string; text: string; onRetr
 function Setup({ wanted, onDone }: { wanted: string; onDone: (result: ImportResult) => void }) {
   const id = useId();
   const userId = authClient.useSession().data?.user.id ?? "";
-  const { projects, loading } = useProjects();
+  const { projects, loading, error: noProjects, retry } = useProjects();
   const repos = useRepos(true);
   const { bring } = useImport();
   const [pickedRepo, setRepo] = useState<string | null>(null);
   const [pickedInto, setInto] = useState<string | null>(null);
+  /** The project that had the repository when it was picked. */
+  const [linked, setLinked] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ name?: string; key?: string }>({});
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
@@ -75,9 +77,10 @@ function Setup({ wanted, onDone }: { wanted: string; onDone: (result: ImportResu
   const start = projects.find((p) => p.key === wanted);
   // The project's own repository, until another is picked.
   const repo = pickedRepo ?? list.find((r) => start && r.name.toLowerCase() === repoOf(start.repoUrl))?.name ?? "";
-  const linked = projects.find((p) => repo && repoOf(p.repoUrl) === repo.toLowerCase());
-  const into = pickedInto ?? start?.id ?? linked?.id ?? NEW;
+  // A project that is gone has to be picked again. Nothing else, and no new one, takes its place unasked.
+  const into = pickedInto ?? (wanted ? start?.id : linked) ?? (wanted ? "" : NEW);
   const project: ProjectView | undefined = projects.find((p) => p.id === into);
+  const isNew = into === NEW;
   const name = draft.name ?? repo.split("/")[1]?.replace(/[-_.]+/g, " ").trim().slice(0, TICKET_LIMITS.projectName) ?? "";
   const key = shownKey(name, draft.key);
   const color = PROJECT_COLORS[projects.length % PROJECT_COLORS.length];
@@ -88,6 +91,7 @@ function Setup({ wanted, onDone }: { wanted: string; onDone: (result: ImportResu
 
   const change = (part: typeof draft) => { setDraft({ ...draft, ...part }); setProblem(""); };
   const save = async (choices: Pick<ImportInput, "issues" | "comments" | "keepPrefix">) => {
+    if (!project && !isNew) return setProblem("Pick a project first. The one that was chosen is no longer there.");
     const create: ProjectInput = { key, name, color };
     const taken = projects.find((p) => p.key === key);
     const wrong = project ? null : taken ? `${key} is already used by ${taken.name}.` : firstProblem(create);
@@ -105,6 +109,7 @@ function Setup({ wanted, onDone }: { wanted: string; onDone: (result: ImportResu
   };
 
   if (repos.isPending || loading) return <p className="empty" role="status">Loading your repositories…</p>;
+  if (noProjects) return <Problem title="Could not load your projects" text="Check your connection and try again." onRetry={retry} />;
   if (repos.isError && !repos.data) return <Problem title="Could not load your repositories" text={repos.error.message} onRetry={() => void repos.refetch()} />;
   if (!list.length) return <Problem title="No repositories to import from" text="Press Choose repositories above, pick the ones Fern may read, then come back here." onRetry={() => void repos.refetch()} />;
 
@@ -117,19 +122,19 @@ function Setup({ wanted, onDone }: { wanted: string; onDone: (result: ImportResu
             id={id + "repo"} className="im-pick" label="Repository" value={repo ? [repo] : []} empty="No repository matches"
             options={list.map((r) => ({ value: r.name, label: r.name, done: r.archived }))}
             trigger={<><span className="pc-cut">{repo || "Pick a repository"}</span><Icon n="chevr" /></>}
-            onChange={([next]) => { if (next) { setRepo(next); setProblem(""); } }}
+            onChange={([next]) => { if (next) { setRepo(next); setLinked(projects.find((p) => repoOf(p.repoUrl) === next.toLowerCase())?.id ?? null); setProblem(""); } }}
           />
         </div>
         <div className="vault-field">
           <label htmlFor={id + "into"}>Project</label>
           <PickList<string>
-            id={id + "into"} className="im-pick" label="Project" value={[into]} empty="No project matches"
+            id={id + "into"} className="im-pick" label="Project" value={project || isNew ? [into] : []} empty="No project matches"
             options={[{ value: NEW, label: "New project" }, ...projects.map((p) => ({ value: p.id, label: p.name, done: p.parked, mark: <ProjectBadge name={p.name} color={p.color} /> }))]}
-            trigger={<><span className="pc-cut">{project ? project.name : "New project"}</span><Icon n="chevr" /></>}
+            trigger={<><span className="pc-cut">{project ? project.name : isNew ? "New project" : "Pick a project"}</span><Icon n="chevr" /></>}
             onChange={([next]) => { if (next) { setInto(next); setProblem(""); } }}
           />
         </div>
-        {!project && repo && (
+        {isNew && repo && (
           <>
             <div className="vault-field">
               <label htmlFor={id + "name"}>Name</label>
@@ -159,7 +164,7 @@ function Imported({ result, onAgain }: { result: ImportResult; onAgain: () => vo
   const [undone, setUndone] = useState<{ removed: number; kept: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
-  const { tickets, skipped, shortened, cutComments, key } = result;
+  const { tickets, skipped, shortened, cutComments, droppedLabels, key } = result;
   const undo = async () => {
     setBusy(true);
     setProblem("");
@@ -174,6 +179,7 @@ function Imported({ result, onAgain }: { result: ImportResult; onAgain: () => vo
       skipped > 0 && `${plural(skipped, "issue")} skipped, already in the project.`,
       shortened > 0 && `${plural(shortened, "title")} shortened to fit.`,
       cutComments > 0 && `${plural(cutComments, "issue")} had more than 500 comments. The rest are only on GitHub.`,
+      droppedLabels > 0 && `${plural(droppedLabels, "label")} left out. A ticket has room for ${TICKET_LIMITS.labels}, each up to ${TICKET_LIMITS.label} characters.`,
     ];
   return (
     <section className="im-done" role="status">

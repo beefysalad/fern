@@ -5,7 +5,8 @@ import { RefusedError } from "@/lib/fern/refused";
 import { historyOf } from "@/lib/fern/ticket-history";
 import { parentRefusal } from "@/lib/fern/ticket-parent";
 import {
-  bulkFieldsSchema, DATES_MESSAGE, datesInOrder, refOf, TICKET_LIMITS, type BulkChange, type TicketCard, type TicketName, type TicketStatus, type TicketType,
+  bulkFieldsSchema, DATES_MESSAGE, datesInOrder, expectSchema, labelChangeSchema, LABELS_MESSAGE, refOf, TICKET_LIMITS, withLabel,
+  type BulkChange, type Expected, type Standing, type TicketCard, type TicketName, type TicketStatus, type TicketType, type WasChanged,
 } from "@/lib/fern/tickets";
 import { NO_TICKET } from "./ticket-links";
 import { lockProject, ProjectNotFoundError, STEP, TICKET_ORDER, type Tx } from "./ticket-order";
@@ -22,7 +23,9 @@ const many = <T extends z.ZodType<TicketName>>(item: T) =>
   z.array(item, { error: NOT_TICKETS }).min(1, "Pick a ticket first").max(TICKET_LIMITS.bulk, `At most ${TICKET_LIMITS.bulk} tickets at once`)
     .refine((items) => new Set(items.map((t) => t.id)).size === items.length, "A ticket is there twice");
 export const namesSchema = many(z.object(nameShape, { error: NOT_TICKETS }));
-export const changesSchema = many(z.object({ ...nameShape, move: moveSchema.optional(), patch: bulkFieldsSchema.optional() }, { error: NOT_TICKETS }));
+export const changesSchema = many(z.object({
+  ...nameShape, move: moveSchema.optional(), patch: bulkFieldsSchema.optional(), label: labelChangeSchema.optional(), expect: expectSchema.optional(),
+}, { error: NOT_TICKETS }));
 
 const live = {
   id: true, number: true, type: true, status: true, priority: true, size: true, labels: true, startDate: true, dueDate: true, parentId: true,
@@ -57,16 +60,20 @@ const readCards = async (userId: string, names: TicketName[]): Promise<TicketCar
 
 /**
  * Changes many tickets of a project, each in its own way, or none of them when one is refused. They move one after another,
- * so of several sent to the top the last ends up first. Gives back the changed cards.
+ * so of several sent to the top the last ends up first. Gives back the changed cards, and what Undo needs.
  */
-export async function changeTickets(userId: string, key: string, input: BulkChange[]): Promise<TicketCard[]> {
+export async function changeTickets(userId: string, key: string, input: BulkChange[]): Promise<{ tickets: TicketCard[]; was: WasChanged[] }> {
   const changes = changesSchema.parse(input);
-  await db.$transaction(async (tx) => {
+  const was = await db.$transaction(async (tx) => {
     const { projectId, rows } = await lockTickets(tx, userId, key);
     const before = new Map(rows.map((row) => [row.id, row]));
     const after = new Map(rows.map((row) => [row.id, { ...row }]));
     const byNumber = new Map(rows.map((row) => [row.number, row]));
     const parentNumber = (row: Row) => (row.parentId ? before.get(row.parentId)?.number ?? null : null);
+    const standing = (row: Row): Standing => ({
+      type: row.type, status: row.status, wontDo: row.wontDo, priority: row.priority, size: row.size, labels: row.labels, dueDate: dayOf(row.dueDate),
+      parent: parentNumber(row), color: row.color, showOnToday: row.showOnToday, doneAt: row.doneAt?.toISOString() ?? null,
+    });
     const refuse = (number: number, why: string) => { throw new RefusedError(`${refOf({ key, number })}: ${why}`); };
     const columns = new Map<TicketStatus, string[]>();
     const column = (status: TicketStatus) => {
@@ -74,9 +81,17 @@ export async function changeTickets(userId: string, key: string, input: BulkChan
       return columns.get(status)!;
     };
 
-    for (const { id, number, move, patch = {} } of changes) {
+    for (const { id, number, move, patch = {}, label, expect } of changes) {
       const row = after.get(id);
       if (!row || row.number !== number) throw new TicketNotFoundError();
+      if (expect) {
+        const now = standing(row);
+        // What already is as asked for was sent again, because the first answer was lost.
+        const wanted: Expected = { ...patch, ...(move && { status: move.status, wontDo: move.wontDo ?? false }) };
+        const same = (field: keyof Expected, value: unknown) => JSON.stringify(now[field]) === JSON.stringify(value);
+        const fields = (Object.keys(expect) as (keyof Expected)[]).filter((field) => expect[field] !== undefined);
+        if (!fields.every((field) => same(field, expect[field]) || same(field, wanted[field]))) refuse(number, "It was changed since, so nothing was put back");
+      }
       if (move) {
         const { status, place = "top" } = move;
         if (row.status !== status || move.place !== undefined) {
@@ -96,6 +111,8 @@ export async function changeTickets(userId: string, key: string, input: BulkChan
         row.parentId = to?.id ?? null;
       }
       Object.assign(row, Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)));
+      if (label) row.labels = withLabel(row.labels, label);
+      if (row.labels.length > TICKET_LIMITS.labels) refuse(number, LABELS_MESSAGE);
       if (dueDate !== undefined) row.dueDate = dueDate === null ? null : new Date(`${dueDate}T00:00:00.000Z`);
       if (!datesInOrder({ startDate: dayOf(row.startDate), dueDate: dayOf(row.dueDate) })) refuse(number, DATES_MESSAGE);
       row.color = colorFor(type, number, color, row.color);
@@ -145,8 +162,9 @@ export async function changeTickets(userId: string, key: string, input: BulkChan
     if (lines.length) {
       await tx.ticketActivity.createMany({ data: lines.map((line) => ({ ...line, kind: "HISTORY" as const, actor: "OWNER" as const, createdAt: logTime() })) });
     }
+    return changes.map(({ id }) => ({ id, before: standing(before.get(id)!), after: standing(after.get(id)!) }));
   });
-  return readCards(userId, changes);
+  return { tickets: await readCards(userId, changes), was };
 }
 
 /** Hides many tickets together, or none when one is not there. */
