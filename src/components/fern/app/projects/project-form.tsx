@@ -7,7 +7,8 @@ import { firstProblem, problemField, shownKey, type ProjectField } from "@/lib/f
 import { PROJECT_COLORS, projectInputSchema, TICKET_LIMITS, type ProjectView } from "@/lib/fern/tickets";
 import { useProjects } from "../../hooks/projects";
 import { useFern } from "../../store";
-import type { SmallImage } from "@/lib/fern/shrink-image";
+import { pickProblem } from "@/lib/fern/logo";
+import { shrinkImage, type SmallImage } from "@/lib/fern/shrink-image";
 import { Hues } from "./hues";
 import { LogoField } from "./logo-field";
 import { ProjectBadge } from "./project-badge";
@@ -69,6 +70,8 @@ export function ProjectForm({ project, logos, onLeaving }: { project?: ProjectVi
   const [logoProblem, setLogoProblem] = useState("");
   const [shrinking, setShrinking] = useState(false);
   const logoButton = useRef<HTMLButtonElement>(null);
+  /** Which picture is being made small. It moves on when the form is cleared, so that a late one is left out. */
+  const pick = useRef(0);
   const [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   // Earlier pages stay in the document, so two forms must not share ids.
@@ -77,6 +80,8 @@ export function ProjectForm({ project, logos, onLeaving }: { project?: ProjectVi
   // A form that was sent stays filled and busy until its page has gone, and is empty when it is next opened.
   const sent = useRef(false);
   const forget = () => {
+    pick.current++;
+    setShrinking(false);
     setDraft({});
     setPicked(undefined);
     setLogoProblem("");
@@ -127,6 +132,18 @@ export function ProjectForm({ project, logos, onLeaving }: { project?: ProjectVi
     setProblem(message);
     const at = problemField(message);
     if (at) form.current?.querySelector<HTMLElement>(`[name="${at}"]`)?.focus();
+  };
+
+  const takeLogo = async (file: File) => {
+    const wrong = pickProblem(file);
+    if (wrong) return setLogoProblem(wrong);
+    const mine = ++pick.current;
+    setShrinking(true);
+    const image = await shrinkImage(file).catch(() => null);
+    if (mine !== pick.current) return;
+    setShrinking(false);
+    if (image) setPicked(image);
+    setLogoProblem(image ? "" : "That image could not be read. Try another one.");
   };
 
   const save = async (e: FormEvent) => {
@@ -193,10 +210,10 @@ export function ProjectForm({ project, logos, onLeaving }: { project?: ProjectVi
 
         {logos && (
           <LogoField
-            id={id("logo")} has={hasLogo} problem={logoProblem} disabled={busy || shrinking} opener={logoButton}
+            id={id("logo")} has={hasLogo} problem={logoProblem} disabled={busy} working={shrinking} opener={logoButton}
             badge={<ProjectBadge project={{ id: project?.id, name, color, logo: picked === undefined ? project?.logo ?? null : null }} preview={picked?.url} />}
             note={picked === undefined ? "PNG, JPG or WebP, up to 10 MB. The whole image is kept, nothing is cut off." : `Press ${project ? "Save" : "Create project"} to ${picked ? "keep" : "remove"} it.`}
-            onPick={(image) => { setPicked(image ?? (project?.logo ? null : undefined)); setLogoProblem(""); }} onProblem={setLogoProblem} onWorking={setShrinking}
+            onFile={(file) => void takeLogo(file)} onRemove={() => { setPicked(project?.logo ? null : undefined); setLogoProblem(""); }}
           />
         )}
 

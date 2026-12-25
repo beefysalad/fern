@@ -59,6 +59,21 @@ describe("a project's logo", () => {
     expect(r2.files.size).toBe(1);
   });
 
+  it("cleans up after an upload that may have arrived although it failed", async () => {
+    r2.fail = { method: "PUT", status: "offline" };
+    await expect(setLogo(userId, await exactProject(), png())).rejects.toThrow("Fern could not reach its image storage");
+    expect(r2.calls.map((call) => call.split(" ")[0])).toEqual(["PUT", "DELETE"]);
+    expect(r2.calls[1].slice(7)).toBe(r2.calls[0].slice(4));
+  });
+
+  it("keeps the new file when the change was saved but its answer was lost", async () => {
+    const project = await exactProject();
+    const real = testDb.$transaction.bind(testDb) as (work: unknown) => Promise<unknown>;
+    vi.spyOn(testDb, "$transaction").mockImplementationOnce((async (work: unknown) => { await real(work); throw new Error("connection lost"); }) as never);
+    await expect(setLogo(userId, project, png())).rejects.toThrow("connection lost");
+    expect([...r2.files.keys()]).toEqual([`users/${userId}/logos/${await saved()}`]);
+  });
+
   it("still succeeds when an old file cannot be deleted", async () => {
     await setLogo(userId, await exactProject(), png());
     r2.fail = { method: "DELETE", status: 500 };

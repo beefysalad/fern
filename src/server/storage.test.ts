@@ -48,6 +48,13 @@ describe("storage", () => {
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toMatch(/key-id|key-secret/);
   });
 
+  it("says the same when the answer stops halfway", async () => {
+    const r2 = fakeR2();
+    r2.fail = { method: "GET", status: "cut" };
+    await expect(readFile("a")).rejects.toThrow(DOWN);
+    await expect(deleteFolder(accountFolder("u"))).rejects.toThrow(DOWN);
+  });
+
   it("empties one account's folder, however many pages it has", async () => {
     const r2 = fakeR2({ pageSize: 2 });
     for (const key of ["users/u/1", "users/u/2", "users/u/logos/3", "users/u/logos/4", "users/u/5", "users/u2/1"]) await saveFile(key, bytes("x"), "text/plain");

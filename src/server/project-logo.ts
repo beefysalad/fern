@@ -24,12 +24,14 @@ export async function setLogo(userId: string, project: ExactProject, bytes: Uint
   const kind = imageKind(bytes);
   if (!kind) throw new RefusedError(NOT_AN_IMAGE);
   const file = `${randomUUID()}.${kind}`;
-  await saveFile(logoKey(userId, file), bytes, IMAGE_TYPE[kind]);
   let old: string | null;
   try {
+    await saveFile(logoKey(userId, file), bytes, IMAGE_TYPE[kind]);
     old = await swap(userId, project, file);
   } catch (error) {
-    await discardFile(logoKey(userId, file));
+    // Either step can have worked with only its answer lost, so the file goes only if no project names it.
+    const named = await db.project.count({ where: { userId, logo: file } }).catch(() => 1);
+    if (!named) await discardFile(logoKey(userId, file));
     throw error;
   }
   if (old) await discardFile(logoKey(userId, old));

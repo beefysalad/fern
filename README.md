@@ -194,8 +194,9 @@ or `BETTER_AUTH_URL` is missing.
 - Project logos need two private Cloudflare R2 buckets, one for production and one for everything else, each with its own
   key: see [`docs/better-auth-setup.md`](docs/better-auth-setup.md). To check a bucket, run
   `npx tsx --conditions=react-server scripts/storage.ts check`.
-- Deleting an account by hand: delete its files first, with the production `R2_` settings and
-  `npx tsx --conditions=react-server scripts/storage.ts delete-account <user id>`, then delete the user from the database.
+- Deleting an account by hand: delete its files first. With the production `R2_` settings, run
+  `npx tsx --conditions=react-server scripts/storage.ts delete-account <user id>` to see how many there are, and again with
+  `--yes` to delete them. Then delete the user from the database.
 - Google redirect URI to register: `https://<your-domain>/api/auth/callback/google`.
 - The steps that still need a human (Google console, Turnstile, hosted database) are in
   [`docs/better-auth-setup.md`](docs/better-auth-setup.md).

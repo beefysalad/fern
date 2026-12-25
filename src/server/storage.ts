@@ -20,34 +20,37 @@ function unreachable(what: string): RefusedError {
   return new RefusedError("Fern could not reach its image storage. Try again in a few minutes.");
 }
 
+type Answer = { ok: boolean; status: number; body: ArrayBuffer };
 /** One request to the bucket. A 404 is given back; any other failure is the same to the person. Keys and signed requests are never logged. */
-async function call(method: string, key: string, init: RequestInit = {}, query = ""): Promise<Response> {
+async function call(method: string, key: string, { body, type, query = "" }: { body?: Uint8Array<ArrayBuffer>; type?: string; query?: string } = {}): Promise<Answer> {
   const config = r2Config();
   if (!config) throw new RefusedError("Image storage is not set up for this copy of Fern");
   const client = new AwsClient({ accessKeyId: config.keyId, secretAccessKey: config.secret, service: "s3", region: "auto" });
   const path = [config.bucket, ...(key ? key.split("/") : [])].map(encodeURIComponent).join("/");
-  // Signed here and sent with fetch, because the client's own fetch tries a failed request ten more times.
-  const request = await client.sign(`https://${config.account}.r2.cloudflarestorage.com/${path}${query}`, { ...init, method });
-  let response: Response;
+  const { url, headers } = await client.sign(`https://${config.account}.r2.cloudflarestorage.com/${path}${query}`, { method, body, headers: type ? { "Content-Type": type } : undefined });
+  let answer: Answer;
   try {
-    response = await fetch(request, { cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
+    // Not the client's own fetch, which tries a failed request ten more times, and not the signed Request itself:
+    // Next's fetch would send its body as a stream, without the length that R2 asks for.
+    const response = await fetch(url, { method, headers, body, cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
+    answer = { ok: response.ok, status: response.status, body: await response.arrayBuffer() };
   } catch (error) {
     throw unreachable(`${method} got no answer: ${error instanceof Error ? error.name : "unknown"}`);
   }
-  if (!response.ok && response.status !== 404) throw unreachable(`${method} answered ${response.status}`);
-  return response;
+  if (!answer.ok && answer.status !== 404) throw unreachable(`${method} answered ${answer.status}`);
+  return answer;
 }
 
 export async function saveFile(key: string, body: Uint8Array<ArrayBuffer>, type: string): Promise<void> {
-  const response = await call("PUT", key, { body, headers: { "Content-Type": type } });
+  const { ok, status } = await call("PUT", key, { body, type });
   // Only a bucket that does not exist answers this way.
-  if (!response.ok) throw unreachable(`PUT answered ${response.status}`);
+  if (!ok) throw unreachable(`PUT answered ${status}`);
 }
 
 /** Null when there is no such file. */
 export async function readFile(key: string): Promise<ArrayBuffer | null> {
-  const response = await call("GET", key);
-  return response.ok ? response.arrayBuffer() : null;
+  const { ok, body } = await call("GET", key);
+  return ok ? body : null;
 }
 
 /** A file that is already gone is fine. */
@@ -58,9 +61,9 @@ export async function deleteFile(key: string): Promise<void> {
 /** The files under one account's folder, up to 1,000 at a time. */
 export async function listFolder(prefix: string): Promise<string[]> {
   if (!/^users\/[^/]+\/$/.test(prefix)) throw new Error("Not one account's folder");
-  const response = await call("GET", "", {}, `?list-type=2&prefix=${encodeURIComponent(prefix)}`);
-  if (!response.ok) throw unreachable(`list answered ${response.status}`);
-  return [...(await response.text()).matchAll(/<Key>([^<]+)<\/Key>/g)].map((match) => match[1]);
+  const { ok, status, body } = await call("GET", "", { query: `?list-type=2&prefix=${encodeURIComponent(prefix)}` });
+  if (!ok) throw unreachable(`list answered ${status}`);
+  return [...new TextDecoder().decode(body).matchAll(/<Key>([^<]+)<\/Key>/g)].map((match) => match[1]);
 }
 
 /** Deletes everything in one account's folder, and says how many files that was. */

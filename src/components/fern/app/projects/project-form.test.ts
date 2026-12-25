@@ -4,7 +4,7 @@ import { drawn } from "./fake-dom";
 
 const shared = vi.hoisted(() => ({ calls: [] as string[], push: vi.fn(), toast: vi.fn(), shrink: vi.fn(), hook: {} as any }));
 vi.mock("next/navigation", () => { const router = { push: shared.push, replace: vi.fn() }; return { useRouter: () => router }; });
-vi.mock("next/link", () => ({ default: () => null }));
+vi.mock("next/link", async () => { const { createElement: draw } = await import("react"); return { default: (props: object) => draw("a", props) }; });
 vi.mock("@/components/fern/store", () => { const context = { toast: shared.toast }; return { useFern: () => context }; });
 vi.mock("@/components/fern/hooks/projects", () => ({ useProjects: () => shared.hook }));
 vi.mock("@/lib/fern/shrink-image", () => ({ shrinkImage: shared.shrink }));
@@ -98,9 +98,25 @@ it("cannot be saved while a picture is being made small", async () => {
   await open({ project: fern, logos: true });
   await pick();
   expect(button("Save").disabled).toBe(true);
+  // Not disabled, which would take the keyboard's place on the page away.
+  expect(button("Upload logo")).toMatchObject({ disabled: false, "aria-disabled": true });
   finish({ blob: "small", url: "data:new" });
   await settle();
   expect(button("Save").disabled).toBe(false);
+});
+
+it.each(["works", "fails"])("forgets a picture that was still being made small when Cancel was pressed, also when it %s", async (how) => {
+  let settleIt!: () => void;
+  shared.shrink.mockReturnValueOnce(new Promise((resolve, reject) => { settleIt = () => (how === "works" ? resolve({ blob: "small", url: "data:new" }) : reject(new Error("broken"))); }));
+  await open({ logos: true });
+  await pick();
+  all().find(({ tag, props }) => tag === "A" && props.children === "Cancel")!.props.onClick();
+  await settle();
+  settleIt();
+  await settle();
+  expect(picture()).toBeUndefined();
+  expect(said()).not.toContain("could not be read");
+  expect(button("Create project").disabled).toBe(false);
 });
 
 it("stays on the form with the picture when an edited project's logo cannot be saved", async () => {
