@@ -8,6 +8,17 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 const LOG: Entry[] = [
   {
     date: "December 25, 2026",
+    title: "Watch, read, listen and move in Virtual Home",
+    points: [
+      "Use the TV to pick a movie, series or video from your Vault, or the reading chair to pick an article. Your character sits down with it, and the card has the link that opens it.",
+      "Picking something changes nothing in your Vault. For a series, press Start watching to mark it there.",
+      "The music deck opens Spotify in a new tab. Fern does not know what you play, and saves nothing.",
+      "The treadmill shows today's habits. Mark them done or add an amount right there.",
+      "Your character stops when you press I'm done, start a Flow session or go to bed, or after 4 hours.",
+    ],
+  },
+  {
+    date: "December 25, 2026",
     title: "Virtual Home has six rooms and a new look",
     points: [
       "There is a music room, a lounge, a library and a gym to walk around now, and a hallway that joins all the rooms.",

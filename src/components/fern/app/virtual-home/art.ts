@@ -4,7 +4,7 @@ import type { RoomId, ThingKind } from "./map";
 export type Pen = CanvasRenderingContext2D;
 /** What a piece can show besides its usual look. */
 export type State = {
-  /** In use: a PC that is on. */
+  /** In use: a PC, a TV or a music deck that is on. */
   on: boolean;
   /** Set while the character sleeps: the sheet to draw it from. */
   asleep: CanvasImageSource | null;
@@ -326,7 +326,7 @@ export const PIECES: Record<ThingKind, (c: Pen, state: State) => void> = {
     fill(c, BRASS, 8, 19, 4, 4);
     fill(c, "#6d6582", 16, 29, 2, 1);
   },
-  deck(c) {
+  deck(c, { on, beat }) {
     shadow(c, 1, 31, 58);
     fill(c, INK, 2, 18, 6, 14, 50, 18, 6, 14);
     fill(c, WOOD.mid, 3, 18, 4, 13, 51, 18, 4, 13);
@@ -337,9 +337,15 @@ export const PIECES: Record<ThingKind, (c: Pen, state: State) => void> = {
       fill(c, INK, x + 3, 4, 8, 9, x + 2, 5, 10, 7, x + 1, 6, 12, 5);
       fill(c, "#6d6582", x + 3, 6, 8, 1);
       fill(c, label, x + 5, 7, 4, 3);
+      // A glint that goes round with the record.
+      const [gx, gy] = [[3, 5], [9, 6], [10, 10], [4, 11]][on ? beat % 4 : 0];
+      fill(c, "#ffffff90", x + gx, gy, 2, 1);
       fill(c, "#d5cfe0", x + 14, 4, 1, 6, x + 13, 9, 1, 2);
     }
-    fill(c, "#7b7390", 28, 11, 3, 1);
+    ["#6cf0a0", "#ffd27d", "#ff8d7a"].forEach((color, i) => {
+      const loud = on ? (beat * 3 + i * 5) % 5 : 0;
+      fill(c, on ? color : "#7b7390", 28 + i, 11 - loud, 1, 1 + loud);
+    });
     // A crate of records under it.
     fill(c, INK, 14, 20, 30, 10);
     fill(c, WOOD.light, 15, 21, 28, 8);
@@ -358,7 +364,7 @@ export const PIECES: Record<ThingKind, (c: Pen, state: State) => void> = {
     fill(c, "#fff8e8", 7, 14, 1, 15);
     fill(c, INK, 2, 36, 4, 2, 10, 36, 4, 2);
   },
-  tv(c) {
+  tv(c, { on, beat }) {
     shadow(c, 3, 40, 52);
     wood(c, 0, 28, 56, 12);
     fill(c, WOOD.dark, 3, 31, 16, 6, 22, 31, 12, 6, 37, 31, 16, 6);
@@ -367,9 +373,21 @@ export const PIECES: Record<ThingKind, (c: Pen, state: State) => void> = {
     fill(c, LEAF.light, 25, 34, 1, 1);
     fill(c, BRASS, 10, 34, 3, 1, 44, 34, 3, 1);
     fill(c, INK, 3, 0, 50, 27, 22, 27, 12, 2);
-    fill(c, "#2b2637", 5, 2, 46, 22);
+    fill(c, on ? "#4fa3d8" : "#2b2637", 5, 2, 46, 22);
     fill(c, "#514a63", 5, 25, 46, 1);
-    fill(c, "#443d55", 7, 4, 12, 1, 7, 6, 7, 1, 7, 8, 3, 1);
+    if (!on) return fill(c, "#443d55", 7, 4, 12, 1, 7, 6, 7, 1, 7, 8, 3, 1);
+    // Someone crossing a field.
+    fill(c, "#8fd4ff24", 0, -2, 56, 2, 1, 0, 2, 27, 53, 0, 2, 27);
+    fill(c, "#8fd0f0", 5, 2, 46, 8);
+    fill(c, "#fff3bf", 39, 4, 7, 7);
+    fill(c, "#ffffff", 9 + (beat % 6), 5, 10, 2, 11 + (beat % 6), 4, 5, 1);
+    fill(c, LEAF.mid, 5, 17, 46, 7);
+    fill(c, LEAF.light, 5, 17, 46, 1);
+    const x = 10 + ((beat * 2) % 28);
+    fill(c, INK, x, 11, 6, 9);
+    fill(c, "#e8633f", x + 1, 12, 4, 5);
+    fill(c, "#ffe0c2", x + 1, 12, 4, 2);
+    fill(c, "#3b3f78", x + 1, 17, 4, 2);
   },
   sofa(c) {
     shadow(c, 1, 27, 54);

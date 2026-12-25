@@ -15,7 +15,7 @@ import { useSleep } from "../../hooks/sleep";
 import { Icon } from "../../icon";
 
 /** What opens over the rooms when you use something. Opening it never saves anything. */
-function Card({ title, onClose, onStep, children }: { title: string; onClose: () => void; onStep: () => void; children: ReactNode }) {
+export function Card({ title, onClose, onStep, children }: { title: string; onClose: () => void; onStep: () => void; children: ReactNode }) {
   const box = useRef<HTMLElement>(null);
   useEffect(() => box.current?.focus({ preventScroll: true }), []);
   return (
@@ -39,13 +39,13 @@ function Card({ title, onClose, onStep, children }: { title: string; onClose: ()
   );
 }
 
-type CardProps = { onClose: () => void; onStep: () => void };
+export type CardProps = { onClose: () => void; onStep: () => void };
 
-const SwitchedOff = ({ page }: { page: string }) => (
+export const SwitchedOff = ({ page }: { page: string }) => (
   <p>{page} is switched off, so this does nothing. You can switch it on in <Link href="/settings">Settings</Link>, under Workspace.</p>
 );
 
-const useHidden = () => {
+export const useHidden = () => {
   const { preferences } = useAccountDay();
   return { ready: !!preferences.data, hidden: (page: string) => !!preferences.data?.hiddenPages.includes(page as never) };
 };
@@ -112,7 +112,7 @@ export function PcCard(card: CardProps) {
         doing.isError ? <p role="alert">Could not read your tickets. <button type="button" className="vh-again" onClick={() => void doing.refetch()}>Try again</button></p>
           : !doing.data ? <p>Reading your tickets…</p>
           : doing.data.length > 0 && (
-            <ul className="vh-tickets" aria-label="Tickets in Doing">
+            <ul className="vh-list" aria-label="Tickets in Doing">
               {doing.data.map((t) => (
                 <li key={t.id}>
                   <button type="button" disabled={flow.locked} onClick={() => flow.start({ label: flowLabelOf(t) })}>

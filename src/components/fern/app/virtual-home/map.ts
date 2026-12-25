@@ -110,7 +110,7 @@ export const THINGS: readonly Thing[] = [
   { kind: "plant", x: 548, y: 184, solid: [550, 208, 12, 5], base: 213 },
 ];
 
-export type UseId = "bed" | "pc";
+export type UseId = "bed" | "pc" | "tv" | "chair" | "deck" | "treadmill";
 /** Furniture that does something. */
 export type Use = {
   id: UseId;
@@ -119,6 +119,10 @@ export type Use = {
   area: Box;
   /** The part you have to be next to. */
   solid: Box;
+  /** Where you sit to use it, if that is somewhere else. It counts as the thing itself. */
+  seat?: Box;
+  /** What to look at while using it, when that is not the character. */
+  view?: readonly [x: number, y: number];
   /** Where to stand to use it. */
   spot: readonly [x: number, y: number];
 };
@@ -126,6 +130,10 @@ export const USES: readonly Use[] = [
   { id: "bed", name: "bed", area: [30, 46, 32, 49], solid: [30, 56, 32, 39], spot: [68, 84] },
   // The middle desk is yours.
   { id: "pc", name: "PC", area: [272, 43, 48, 61], solid: [272, 60, 48, 22], spot: [292, 92] },
+  { id: "tv", name: "TV", area: [36, 268, 56, 41], solid: [36, 304, 56, 5], seat: [39, 362, 54, 28], view: [66, 340], spot: [68, 364] },
+  { id: "chair", name: "reading chair", area: [284, 338, 24, 27], solid: [284, 347, 24, 17], spot: [296, 372] },
+  { id: "deck", name: "music deck", area: [460, 42, 58, 32], solid: [460, 52, 58, 22], spot: [488, 84] },
+  { id: "treadmill", name: "treadmill", area: [424, 296, 32, 49], solid: [424, 306, 32, 39], spot: [440, 356] },
 ];
 
 const inside = ([x, y, w, h]: Box, px: number, py: number) => px >= x && px < x + w && py >= y && py < y + h;
@@ -140,7 +148,7 @@ export const SIZE = {
 export const roomAt = (x: number, y: number): Room | null => ROOMS.find((r) => inside(r.floor, x / TILE, y / TILE)) ?? null;
 
 /** What a click at this point uses. */
-export const thingAt = (x: number, y: number): Use | null => USES.find((u) => inside(u.area, x, y)) ?? null;
+export const thingAt = (x: number, y: number): Use | null => USES.find((u) => inside(u.area, x, y) || (u.seat && inside(u.seat, x, y))) ?? null;
 
 /** How close feet have to be to use something. */
 const REACH = 14;
@@ -148,7 +156,7 @@ const REACH = 14;
 /** What someone standing here can use: the closest thing within reach. */
 export function nearestThing(x: number, y: number): UseId | null {
   let near: UseId | null = null, least = REACH;
-  for (const { id, solid: [bx, by, w, h] } of USES) {
+  for (const { id, solid, seat } of USES) for (const [bx, by, w, h] of seat ? [solid, seat] : [solid]) {
     const far = Math.hypot(Math.max(bx - x, 0, x - bx - w), Math.max(by - y, 0, y - by - h));
     if (far <= least) [near, least] = [id, far];
   }

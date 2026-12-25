@@ -1,7 +1,7 @@
 /** Draws the home: puts the pieces, the rooms and the character together. */
 import { DOORWAY, fill, INK, LOOKS, PIECES, WOOD, type Pen, type State } from "./art";
 import type { Frame } from "./game";
-import { DOORS, ROOMS, SIZE, THINGS, TILE, USES, type Thing } from "./map";
+import { DOORS, ROOMS, SIZE, THINGS, TILE, USES, type Thing, type ThingKind, type UseId } from "./map";
 import type { Facing } from "./walk";
 
 function piece(c: Pen, { kind, x, y }: Thing, state: State) {
@@ -46,7 +46,8 @@ export function paintHome(): HTMLCanvasElement {
   return home;
 }
 
-const BED = THINGS.find((t) => t.kind === "bed")!, WINDOW = THINGS.find((t) => t.kind === "window")!;
+const first = (kind: ThingKind) => THINGS.find((t) => t.kind === kind)!;
+const BED = first("bed"), WINDOW = first("window"), TV = first("tv"), SOFA = first("sofa"), CHAIR = first("tealChair"), DECK = first("deck");
 const PC = THINGS.find((t) => t.kind === "desk" && t.x === USES.find((u) => u.id === "pc")!.solid[0])!;
 
 /** Night in the bedroom, with a Z that rises from the bed. */
@@ -60,9 +61,26 @@ function night(c: Pen, state: State, { beat, calm }: Frame) {
   fill(c, "#0b0a2a70", x, y - 32, w, h + 32);
 }
 
-/** At the PC, seen from behind: columns four and five of the "up" row are hands on the keyboard. */
-function working(c: Pen, sheet: CanvasImageSource, { beat, calm }: Frame) {
-  c.drawImage(sheet, (calm ? 3 : 3 + (beat % 2)) * 16, 32, 16, 32, PC.x + 16, PC.y + 21, 16, 32);
+/** What is on while the character is there. */
+const RUNS: Partial<Record<UseId, Thing>> = { pc: PC, tv: TV, deck: DECK };
+/** The poses, by their place in the character sheet: where the feet are, how far forward it is drawn, and which column and row. */
+type Pose = { x: number; y: number; base: number; column: number; row: number };
+const POSES: Partial<Record<UseId, (beat: number) => Pose>> = {
+  // Seen from behind, typing.
+  pc: (beat) => ({ x: PC.x + 24, y: PC.y + 52, base: PC.base! + 1, column: 3 + (beat % 2), row: 1 }),
+  // Behind the back of the sofa.
+  tv: () => ({ x: SOFA.x + 27, y: SOFA.y + 22, base: SOFA.base! - 1, column: 7, row: 1 }),
+  // A page turns now and then.
+  chair: (beat) => ({ x: CHAIR.x + 12, y: CHAIR.y + 27, base: CHAIR.base! + 0.5, column: 5 + ((beat >> 2) % 2), row: 0 }),
+  deck: (beat) => ({ x: DECK.x + 28, y: DECK.y + 50 - (beat % 2), base: DECK.base! + 1, column: 1, row: 1 }),
+};
+
+/** Notes that rise from the music deck. */
+function notes(c: Pen, beat: number) {
+  ["#ffd27d", "#ff9fc0", "#9be3b4"].forEach((color, n) => {
+    const up = (beat + n * 3) % 9, x = DECK.x + 6 + n * 20 + (up % 2), y = DECK.y - 2 - up * 3;
+    fill(c, color, x, y, 3, 2, x + 2, y - 5, 1, 6, x + 2, y - 5, 3, 1);
+  });
 }
 
 const ROW: Record<Facing, number> = { down: 0, up: 1, right: 2, left: 2 };
@@ -90,14 +108,14 @@ export function drawFrame(c: Pen, home: CanvasImageSource, sheet: CanvasImageSou
   c.setTransform(zoom, 0, 0, zoom, Math.round(-x * zoom), Math.round(-y * zoom));
   c.drawImage(home, 0, 0);
   // From the back of the room to the front, so the character passes behind and in front of furniture.
-  const standing = THINGS.filter((t): t is Thing & { base: number } => t.base !== undefined).sort((a, b) => a.base - b.base);
-  const asleep = frame.resting === "bed" ? sheet : null;
-  const put = (t: Thing) => piece(c, t, { asleep, on: t === PC && frame.resting === "pc", beat: frame.calm ? 0 : frame.beat });
-  for (const t of standing) if (t.base <= frame.me.y) put(t);
-  if (!frame.resting) character(c, sheet, frame);
-  for (const t of standing) if (t.base > frame.me.y) put(t);
+  const { resting } = frame, beat = frame.calm ? 0 : frame.beat, asleep = resting === "bed" ? sheet : null;
+  const layers = THINGS.filter((t) => t.base !== undefined).map((t) => ({ base: t.base!, put: () => piece(c, t, { asleep, on: !!resting && t === RUNS[resting], beat }) }));
+  const pose = resting && POSES[resting]?.(beat);
+  if (pose) layers.push({ base: pose.base, put: () => c.drawImage(sheet, pose.column * 16, pose.row * 32, 16, 32, pose.x - 8, pose.y - 31, 16, 32) });
+  else if (!asleep) layers.push({ base: frame.me.y, put: () => character(c, sheet, frame) });
+  for (const { put } of layers.sort((a, b) => a.base - b.base)) put();
   if (asleep) night(c, { ...STILL, asleep }, frame);
-  if (frame.resting === "pc") working(c, sheet, frame);
+  if (resting === "deck") notes(c, beat);
   if (frame.wholeMap) for (const { name, floor } of ROOMS) pill(c, frame, name, (floor[0] + floor[2] / 2) * TILE, (floor[1] + floor[3]) * TILE - 12);
   const use = !frame.resting && USES.find((u) => u.id === frame.near);
   if (use) pill(c, frame, `E  Use the ${use.name}`, use.area[0] + use.area[2] / 2, use.area[1] - 10);
