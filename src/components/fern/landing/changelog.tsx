@@ -12,7 +12,7 @@ const LOG: Entry[] = [
     points: [
       "Ask a connected assistant to update one section of a page, such as the plan in your project notes. It replaces what is under that heading and leaves the rest of the page alone.",
       "If you changed the page after the assistant read it, nothing is replaced, so your edit is safe.",
-      "Sections with colors, underline, toggles, quotes or dividers are left as they are, because an assistant cannot see those.",
+      "Sections with colors, underline, toggles, quotes or dividers are left as they are, because an assistant could not put those back.",
       "It needs a connection that may make changes and use Pages. There is no undo for a replaced section.",
     ],
   },

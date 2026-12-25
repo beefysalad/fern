@@ -119,7 +119,7 @@ Read tools:
 - `list_vault` (Vault): saved links, movies and series. Each item includes `watchLinks`, an ordered list of up to five links with a `label` (text or null) and `url`. The first is the default watch link.
 - `list_pages` (Pages): page ids, parents and titles.
 - `search_pages` (Pages): search pages by title or text, up to 20 hits.
-- `get_page` (Pages): one page as Markdown, with its `revision` (a number that goes up with every change).
+- `get_page` (Pages): one page as Markdown, with its `revision` (a number that goes up when its title or text changes, not when it is moved or pinned).
 - `list_trash` (Pages): trashed pages (the top page of each trashed branch) with how many pages each holds. Pass the id to `restore_page`.
 - `list_projects` (Projects): projects with their short codes, ticket counts, how many tickets are overdue or blocked, and the next one due. Parked projects come last.
 - `list_tickets` (Projects): tickets, optionally by `project` (its short code), `status` (`BACKLOG`, `NEXT`, `DOING`, `DONE`) or `query` (text, or a code like `FERN-12`). Doing comes first, then Next, Backlog and Done. With a `query`, the ticket whose code it is comes first, then the latest changed, at most 50.
@@ -138,7 +138,7 @@ Write tools (read and write access only). The task, habit and ticket tools, `pau
 - `pay_bill` (Money): mark a bill paid. It records an expense for the bill and completes the task linked to it, if any. A bill that was paid before answers `already_paid`. Get ids from `get_money`.
 - `create_page` (Pages): create a page from Markdown, optionally under a parent page.
 - `append_to_page` (Pages): add Markdown to the end of an existing page, keeping what is there.
-- `replace_page_section` (Pages): replace what is under one heading, up to the next heading of the same or a higher level. Takes the `heading`, the new `markdown` without that heading, and the `revision` from `get_page`. The rest of the page stays as it is. It changes nothing and says why if the page was edited since it was read, the heading is missing or there twice, the page is longer than `get_page` shows, or the section holds something Markdown cannot keep (colors, underline, toggles, quotes, dividers, line breaks inside a paragraph and similar).
+- `replace_page_section` (Pages): replace what is under one heading, up to the next heading of the same or a higher level. Takes the page's `id`, the `heading`, the new `markdown`, and the `revision` from `get_page`. The heading must be at the top level of the page, not inside a list or toggle. The new text leaves out the heading itself, and any headings in it must be smaller. The rest of the page stays as it is. It changes nothing and says why if the page was edited since it was read, the heading is missing or shows up twice, the page is longer than `get_page` shows, or the section holds something that would not survive being written back from Markdown (colors, underline, toggles, quotes, dividers, line breaks inside a paragraph and similar).
 - `rename_page` (Pages): change a page's title; its content stays.
 - `move_page` (Pages): move a page under another page (`parentId`, `null` for the top level) and/or to a place among its siblings (`position`, 0 is first). Give at least one.
 - `trash_page` (Pages): move a page to the trash. It acts on the whole branch: the page and every page inside it.

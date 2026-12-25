@@ -42,14 +42,21 @@ describe("replaceSection", () => {
   });
 
   it("refuses a heading that is missing, inside another block, or there twice", () => {
-    expect(() => replaceSection([block("toggleListItem", [text("t")], undefined, [h(2, "Plan")])], "Plan", "x")).toThrow("There is no heading with that text");
-    expect(() => replaceSection([p("Plan")], "Plan", "x")).toThrow("There is no heading with that text");
+    expect(() => replaceSection([block("toggleListItem", [text("t")], undefined, [h(2, "Plan")])], "Plan", "x")).toThrow("There is no heading with that text at the top level");
+    expect(() => replaceSection([p("Plan")], "Plan", "x")).toThrow("There is no heading with that text at the top level");
     expect(() => replaceSection([h(1, "Plan"), h(2, "Plan")], "Plan", "x")).toThrow("More than one heading has that text");
+  });
+
+  it("refuses when get_page shows the heading twice, even if one of them is not a heading of its own", () => {
+    const nested = block("bulletListItem", [text("item")], undefined, [h(2, "Plan"), p("other plan")]);
+    expect(() => replaceSection([nested, h(2, "Plan"), p("a")], "Plan", "x")).toThrow("More than one heading has that text");
+    expect(() => replaceSection([p("## Plan"), p("b"), h(2, "Plan"), p("a")], "Plan", "x")).toThrow("More than one heading has that text"); // typed as text
+    expect(() => replaceSection([block("codeBlock", [text("# Plan")]), h(2, "Plan"), p("a")], "Plan", "x")).not.toThrow();
   });
 
   it("refuses new text that is empty or would start another section", () => {
     const doc = markdownToBlocks(PAGE);
-    expect(() => replaceSection(doc, "Plan", " \n ")).toThrow("Give the new text");
+    for (const nothing of [" \n ", "[](https://fern.test/)", "\0", "- ", "| |\n| - |", "```\n```"]) expect(() => replaceSection(doc, "Plan", nothing), nothing).toThrow("Give the new text");
     expect(() => replaceSection(doc, "Plan", "## Plan\n\nx")).toThrow("Leave out the heading itself");
     expect(() => replaceSection(doc, "Plan", "x\n\n# Big")).toThrow("Leave out the heading itself");
     expect(() => replaceSection(doc, "Task 1", "#### Deep")).toThrow("Leave out the heading itself"); // level 4 becomes 3
@@ -66,6 +73,10 @@ describe("replaceSection", () => {
     ["a quote", block("quote", [text("q")])],
     ["a divider", block("divider")],
     ["a line break", block("paragraph", [text("a\nb")])],
+    ["a line break at the end", block("paragraph", [text("a\n")])],
+    ["highlighted spaces at the end", block("paragraph", [text("a"), text("   ", { backgroundColor: "red" })])],
+    ["underlined spaces at the start", block("paragraph", [text("  ", { underline: true }), text("a")])],
+    ["only highlighted spaces", block("paragraph", [text("  ", { backgroundColor: "red" })])],
     ["literal stars", block("paragraph", [text("2 *3* 4")])],
     ["blank lines in code", block("codeBlock", [text("a\n\n\nb")])],
     ["a list that starts at 5", block("numberedListItem", [text("a")], { start: 5 })],
@@ -81,7 +92,12 @@ describe("replaceSection", () => {
   });
 
   it("does not mind spaces at the ends of a line, which nobody can see", () => {
-    const doc = [h(1, "Plan"), p("typed "), block("bulletListItem", [text("a "), text("b ", { bold: true })]), p("  ")];
+    const doc = [h(1, "Plan"), p("typed "), block("bulletListItem", [text("a "), text("b ")]), p("  ")];
+    expect(blocksToMarkdown(replaceSection(doc, "Plan", "x"))).toBe("# Plan\n\nx");
+  });
+
+  it("does not mind a space that was made bold or italic along with its word", () => {
+    const doc = [h(1, "Plan"), block("paragraph", [text("bold ", { bold: true }), text("rest and"), text(" thin", { italic: true }), text(" "), text(" both ", { bold: true, italic: true })])];
     expect(blocksToMarkdown(replaceSection(doc, "Plan", "x"))).toBe("# Plan\n\nx");
   });
 

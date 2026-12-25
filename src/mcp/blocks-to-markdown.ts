@@ -10,10 +10,14 @@ function inlineToMarkdown(items: unknown): string {
       let text = item.text ?? inlineToMarkdown(item.content);
       if (!text) return "";
       const s = item.styles ?? {};
+      // Markdown reads no emphasis that starts or ends with a space, so those stay outside the marks.
+      const [, before, , after] = s.code ? ["", "", "", ""] : /^(\s*)([^]*?)(\s*)$/.exec(text)!;
+      text = text.slice(before.length, text.length - after.length);
+      if (!text) return before + after;
       if (s.code) text = "`" + text + "`";
       if (s.italic) text = `*${text}*`;
       if (s.bold) text = `**${text}**`;
-      return text;
+      return before + text + after;
     })
     .join("");
 }

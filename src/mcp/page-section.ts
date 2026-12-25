@@ -3,26 +3,44 @@ import { docToPlainText, type PageBlock } from "@/lib/fern/page-doc";
 import { blocksToMarkdown } from "./blocks-to-markdown";
 
 type Props = Record<string, unknown>;
-type Item = { type?: string; text?: string };
+type Item = { type?: string; text?: string; styles?: Props };
 
 /** What the editor writes out on every block even when nobody chose it. */
 const DEFAULTS: Props = { textColor: "default", backgroundColor: "default", textAlignment: "left", isToggleable: false, colspan: 1, rowspan: 1 };
 const chosen = (props: Props = {}): Props => Object.fromEntries(Object.entries(props).filter(([key, value]) => DEFAULTS[key] !== value));
 
-/** Text without the spaces at its two ends: Markdown drops them, and nobody can see them. */
-function trimmed(items: Item[]): Item[] {
-  const out = [...items];
-  while (out[0]?.type === "text") {
-    const text = out[0].text!.trimStart();
-    if (text) { out[0] = { ...out[0], text }; break; }
-    out.shift();
-  }
-  while (out.at(-1)?.type === "text") {
-    const text = out.at(-1)!.text!.trimEnd();
-    if (text) { out[out.length - 1] = { ...out.at(-1), text }; break; }
-    out.pop();
+const isPlain = (item?: Item) => item?.type === "text" && !Object.keys(item.styles ?? {}).length;
+
+/** Bold and italic do not show on a space, so the spaces at the ends of such a run count as plain text. */
+function runs(items: Item[]): Item[] {
+  const out: Item[] = [];
+  const add = (item: Item) => {
+    const last = out.at(-1);
+    if (item.type === "text" && !item.text) return;
+    if (item.type === "text" && last?.type === "text" && text(last.styles) === text(item.styles)) out[out.length - 1] = { ...last, text: last.text! + item.text };
+    else out.push(item);
+  };
+  for (const item of items) {
+    const styles = Object.keys(item.styles ?? {});
+    if (item.type !== "text" || !styles.length || styles.some((s) => s !== "bold" && s !== "italic")) { add(item); continue; }
+    const [, before, middle, after] = /^(\s*)([^]*?)(\s*)$/.exec(item.text!)!;
+    add({ type: "text", text: before, styles: {} });
+    add({ ...item, text: middle });
+    add({ type: "text", text: after, styles: {} });
   }
   return out;
+}
+
+/**
+ * Text without the plain spaces at its two ends: Markdown drops them, and nobody can see them. A line break or a
+ * space with a color or a line under it does show, so it stays and counts.
+ */
+function trimmed(items: Item[]): Item[] {
+  const out = runs(items);
+  if (isPlain(out[0])) out[0] = { ...out[0], text: out[0].text!.replace(/^[^\S\r\n]+/, "") };
+  const last = out.length - 1;
+  if (isPlain(out[last])) out[last] = { ...out[last], text: out[last].text!.replace(/[^\S\r\n]+$/, "") };
+  return out.filter((item) => item.type !== "text" || item.text);
 }
 
 function plainContent({ type, content }: PageBlock): unknown {
@@ -53,8 +71,7 @@ const text = (value: unknown): string =>
 
 /** Whether an assistant that read these blocks as Markdown has seen all there is to them. */
 function survivesMarkdown(blocks: PageBlock[]): boolean {
-  const before = plain(blocks);
-  return text(before) === text(plain(markdownToBlocks(blocksToMarkdown(before))));
+  return text(plain(blocks)) === text(plain(markdownToBlocks(blocksToMarkdown(blocks))));
 }
 
 /** The Markdown reader numbers blocks from m0, which would clash with the page's own ids. */
@@ -70,14 +87,17 @@ const levelOf = (block: PageBlock): number => (block.type === "heading" ? Number
  */
 export function replaceSection(doc: PageBlock[], heading: string, markdown: string): PageBlock[] {
   const wanted = heading.replace(/\s+/g, " ").trim();
-  const found = doc.flatMap((b, i) => (b.type === "heading" && docToPlainText([{ ...b, children: [] }]) === wanted ? [i] : []));
-  if (!found.length) throw new Error("There is no heading with that text on the page; use its words without # signs or styling");
-  if (found.length > 1) throw new Error("More than one heading has that text, so it is not clear which section to replace");
-  const [at] = found;
+  const named = (b: PageBlock) => b.type === "heading" && docToPlainText([{ ...b, children: [] }]) === wanted;
+  const count = (blocks: PageBlock[]): number => blocks.reduce((sum, b) => sum + (named(b) ? 1 : 0) + count(b.children ?? []), 0);
+  // Markdown also shows a heading inside another block, or typed as "# Plan" in plain text, as a heading. The
+  // assistant cannot tell those from the real one, so they count here, though only a top-level one can be replaced.
+  if (Math.max(count(doc), count(markdownToBlocks(blocksToMarkdown(doc)))) > 1) throw new Error("More than one heading has that text, so it is not clear which section to replace");
+  const at = doc.findIndex(named);
+  if (at === -1) throw new Error("There is no heading with that text at the top level of the page; use its words without # signs or styling");
   const level = levelOf(doc[at]);
 
-  const blocks = markdownToBlocks(markdown);
-  if (!blocks.length) throw new Error("Give the new text of the section");
+  const blocks = markdownToBlocks(markdown.replaceAll("\0", "")); // saving drops these too
+  if (!docToPlainText(blocks)) throw new Error("Give the new text of the section");
   if (blocks.some((b) => levelOf(b) <= level)) throw new Error("Leave out the heading itself, and use only smaller headings inside the section");
 
   const next = doc.findIndex((b, i) => i > at && levelOf(b) <= level);
