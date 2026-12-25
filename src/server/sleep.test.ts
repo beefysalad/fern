@@ -120,6 +120,25 @@ describe("sleep (server)", () => {
     expect((await getSleepSummary(u)).bedTappedTonight).toBe(false);
   });
 
+  it("says since when someone is in bed, until noon or until the night is logged", async () => {
+    const u = await person();
+    const since = async (at: string) => { vi.setSystemTime(new Date(at)); return (await getSleepSummary(u)).inBedSince; };
+    vi.setSystemTime(new Date("2026-12-08T22:00:00Z")); // 2 PM on Dec 8: a nap
+    await noteBedtime(u);
+    expect(await since("2026-12-08T22:05:00Z")).toBeNull();
+    const at = "2026-12-09T07:00:00.000Z"; // 11 PM
+    vi.setSystemTime(new Date(at));
+    await noteBedtime(u);
+    expect(await since("2026-12-09T07:01:00Z")).toBe(at);
+    expect(await since("2026-12-09T13:00:00Z")).toBe(at); // 5 AM
+    expect(await since("2026-12-09T19:59:00Z")).toBe(at); // 11:59 AM
+    expect(await since("2026-12-09T20:00:00Z")).toBeNull(); // noon
+    expect(await since("2026-12-10T07:00:00Z")).toBeNull(); // the next evening
+    vi.setSystemTime(new Date("2026-12-09T15:30:00Z"));
+    await saveNight(u, { wakeOn: "2026-12-09", asleepAt: new Date("2026-12-09T07:15:00Z"), awakeAt: new Date("2026-12-09T15:00:00Z"), source: "MANUAL" });
+    expect((await getSleepSummary(u)).inBedSince).toBeNull();
+  });
+
   it("takes back one bedtime, and leaves the earlier one to count", async () => {
     const u = await person();
     vi.setSystemTime(new Date("2026-12-09T05:00:00Z")); // 9 PM on Dec 8

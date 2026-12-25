@@ -16,8 +16,10 @@ export type Game = {
   visit: (id: UseId) => void;
   /** Walks to something and stays on it, asleep in bed or at work on the PC, until the next step. */
   rest: (id: UseId) => void;
-  /** Gets up, if the character is on this. */
-  rise: (id: UseId) => void;
+  /** Gets up, and stays there. */
+  rise: () => void;
+  /** Where the character is now. */
+  place: () => Place;
   setWholeMap: (on: boolean) => void;
   /** Stops everything and says where the character was. */
   stop: () => Place;
@@ -119,6 +121,7 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
     onWalk();
     wake();
   };
+  const place = (): Place => ({ x: me.x, y: me.y, facing: me.facing, wholeMap, rest });
   const spotOf = (id: UseId) => USES.find((u) => u.id === id)!.spot;
   const visit = (id: UseId) => {
     if (rest !== id) {
@@ -165,8 +168,8 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
       me.path = findPath([me.x, me.y], spotOf(id));
       wake();
     },
-    rise(id) {
-      if (rest !== id) return;
+    rise() {
+      if (!rest) return;
       rest = null;
       wake();
     },
@@ -175,6 +178,7 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
       snap = true;
       wake();
     },
+    place,
     stop() {
       sleep();
       sizes.disconnect();
@@ -183,7 +187,7 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
       canvas.removeEventListener("blur", letGo);
       canvas.removeEventListener("pointerdown", press);
       document.removeEventListener("visibilitychange", seen);
-      return { x: me.x, y: me.y, facing: me.facing, wholeMap, rest };
+      return place();
     },
   };
 }
