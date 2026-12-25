@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NEW_HOME } from "@/lib/fern/virtual-home-store";
-import { finish, follow, goOn, walk, type Facts, type Home } from "./follow";
+import { finish, follow, goOn, settle as take, statusOf, walk, whereIs, type Facts, type Home } from "./follow";
 
 const T = Date.parse("2026-12-25T12:00:00Z"), MIN = 60_000, HOUR = 60 * MIN;
 const iso = (at: number) => new Date(at).toISOString();
@@ -11,14 +11,11 @@ const flow = (session: ReturnType<typeof active> | null, more = {}) => ({ active
 const facts = (more: Partial<Facts> = {}): Facts => ({ now: T + HOUR, flow: flow(null), inBed: null, items: undefined, ...more });
 const film = { use: "tv" as const, item: "v1", since: T };
 
-/** Asks again until nothing changes, as the page does. */
+/** As the page does it. Nothing may be left to change afterwards. */
 const settle = (h: Home, f: Facts) => {
-  for (let i = 0; i < 5; i++) {
-    const next = follow(h, f);
-    if (next === h) return h;
-    h = next;
-  }
-  throw new Error("It never settles");
+  const done = take(h, f);
+  expect(follow(done, f)).toBe(done);
+  return done;
 };
 
 describe("Flow", () => {
@@ -122,4 +119,21 @@ it("opened days later, everything old is over and nothing old moves the characte
   const now = T + 3 * 24 * HOUR, old = flow(null, { last: { startedAt: iso(T + MIN) }, breakEndsAt: null });
   for (const h of [home({ rest: "pc" }), home({ rest: "bed", night: true }), home({ rest: "bed" }), home({ rest: "tv", doing: film })])
     expect(settle(h, facts({ now, flow: old, items: [{ id: "v1", doneAt: null }] }))).toMatchObject({ rest: null, stand: false, doing: null });
+});
+
+it("says where the character is without anyone walking it there", () => {
+  const place = { x: 116, y: 348, facing: "left" as const };
+  expect(whereIs(home(), place)).toEqual({ ...place, room: "Lounge" });
+  expect(whereIs(home({ rest: "pc" }), place).room).toBe("Office");
+  expect(whereIs(home({ stand: true }), place).room).toBe("Office");
+  expect(whereIs(home(), null).room).toBe("Bedroom");
+  expect(whereIs(home(), { ...place, x: -50 }).room).toBe("Bedroom");
+});
+
+it("says what the person does in general words only", () => {
+  const label = { ...active(T + MIN), label: "FERN-1 Secret" };
+  const said = (h: Partial<Home>, f: Partial<Facts> = {}) => statusOf(home(h), facts(f));
+  expect([said({ rest: "tv", doing: film }), said({ rest: "chair" }), said({ rest: "deck" }), said({ rest: "bed", night: true }), said({ rest: "bed" })]).toEqual(["Watching", "Reading", "Listening", "Sleeping", "Napping"]);
+  expect([said({ rest: "pc" }, { flow: flow(label) }), said({}, { flow: flow(label) }), said({}, { flow: flow(active(T, { pausedAt: T + MIN })) })]).toEqual(["In Flow", "In Flow", "Flow paused"]);
+  expect([said({}, { flow: flow(null, { breakEndsAt: iso(T + 2 * HOUR) }) }), said({}, { flow: flow(null, { breakEndsAt: iso(T) }) }), said({ doing: film })]).toEqual(["On a break", null, null]);
 });

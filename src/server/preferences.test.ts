@@ -4,7 +4,7 @@ import { makeUser, resetDb, testDb } from "@/test/db";
 
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 
-import { getPreferences, markIntroSeen, resetIntros, saveHiddenPages, saveHomeLook, saveAccent, savePalette, savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
+import { getPreferences, markIntroSeen, resetIntros, saveHiddenPages, saveHomeLook, saveHomeOnToday, saveAccent, savePalette, savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
 
 beforeEach(resetDb);
 
@@ -71,7 +71,16 @@ describe("getPreferences / savePreferences", () => {
       introsSeen: [],
       hiddenPages: [],
       homeLook: USUAL_LOOK,
+      homeOnToday: true,
     });
+  });
+
+  it("hides the Virtual Home window on Today, and shows it again", async () => {
+    const id = await userWithPreference();
+    await saveHomeOnToday(id, false);
+    expect((await getPreferences(id)).homeOnToday).toBe(false);
+    await saveHomeOnToday(id, true);
+    expect((await getPreferences(id)).homeOnToday).toBe(true);
   });
 
   it("saves how the character looks for that person alone, and only what is offered", async () => {

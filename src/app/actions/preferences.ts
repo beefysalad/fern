@@ -5,7 +5,7 @@ import type { HomeLook } from "@/lib/fern/home-look";
 import { PALETTE_KEYS } from "@/lib/fern/palettes";
 import { ACCENT_KEYS, USE_FOR } from "@/lib/fern/onboarding";
 import { HIDEABLE_PAGES } from "@/lib/fern/sidebar";
-import { saveAccent, saveHiddenPages, saveHomeLook, savePalette, savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
+import { saveAccent, saveHiddenPages, saveHomeLook, saveHomeOnToday, savePalette, savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
 import { requireUser } from "@/server/session";
 
 const zoneSchema = z.string().min(1).max(64);
@@ -72,4 +72,10 @@ export async function saveHiddenPagesAction(pages: string[]): Promise<void> {
 export async function saveHomeLookAction(look: HomeLook): Promise<void> {
   const user = await requireUser();
   await saveHomeLook(user.id, look);
+}
+
+/** Shows or hides the window into Virtual Home on Today. */
+export async function saveHomeOnTodayAction(on: boolean): Promise<void> {
+  const user = await requireUser();
+  await saveHomeOnToday(user.id, z.boolean().parse(on));
 }

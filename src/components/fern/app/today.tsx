@@ -26,6 +26,7 @@ import { useSleep } from "../hooks/sleep";
 import { fmtDuration } from "@/lib/fern/sleep";
 import { SleepToday } from "./sleep-today";
 import { FlowBar } from "./flow-bar";
+import { HomeCard } from "./home-card";
 import { BriefingCard } from "./briefing-card";
 import { useFlow } from "../hooks/flow";
 import { useTodayTickets } from "../hooks/today-tickets";
@@ -414,6 +415,7 @@ export function TodayView({ briefingHello = null }: { briefingHello?: ReactNode 
       <div className="td-cols">
         <FocusCard tickets={tickets} onTicketDone={complete} />
         <aside className="td-side" aria-label="At a glance">
+          <HomeCard />
           <HabitsCard today={today} />
           <div className="td-pair">
             <DueSoonCard now={now.wall} rulesFor={rulesFor} />

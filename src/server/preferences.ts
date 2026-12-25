@@ -26,6 +26,8 @@ export type Preferences = {
   hiddenPages: SidebarKey[];
   /** How the character in Virtual Home looks. */
   homeLook: HomeLook;
+  /** Whether Today shows the window into Virtual Home. */
+  homeOnToday: boolean;
 };
 export type PreferencesInput = { theme?: ThemeSetting; widgetOrder?: string[]; monthlyBudgetCents?: number };
 
@@ -75,6 +77,7 @@ export async function getPreferences(userId: string): Promise<Preferences> {
     introsSeen: cleanIntrosSeen(row.introsSeen),
     hiddenPages: cleanHiddenPages(row.hiddenPages),
     homeLook: cleanLook(row.homeLook),
+    homeOnToday: row.homeOnToday,
   };
 }
 
@@ -143,4 +146,8 @@ export async function saveHiddenPages(userId: string, pages: string[]): Promise<
 /** Saves how the character in Virtual Home looks. Anything that is not offered is stored as the usual choice. */
 export async function saveHomeLook(userId: string, look: unknown): Promise<void> {
   await db.preference.update({ where: { userId }, data: { homeLook: cleanLook(look) } });
+}
+
+export async function saveHomeOnToday(userId: string, homeOnToday: boolean): Promise<void> {
+  await db.preference.update({ where: { userId }, data: { homeOnToday } });
 }

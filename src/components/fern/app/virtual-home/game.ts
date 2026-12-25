@@ -1,5 +1,5 @@
 /** How often a resting character moves, in milliseconds. Slow, so a long session costs next to nothing. */
-const BEAT = 450;
+export const BEAT = 450;
 /** How often an assistant with nothing to do goes for a stroll, in milliseconds. */
 const STROLL = 9000;
 
