@@ -1,5 +1,5 @@
 import type { MoneyOverview } from "@/server/money";
-import { addDays, toDbDate } from "./dates";
+import { addDays, toDbDate, diffDays } from "./dates";
 
 const labels = { HOUSING: "Housing", FOOD: "Food", TRANSPORT: "Transport", FUN: "Fun", HEALTH: "Health", OTHER: "Other" } as const;
 // Date-only transport values are UTC midnights, so this measures calendar days, not elapsed local days.
@@ -111,6 +111,20 @@ export function dayParts(ymd: string): { date: string; weekday: string } {
     date: at.toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" }),
     weekday: at.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short" }),
   };
+}
+
+/** "Jan 5", or "Jan 5, 2028" when it is far enough from `today` that another year could be meant. */
+export function dateLabel(ymd: string, today: string): string {
+  const { date } = dayParts(ymd);
+  return Math.abs(diffDays(ymd, today)) > 180 ? `${date}, ${ymd.slice(0, 4)}` : date;
+}
+
+/**
+ * The renewal date to store after an edit. `ymd` is the next renewal, the one on screen. Left alone, the stored date stays,
+ * so a renewal on the 31st is not moved to the 28th. With another interval the stored date would lead to another day.
+ */
+export function renewalToSave(old: { ymd: string; renewsOn: string; interval: "MONTHLY" | "YEARLY" } | undefined, ymd: string, interval: "MONTHLY" | "YEARLY"): string {
+  return old && ymd === old.ymd && interval === old.interval ? old.renewsOn : ymd;
 }
 
 /** "Due today", "Renews in 5 days", "3 days late". */

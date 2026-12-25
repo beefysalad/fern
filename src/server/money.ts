@@ -56,7 +56,8 @@ export async function payBill(userId: string, billId: string, amountCents?: numb
       },
     });
     if (bill.taskId) {
-      await tx.task.updateMany({ where: { id: bill.taskId, userId }, data: { doneAt: now, status: "DONE" } });
+      // One that was already done keeps its own time, so taking the payment back leaves it done.
+      await tx.task.updateMany({ where: { id: bill.taskId, userId, doneAt: null }, data: { doneAt: now, status: "DONE" } });
     }
     if (bill.repeat === "NONE") return { status: "paid", nextId: null, nextDue: null };
     // A next bill that was removed still points here, and only one may.

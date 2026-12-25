@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { CAT } from "@/lib/fern/data";
 import { BRANDS, findBrand } from "@/lib/fern/brands";
 import { expenseCategories, parseAmountInput, type BillInput, type SubscriptionInput } from "@/lib/fern/money-input";
-import { REPEAT_LABEL, type Commitment } from "@/lib/fern/money-ui";
+import { renewalToSave, REPEAT_LABEL, type Commitment } from "@/lib/fern/money-ui";
 import type { Category } from "@/lib/fern/types";
 import { Icon } from "../icon";
 import { BrandMark } from "../brand-mark";
@@ -61,11 +61,12 @@ function DialogBody({ today, item, onClose, onRemove }: { today: string } & Dial
   // A nudge is on by default for money, since a late bill costs something: the day before when there is time, otherwise the day itself.
   const [remind, setRemind] = useState<ReminderSetting>(() => (item ? rulesToSetting(rulesFor(target, item.id)) : { leads: [0], atMinutes: 540 }));
   const [remindTouched, setRemindTouched] = useState(false);
+  const savedRemind = JSON.stringify(item ? rulesToSetting(rulesFor(target, item.id)) : null);
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- show reminders that finished loading after the dialog opened
-    if (loaded && item && !remindTouched) setRemind(rulesToSetting(rulesFor(target, item.id)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when loading finishes
-  }, [loaded]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- show reminders that loaded or changed after the dialog opened
+    if (loaded && item && !remindTouched) setRemind(JSON.parse(savedRemind) as ReminderSetting);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the saved reminders change, never over the person's own choice
+  }, [loaded, savedRemind]);
   const [kind, setKind] = useState<Kind>(item?.kind ?? "renewal");
   const [name, setName] = useState(old?.name ?? "");
   const [amount, setAmount] = useState(old ? old.amt.toFixed(2) : "");
@@ -92,8 +93,7 @@ function DialogBody({ today, item, onClose, onRemove }: { today: string } & Dial
     setError("");
     setBusy(true);
     const bill: BillInput = { name, category, amountCents, dueDate: date, repeat, amountVaries: varies };
-    // The date shown is the next renewal. Left alone, the stored one stays, so a renewal on the 31st is not moved to the 28th.
-    const sub: SubscriptionInput = { name, amountCents, renewsOn: oldSub && date === oldSub.ymd ? oldSub.renewsOn : date, interval };
+    const sub: SubscriptionInput = { name, amountCents, renewsOn: renewalToSave(oldSub, date, interval), interval };
     if (item) await saveEdit(bill, sub);
     else {
       const id = isBill ? await addBill(bill) : await addSubscription(sub);
@@ -203,7 +203,7 @@ function DialogBody({ today, item, onClose, onRemove }: { today: string } & Dial
         )}
       </div>
       <div className="dact">
-        {item && <button type="button" className="btn btn-s btn-sm del" onClick={() => { onClose(); onRemove(item); }}>Remove</button>}
+        {item && <button type="button" className="btn btn-s btn-sm del" onClick={() => { onClose(); setTimeout(() => onRemove(item)); /* once focus is back on the row: a question may open there and take it */ }}>Remove</button>}
         <span className="mn-err" role="alert">{error}</span>
         <button type="button" className="btn btn-s btn-sm" onClick={onClose}>Cancel</button>
         <button type="submit" className="btn btn-a btn-sm" disabled={busy}>{item ? "Save" : isBill ? "Add bill" : "Add subscription"}</button>

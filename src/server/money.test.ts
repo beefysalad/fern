@@ -206,6 +206,16 @@ describe("repeating bills", () => {
     expect((await testDb.task.findUniqueOrThrow({ where: { id: task.id } })).doneAt).toEqual(other);
   });
 
+  it("leaves a task alone that was already done before the bill was paid", async () => {
+    const userId = await person(), doneAt = new Date("2026-01-01T00:00:00Z");
+    const task = await testDb.task.create({ data: { userId, title: "Pay rent", doneAt, status: "DONE" } });
+    const { id } = await addBill(userId, rent);
+    await testDb.bill.update({ where: { id }, data: { taskId: task.id } });
+    await payBill(userId, id);
+    await markBillUnpaid(userId, id);
+    expect(await testDb.task.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({ doneAt, status: "DONE" });
+  });
+
   it("refuses to mark an old payment unpaid once the next one is paid", async () => {
     const userId = await person(), { id } = await addBill(userId, rent);
     const { nextId } = await payBill(userId, id);

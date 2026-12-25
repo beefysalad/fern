@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addMonths, dayParts, nextRenewal, summarize, whenLabel, type Commitment, nextDue, moneyForView } from "./money-ui";
+import { addMonths, dayParts, nextRenewal, summarize, whenLabel, type Commitment, nextDue, moneyForView, dateLabel, renewalToSave } from "./money-ui";
 
 const item = (name: string, days: number, amt: number, kind: Commitment["kind"] = "bill"): Commitment =>
   ({ key: name, kind, id: name, name, note: "", amt, days, ymd: "2026-12-07", repeat: "NONE", varies: false });
@@ -90,5 +90,23 @@ describe("moneyForView", () => {
     expect(view.groups.map((g) => [g.key, g.items.map((c) => c.id)])).toEqual([["later", ["far"]]]);
     expect(view.monthTotal).toBe(0);
     expect(view.paid.map((b) => [b.id, b.paidAmt])).toEqual([["new", 2.5], ["old", 1]]);
+  });
+});
+
+describe("dateLabel", () => {
+  it("adds the year only when the same date this year could be meant", () => {
+    expect(dateLabel("2027-01-05", "2026-12-25")).toBe("Jan 5");
+    expect(dateLabel("2027-12-25", "2026-12-25")).toBe("Dec 25, 2027");
+    expect(dateLabel("2025-12-20", "2026-12-25")).toBe("Dec 20, 2025");
+  });
+});
+
+describe("renewalToSave", () => {
+  const old = { ymd: "2027-02-28", renewsOn: "2026-01-31", interval: "MONTHLY" as const };
+  it("keeps the stored day when neither the date nor the interval changed", () => expect(renewalToSave(old, "2027-02-28", "MONTHLY")).toBe("2026-01-31"));
+  it("saves the date on screen when the interval changed", () => expect(renewalToSave(old, "2027-02-28", "YEARLY")).toBe("2027-02-28"));
+  it("saves a new date", () => {
+    expect(renewalToSave(old, "2027-03-05", "MONTHLY")).toBe("2027-03-05");
+    expect(renewalToSave(undefined, "2027-03-05", "MONTHLY")).toBe("2027-03-05");
   });
 });

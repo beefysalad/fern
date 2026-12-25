@@ -116,12 +116,12 @@ describe("useMoney optimistic paths", () => {
     await tick();
     await tick();
     // The expense is still pending: a refetch now would overwrite its patch.
-    expect(spy).not.toHaveBeenCalled();
+    const moneyReloads = () => spy.mock.calls.filter(([f]) => f?.queryKey?.[0] === "money");
+    expect(moneyReloads()).toEqual([]);
     spend.resolve({});
     expect(await added).toBe(true);
     await Promise.all(m.pending);
-    expect(spy).toHaveBeenCalledTimes(1);
-    expect(spy.mock.calls[0][0]).toEqual({ queryKey: ["money", "u"] });
+    expect(moneyReloads()).toEqual([[{ queryKey: ["money", "u"] }]]);
   });
 
   const settle = async () => { while (m.pending.length) await Promise.all(m.pending.splice(0)); };
@@ -186,5 +186,26 @@ describe("useMoney optimistic paths", () => {
     back.resolve({ status: "unpaid" });
     await settle();
     expect(m.toast).toHaveBeenLastCalledWith("Marked unpaid");
+  });
+
+  it("reloads reminders after paying and after marking unpaid, because the next bill has its own", async () => {
+    const { client } = setup();
+    const spy = vi.spyOn(client, "invalidateQueries");
+    m.markBillPaid.mockResolvedValue({ status: "paid", nextId: "b2", nextDue: "2027-01-20" });
+    m.undoBillPaid.mockResolvedValue({ status: "unpaid" });
+    const reloads = () => spy.mock.calls.filter(([f]) => JSON.stringify(f?.queryKey) === JSON.stringify(qk.reminders("u"))).length;
+    useMoney().pay("b1");
+    await settle();
+    expect(reloads()).toBe(1);
+    undoOf().undo();
+    await settle();
+    expect(reloads()).toBe(2);
+  });
+
+  it("does not claim to have removed a bill that was already paid or removed elsewhere", async () => {
+    setup();
+    m.deleteBill.mockResolvedValue(false);
+    await useMoney().remove({ kind: "bill", id: "b1", name: "Rent" });
+    expect(m.toast).toHaveBeenLastCalledWith("Rent was already paid or removed.");
   });
 });

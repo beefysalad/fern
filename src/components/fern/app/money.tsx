@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useRef, useState, type CSSProperties } from "react";
 import { todayIn } from "@/lib/fern/dates";
 import { usd } from "@/lib/fern/utils";
-import { dayParts, nextDue, REPEAT_LABEL, whenLabel, type Commitment } from "@/lib/fern/money-ui";
+import { dateLabel, dayParts, nextDue, REPEAT_LABEL, whenLabel, type Commitment } from "@/lib/fern/money-ui";
 import { Icon } from "../icon";
 import { BrandMark } from "../brand-mark";
 import { InlineAsk, PayAmount } from "./inline-ask";
@@ -79,7 +79,7 @@ const PAID_SHOWN = 5;
 /** The day something was paid, on the person's own clock: "today" or "Dec 9". */
 const paidDay = (iso: string, today: string, timeZone: string) => {
   const ymd = todayIn(timeZone, new Date(iso));
-  return ymd === today ? "today" : dayParts(ymd).date;
+  return ymd === today ? "today" : dateLabel(ymd, today);
 };
 
 export function MoneyView() {
@@ -110,7 +110,7 @@ export function MoneyView() {
   };
   const skipsTo = (id: string) => {
     const b = money.bills.find((x) => x.id === id);
-    return b && b.repeat !== "NONE" && b.anchorDay ? dayParts(nextDue(b.ymd, b.repeat, b.anchorDay)).date : "";
+    return b && b.repeat !== "NONE" && b.anchorDay ? dateLabel(nextDue(b.ymd, b.repeat, b.anchorDay), today ?? b.ymd) : "";
   };
 
   let row = 0;
@@ -194,7 +194,7 @@ export function MoneyView() {
             {today && paid.map((b) => (
               <div className="mn-paid" key={b.id}>
                 <BrandMark name={b.name} />
-                <div className="mn-nm">{b.name}<small>Due {dayParts(b.ymd).date} · paid {paidDay(b.paidAt!, today, timeZone)}</small></div>
+                <div className="mn-nm">{b.name}<small>Due {dateLabel(b.ymd, today)} · paid {paidDay(b.paidAt!, today, timeZone)}</small></div>
                 <span className="mn-amt">{usd(b.paidAmt)}<button type="button" className="link" onClick={() => unpay(b.id)} aria-label={`Mark ${b.name} unpaid`}>Mark unpaid</button></span>
               </div>
             ))}

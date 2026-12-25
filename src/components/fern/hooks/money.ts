@@ -8,7 +8,7 @@ import { parseExpenseInput, type BillInput, type SubscriptionInput } from "@/lib
 import { addExpenseTx, dropTx, setPayment, type Payment } from "@/lib/fern/money-optimistic";
 import { createLedger } from "@/lib/fern/optimistic-ledger";
 import type { MoneyOverview } from "@/server/money";
-import { dayParts, moneyForView, summarize } from "@/lib/fern/money-ui";
+import { dateLabel, moneyForView, summarize } from "@/lib/fern/money-ui";
 import { usd } from "@/lib/fern/utils";
 import { useFern } from "../store";
 import { useAccountDay } from "./account";
@@ -31,6 +31,8 @@ export function useMoney(on = true) {
   const key = [...qk.money(userId, month), today];
   const query = useQuery({ queryKey: key, queryFn: () => fetchMoney(month), enabled: on && !!userId && !!today });
   const moneyKey = ["money", userId] as const;
+  /** The next bill brings its own copy of the reminders, and goes away with them. */
+  const reloadReminders = () => void client.invalidateQueries({ queryKey: qk.reminders(userId) });
   const refresh = () => invalidateWhenIdle(client, moneyGroup, moneyKey);
   const expense = useMutation({
     mutationFn: (input: Parameters<typeof recordExpense>[0]) => {
@@ -61,7 +63,7 @@ export function useMoney(on = true) {
     mutationFn: (billId: string) => setPaid(billId, () => ({ paidAt: null, paidCents: null }), async () => {
       if ((await undoBillPaid(billId)).status === "newer_paid") throw new NewerPaid();
     }),
-    onSuccess: () => { requestRefresh(); toast("Marked unpaid"); },
+    onSuccess: () => { requestRefresh(); reloadReminders(); toast("Marked unpaid"); },
     onError: (e) => toast(e instanceof NewerPaid ? "Mark the newer payment unpaid first." : "Could not mark it unpaid. Please try again."),
   });
   const payment = useMutation({
@@ -72,8 +74,9 @@ export function useMoney(on = true) {
     },
     onSuccess: ({ status, name, nextDue }, { billId }) => {
       requestRefresh(); // the bill may have completed a linked task, which the page state reloads from the server
+      reloadReminders();
       if (status !== "paid") return toast("Bill already paid");
-      toastUndo(`${name} paid.${nextDue ? ` Next one is due ${dayParts(nextDue).date}.` : ""}`, () => unpayment.mutate(billId));
+      toastUndo(`${name} paid.${nextDue ? ` Next one is due ${dateLabel(nextDue, today ?? nextDue)}.` : ""}`, () => unpayment.mutate(billId));
     },
     onError: () => toast("Could not pay the bill. Please try again."),
   });
@@ -95,7 +98,11 @@ export function useMoney(on = true) {
   });
   const removal = useMutation({
     mutationFn: ({ kind, id }: Item) => (kind === "bill" ? deleteBill(id) : deleteSubscription(id)),
-    onSuccess: async (_, item) => { await refresh(); toastUndo(item.name + " removed", () => restore.mutate(item)); },
+    onSuccess: async (removed, item) => {
+      await refresh();
+      if (!removed) return toast(item.name + (item.kind === "bill" ? " was already paid or removed." : " was already removed."));
+      toastUndo(item.name + " removed", () => restore.mutate(item));
+    },
     onError: () => toast("Could not remove it. Please try again."),
   });
   /** Saves quietly: the caller says what happened, because it may still have reminders to save. */
@@ -113,8 +120,8 @@ export function useMoney(on = true) {
     mutationFn: ({ id }: { id: string; was: BillInput; anchorDay?: number }) => skipBillOnce(id),
     onSuccess: async ({ dueDate }, { id, was, anchorDay }) => {
       await refresh();
-      toastUndo(`${was.name} skipped. Next one is due ${dayParts(dueDate).date}.`, () => {
-        void billEdit.mutateAsync({ id, input: was, anchorDay }).then(() => toast(`${was.name} is due ${dayParts(was.dueDate).date} again.`), () => {});
+      toastUndo(`${was.name} skipped. Next one is due ${dateLabel(dueDate, today ?? dueDate)}.`, () => {
+        void billEdit.mutateAsync({ id, input: was, anchorDay }).then(() => toast(`${was.name} is due ${dateLabel(was.dueDate, today ?? was.dueDate)} again.`), () => {});
       });
     },
     onError: () => toast("Could not skip it. Please try again."),
