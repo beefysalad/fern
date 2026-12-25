@@ -20,6 +20,9 @@ export const qk = {
   tickets: (userId: string, key: string) => ["tickets", userId, "list", key] as const,
   ticket: (userId: string, key: string, number: number) => ["tickets", userId, "one", key, number] as const,
   ticketsToday: (userId: string) => ["tickets", userId, "today"] as const,
+  github: (userId: string) => ["github", userId] as const,
+  /** What was read from GitHub: repositories and issues. */
+  githubRead: (userId: string) => ["github", userId, "read"] as const,
   vault: (userId: string) => ["vault", userId] as const,
   preferences: (userId: string) => ["preferences", userId] as const,
   tokens: (userId: string) => ["tokens", userId] as const,

@@ -12,6 +12,7 @@ import { openTicketEditor, type Offer, type TextView } from "@/lib/fern/ticket-e
 import { refsFor } from "@/lib/fern/ticket-refs";
 import { openBlockers } from "@/lib/fern/ticket-view";
 import { refOf, type ExactTicket, type TicketDetail } from "@/lib/fern/tickets";
+import { ticketMarkdown } from "@/lib/fern/ticket-export";
 import { usePageTree } from "../../hooks/pages";
 import { useProjects } from "../../hooks/projects";
 import { useTicket, useTickets } from "../../hooks/tickets";
@@ -151,6 +152,13 @@ function OpenTicket({ ticket, userId, actions, gone, onLeft }: { ticket: TicketD
       toast(`Copied “${text}”`);
     } catch { toast(`Could not copy. Type: ${text}`); }
   };
+  /** With the text on screen, also what is not saved yet. */
+  const copyMarkdown = async () => {
+    try {
+      await navigator.clipboard.writeText(ticketMarkdown({ ...ticket, title: view.title.text, description: view.description.text, leftOff: view.leftOff.text }));
+      toast(`${name} copied as Markdown`);
+    } catch { toast("Could not copy. Please try again."); }
+  };
   const remove = async () => {
     // A second press would find the ticket gone, and its message would take the place of Undo.
     if (deleting.current) return;
@@ -209,6 +217,7 @@ function OpenTicket({ ticket, userId, actions, gone, onLeft }: { ticket: TicketD
               <DotsMenu label="More actions" className="tk-go tk-dots">
                 {ticket.status !== "DONE" && ticket.type !== "EPIC" && <button type="button" onClick={() => showOnToday(!ticket.showOnToday)}><Icon n="sun" />{ticket.showOnToday ? "Take off Today" : "Show on Today"}</button>}
                 <button type="button" onClick={() => void copy(name)}><Icon n="copy" />Copy {name}</button>
+                <button type="button" onClick={() => void copyMarkdown()}><Icon n="doc" />Copy as Markdown</button>
                 {!ticket.wontDo && <button type="button" onClick={() => move(ticket, { status: "DONE", wontDo: true })}><Icon n="x" />Close as Won&apos;t do</button>}
                 <button type="button" className="tk-del" onClick={() => void remove()}><Icon n="trash" />Delete ticket</button>
               </DotsMenu>

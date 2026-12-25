@@ -12,12 +12,16 @@ import { todayIn } from "@/lib/fern/dates";
 import { repoName } from "@/lib/fern/project-view";
 import { boardTickets, draftKeyIn, hasUnknown, matchesTicket, visibleTickets, type Found } from "@/lib/fern/ticket-view";
 import { refOf, type BulkChange, type TicketCard, type TicketInput, type TicketStatus } from "@/lib/fern/tickets";
+import { useGithub } from "../../hooks/github";
 import { useKept } from "../../hooks/kept";
 import { useProjects } from "../../hooks/projects";
 import { useTickets } from "../../hooks/tickets";
+import { Icon } from "../../icon";
 import { useFern } from "../../store";
 import { PageHeader } from "../shared";
 import { BoardBar, ViewTabs } from "./board-bar";
+import { DotsMenu } from "./dots-menu";
+import { ExportProject } from "./export-project";
 import { QuickView } from "./quick-view";
 import { TicketBoard } from "./ticket-board";
 import { TicketList } from "./ticket-list";
@@ -82,6 +86,7 @@ export function ProjectPage({ projectKey }: { projectKey: string }) {
   const { projects, loading: projectsLoading } = useProjects();
   const { tickets, loading, error, missing, add, move, patch, changeMany, removeMany, saveShortText } = useTickets(projectKey);
   const project = projects.find((p) => p.key === projectKey);
+  const github = useGithub().status?.state ?? "off";
   const draftKey = useDraftKey(userId);
   const projectId = project?.id ?? "";
   const [setup, keep] = useKept<BoardSetup>(
@@ -169,7 +174,13 @@ export function ProjectPage({ projectKey }: { projectKey: string }) {
             {project?.description && <span className="pj-about" title={project.description}>{project.description}</span>}
           </span>
         }
-        tools={<Link className="btn btn-s btn-sm" href={`/projects/${projectKey}/edit`}>Edit project</Link>}
+        tools={
+          <DotsMenu label="Project actions">
+            <Link href={`/projects/${projectKey}/edit`}><Icon n="pen" />Edit project</Link>
+            {github !== "off" && <Link href={`/projects/import?project=${projectKey}`}><Icon n="inbox" />Import from GitHub</Link>}
+            {project && <ExportProject project={project} />}
+          </DotsMenu>
+        }
         action={{ label: draft ? "Continue draft" : "New ticket", onClick: write }}
       />
 

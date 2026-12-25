@@ -8,6 +8,18 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 const LOG: Entry[] = [
   {
     date: "December 25, 2026",
+    title: "Bring your GitHub issues to Fern",
+    points: [
+      "Connect GitHub in Settings, under Connections, or press Import from GitHub on the Projects page. You pick which repositories Fern may read, and it cannot change anything there.",
+      "Choose up to 100 issues at a time and set their status, type, priority and labels before importing. They go into a project you have or a new one.",
+      "Comments come along as notes with their author and date. Comments by bots are left out.",
+      "Issues that are already in the project are marked and never added twice. Undo import removes the new tickets, but keeps any you have changed since.",
+      "Importing is one way: later changes on GitHub do not reach the ticket. In the desktop app, connecting happens in your browser.",
+      "Take your work out too: copy a ticket as Markdown, or download a whole project as one file. The desktop app copies the project instead.",
+    ],
+  },
+  {
+    date: "December 25, 2026",
     title: "A ticket table and a timeline",
     points: [
       "A project's List is now a table. Press a cell to change it there: status, priority, type, size, epic, labels or due date. The pencil renames a ticket.",

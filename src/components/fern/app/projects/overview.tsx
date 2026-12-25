@@ -6,6 +6,7 @@ import { useState } from "react";
 import { dayName, dueAcross, findProjects, PROJECT_SORTS, repoName, sortProjects, timeAgo, type ProjectSort } from "@/lib/fern/project-view";
 import { refOf, type ProjectView } from "@/lib/fern/tickets";
 import { Choice } from "../../fields";
+import { useGithub } from "../../hooks/github";
 import { useKept } from "../../hooks/kept";
 import { useProjects } from "../../hooks/projects";
 import { Icon } from "../../icon";
@@ -13,6 +14,7 @@ import { PageIntro } from "../../intro/page-intro";
 import { useFern } from "../../store";
 import { PageHeader } from "../shared";
 import { DotsMenu } from "./dots-menu";
+import { ExportProject } from "./export-project";
 import { TicketId } from "./ticket-bits";
 import { ticketHref } from "./ticket-card";
 import { DueMark, PriorityIcon, ProjectBadge, TypeIcon } from "./ticket-marks";
@@ -43,6 +45,7 @@ function ProjectCard({ p, onPark }: { p: ProjectView; onPark: () => void }) {
         <DotsMenu label={`Actions for ${p.name}`}>
           <Link href={`/projects/${p.key}/new`}><Icon n="plus" />New ticket</Link>
           <Link href={`/projects/${p.key}/edit`}><Icon n="pen" />Edit project</Link>
+          <ExportProject project={p} />
           <button type="button" onClick={onPark}><Icon n="archive" />Park project</button>
         </DotsMenu>
       </div>
@@ -101,6 +104,7 @@ export function ProjectsOverview() {
   const { toast } = useFern();
   const { projects, loading, error, edit } = useProjects();
   const [sort, setSort] = useKept<ProjectSort>("projects.sort", "recent", readSort, writeSort);
+  const github = useGithub().status?.state ?? "off";
   const [query, setQuery] = useState("");
   const found = sortProjects(findProjects(projects, query), sort);
   const active = found.filter((p) => !p.parked);
@@ -121,6 +125,7 @@ export function ProjectsOverview() {
       <PageHeader
         title="Projects"
         sub={live.length ? `${plural(live.length, "active project")}, ${plural(live.reduce((sum, p) => sum + p.doing, 0), "ticket")} in progress` : "Things you are building, and where you left each one."}
+        tools={github !== "off" && <Link className="btn btn-s btn-sm" href="/projects/import">Import from GitHub</Link>}
         action={{ label: "New project", onClick: () => router.push("/projects/new"), tour: "projects-new" }}
       />
       {loading ? (
