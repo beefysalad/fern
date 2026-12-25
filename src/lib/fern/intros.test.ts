@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cleanIntrosSeen, INTRO_PAGES, INTROS, isIntroPage, parseIntroPage, presentStops, shouldShowIntro } from "@/lib/fern/intros";
-import { cleanUseFor, sidebarLists } from "@/lib/fern/onboarding";
+import { cleanUseFor, taskLists } from "@/lib/fern/onboarding";
 import { SIDEBAR_NAV } from "@/lib/fern/data";
 
 describe("intro registry", () => {
@@ -96,17 +96,17 @@ describe("shouldShowIntro", () => {
   });
 });
 
-describe("sidebarLists", () => {
+describe("taskLists", () => {
   it("shows only the areas picked, in a fixed order", () => {
-    expect(sidebarLists(["home", "work"])).toEqual(["Work", "Home"]);
+    expect(taskLists(["home", "work"])).toEqual(["Work", "Home"]);
   });
 
   it("shows all four lists when nothing was picked", () => {
-    expect(sidebarLists([])).toEqual(["Work", "Personal", "Health", "Home"]);
+    expect(taskLists([])).toEqual(["Work", "Personal", "Health", "Home"]);
   });
 
   it("ignores unknown stored values", () => {
-    expect(sidebarLists(["gym"])).toEqual(["Work", "Personal", "Health", "Home"]);
+    expect(taskLists(["gym"])).toEqual(["Work", "Personal", "Health", "Home"]);
     expect(cleanUseFor(["gym", "health", "health"])).toEqual(["health"]);
   });
 });

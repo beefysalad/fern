@@ -31,7 +31,7 @@ export const INTROS: Record<IntroPage, Intro> = {
     stops: [
       { target: "quick-add", title: "Add from anywhere", body: "Press Ctrl K and type something like \"call mom tomorrow 6pm\". Fern picks out the day and time." },
       { target: "today-chips", title: "Your day in numbers", body: "Events left, tasks due and habits to go." },
-      { target: "sidebar", title: "Every page lives here", body: "The numbers show what's waiting on each." },
+      { target: "sidebar", title: "Every page lives here", body: "Go to any page from here. The number beside Today is what's due." },
     ],
   },
   pages: {

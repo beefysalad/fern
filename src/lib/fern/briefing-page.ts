@@ -1,18 +1,10 @@
 import { type BriefingKind, type BriefingView } from "./briefing";
-import { diffDays, toDbDate } from "./dates";
+import { toDbDate } from "./dates";
 
 export type BriefingFilter = "all" | Exclude<BriefingKind, "CUSTOM">;
 
 export function filterBriefings(list: BriefingView[], filter: BriefingFilter): BriefingView[] {
   return filter === "all" ? list : list.filter((b) => b.kind === filter);
-}
-
-const RECENT_DAYS = 7;
-const isRecent = (b: BriefingView, today: string) => diffDays(b.forDate, today) > -RECENT_DAYS;
-
-/** The sidebar count: a rolling last 7 days, unlike the calendar-week grouping. */
-export function recentCount(list: BriefingView[], today: string): number {
-  return list.filter((b) => isRecent(b, today)).length;
 }
 
 /** "Wed, Dec 9" for a plain YYYY-MM-DD day. */

@@ -13,16 +13,17 @@ const focusNext = (e: KeyboardEvent<HTMLElement>) => {
   items.at((items.indexOf(document.activeElement as HTMLElement) + step) % items.length)?.focus();
 };
 
-/** Three dots and what they open. Pressing anything in it closes it. */
-export function DotsMenu({ label, className = "dm-dots", open, onOpen, children }: {
-  label: string; className?: string; /** For one that is also opened by a key. */ open?: boolean; onOpen?: (open: boolean) => void; children: ReactNode;
+/** Three dots, or another `trigger`, and what they open. Pressing anything in it closes it. */
+export function DotsMenu({ label, title = label, trigger = <Icon n="dots" />, align = "end", className = "dm-dots", open, onOpen, children }: {
+  /** Needed when what is pressed has no words of its own. */ label?: string; title?: string; trigger?: ReactNode; align?: "start" | "end";
+  className?: string; /** For one that is also opened by a key. */ open?: boolean; onOpen?: (open: boolean) => void; children: ReactNode;
 }) {
   const [own, setOwn] = useState(false);
   const show = onOpen ?? setOwn;
   return (
     <Popover open={open ?? own} onOpenChange={(next) => show(next)}>
-      <PopoverTrigger type="button" className={className} aria-label={label} title={label}><Icon n="dots" /></PopoverTrigger>
-      <PopoverContent align="end" className="tk-menu gap-0 p-1" onClick={() => show(false)} onKeyDown={focusNext}>{children}</PopoverContent>
+      <PopoverTrigger type="button" className={className} aria-label={label} title={title}>{trigger}</PopoverTrigger>
+      <PopoverContent align={align} className="tk-menu gap-0 p-1" onClick={() => show(false)} onKeyDown={focusNext}>{children}</PopoverContent>
     </Popover>
   );
 }

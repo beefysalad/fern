@@ -30,15 +30,12 @@ export function firstProblem(input: ProjectInput): string | null {
   return [...issues].sort((a, b) => place(a.path) - place(b.path))[0]?.message ?? null;
 }
 
-export type NavProject = Pick<ProjectView, "key" | "name" | "color" | "open">;
+export type NavProject = Pick<ProjectView, "key" | "name" | "color">;
 
-/** The active projects for the sidebar and phone menu, and the Projects count: tickets in Doing, blank at zero. */
-export function navProjects(projects: ProjectView[]): { list: NavProject[]; count: number | "" } {
-  const active = projects.filter((p) => !p.parked);
-  return {
-    list: active.map(({ key, name, color, open }) => ({ key, name, color, open })),
-    count: active.reduce((sum, p) => sum + p.doing, 0) || "",
-  };
+/** The projects under Pinned in the sidebar and phone menu, the oldest pin first. A parked one comes back when it is unparked. */
+export function pinnedProjects(projects: ProjectView[]): NavProject[] {
+  return projects.filter((p) => p.pinnedAt && !p.parked).sort((a, b) => a.pinnedAt!.localeCompare(b.pinnedAt!))
+    .map(({ key, name, color }) => ({ key, name, color }));
 }
 
 export type ProjectSort = "recent" | "name" | "due" | "open";

@@ -2,6 +2,7 @@
 
 // What was written about a ticket, and what happened to it.
 import { useId, useRef, useState } from "react";
+import { assistantLogo } from "@/lib/fern/assistant-logo";
 import { keepNoteDraft, noteDraft, noteDraftId } from "@/lib/fern/note-drafts";
 import type { Refs } from "@/lib/fern/ticket-refs";
 import { refOf, TICKET_LIMITS, type TicketDetail, type TicketHistoryView, type TicketNoteView } from "@/lib/fern/tickets";
@@ -20,6 +21,20 @@ type Item = { kind: "note"; line: TicketNoteView } | { kind: "history"; line: Ti
 const when = (at: string) => new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const Time = ({ at }: { at: string }) => <time dateTime={at}>{when(at)}</time>;
 const who = (line: TicketHistoryView) => (line.actor === "OWNER" ? "You" : line.actorName ?? (line.actor === "GITHUB" ? "Deleted account" : "Assistant"));
+
+/** Who wrote a note: the logo of an assistant Fern knows, which is only a hint, or else a plain mark. */
+function Avatar({ note }: { note: TicketNoteView }) {
+  const logo = note.actor === "ASSISTANT" ? assistantLogo(note.actorName ?? "") : null;
+  const size = logo?.full ? 32 : 20;
+  return (
+    <span className={"tk-av" + (logo ? (logo.full ? " full" : "") : note.actor === "ASSISTANT" ? " ai" : "")} aria-hidden="true">
+      {logo
+        // eslint-disable-next-line @next/next/no-img-element -- a small local image; nothing to optimise
+        ? <img src={logo.src} alt="" width={size} height={size} />
+        : <Icon n={note.actor === "OWNER" ? "pen" : note.actor === "GITHUB" ? "note" : "spark"} />}
+    </span>
+  );
+}
 
 /** A note being written. Its text stays until it is saved, also when saving fails or you look at something else. */
 function NoteForm({ draftId, name, start = "", label, action, onSend, onClose }: {
@@ -95,7 +110,7 @@ function Note({ note, ticket, refs, actions }: { note: TicketNoteView; ticket: T
 
   return (
     <li className="tk-item">
-      <span className={"tk-av" + (note.actor === "ASSISTANT" ? " ai" : "")} aria-hidden="true"><Icon n={mine ? "pen" : note.actor === "GITHUB" ? "note" : "spark"} /></span>
+      <Avatar note={note} />
       <div className="tk-item-b">
         <p className="tk-who">
           <b>{who(note)}</b>{note.actor === "GITHUB" && " on GitHub"} <Time at={note.createdAt} />{note.editedAt && " (edited)"}
@@ -106,19 +121,21 @@ function Note({ note, ticket, refs, actions }: { note: TicketNoteView; ticket: T
             </span>
           )}
         </p>
-        {mode === "edit" ? (
-          <NoteForm draftId={draftId} name={refOf(ticket)} start={note.text} label="Edit note" action="Save" onSend={save} onClose={() => setMode("read")} />
-        ) : (
-          <MarkdownPreview source={note.text} refs={refs} />
-        )}
-        {mode === "delete" && (
-          <div className="tk-ask" role="group" aria-label="Delete this note?">
-            Delete this note?
-            <button type="button" className="btn btn-s btn-sm tk-del" onClick={() => void remove()}>Delete</button>
-            <button type="button" className="btn btn-s btn-sm" autoFocus onClick={() => setMode("read")}>Keep</button>
-          </div>
-        )}
-        {message && <p className="tk-err" role="alert">{message}</p>}
+        <div className="tk-item-t">
+          {mode === "edit" ? (
+            <NoteForm draftId={draftId} name={refOf(ticket)} start={note.text} label="Edit note" action="Save" onSend={save} onClose={() => setMode("read")} />
+          ) : (
+            <MarkdownPreview source={note.text} refs={refs} />
+          )}
+          {mode === "delete" && (
+            <div className="tk-ask" role="group" aria-label="Delete this note?">
+              Delete this note?
+              <button type="button" className="btn btn-s btn-sm tk-del" onClick={() => void remove()}>Delete</button>
+              <button type="button" className="btn btn-s btn-sm" autoFocus onClick={() => setMode("read")}>Keep</button>
+            </div>
+          )}
+          {message && <p className="tk-err" role="alert">{message}</p>}
+        </div>
       </div>
     </li>
   );

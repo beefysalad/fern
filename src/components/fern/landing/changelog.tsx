@@ -8,6 +8,17 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 const LOG: Entry[] = [
   {
     date: "December 25, 2026",
+    title: "A shorter sidebar",
+    points: [
+      "The sidebar now shows only the projects you pin. Nothing is pinned at first: open a project card's menu on the Projects page and choose Pin to sidebar.",
+      "Your lists moved to the top of the Tasks page, where they filter both the list and the board. Settings decides which ones you see there.",
+      "On a computer, press your name to find Settings and Sign out. On a phone they are still under More.",
+      "Numbers stay beside Today, All tasks and Habits only.",
+      "On a ticket, notes from Claude and Codex show their logo, each note has its own box, and the history is a quieter list around them.",
+    ],
+  },
+  {
+    date: "December 25, 2026",
     title: "Claude and Codex can edit part of a page",
     points: [
       "Ask a connected assistant to update one section of a page, such as the plan in your project notes. It replaces what is under that heading and leaves the rest of the page alone.",

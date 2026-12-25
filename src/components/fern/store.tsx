@@ -153,7 +153,8 @@ interface Ctx {
   goView: (v: ViewKey) => void;
   /** For a `<Link>` to a view: what goView does besides navigating, since the link itself navigates. */
   leaveForView: () => void;
-  goList: (l: ListName) => void;
+  /** Which list the Tasks page shows. */
+  setList: (l: ListName | "all") => void;
   setTab: (t: TabKey) => void;
   // tasks
   /** `after` runs once the task has a saved id, for things that attach to it (such as reminders). `onFail` runs if there is no task in the end (the save failed, or it was removed while saving). If such a removal fails the task is still there, and `after` runs. */
@@ -306,14 +307,7 @@ export function FernProvider({ children }: { children: ReactNode }) {
     },
     [router, leaveForView],
   );
-  const goList = useCallback(
-    (l: ListName) => {
-      setS((p) => ({ ...p, list: l, tab: "all" }));
-      setSideOpen(false);
-      router.push("/tasks");
-    },
-    [router],
-  );
+  const setList = useCallback((l: ListName | "all") => setS((p) => ({ ...p, list: l })), []);
   const setTab = useCallback((t: TabKey) => setS((p) => ({ ...p, tab: t })), []);
 
   /* ----- tasks (saved to the account; the UI updates first, then reconciles) ----- */
@@ -778,12 +772,12 @@ export function FernProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Ctx>(
     () => ({
-      s, hydrated, toast, sideOpen, setSideOpen, goView, leaveForView, goList, setTab,
+      s, hydrated, toast, sideOpen, setSideOpen, goView, leaveForView, setList, setTab,
       addTask, taskDraft, openTaskDialog, openTaskEdit, closeTaskDialog, saveTaskDialog, toggleTask, setTaskStatus, delTask, blockTask, rescheduleTask,
       setWk, evDraft, openEvent, closeEvent, saveEvent, deleteEvent,
       newEvent, reorder, setOrder, loadSnapshot, requestRefresh, retryRefresh, appliedToday, palOpen, openPal, closePal, palRun, zonedNow,
     }),
-    [s, hydrated, toast, sideOpen, goView, leaveForView, goList, setTab, addTask, taskDraft, openTaskDialog, openTaskEdit, closeTaskDialog, saveTaskDialog, toggleTask, setTaskStatus,
+    [s, hydrated, toast, sideOpen, goView, leaveForView, setList, setTab, addTask, taskDraft, openTaskDialog, openTaskEdit, closeTaskDialog, saveTaskDialog, toggleTask, setTaskStatus,
       delTask, blockTask, rescheduleTask, setWk, evDraft,
       openEvent, closeEvent, saveEvent, deleteEvent, newEvent, reorder, setOrder, loadSnapshot, requestRefresh, retryRefresh, appliedToday, palOpen, openPal, closePal, palRun, zonedNow],
   );

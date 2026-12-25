@@ -332,6 +332,14 @@ describe("activity", () => {
     expect(kinds()).toEqual(["tk-hist"]);
   });
 
+  it("shows the logo of an assistant Fern knows, and the sparkle for any other", async () => {
+    page = await openPage({ notes: [
+      line("a", 1, { actor: "ASSISTANT", actorName: "Claude Code (fern)" }), line("b", 2, { actor: "ASSISTANT", actorName: "Codex" }),
+      line("c", 3, { actor: "ASSISTANT", actorName: "Someone" }), line("d", 4, { actor: "GITHUB", actorName: "codex" }), line("e", 5),
+    ] });
+    expect(drawn(page.box).filter(({ tag }) => tag === "IMG").map(({ props }) => props.src)).toEqual(["/brand/codex.png", "/brand/claude.svg"]);
+  });
+
   it("lets only your own notes be changed, and asks before deleting one", async () => {
     page = await withNotes();
     server.removeNote.mockResolvedValue({ ok: true, ticket: page.ticket });

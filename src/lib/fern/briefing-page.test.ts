@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BriefingView } from "./briefing";
-import { briefingDayLabel, filterBriefings, needsSummary, recentCount, sinkDealtWith } from "./briefing-page";
+import { briefingDayLabel, filterBriefings, needsSummary, sinkDealtWith } from "./briefing-page";
 
 const make = (id: string, kind: BriefingView["kind"], forDate: string): BriefingView => ({
   id, kind, forDate, title: id, summary: "", sections: [], sources: [], dismissed: false, dismissedAt: null, taskedItems: [], handledItems: [],
@@ -16,12 +16,6 @@ describe("filterBriefings", () => {
     expect(filterBriefings(list, "all")).toHaveLength(5);
     expect(filterBriefings(list, "DAILY").map((b) => b.id)).toEqual(["d9", "d8", "old"]);
     expect(filterBriefings(list, "WEEKLY").map((b) => b.id)).toEqual(["w1"]);
-  });
-});
-
-describe("recentCount", () => {
-  it("counts briefings from the last 7 days", () => {
-    expect(recentCount(list, "2026-12-09")).toBe(3);
   });
 });
 

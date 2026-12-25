@@ -11,10 +11,11 @@ import type { ViewKey } from "@/lib/fern/types";
 import { Icon, type IconName } from "../icon";
 import { ThemeToggle } from "../theme";
 import { ReminderBell } from "../reminder-bell";
-import { FlowCount, FlowPill } from "./flow-status";
+import { FlowPill } from "./flow-status";
 import { useFern, useHydrated } from "../store";
 import { MobileNav } from "./mobile-nav";
 import { useNavData, useSignOut } from "./nav-data";
+import { DotsMenu } from "./projects/dots-menu";
 import { Spotlight, TourButton } from "../intro/spotlight";
 
 const COLLAPSE_KEY = "fern.sidebar.collapsed";
@@ -47,15 +48,23 @@ function useSidebarCollapsed() {
   return [collapsed, set] as const;
 }
 
-function Sidebar({ view, openKey, userSlot }: { view: string; openKey?: string; userSlot: ReactNode }) {
-  const { s, leaveForView, goList } = useFern();
+export function Sidebar({ view, openKey, userSlot }: { view: string; openKey?: string; userSlot: ReactNode }) {
+  const { leaveForView } = useFern();
   const { signingOut, signOut } = useSignOut();
-  const { counts, sections, lists, projects, showProjects } = useNavData();
-  // With one project open, its own link is the highlighted one, as a list is on All tasks.
-  const inProject = showProjects && projects.some((p) => p.key === openKey);
+  const { counts, sections, pinned } = useNavData();
+  // With a pinned project open, its own link is the highlighted one.
+  const inPinned = pinned.some((p) => p.key === openKey);
   return (
     <aside className="side" id="side" data-tour="sidebar">
-      <div className="ws">{userSlot}</div>
+      <DotsMenu
+        className={"ws" + (view === "settings" ? " on" : "")}
+        align="start"
+        title="Settings and sign out"
+        trigger={<>{userSlot}<span className="ws-chev"><Icon n="chevr" /></span></>}
+      >
+        <Link href="/settings" onClick={leaveForView} prefetch><Icon n="sliders" />Settings</Link>
+        <button type="button" disabled={signingOut} aria-busy={signingOut} onClick={signOut}><Icon n="arrow" />Sign out</button>
+      </DotsMenu>
       <div className="sgap" />
       {sections.map(({ title, pages }) => (
         <Fragment key={title ?? "top"}>
@@ -69,59 +78,30 @@ function Sidebar({ view, openKey, userSlot }: { view: string; openKey?: string; 
             <Link
               key={k}
               href={"/" + k}
-              className={"sbtn" + (view === k && !(k === "tasks" && s.list !== "all") && !(k === "projects" && inProject) ? " on" : "")}
+              className={"sbtn" + (view === k && !(k === "projects" && inPinned) ? " on" : "")}
               onClick={leaveForView}
               prefetch
               title={l}
             >
               <Icon n={i as IconName} />
               <span className="lbl">{l}</span>
-              {k === "flow" ? <FlowCount /> : <span className="cnt">{counts[k]}</span>}
+              {k in counts && <span className="cnt">{counts[k]}</span>}
             </Link>
           ))}
         </Fragment>
       ))}
-      <div className="sgap" />
-      <div className="sh">Lists</div>
-      {lists.map(({ name, color, open }) => (
-        <button key={name} className={"sbtn" + (view === "tasks" && s.list === name ? " on" : "")} onClick={() => goList(name)} title={name}>
-          <span className="dot" style={{ background: color, margin: "0 4px" }} />
-          <span className="lbl">{name}</span>
-          <span className="cnt">{open}</span>
-        </button>
-      ))}
-      {showProjects && (
+      {pinned.length > 0 && (
         <>
           <div className="sgap" />
-          <div className="sh">Projects</div>
-          {projects.map(({ key, name, color, open }) => (
-            <Link key={key} href={"/projects/" + key} className={"sbtn pj-nav" + (openKey === key ? " on" : "")} aria-current={openKey === key ? "page" : undefined} onClick={leaveForView} title={name}>
+          <div className="sh">Pinned</div>
+          {pinned.map(({ key, name, color }) => (
+            <Link key={key} href={"/projects/" + key} className={"sbtn" + (openKey === key ? " on" : "")} aria-current={openKey === key ? "page" : undefined} onClick={leaveForView} title={name}>
               <span className="dot" style={{ background: color, margin: "0 4px" }} />
               <span className="lbl">{name}</span>
-              <span className="cnt">{open}</span>
             </Link>
           ))}
-          <Link href="/projects/new" className="sbtn" onClick={leaveForView} title="New project">
-            <Icon n="plus" />
-            <span className="lbl">New project</span>
-          </Link>
         </>
       )}
-      <div className="spacer" />
-      <Link href="/settings" className={"sbtn" + (view === "settings" ? " on" : "")} onClick={leaveForView} prefetch title="Settings">
-        <Icon n="sliders" />
-        <span className="lbl">Settings</span>
-      </Link>
-      <button
-        className="sbtn"
-        title="Sign out"
-        disabled={signingOut}
-        aria-busy={signingOut}
-        onClick={signOut}
-      >
-        <Icon n="arrow" />
-        <span className="lbl">Sign out</span>
-      </button>
     </aside>
   );
 }

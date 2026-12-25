@@ -53,8 +53,8 @@ const schema = z.object({
 /** The sidebar list for each area of life picked in onboarding. */
 export const LIST_OF: Record<UseFor, ListName> = { work: "Work", personal: "Personal", health: "Health", home: "Home" };
 
-/** The lists the sidebar shows: the areas picked, in a fixed order, or all four when none were picked. */
-export function sidebarLists(useFor: readonly string[]): ListName[] {
+/** The lists the Tasks page offers as filters: the areas picked, in a fixed order, or all four when none were picked. */
+export function taskLists(useFor: readonly string[]): ListName[] {
   const picked = USE_FOR.filter((k) => useFor.includes(k)).map((k) => LIST_OF[k]);
   return picked.length ? picked : USE_FOR.map((k) => LIST_OF[k]);
 }

@@ -375,8 +375,8 @@ export function SettingsView() {
             )}
           </Section>
 
-          <Section title="Lists" hint="The lists in your sidebar. Pick none to show all four.">
-            <div className="ob-chips" role="group" aria-label="Lists in the sidebar">
+          <Section title="Lists" hint="The lists you can filter by on the Tasks page. Pick none to show all four.">
+            <div className="ob-chips" role="group" aria-label="Lists on the Tasks page">
               {USE_FOR.map((k) => {
                 const on = !!prefs?.useFor.includes(k);
                 return (

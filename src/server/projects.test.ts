@@ -21,7 +21,7 @@ describe("projects", () => {
     const userId = await person();
     const made = await createProject(userId, { ...fern, name: "  Fern  ", description: "  A planner ", repoUrl: "" });
     expect(made).toEqual({
-      id: expect.any(String), key: "FERN", name: "Fern", color: "#7a2fc2", description: "A planner", repoUrl: null, parked: false,
+      id: expect.any(String), key: "FERN", name: "Fern", color: "#7a2fc2", description: "A planner", repoUrl: null, parked: false, pinnedAt: null,
       open: 0, doing: 0, done: 0, total: 0, current: null,
       next: 0, backlog: 0, overdue: 0, blocked: 0, nextDue: null, focus: [], due: [],
       today: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), lastActivity: expect.any(String),
@@ -65,6 +65,26 @@ describe("projects", () => {
     expect(await keys()).toEqual(["BB", "CC", "AA parked"]);
     await updateProject(userId, await exactProject("AA"), { parked: false });
     expect(await keys()).toEqual(["AA", "BB", "CC"]);
+  });
+
+  it("pins and unpins, keeping the first moment, and the pin outlives parking", async () => {
+    const userId = await person();
+    await createProject(userId, fern);
+    const change = async (patch: object) => (await updateProject(userId, await exactProject(), patch)).pinnedAt;
+    const first = await change({ pinned: true });
+    expect(first).toEqual(expect.any(String));
+    expect(await change({ pinned: true })).toBe(first);
+    expect(await change({ parked: true })).toBe(first);
+    expect(await change({ parked: false, name: "Fern app" })).toBe(first);
+    expect((await listProjects(userId))[0].pinnedAt).toBe(first);
+    expect(await change({ pinned: false })).toBeNull();
+  });
+
+  it("does not pin another person's project", async () => {
+    const userId = await person();
+    await createProject(userId, fern);
+    await expect(updateProject(await person(), await exactProject(), { pinned: true })).rejects.toThrow();
+    expect((await testDb.project.findFirstOrThrow({ where: { userId } })).pinnedAt).toBeNull();
   });
 
   it("counts live tickets and shows the most recently updated one in Doing", async () => {
