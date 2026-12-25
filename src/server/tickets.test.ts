@@ -638,8 +638,8 @@ describe("a move that also changes a field", () => {
     await createTicket(userId, "FERN", { title: "epic", type: "EPIC" });
     await createTicket(userId, "FERN", { title: "a" });
     const ref = await exactTicket(2);
-    expect(await moveTicket(userId, ref, { status: "DOING", fields: { parent: 1 } })).toMatchObject({ status: "DOING", parent: 1 });
-    expect(await moveTicket(userId, ref, { status: "DOING", fields: { priority: "URGENT", type: "BUG", parent: null } })).toMatchObject({ priority: "URGENT", type: "BUG", parent: null });
+    expect((await moveTicket(userId, ref, { status: "DOING", fields: { parent: 1 } })).ticket).toMatchObject({ status: "DOING", parent: 1 });
+    expect((await moveTicket(userId, ref, { status: "DOING", fields: { priority: "URGENT", type: "BUG", parent: null } })).ticket).toMatchObject({ priority: "URGENT", type: "BUG", parent: null });
     const { history } = await getTicket(userId, ref);
     expect(history.map((h) => h.text)).toContain("Moved to Doing");
     expect(history.some((h) => /Priority set to Urgent/.test(h.text))).toBe(true);

@@ -6,7 +6,7 @@ import {
   type BulkChange, type ExactProject, type ExactTicket, type LaneFields, type Place, type TicketCard, type TicketDetail, type TicketInput, type TicketName, type TicketPatch, type TicketRef, type TicketStatus, type WasChanged,
 } from "@/lib/fern/tickets";
 import { answer, exactProjectSchema, exactTicketSchema, keySchema, refSchema, type Rejected } from "@/server/action-reply";
-import { changesSchema, changeTickets, deleteTickets, namesSchema, restoreTickets } from "@/server/ticket-bulk";
+import { changesSchema, changeTickets, deleteTickets, namesSchema, restoreTickets, undoChanges, wasSchema } from "@/server/ticket-bulk";
 import { addTicketNote, deleteTicketNote, editTicketNote, noteEditSchema } from "@/server/ticket-notes";
 import { requireUser } from "@/server/session";
 import {
@@ -41,10 +41,9 @@ export async function addTicket(project: ExactProject, input: TicketInput): Prom
   });
 }
 
-/** `doneAt` is only for Undo, which puts back the finish time a ticket had before it left Done. */
-export async function relocateTicket(ref: ExactTicket, to: { status: TicketStatus; place?: Place; doneAt?: string; wontDo?: boolean; fields?: LaneFields }): Promise<{ ok: true; ticket: TicketCard } | Rejected> {
+export async function relocateTicket(ref: ExactTicket, to: { status: TicketStatus; place?: Place; wontDo?: boolean; fields?: LaneFields }): Promise<{ ok: true; ticket: TicketCard; was: WasChanged } | Rejected> {
   const u = await requireUser();
-  return answer(async () => ({ ok: true, ticket: await moveTicket(u.id, exactTicketSchema.parse(ref), moveSchema.parse(to)) }));
+  return answer(async () => ({ ok: true, ...await moveTicket(u.id, exactTicketSchema.parse(ref), moveSchema.parse(to)) }));
 }
 
 export async function editTicket(ref: ExactTicket, patch: TicketPatch): Promise<{ ok: true; ticket: TicketDetail } | Rejected> {
@@ -56,6 +55,12 @@ export async function editTicket(ref: ExactTicket, patch: TicketPatch): Promise<
 export async function editTickets(key: string, changes: BulkChange[]): Promise<{ ok: true; tickets: TicketCard[]; was: WasChanged[] } | Rejected> {
   const u = await requireUser();
   return answer(async () => ({ ok: true, ...await changeTickets(u.id, keySchema.parse(key), changesSchema.parse(changes)) }));
+}
+
+/** `was` is what the change said it did. Refused when one of the tickets was changed since. */
+export async function undoTickets(key: string, was: WasChanged[]): Promise<{ ok: true; tickets: TicketCard[] } | Rejected> {
+  const u = await requireUser();
+  return answer(async () => ({ ok: true, tickets: await undoChanges(u.id, keySchema.parse(key), wasSchema.parse(was)) }));
 }
 
 export async function removeTickets(key: string, tickets: TicketName[]): Promise<{ ok: true } | Rejected> {

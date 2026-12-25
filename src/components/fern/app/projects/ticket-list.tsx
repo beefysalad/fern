@@ -13,7 +13,7 @@ import { LaneHead } from "./lane-head";
 import { TicketId } from "./ticket-bits";
 import { ticketHref } from "./ticket-card";
 import { EpicChip, LabelChip, PriorityIcon, SizeMark, StatusIcon, TypeIcon } from "./ticket-marks";
-import { TitleInput, type SaveTitle } from "./title-input";
+import { TitleInput, type SaveTitle, type TitleDraft } from "./title-input";
 import "./ticket-list.css";
 
 const HEADS: { by: SortKey; label: string }[] = [
@@ -41,7 +41,8 @@ export function TicketList({ tickets, all, setup, narrowed, today, onChange, onE
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [last, setLast] = useState<string | null>(null);
   // Several, because one that is still being saved, or could not be, stays open while the next is typed.
-  const [renaming, setRenaming] = useState<ReadonlySet<string>>(new Set());
+  const [renaming, setRenaming] = useState<ReadonlyMap<string, TitleDraft>>(new Map());
+  const setDraft = (id: string, draft: TitleDraft | null) => setRenaming((all) => new Map([...all].filter(([other]) => other !== id).concat(draft ? [[id, draft]] : [])));
   const { asked, ask, close } = useFieldMenu();
   const { groups, hiddenDone } = useMemo(() => listGroups(tickets, all, { group, sort, allDone, narrowed }), [tickets, all, group, sort, allDone, narrowed]);
   const foldName = (id: string) => `list-${group}:${id}`;
@@ -74,6 +75,7 @@ export function TicketList({ tickets, all, setup, narrowed, today, onChange, onE
 
   const row = (t: TicketCard) => {
     const { epic, parent } = above(t, all);
+    const draft = renaming.get(t.id);
     const blockers = t.status === "DONE" ? [] : openBlockers(t, all);
     const none = <span className="tl-none">None</span>;
     const due = t.dueDate && dayName(t.dueDate, today);
@@ -86,11 +88,11 @@ export function TicketList({ tickets, all, setup, narrowed, today, onChange, onE
         {cell(t, "type", nameIn(TYPES, t.type), <TypeIcon type={t.type} />)}
         <td className="tl-number"><TicketId ticket={t} /></td>
         <td className="tl-title">
-          {renaming.has(t.id) ? <TitleInput ticket={t} onSave={onTitle} onClose={() => setRenaming((ids) => new Set([...ids].filter((id) => id !== t.id)))} /> : (
+          {draft ? <TitleInput ticket={t} draft={draft} onDraft={(next) => setDraft(t.id, next)} onSave={onTitle} /> : (
             <div>
               <Link href={ticketHref(t)} id={`title-${t.id}`} title={t.title}><span className="tl-ref">{refOf(t)} </span>{t.title}</Link>
               {blockers.length > 0 && <span className="tl-blocked" title={`Blocked by ${blockers.map((number) => refOf({ key: t.key, number })).join(", ")}`}>Blocked</span>}
-              <button type="button" className="dm-dots tl-pen" aria-label={`Rename ${refOf(t)}`} title="Rename" onClick={() => setRenaming((ids) => new Set(ids).add(t.id))}><Icon n="pen" /></button>
+              <button type="button" className="dm-dots tl-pen" aria-label={`Rename ${refOf(t)}`} title="Rename" onClick={() => setDraft(t.id, { text: t.title, previous: t.title })}><Icon n="pen" /></button>
             </div>
           )}
         </td>

@@ -9,7 +9,7 @@ import { countSteps, setStepByText } from "@/lib/fern/ticket-markdown";
 import {
   DATES_MESSAGE, datesInOrder, descriptionSaveSchema, laneFieldsSchema, parseRef, PROJECT_COLORS, shortTextSaveSchema, STATUSES, statusSchema, TICKET_LIMITS,
   ticketInputSchema, ticketPatchSchema, WONT_DO_MESSAGE,
-  type ExactTicket, type LaneFields, type Place, type TicketCard, type TicketDetail, type TicketRef, type TicketStatus, type TicketType,
+  type ExactTicket, type LaneFields, type Place, type TicketCard, type TicketDetail, type TicketRef, type TicketStatus, type TicketType, type Stored, type WasChanged,
 } from "@/lib/fern/tickets";
 import { hasNul } from "@/lib/fern/vault";
 import { applyLinks, mendParents, NO_TICKET, readLinks } from "./ticket-links";
@@ -172,19 +172,15 @@ async function lockTicket(tx: Tx, userId: string, ref: ExactTicket, deleted = fa
 export const moveSchema = z.object({
   status: statusSchema,
   place: z.union([z.literal("top"), z.object({ before: z.string() }), z.object({ after: z.string() })], { error: "That is not a place in a column" }).optional(),
-  doneAt: z.iso.datetime({ error: "That is not a finish time", abort: true }).optional(),
   wontDo: z.boolean({ error: "Won't do must be true or false" }).optional(),
   fields: laneFieldsSchema.optional(),
-}).refine((to) => !to.wontDo || to.status === "DONE", WONT_DO_MESSAGE)
-  .refine((to) => to.doneAt === undefined || to.status === "DONE", "Only a ticket moved to Done has a finish time")
-  // The minute allows for clocks that differ.
-  .refine((to) => to.doneAt === undefined || Date.parse(to.doneAt) <= Date.now() + 60_000, "A finish time cannot be in the future");
+}).refine((to) => !to.wontDo || to.status === "DONE", WONT_DO_MESSAGE);
 
 type Row = Awaited<ReturnType<typeof lockTicket>>;
 
 type Standing = Pick<Row, "status" | "wontDo" | "doneAt" | "showOnToday">;
-/** Without `wontDo`, a ticket that stays in Done keeps it and any other loses it. */
-export function standingAfter(row: Standing, { status, doneAt, wontDo }: Pick<z.output<typeof moveSchema>, "status" | "doneAt" | "wontDo">): Standing {
+/** Without `wontDo`, a ticket that stays in Done keeps it and any other loses it. Undo also gives the finish time it puts back. */
+export function standingAfter(row: Standing, { status, doneAt, wontDo }: Pick<z.output<typeof moveSchema>, "status" | "wontDo"> & { doneAt?: string }): Standing {
   const done = status === "DONE";
   return {
     status, wontDo: done && (wontDo ?? row.wontDo), showOnToday: done ? false : row.showOnToday,
@@ -201,10 +197,7 @@ export function moveLine(before: Standing, after: Standing): string | null {
   return `Moved to ${STATUSES.find((s) => s.value === after.status)!.label}`;
 }
 
-/**
- * Without a place, a ticket changing column goes on top and one staying in its column does not move.
- * `doneAt` is for undoing a move out of Done, so that the ticket gets its earlier finish time back.
- */
+/** Without a place, a ticket changing column goes on top and one staying in its column does not move. */
 async function applyMove(tx: Tx, userId: string, row: Row, to: z.output<typeof moveSchema>, actor: Actor): Promise<void> {
   const { status, place } = to;
   const position = row.status === status && place === undefined ? row.position : await positionFor(tx, row.projectId, status, place ?? "top", row.id);
@@ -217,17 +210,36 @@ async function applyMove(tx: Tx, userId: string, row: Row, to: z.output<typeof m
 }
 
 export async function moveTicket(
-  userId: string, ref: ExactTicket, to: { status: TicketStatus; place?: Place; doneAt?: string; wontDo?: boolean; fields?: LaneFields }, actor: Actor = OWNER,
-): Promise<TicketCard> {
+  userId: string, ref: ExactTicket, to: { status: TicketStatus; place?: Place; wontDo?: boolean; fields?: LaneFields }, actor: Actor = OWNER,
+): Promise<{ ticket: TicketCard; was: WasChanged }> {
   const { fields, ...move } = moveSchema.parse(to);
-  const id = await db.$transaction(async (tx) => {
+  const was = await db.$transaction(async (tx) => {
     const row = await lockTicket(tx, userId, ref);
+    const now = async () => {
+      const found = await tx.ticket.findUniqueOrThrow({ where: { id: row.id, userId }, include: { parent: { select: { number: true } } } });
+      return { position: found.position, stored: storedOf(found, found.parent?.number ?? null) };
+    };
+    const before = await now();
+    const column = await tx.ticket.findMany({ where: { projectId: row.projectId, status: row.status, deletedAt: null }, select: { id: true }, orderBy: TICKET_ORDER });
     await applyMove(tx, userId, row, move, actor);
     if (fields) await applyPatch(tx, userId, await tx.ticket.findUniqueOrThrow({ where: { id: row.id, userId } }), fields, ref.key, actor);
-    return row.id;
+    const after = await now();
+    return {
+      id: row.id, number: row.number, before: before.stored, after: after.stored,
+      moved: before.position !== after.position || before.stored.status !== after.stored.status, ...neighbours(column.map((t) => t.id), row.id),
+    };
   });
-  return toCard(await db.ticket.findUniqueOrThrow({ where: { id, userId }, include: cardInclude }));
+  return { ticket: toCard(await db.ticket.findUniqueOrThrow({ where: { id: was.id, userId }, include: cardInclude })), was };
 }
+
+export const storedOf = (row: Omit<Stored, "dueDate" | "doneAt" | "parent"> & { dueDate: Date | null; doneAt: Date | null }, parent: number | null): Stored => ({
+  type: row.type, status: row.status, wontDo: row.wontDo, priority: row.priority, size: row.size, labels: row.labels, dueDate: dayOf(row.dueDate),
+  parent, color: row.color, showOnToday: row.showOnToday, doneAt: row.doneAt?.toISOString() ?? null,
+});
+export const neighbours = (column: string[], id: string) => {
+  const at = column.indexOf(id);
+  return { above: column[at - 1] ?? null, below: column[at + 1] ?? null };
+};
 
 /** Open tickets, not epics, of unparked projects that are marked for Today, due or overdue: dated ones first, then by project, column and place. */
 export async function listTodayTickets(userId: string, now: Date = new Date()): Promise<TicketCard[]> {

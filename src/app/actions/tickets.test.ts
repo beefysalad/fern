@@ -7,7 +7,7 @@ vi.mock("@/server/session", () => ({ requireUser: async () => ({ id: session.id 
 
 import { addProject, editProject, fetchProjects, removeProject } from "./projects";
 import {
-  addNote, addTicket, bringBackTicket, editNote, editTicket, fetchTicket, fetchTickets, relocateTicket, removeNote, removeTicket, saveTicketDescription, saveTicketShortText,
+  addNote, addTicket, bringBackTicket, editNote, editTicket, fetchTicket, fetchTickets, relocateTicket, removeNote, removeTicket, saveTicketDescription, saveTicketShortText, undoTickets,
   searchTickets,
 } from "./tickets";
 
@@ -41,12 +41,14 @@ it("each action gives back what it did", async () => {
   expect(await bringBackTicket(one)).toMatchObject({ ok: true, ticket: { number: 1, branch: "fix/undo" } });
 });
 
-it("a move can carry the finish time an undo restores, and only a real one", async () => {
-  const doneAt = "2026-12-01T08:30:00.000Z";
-  expect(await relocateTicket(one, { status: "DONE", doneAt })).toMatchObject({ ok: true, ticket: { status: "DONE", doneAt } });
-  expect(await relocateTicket(one, { status: "NEXT", doneAt })).toEqual(invalid("Only a ticket moved to Done has a finish time"));
-  expect(await relocateTicket(one, { status: "DONE", doneAt: "yesterday" })).toEqual(invalid("That is not a finish time"));
-  expect(await relocateTicket(one, { status: "DONE", doneAt: new Date(Date.now() + 3_600_000).toISOString() })).toEqual(invalid("A finish time cannot be in the future"));
+it("a move says what it did, and Undo takes only that", async () => {
+  const moved = await relocateTicket(one, { status: "DONE" });
+  if (!moved.ok) throw new Error("not moved");
+  expect(await undoTickets("FERN", [moved.was])).toMatchObject({ ok: true, tickets: [{ status: "BACKLOG", doneAt: null }] });
+  expect(await undoTickets("FERN", [{ ...moved.was, before: { ...moved.was.before, wontDo: true } }])).toEqual(invalid("That is not a ticket's state"));
+  for (const bad of [null, [], "x", [{}], [{ ...moved.was, above: 1 }]] as never[]) expect(await undoTickets("FERN", bad)).toEqual(invalid());
+  await relocateTicket(one, { status: "NEXT" });
+  expect(await undoTickets("FERN", [moved.was])).toEqual(invalid("FERN-1: It was changed since, so nothing was put back"));
 });
 
 it("a text save says whether it was stored, and gives the newer ticket when it was not", async () => {

@@ -3,7 +3,7 @@ import { exactTicket, makeUser, resetDb, testDb } from "@/test/db";
 
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 import { createProject } from "./projects";
-import { changeTickets, deleteTickets, restoreTickets } from "./ticket-bulk";
+import { changeTickets, deleteTickets, restoreTickets, undoChanges } from "./ticket-bulk";
 import { createTicket, getTicket, listTickets, moveTicket, patchTicket, TicketNotFoundError } from "./tickets";
 
 beforeEach(resetDb);
@@ -50,14 +50,10 @@ describe("changing many tickets", () => {
     const [a, b] = await some(1, 2);
     await moveTicket(userId, { key: "FERN", ...b }, { status: "DONE", wontDo: true });
     const before = await listTickets(userId, "FERN");
-    await changeTickets(userId, "FERN", [{ ...a, move: { status: "DONE" } }, { ...b, move: { status: "NEXT" } }]);
+    const { was } = await changeTickets(userId, "FERN", [{ ...a, move: { status: "DONE" } }, { ...b, move: { status: "NEXT" } }]);
     expect(await get(userId, 1)).toMatchObject({ status: "DONE", showOnToday: false });
     expect(await get(userId, 2)).toMatchObject({ status: "NEXT", wontDo: false, doneAt: null });
-    const { id } = await one(3);
-    await changeTickets(userId, "FERN", [
-      { ...a, move: { status: "BACKLOG", place: { after: id } }, patch: { showOnToday: true } },
-      { ...b, move: { status: "DONE", wontDo: true, doneAt: before.find((t) => t.number === 2)!.doneAt! } },
-    ]);
+    await undoChanges(userId, "FERN", was);
     const plain = (cards: typeof before) => cards.map((card) => ({ ...card, updatedAt: "" })).sort((x, y) => x.number - y.number);
     expect(plain(await listTickets(userId, "FERN"))).toEqual(plain(before));
     expect(await column(userId, "BACKLOG")).toEqual([3, 1]);
@@ -137,25 +133,99 @@ describe("next to someone else's changes", () => {
     const b = await one(2);
     const { was } = await changeTickets(userId, "FERN", [{ ...b, move: { status: "DONE" }, patch: { priority: "HIGH", parent: 1 } }]);
     expect(was).toEqual([{
-      id: b.id,
+      ...b, moved: true, above: null, below: (await one(1)).id,
       before: { type: "IDEA", status: "BACKLOG", wontDo: false, priority: "LOW", size: null, labels: [], dueDate: "2026-12-30", parent: null, color: null, showOnToday: true, doneAt: null },
       after: { type: "IDEA", status: "DONE", wontDo: false, priority: "HIGH", size: null, labels: [], dueDate: "2026-12-30", parent: 1, color: null, showOnToday: false, doneAt: expect.any(String) },
     }]);
   });
 
+  const REFUSED = "It was changed since, so nothing was put back";
+
   it("puts nothing back when one of them was changed since, but does when that was only sent again", async () => {
     const userId = await setup({}, {});
     const [a, b] = await some(1, 2);
-    await changeTickets(userId, "FERN", [{ ...a, patch: { priority: "HIGH" } }, { ...b, patch: { priority: "HIGH" } }]);
-    const back = [a, b].map((t) => ({ ...t, patch: { priority: null }, expect: { priority: "HIGH" as const } }));
+    const { was } = await changeTickets(userId, "FERN", [{ ...a, patch: { priority: "HIGH" } }, { ...b, patch: { priority: "HIGH" } }]);
     await patchTicket(userId, { key: "FERN", ...b }, { priority: "URGENT" });
-    await expect(changeTickets(userId, "FERN", back)).rejects.toThrow("FERN-2: It was changed since, so nothing was put back");
+    await expect(undoChanges(userId, "FERN", was)).rejects.toThrow(`FERN-2: ${REFUSED}`);
     expect([(await get(userId, 1)).priority, (await get(userId, 2)).priority]).toEqual(["HIGH", "URGENT"]);
     await patchTicket(userId, { key: "FERN", ...b }, { priority: "HIGH", size: "LARGE" });
-    await changeTickets(userId, "FERN", back);
-    await changeTickets(userId, "FERN", back);
+    await undoChanges(userId, "FERN", was);
+    const lines = await history(userId, 2);
+    await undoChanges(userId, "FERN", was);
     expect(await get(userId, 2)).toMatchObject({ priority: null, size: "LARGE" });
-    await expect(changeTickets(userId, "FERN", [{ ...a, move: { status: "NEXT" }, expect: { status: "DONE" } }])).rejects.toThrow("It was changed since");
+    expect(await history(userId, 2)).toEqual(lines);
+  });
+
+  it("does not reopen what was closed as Won't do and then turned into plain Done", async () => {
+    const userId = await setup({ status: "NEXT" });
+    const a = await one(1);
+    const { was } = await changeTickets(userId, "FERN", [{ ...a, move: { status: "DONE", wontDo: true } }]);
+    await moveTicket(userId, { key: "FERN", ...a }, { status: "DONE", wontDo: false });
+    await expect(undoChanges(userId, "FERN", was)).rejects.toThrow(REFUSED);
+    expect(await get(userId, 1)).toMatchObject({ status: "DONE", wontDo: false });
+  });
+
+  it("does not put an old finish time over a newer one", async () => {
+    const userId = await setup({ status: "DONE" });
+    const a = await one(1);
+    await testDb.ticket.updateMany({ data: { doneAt: new Date("2026-12-01T00:00:00Z") } });
+    const { was } = await changeTickets(userId, "FERN", [{ ...a, move: { status: "NEXT" } }]);
+    await moveTicket(userId, { key: "FERN", ...a }, { status: "DONE" });
+    const { doneAt } = await get(userId, 1);
+    await expect(undoChanges(userId, "FERN", was)).rejects.toThrow(REFUSED);
+    expect((await get(userId, 1)).doneAt).toBe(doneAt);
+  });
+
+  it("undoes a card dragged between lanes only while nothing else moved or changed it", async () => {
+    const userId = await setup({ status: "DOING", priority: "LOW" }, { status: "DOING" });
+    const ref = { key: "FERN", ...await one(1) };
+    const drag = () => moveTicket(userId, ref, { status: "DOING", place: "top", fields: { priority: "HIGH" } });
+    const { was } = await drag();
+    await moveTicket(userId, ref, { status: "DONE" });
+    await expect(undoChanges(userId, "FERN", [was])).rejects.toThrow(REFUSED);
+    expect(await get(userId, 1)).toMatchObject({ status: "DONE", priority: "HIGH" });
+    await moveTicket(userId, ref, { status: "DOING", place: { after: (await one(2)).id }, fields: { priority: "LOW" } });
+    const again = await drag();
+    await patchTicket(userId, ref, { priority: "URGENT" });
+    await expect(undoChanges(userId, "FERN", [again.was])).rejects.toThrow(REFUSED);
+    await patchTicket(userId, ref, { priority: "HIGH", dueDate: "2026-12-31" });
+    expect(await column(userId, "DOING")).toEqual([1, 2]);
+    await undoChanges(userId, "FERN", [again.was]);
+    expect(await get(userId, 1)).toMatchObject({ status: "DOING", priority: "LOW", dueDate: "2026-12-31" });
+    expect(await column(userId, "DOING")).toEqual([2, 1]);
+  });
+
+  it("puts tickets back between the neighbours they really had, and on Today", async () => {
+    const userId = await setup({ showOnToday: true }, {}, {}, {}, {});
+    const [a, b, c] = await some(1, 2, 3);
+    // Another window moved 1 to the middle.
+    await moveTicket(userId, { key: "FERN", ...a }, { status: "BACKLOG", place: { after: c.id } });
+    expect(await column(userId, "BACKLOG")).toEqual([5, 4, 3, 1, 2]);
+    const { was } = await changeTickets(userId, "FERN", [b, a, c].map((t) => ({ ...t, move: { status: "DONE" as const } })));
+    await undoChanges(userId, "FERN", was);
+    expect(await column(userId, "BACKLOG")).toEqual([5, 4, 3, 1, 2]);
+    expect(await get(userId, 1)).toMatchObject({ showOnToday: true });
+  });
+
+  it("gives an epic its color back, and refuses when it has another by now", async () => {
+    const userId = await setup({ type: "EPIC" });
+    const ref = { key: "FERN", ...await one(1) };
+    await patchTicket(userId, ref, { color: "#2383e2" });
+    const { was } = await changeTickets(userId, "FERN", [{ id: ref.id, number: 1, patch: { type: "BUG" } }]);
+    await patchTicket(userId, ref, { type: "EPIC", color: "#7a2fc2" });
+    await expect(undoChanges(userId, "FERN", was)).rejects.toThrow(REFUSED);
+    await patchTicket(userId, ref, { type: "BUG" });
+    await undoChanges(userId, "FERN", was);
+    expect(await get(userId, 1)).toMatchObject({ type: "EPIC", color: "#2383e2" });
+  });
+
+  it("does not undo another person's tickets", async () => {
+    const userId = await setup({});
+    const { was } = await changeTickets(userId, "FERN", [{ ...await one(1), patch: { priority: "HIGH" } }]);
+    const other = (await makeUser()).id;
+    await createProject(other, { key: "FERN", name: "Fern", color: "#7a2fc2" });
+    await expect(undoChanges(other, "FERN", was)).rejects.toThrow(TicketNotFoundError);
+    expect((await get(userId, 1)).priority).toBe("HIGH");
   });
 });
 

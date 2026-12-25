@@ -74,7 +74,10 @@ function Setup({ wanted, onDone }: { wanted: string; onDone: (result: ImportResu
   const [busy, setBusy] = useState(false);
 
   const list = repos.data?.repos ?? [];
-  const start = projects.find((p) => p.key === wanted);
+  // Held by id once found, because the code can be used again for another project.
+  const [startId, setStartId] = useState<string | null>(null);
+  const start = projects.find((p) => (startId ? p.id === startId : p.key === wanted));
+  if (start && !startId) setStartId(start.id);
   // The project's own repository, until another is picked.
   const repo = pickedRepo ?? list.find((r) => start && r.name.toLowerCase() === repoOf(start.repoUrl))?.name ?? "";
   // A project that is gone has to be picked again. Nothing else, and no new one, takes its place unasked.

@@ -282,20 +282,20 @@ export const labelChangeSchema = strict({ name: labelSchema, on: z.boolean() });
 export type LabelChange = z.input<typeof labelChangeSchema>;
 export const withLabel = (labels: string[], { name, on }: LabelChange): string[] =>
   on ? (labels.includes(name) ? labels : [...labels, name]) : labels.filter((label) => label !== name);
-/** What Undo found the change had left. When a ticket is no longer like that, nothing is put back. */
-export const expectSchema = strict({
-  type: fieldShape.type, priority: fieldShape.priority, size: fieldShape.size, labels: fieldShape.labels, dueDate: fieldShape.dueDate, parent: fieldShape.parent,
-  status: statusSchema.optional(), wontDo: z.boolean().optional(),
-});
-export type Expected = z.input<typeof expectSchema>;
 /** One ticket's part of a change to many. */
 export type BulkChange = TicketName & {
-  move?: { status: TicketStatus; place?: Place; doneAt?: string; wontDo?: boolean }; patch?: BulkFields; label?: LabelChange; expect?: Expected;
+  move?: { status: TicketStatus; place?: Place; wontDo?: boolean }; patch?: BulkFields; label?: LabelChange;
 };
-/** What a change to many can alter on a ticket. */
-export type Standing = Pick<TicketCard, "type" | "status" | "wontDo" | "priority" | "size" | "labels" | "dueDate" | "parent" | "color" | "showOnToday" | "doneAt">;
-/** A changed ticket as it was stored before and after, which is what Undo goes by. */
-export type WasChanged = { id: string; before: Standing; after: Standing };
+/** What a move or a change to many can alter on a ticket, as it is stored. */
+export type Stored = Pick<TicketCard, "type" | "status" | "wontDo" | "priority" | "size" | "labels" | "dueDate" | "parent" | "color" | "showOnToday" | "doneAt">;
+/** What a change did to one ticket, as the server saw it. Undo sends it back. `above` and `below` were its neighbours, for one that `moved`. */
+export type WasChanged = TicketName & { before: Stored; after: Stored; moved: boolean; above: string | null; below: string | null };
+/** The fields a change altered, with what goes back into them. */
+export const fieldsToUndo = ({ before, after }: WasChanged): Partial<Stored> =>
+  Object.fromEntries(Object.entries(before).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(after[field as keyof Stored])));
+/** What puts a ticket back beside a neighbour it had, or else on top. */
+export const placeBack = ({ above, below }: Pick<WasChanged, "above" | "below">, column: string[]): Place =>
+  above && column.includes(above) ? { after: above } : below && column.includes(below) ? { before: below } : "top";
 
 /** A save of the description says which revision it was typed over. */
 export const descriptionSaveSchema = strict({ text: descriptionSchema, baseRevision: z.int({ error: "A revision must be a whole number" }) });

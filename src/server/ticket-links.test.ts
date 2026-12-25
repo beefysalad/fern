@@ -15,7 +15,7 @@ async function setup(count: number) {
 }
 const get = (number: number) => getTicket(userId, { key: "FERN", number });
 const patch = async (number: number, fields: object) => patchTicket(userId, await exactTicket(number), fields);
-const move = async (number: number, to: Parameters<typeof moveTicket>[2]) => moveTicket(userId, await exactTicket(number), to);
+const move = async (number: number, to: Parameters<typeof moveTicket>[2]) => (await moveTicket(userId, await exactTicket(number), to)).ticket;
 const remove = async (number: number) => deleteTicket(userId, await exactTicket(number));
 const restore = async (number: number) => restoreTicket(userId, await exactTicket(number));
 const stored = async () => [await testDb.ticket.findMany({ orderBy: { number: "asc" } }), await testDb.ticketLink.findMany({ orderBy: { id: "asc" } }), await testDb.ticketActivity.count()];
@@ -165,9 +165,8 @@ describe("Won't do", () => {
     expect(await move(1, { status: "DONE", wontDo: false })).toMatchObject({ wontDo: false, doneAt });
     await move(1, { status: "DONE", wontDo: true });
     expect(await move(1, { status: "NEXT" })).toMatchObject({ wontDo: false, doneAt: null });
-    expect(await move(1, { status: "DONE", doneAt: doneAt!, wontDo: true })).toMatchObject({ wontDo: true, doneAt });
     expect(await history(1)).toEqual([
-      "Created", "Moved to Done", "Closed as Won't do", "Moved to Done", "Closed as Won't do", "Moved to Next", "Closed as Won't do",
+      "Created", "Moved to Done", "Closed as Won't do", "Moved to Done", "Closed as Won't do", "Moved to Next",
     ]);
   });
 });

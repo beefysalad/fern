@@ -6,7 +6,7 @@ import { drawn } from "./fake-dom";
 const shared = vi.hoisted(() => ({ session: { data: { user: { id: "u1" } } }, projects: [] as unknown[], toast: vi.fn(), router: { push: vi.fn(), replace: vi.fn() } }));
 vi.mock("@/app/actions/tickets", () => ({
   fetchTickets: vi.fn(async () => ({ ok: true, tickets: [] })), fetchTicket: vi.fn(), addTicket: vi.fn(), relocateTicket: vi.fn(), editTicket: vi.fn(),
-  saveTicketDescription: vi.fn(), saveTicketShortText: vi.fn(), removeTicket: vi.fn(), bringBackTicket: vi.fn(), addNote: vi.fn(), editNote: vi.fn(), removeNote: vi.fn(),
+  saveTicketDescription: vi.fn(), saveTicketShortText: vi.fn(), removeTicket: vi.fn(), bringBackTicket: vi.fn(), addNote: vi.fn(), editNote: vi.fn(), removeNote: vi.fn(), undoTickets: vi.fn(),
 }));
 vi.mock("@/lib/auth-client", () => ({ authClient: { useSession: () => shared.session } }));
 vi.mock("@/components/fern/store", () => { const context = { toast: shared.toast }; return { useFern: () => context }; });

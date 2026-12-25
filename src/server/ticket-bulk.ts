@@ -5,13 +5,13 @@ import { RefusedError } from "@/lib/fern/refused";
 import { historyOf } from "@/lib/fern/ticket-history";
 import { parentRefusal } from "@/lib/fern/ticket-parent";
 import {
-  bulkFieldsSchema, DATES_MESSAGE, datesInOrder, expectSchema, labelChangeSchema, LABELS_MESSAGE, refOf, TICKET_LIMITS, withLabel,
-  type BulkChange, type Expected, type Standing, type TicketCard, type TicketName, type TicketStatus, type TicketType, type WasChanged,
+  bulkFieldsSchema, DATES_MESSAGE, datesInOrder, fieldsToUndo, labelChangeSchema, LABELS_MESSAGE, placeBack, refOf, statusSchema, TICKET_LIMITS, withLabel,
+  type BulkChange, type Stored, type TicketCard, type TicketName, type TicketStatus, type TicketType, type WasChanged,
 } from "@/lib/fern/tickets";
 import { NO_TICKET } from "./ticket-links";
 import { lockProject, ProjectNotFoundError, STEP, TICKET_ORDER, type Tx } from "./ticket-order";
 import {
-  cardInclude, colorFor, dayOf, dropOldDeleted, logTime, moveLine, moveSchema, sameStanding, standingAfter, TicketNotFoundError, toCard,
+  cardInclude, colorFor, dayOf, dropOldDeleted, logTime, moveLine, moveSchema, neighbours, sameStanding, standingAfter, storedOf, TicketNotFoundError, toCard,
 } from "./tickets";
 
 // The project's tickets are read once, changed here, and written together: a query for each ticket would hold the
@@ -24,8 +24,20 @@ const many = <T extends z.ZodType<TicketName>>(item: T) =>
     .refine((items) => new Set(items.map((t) => t.id)).size === items.length, "A ticket is there twice");
 export const namesSchema = many(z.object(nameShape, { error: NOT_TICKETS }));
 export const changesSchema = many(z.object({
-  ...nameShape, move: moveSchema.optional(), patch: bulkFieldsSchema.optional(), label: labelChangeSchema.optional(), expect: expectSchema.optional(),
+  ...nameShape, move: moveSchema.optional(), patch: bulkFieldsSchema.optional(), label: labelChangeSchema.optional(),
 }, { error: NOT_TICKETS }));
+/** `back` finds a ticket's old place once the ones before it are back in theirs. */
+type Asked = z.output<typeof changesSchema>[number];
+type Change = Omit<Asked, "move"> & { move?: NonNullable<Asked["move"]> & { doneAt?: string }; back?: Pick<WasChanged, "above" | "below"> };
+
+const fields = bulkFieldsSchema.shape;
+const storedSchema = z.object({
+  type: fields.type.unwrap(), priority: fields.priority.unwrap(), size: fields.size.unwrap(), labels: fields.labels.unwrap(), dueDate: fields.dueDate.unwrap(),
+  parent: fields.parent.unwrap(), color: fields.color.unwrap(), showOnToday: fields.showOnToday.unwrap(), status: statusSchema, wontDo: z.boolean(),
+  doneAt: z.iso.datetime().nullable(),
+}).refine((t) => (t.status === "DONE" ? t.doneAt !== null : t.doneAt === null && !t.wontDo), "That is not a ticket's state");
+const neighbour = z.string().max(100).nullable();
+export const wasSchema = many(z.object({ ...nameShape, before: storedSchema, after: storedSchema, moved: z.boolean(), above: neighbour, below: neighbour }, { error: NOT_TICKETS }));
 
 const live = {
   id: true, number: true, type: true, status: true, priority: true, size: true, labels: true, startDate: true, dueDate: true, parentId: true,
@@ -64,16 +76,51 @@ const readCards = async (userId: string, names: TicketName[]): Promise<TicketCar
  */
 export async function changeTickets(userId: string, key: string, input: BulkChange[]): Promise<{ tickets: TicketCard[]; was: WasChanged[] }> {
   const changes = changesSchema.parse(input);
-  const was = await db.$transaction(async (tx) => {
+  const was = await applyChanges(userId, key, () => changes);
+  return { tickets: await readCards(userId, changes), was };
+}
+
+/**
+ * Puts tickets back as they were before a change, or none when one of them is no longer as the change left it. Only what
+ * the change altered counts, and a ticket that is back already is left alone, as the first answer may have been lost.
+ */
+export async function undoChanges(userId: string, key: string, input: WasChanged[]): Promise<TicketCard[]> {
+  const undos = wasSchema.parse(input);
+  await applyChanges(userId, key, (stored) => undos.flatMap((undo): Change[] => {
+    const { id, number, before, after, moved, above, below } = undo;
+    const now = stored(id, number);
+    const { status, wontDo, doneAt, ...patch } = fieldsToUndo(undo);
+    const stands = status !== undefined || wontDo !== undefined || doneAt !== undefined;
+    // How a ticket stands is one thing: a finish time or Won't do means nothing without the column it goes with.
+    const touched = new Set<string>([...Object.keys(patch), ...(stands ? ["status", "wontDo", "doneAt", "showOnToday"] : moved ? ["status"] : []), ...(patch.type ? ["color"] : [])]);
+    const isLike = (then: Stored) => [...touched].every((field) => JSON.stringify(now[field as keyof Stored]) === JSON.stringify(then[field as keyof Stored]));
+    if ((stands || Object.keys(patch).length > 0) && isLike(before)) return [];
+    if (!isLike(after)) throw new RefusedError(`${refOf({ key, number })}: It was changed since, so nothing was put back`);
+    // Only an epic has a color, and any other type loses it by itself.
+    if (before.type !== "EPIC") delete patch.color;
+    return [{
+      id, number, patch, ...(moved ? { back: { above, below } } : {}),
+      ...(stands || moved ? { move: { status: before.status, wontDo: before.wontDo, ...(before.doneAt ? { doneAt: before.doneAt } : {}) } } : {}),
+    }];
+  }));
+  return readCards(userId, undos);
+}
+
+/** `plan` gets a look at the tickets as they are stored, once nobody else can change them. Tells what was done, from the top of each column down. */
+async function applyChanges(userId: string, key: string, plan: (stored: (id: string, number: number) => Stored) => Change[]): Promise<WasChanged[]> {
+  return db.$transaction(async (tx) => {
     const { projectId, rows } = await lockTickets(tx, userId, key);
     const before = new Map(rows.map((row) => [row.id, row]));
     const after = new Map(rows.map((row) => [row.id, { ...row }]));
     const byNumber = new Map(rows.map((row) => [row.number, row]));
     const parentNumber = (row: Row) => (row.parentId ? before.get(row.parentId)?.number ?? null : null);
-    const standing = (row: Row): Standing => ({
-      type: row.type, status: row.status, wontDo: row.wontDo, priority: row.priority, size: row.size, labels: row.labels, dueDate: dayOf(row.dueDate),
-      parent: parentNumber(row), color: row.color, showOnToday: row.showOnToday, doneAt: row.doneAt?.toISOString() ?? null,
+    const stored = (row: Row) => storedOf(row, parentNumber(row));
+    const changes = plan((id, number) => {
+      const row = before.get(id);
+      if (row?.number !== number) throw new TicketNotFoundError();
+      return stored(row);
     });
+    const moved = new Set<string>();
     const refuse = (number: number, why: string) => { throw new RefusedError(`${refOf({ key, number })}: ${why}`); };
     const columns = new Map<TicketStatus, string[]>();
     const column = (status: TicketStatus) => {
@@ -81,23 +128,17 @@ export async function changeTickets(userId: string, key: string, input: BulkChan
       return columns.get(status)!;
     };
 
-    for (const { id, number, move, patch = {}, label, expect } of changes) {
+    for (const { id, number, move, patch = {}, label, back } of changes) {
       const row = after.get(id);
       if (!row || row.number !== number) throw new TicketNotFoundError();
-      if (expect) {
-        const now = standing(row);
-        // What already is as asked for was sent again, because the first answer was lost.
-        const wanted: Expected = { ...patch, ...(move && { status: move.status, wontDo: move.wontDo ?? false }) };
-        const same = (field: keyof Expected, value: unknown) => JSON.stringify(now[field]) === JSON.stringify(value);
-        const fields = (Object.keys(expect) as (keyof Expected)[]).filter((field) => expect[field] !== undefined);
-        if (!fields.every((field) => same(field, expect[field]) || same(field, wanted[field]))) refuse(number, "It was changed since, so nothing was put back");
-      }
       if (move) {
-        const { status, place = "top" } = move;
-        if (row.status !== status || move.place !== undefined) {
+        const { status } = move;
+        if (row.status !== status || move.place !== undefined || back) {
+          moved.add(id);
           const from = column(row.status);
           from.splice(from.indexOf(id), 1);
           const to = column(status);
+          const place = back ? placeBack(back, to) : move.place ?? "top";
           const found = place === "top" ? -1 : to.indexOf("before" in place ? place.before : place.after);
           to.splice(found < 0 ? 0 : place !== "top" && "after" in place ? found + 1 : found, 0, id);
         }
@@ -162,9 +203,12 @@ export async function changeTickets(userId: string, key: string, input: BulkChan
     if (lines.length) {
       await tx.ticketActivity.createMany({ data: lines.map((line) => ({ ...line, kind: "HISTORY" as const, actor: "OWNER" as const, createdAt: logTime() })) });
     }
-    return changes.map(({ id }) => ({ id, before: standing(before.get(id)!), after: standing(after.get(id)!) }));
+    const asked = new Set(changes.map((t) => t.id));
+    return rows.filter((row) => asked.has(row.id)).map((row) => ({
+      id: row.id, number: row.number, before: stored(row), after: stored(after.get(row.id)!), moved: moved.has(row.id),
+      ...neighbours(rows.filter((t) => t.status === row.status).map((t) => t.id), row.id),
+    }));
   });
-  return { tickets: await readCards(userId, changes), was };
 }
 
 /** Hides many tickets together, or none when one is not there. */

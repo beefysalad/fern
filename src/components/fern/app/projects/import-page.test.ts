@@ -89,3 +89,14 @@ it("reads the connection again after an import that failed", async () => {
   await press();
   expect(server.fetchGithubStatus.mock.calls.length).toBeGreaterThan(before);
 });
+
+it("does not take a new project with the same short code for the one it was opened from", async () => {
+  await draw();
+  list("Repository").onChange(["me/app"]);
+  await settle();
+  shared.projects.projects = [{ ...app, id: "p9" }];
+  await draw();
+  await press();
+  expect(server.bringIssues).not.toHaveBeenCalled();
+  expect(said()).toContain("Pick a project first");
+});

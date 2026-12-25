@@ -19,6 +19,7 @@ const ticket = (number: number): any => ({
 });
 const onTitle = vi.fn();
 let box: any;
+let draw: (shown?: any[]) => void;
 const boxOf = (number: number) => drawn(box).find(({ props }) => props["aria-label"] === `Title of FERN-${number}`)?.props;
 const rename = (number: number) => flushSync(() => drawn(box).find(({ props }) => props["aria-label"] === `Rename FERN-${number}`)!.props.onClick());
 const type = (number: number, value: string) => flushSync(() => boxOf(number).onChange({ target: { value } }));
@@ -28,8 +29,10 @@ beforeEach(() => {
   vi.resetAllMocks();
   box = document.createElement("div");
   const tickets = [ticket(1), ticket(2)];
+  draw = (shown = tickets) => flushSync(() => root.render(createElement(TicketList, { tickets: shown, all: tickets, setup, narrowed: false, today: "2026-12-25", onChange: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onTitle })));
+  const root = createRoot(box);
   const setup: any = { view: "list", listGroup: "", sort: null, shut: [], hidden: [], filters: { types: [], priorities: [], labels: [], epics: [] } };
-  flushSync(() => createRoot(box).render(createElement(TicketList, { tickets, all: tickets, setup, narrowed: false, today: "2026-12-25", onChange: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onTitle })));
+  draw();
 });
 
 it.each([["could not be saved", { ok: false }], ["was changed elsewhere", { ok: false, latest: "Theirs" }]])("keeps a new title that %s while another is typed", async (_, reply) => {
@@ -52,4 +55,20 @@ it("closes only the one that was saved", async () => {
   type(2, "Other");
   await settle();
   expect([boxOf(1)?.value, boxOf(2)?.value]).toEqual([undefined, "Other"]);
+});
+
+it("still has a title that could not be saved after its row was out of sight", async () => {
+  onTitle.mockResolvedValueOnce({ ok: false, latest: "Theirs" }).mockResolvedValue({ ok: true });
+  rename(1);
+  type(1, "Mine");
+  boxOf(1).onBlur();
+  await settle();
+  draw([ticket(2)]);
+  expect(boxOf(1)).toBeUndefined();
+  draw();
+  expect(boxOf(1).value).toBe("Mine");
+  boxOf(1).onKeyDown({ key: "Enter", nativeEvent: {}, preventDefault() {} });
+  await settle();
+  expect(onTitle).toHaveBeenLastCalledWith(expect.objectContaining({ id: "t1" }), "Mine", "Theirs");
+  expect(boxOf(1)).toBeUndefined();
 });
