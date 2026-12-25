@@ -9,7 +9,7 @@
 .pl-row{display:flex;align-items:center;gap:8px;min-height:34px;padding:5px 8px;border-radius:7px;font-size:13.5px;cursor:pointer}
 .pl-row.at{background:var(--bg-hover)}
 .pl-row>.i{flex:none;margin-left:auto;color:var(--accent)}
-.pl-label:has(.mk-type,.mk-pri,.mk-dot){display:flex;align-items:center;gap:8px}
+.pl-label:has(.mk-type,.mk-pri,.mk-dot,.mk-status){display:flex;align-items:center;gap:8px}
 .pl-label{min-width:0;overflow-wrap:anywhere}
 .pl-label.done{color:var(--text-3);text-decoration:line-through}
 .pl-empty{padding:12px;font-size:13.5px;color:var(--text-2)}

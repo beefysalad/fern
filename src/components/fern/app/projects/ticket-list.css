@@ -9,19 +9,21 @@
 .tl td{height:38px;padding:0;border-bottom:1px solid var(--line)}
 .tl tbody tr:hover td{background:var(--bg-soft)}
 .tl tr.on td,.tl tbody tr.on:hover td{background:var(--accent-soft)}
-.tl .tl-head th{padding:10px 0 2px;border-bottom:1px solid var(--line);text-align:left}
+.tl .tl-head th{position:relative;padding:10px 0 2px;text-align:left}
+.tl .tl-head+tr td{border-top:1px solid var(--line)}
+.tl .tl-head:hover th{background:none}
 .tl .tl-head .bh-n{font-weight:500}
 .tl-pick{width:34px}
 .tl-pick label{display:grid;place-items:center;height:36px;cursor:pointer}
 .tl-pick input{width:16px;height:16px;margin:0;accent-color:var(--accent);cursor:pointer}
 .tl .tl-type{width:52px}
-.tl .tl-number{width:88px}
-.tl .tl-status{width:112px}
-.tl .tl-priority{width:104px}
-.tl .tl-size{width:56px}
-.tl .tl-parent{width:176px}
-.tl .tl-labels{width:150px}
-.tl .tl-due{width:104px}
+.tl .tl-number{width:84px}
+.tl .tl-status{width:104px}
+.tl .tl-priority{width:98px}
+.tl .tl-size{width:52px}
+.tl .tl-parent{width:160px}
+.tl .tl-labels{width:140px}
+.tl .tl-due{width:98px}
 .tl .tl-updated{width:86px}
 .tl td.tl-number,.tl td.tl-updated{padding:0 8px;white-space:nowrap;color:var(--text-2)}
 .tl-title>div{display:flex;align-items:center;gap:8px;min-width:0;padding-left:8px}
@@ -52,8 +54,8 @@
 .tl:has(.tl-bulk){padding-bottom:70px}
 .fm-clear{height:38px;border-top:1px solid var(--line);font-size:13.5px;color:var(--text-2)}
 .fm-clear:hover{color:var(--text);background:var(--bg-hover)}
-@container tickets (max-width:1080px){.tl .tl-updated{display:none}}
-@container tickets (max-width:980px){.tl .tl-labels{display:none}}
+@container tickets (max-width:1180px){.tl .tl-updated{display:none}}
+@container tickets (max-width:1040px){.tl .tl-labels{display:none}}
 @container tickets (max-width:840px){.tl .tl-size,.tl .tl-parent{display:none}}
 @container tickets (max-width:600px){
   .tl .tl-number,.tl .tl-priority,.tl thead .tl-type button{display:none}
@@ -62,7 +64,7 @@
   .tl .tl-due{width:92px}
   .tl-word{display:none}
   .tl thead .tl-status button{font-size:0}
-  .tl-title a{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+  .tl-title a{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;margin:6px 0;padding:0;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
   .tl-ref{display:block;font:12px var(--mono);color:var(--text-3)}
 }
 @media (hover:none){.tl-pen{display:none}.tl td{height:46px}.tl-cell,.tl-pick label{height:44px}.tl-bulk button{height:40px}}

@@ -8,6 +8,7 @@ import { common, type Edit, type StatusPick } from "@/lib/fern/list-view";
 import { parentOptions } from "@/lib/fern/ticket-parent";
 import { PRIORITIES, SIZES, STATUSES, WORK_TYPES, type TicketCard, type TicketPriority, type TicketSize, type TicketType } from "@/lib/fern/tickets";
 import { LabelDot, PriorityIcon, SizeMark, StatusIcon, TypeIcon } from "./ticket-marks";
+import { onDay } from "../../fields";
 import { PickBody, type Option } from "./pick-list";
 
 export type FieldName = "status" | "type" | "priority" | "size" | "parent" | "labels" | "due";
@@ -21,20 +22,20 @@ const TYPE_OPTIONS: Option<TicketType>[] = WORK_TYPES.map((t) => ({ ...t, mark: 
 const PRIORITY_OPTIONS: Option<TicketPriority | "NONE">[] = [...PRIORITIES.map((p) => ({ ...p, mark: <PriorityIcon priority={p.value} /> })), { value: "NONE", label: "None" }];
 const SIZE_OPTIONS: Option<TicketSize | "NONE">[] = [...SIZES.map((s) => ({ ...s, mark: <SizeMark size={s.value} /> })), { value: "NONE", label: "None" }];
 
-/** Opens the menu on a press of its cell, and closes it on the next. Focus goes back to the cell, also when it is drawn anew. */
+/** Opens the menu on a press of its cell, and closes it on the next. Focus goes back to the cell, also when it is drawn anew, unless something else was pressed. */
 export function useFieldMenu() {
   const [asked, setAsked] = useState<Asked | null>(null);
-  const close = () => {
-    const cell = asked?.anchor.dataset.cell;
+  const close = (goBack = true) => {
+    const cell = goBack && asked?.anchor.dataset.cell;
     setAsked(null);
-    if (cell) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-cell="${CSS.escape(cell)}"]`)?.focus());
+    if (cell) requestAnimationFrame(() => (document.querySelector<HTMLElement>(`[data-cell="${CSS.escape(cell)}"]`) ?? document.getElementById(`title-${cell.split(":")[0]}`))?.focus());
   };
   const ask = (field: FieldName, ids: string[], anchor: HTMLElement) => (asked?.anchor === anchor ? close() : setAsked({ field, ids, anchor }));
   return { asked, ask, close };
 }
 
 /** One menu for every cell of the list, so that hundreds of rows do not each bring their own. */
-export function FieldMenu({ asked, all, today, onEdit, onClose }: { asked: Asked | null; all: TicketCard[]; today: string; onEdit: (tickets: TicketCard[], edit: Edit) => void; onClose: () => void }) {
+export function FieldMenu({ asked, all, today, onEdit, onClose }: { asked: Asked | null; all: TicketCard[]; today: string; onEdit: (tickets: TicketCard[], edit: Edit) => void; onClose: (goBack?: boolean) => void }) {
   if (!asked) return null;
   const { field, anchor } = asked;
   const tickets = asked.ids.flatMap((id) => all.find((t) => t.id === id) ?? []);
@@ -90,8 +91,14 @@ export function FieldMenu({ asked, all, today, onEdit, onClose }: { asked: Asked
   };
 
   return (
-    <Popover open onOpenChange={(open, { event }) => { if (!open && !(event.target instanceof Node && event.type !== "keydown" && anchor.contains(event.target))) onClose(); }}>
-      <PopoverContent key={anchor.dataset.cell} anchor={anchor} align="start" aria-label={FIELD_LABELS[field]} className={field === "due" ? "w-auto gap-0 p-0" : "pl gap-0 p-0"}>{body()}</PopoverContent>
+    <Popover open onOpenChange={(open, { event, reason }) => { if (!open && !(event.target instanceof Node && event.type !== "keydown" && anchor.contains(event.target))) onClose(reason === "escape-key"); }}>
+      <PopoverContent
+        key={anchor.dataset.cell} anchor={anchor} finalFocus={false}
+        initialFocus={field === "due" ? onDay : undefined}
+        align="start" aria-label={FIELD_LABELS[field]} className={field === "due" ? "w-auto gap-0 p-0" : "pl gap-0 p-0"}
+      >
+        {body()}
+      </PopoverContent>
     </Popover>
   );
 }

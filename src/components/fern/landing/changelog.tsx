@@ -8,6 +8,18 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 const LOG: Entry[] = [
   {
     date: "December 25, 2026",
+    title: "A ticket table and a timeline",
+    points: [
+      "A project's List is now a table. Press a cell to change it there: status, priority, type, size, epic, labels or due date. The pencil renames a ticket.",
+      "Tick several tickets, or hold Shift to take a whole range, and change or delete up to 200 at once. One Undo puts them all back.",
+      "Sort by any column, and group by status, epic, priority or type. The browser remembers both for each project.",
+      "Timeline shows epics and their tickets over time, with a line for today. Late work is red, and a ticket with one date is a mark on that day.",
+      "A narrow window shows fewer columns. On a phone the table keeps the type, title, status and due date.",
+      "In every date picker, the arrow keys now move between days.",
+    ],
+  },
+  {
+    date: "December 25, 2026",
     title: "A new board and Projects page",
     points: [
       "Each project card shows what is in progress, where you left off, how many tickets are overdue or blocked, and when something last changed. Below them is everything due in the next two weeks.",

@@ -61,7 +61,7 @@ export function Timeline({ tickets, all, shut, narrowed, today, onShut, onEdit }
             <div className="tm-l">Epics and tickets</div>
             <div className="tm-c" aria-hidden="true">{scale.ticks.map((t) => <span key={t.day} style={{ left: t.x }}>{t.label}</span>)}</div>
           </div>
-          <div className="tm-lines" aria-hidden="true">{scale.ticks.map((t) => <i key={t.day} style={{ left: t.x }} />)}<i className="now" style={{ left: now }} title="Today" /></div>
+          <div className="tm-lines" aria-hidden="true">{scale.ticks.map((t) => <i key={t.day} style={{ left: t.x }} />)}<i className="tm-now" style={{ left: now }} title="Today" /></div>
           {lanes.map((lane) => {
             const name = `timeline:${lane.id}`;
             const open = !shut.includes(name);
@@ -76,7 +76,7 @@ export function Timeline({ tickets, all, shut, narrowed, today, onShut, onEdit }
                   <div key={t.id} className="tm-r">
                     <div className="tm-l">
                       <StatusIcon status={t.status} /><TicketId ticket={t} />
-                      <Link href={ticketHref(t)} title={t.title}>{t.title}<span className="pj-sr">{saysDates(t, today)}</span></Link>
+                      <Link id={`title-${t.id}`} href={ticketHref(t)} title={t.title}>{t.title}<span className="pj-sr">{saysDates(t, today)}</span></Link>
                     </div>
                     <div className="tm-c">{track(t, lane.epic?.color ?? null, t.status === "DONE" ? 100 : t.steps ? (100 * t.steps.done) / t.steps.total : 0)}</div>
                   </div>

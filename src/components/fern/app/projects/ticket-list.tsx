@@ -133,7 +133,8 @@ export function TicketList({ tickets, all, setup, narrowed, today, onChange, onE
           <tbody key={g.id}>
             {group && (
               <tr className="tl-head">
-                <th colSpan={HEADS.length + 1} scope="rowgroup">
+                {/* Not all columns: one that is hidden would still take its width. */}
+                <th colSpan={4} scope="rowgroup">
                   <LaneHead group={group} lane={g} all={all} open={isOpen(g.id)} onToggle={() => onChange({ shut: isOpen(g.id) ? [...shut, foldName(g.id)] : shut.filter((s) => s !== foldName(g.id)) })} />
                 </th>
               </tr>
