@@ -11,7 +11,7 @@ import { BLANK_SETUP, filterCount, lanesOf, NO_FILTERS, passes, readSetup, usabl
 import { todayIn } from "@/lib/fern/dates";
 import { repoName } from "@/lib/fern/project-view";
 import { boardTickets, draftKeyIn, hasUnknown, matchesTicket, visibleTickets, type Found } from "@/lib/fern/ticket-view";
-import { refOf, type BulkChange, type TicketCard, type TicketInput, type TicketStatus } from "@/lib/fern/tickets";
+import { refOf, type BulkChange, type TicketInput, type TicketStatus } from "@/lib/fern/tickets";
 import { useGithub } from "../../hooks/github";
 import { useKept } from "../../hooks/kept";
 import { useProjects } from "../../hooks/projects";
