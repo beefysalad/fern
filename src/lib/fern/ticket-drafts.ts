@@ -27,15 +27,16 @@ let signedOut = false;
 export const hasSignedOut = (): boolean => signedOut;
 
 // Spelled out rather than taken from tickets.ts, which would load the validation library on the sign-in pages.
-const TYPES = { BUG: true, FEATURE: true, IDEA: true, CHORE: true } satisfies Record<TicketType, true>;
+const TYPES = { BUG: true, FEATURE: true, IDEA: true, CHORE: true, EPIC: true } satisfies Record<TicketType, true>;
 const STATUSES = { BACKLOG: true, NEXT: true, DOING: true, DONE: true } satisfies Record<TicketStatus, true>;
-const PRIORITIES = { HIGH: true, MEDIUM: true, LOW: true } satisfies Record<TicketPriority, true>;
+const PRIORITIES = { URGENT: true, HIGH: true, MEDIUM: true, LOW: true } satisfies Record<TicketPriority, true>;
 const SIZES = { SMALL: true, MEDIUM: true, LARGE: true } satisfies Record<TicketSize, true>;
 const TEXTS = { title: true, description: true, leftOff: true } satisfies Record<TextCopy["field"], true>;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isOneOf = (options: object, value: unknown) => typeof value === "string" && Object.hasOwn(options, value);
 
+const isNumbers = (value: unknown) => Array.isArray(value) && value.every(Number.isInteger);
 const isTextOrNull = (value: unknown) => value === null || typeof value === "string";
 
 /** What each field may hold. Limits are left to the server; this only keeps a damaged value from breaking the form. */
@@ -43,7 +44,9 @@ const FIELD_IS: Record<keyof TicketFields, (value: unknown) => boolean> = {
   priority: (value) => value === null || isOneOf(PRIORITIES, value),
   size: (value) => value === null || isOneOf(SIZES, value),
   labels: (value) => Array.isArray(value) && value.every((label) => typeof label === "string"),
-  blockedBy: (value) => value === null || Number.isInteger(value),
+  blockedBy: isNumbers, relatesTo: isNumbers,
+  parent: (value) => value === null || Number.isInteger(value),
+  startDate: isTextOrNull, issueUrl: isTextOrNull,
   prUrl: isTextOrNull, branch: isTextOrNull, dueDate: isTextOrNull, shipsIn: isTextOrNull, environment: isTextOrNull, pageId: isTextOrNull, linkUrl: isTextOrNull,
 };
 
@@ -114,7 +117,10 @@ export function readNewDraft(store: DraftStore, userId: string, now = Date.now()
     clearNewDraft(store, userId);
     return null;
   }
-  const good = Object.entries(draft.fields).filter(([name, value]) => Object.hasOwn(FIELD_IS, name) && FIELD_IS[name as keyof TicketFields](value));
+  // Before there could be several, the one blocking ticket was stored as its number.
+  const { blockedBy } = draft.fields as { blockedBy?: unknown };
+  const fields = Number.isInteger(blockedBy) ? { ...draft.fields, blockedBy: [blockedBy] } : draft.fields;
+  const good = Object.entries(fields).filter(([name, value]) => Object.hasOwn(FIELD_IS, name) && FIELD_IS[name as keyof TicketFields](value));
   return { ...draft, fields: Object.fromEntries(good) };
 }
 

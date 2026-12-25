@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
-  PROJECT_COLORS, STATUSES, TEMPLATES, TICKET_LIMITS, TYPES,
-  parseRef, placeCard, prNumber, projectInputSchema, projectPatchSchema, refOf, sortColumn, suggestKey,
+  PROJECT_COLORS, STATUSES, TEMPLATES, TICKET_LIMITS, TYPES, WORK_TYPES,
+  issueNumber, parseRef, placeCard, prNumber, projectInputSchema, projectPatchSchema, refOf, sortColumn, suggestKey,
   ticketInputSchema, ticketPatchSchema, type TicketCard, type TicketStatus,
 } from "./tickets";
 
 const card = (id: string, status: TicketStatus, more: Partial<TicketCard> = {}): TicketCard => ({
   id, key: "FERN", number: 1, title: id, status, type: "IDEA", leftOff: "", showOnToday: false, doneAt: null,
-  createdAt: "2026-12-24T00:00:00.000Z", steps: null, waitsOn: null, priority: null, prUrl: null, branch: null, dueDate: null,
-  size: null, labels: [], blockedBy: null, shipsIn: null, environment: null, pageId: null, linkUrl: null, ...more,
+  createdAt: "2026-12-24T00:00:00.000Z", steps: null, waitsOn: [], wontDo: false, color: null, priority: null, prUrl: null, branch: null, dueDate: null,
+  size: null, labels: [], blockedBy: [], relatesTo: [], parent: null, startDate: null, issueUrl: null, shipsIn: null, environment: null, pageId: null, linkUrl: null, ...more,
 });
 const message = (result: { success: boolean; error?: { issues: { message: string }[] } }) => result.error?.issues[0]?.message;
 
@@ -16,18 +16,20 @@ describe("constants", () => {
   it("holds the limits and choices", () => {
     expect(TICKET_LIMITS).toMatchObject({
       projectName: 40, projectDescription: 500, title: 200, description: 20000, leftOff: 500, branch: 200, labels: 10, label: 30,
-      shipsIn: 40, environment: 120, activity: 1000, deletedDays: 30, doneShown: 20, doingNudge: 2, url: 2000, pageId: 100,
+      shipsIn: 40, environment: 120, activity: 10000, links: 20, deletedDays: 30, doneShown: 20, doingNudge: 2, url: 2000, pageId: 100,
     });
     expect(TICKET_LIMITS.key.test("FERN")).toBe(true);
     expect(TICKET_LIMITS.key.test("FERNAN")).toBe(false);
     expect(STATUSES.map((s) => s.label)).toEqual(["Backlog", "Next", "Doing", "Done"]);
-    expect(TYPES.map((t) => t.value)).toEqual(["BUG", "FEATURE", "IDEA", "CHORE"]);
+    expect(TYPES.map((t) => t.value)).toEqual(["BUG", "FEATURE", "IDEA", "CHORE", "EPIC"]);
+    expect(WORK_TYPES.map((t) => t.value)).toEqual(["BUG", "FEATURE", "IDEA", "CHORE"]);
     expect(PROJECT_COLORS).toEqual(["#7a2fc2", "#2383e2", "#0f7b6c", "#d9730d", "#c2407a", "#b08900"]);
     expect(TEMPLATES).toEqual({
       BUG: "## What happens\n\n\n## Steps\n1. \n2. \n\n## What should happen\n",
       FEATURE: "## Why I want this\n\n\n## Done when\n- [ ] \n- [ ] \n",
       IDEA: "## The idea\n\n\n## Worth it if\n",
       CHORE: "## What needs doing\n- [ ] \n",
+      EPIC: "## Goal\n\n\n## In scope\n- \n",
     });
   });
 });
@@ -89,7 +91,7 @@ describe("ticket schemas", () => {
     expect(ticketInputSchema.parse({ title: "t", description }).description).toBe(description);
   });
   it("takes status and optional fields on create", () => {
-    const input = { title: "t", type: "BUG", status: "DOING", showOnToday: true, priority: "HIGH", size: "SMALL", dueDate: "2026-12-31", blockedBy: 3 };
+    const input = { title: "t", type: "BUG", status: "DOING", showOnToday: true, priority: "HIGH", size: "SMALL", dueDate: "2026-12-31", blockedBy: [3] };
     expect(ticketInputSchema.parse(input)).toEqual(input);
   });
   it.each([[{ title: " " }], [{ title: "a".repeat(201) }], [{ title: "a\u0000" }], [{ description: "a".repeat(20001) }], [{ description: "\u0000" }], [{ leftOff: "x" }]])("refuses %j on create", (bad) => {
@@ -100,14 +102,14 @@ describe("ticket schemas", () => {
     [{ linkUrl: "javascript:alert(1)" }], [{ prUrl: "javascript:alert(1)" }], [{ prUrl: "https://github.com/a/b/issues/1" }],
     [{ linkUrl: `https://x.test/${"a".repeat(2000)}` }], [{ linkUrl: "https://x.test/a b" }],
     [{ branch: "a".repeat(201) }], [{ shipsIn: "a".repeat(41) }], [{ environment: "a".repeat(121) }], [{ branch: "a\u0000" }],
-    [{ dueDate: "2026-02-30" }], [{ dueDate: "tomorrow" }], [{ blockedBy: 0 }], [{ blockedBy: 1.5 }], [{ size: "HUGE" }],
+    [{ dueDate: "2026-02-30" }], [{ dueDate: "tomorrow" }], [{ blockedBy: [0] }], [{ blockedBy: [1.5] }], [{ size: "HUGE" }],
     [{ status: "DONE" }], [{ title: "x" }], [{ description: "x" }], [{ leftOff: "x" }],
   ])("patch refuses %j", (bad) => {
     expect(ticketPatchSchema.safeParse(bad).success).toBe(false);
   });
   it("bounds the blocking number and the page id", () => {
-    expect(ticketPatchSchema.safeParse({ blockedBy: 2147483647, pageId: "a".repeat(100) }).success).toBe(true);
-    expect(message(ticketPatchSchema.safeParse({ blockedBy: 2147483648 }))).toBe("Blocked by must be a ticket number");
+    expect(ticketPatchSchema.safeParse({ blockedBy: [2147483647], pageId: "a".repeat(100) }).success).toBe(true);
+    expect(message(ticketPatchSchema.safeParse({ blockedBy: [2147483648] }))).toBe("Blocked by must be a ticket number");
     expect(message(ticketPatchSchema.safeParse({ pageId: "a".repeat(101) }))).toBe("A page is at most 100 characters");
   });
   it("trims labels and drops repeats", () => {
@@ -120,8 +122,40 @@ describe("ticket schemas", () => {
   it("answers in short plain sentences", () => {
     expect(message(ticketPatchSchema.safeParse({ status: "DONE" }))).toBe("Unknown field: status");
     expect(message(ticketPatchSchema.safeParse({ branch: 4 }))).toBe("A branch must be text");
-    expect(message(ticketPatchSchema.safeParse({ type: "EPIC" }))).toBe("Type must be Bug, Feature, Idea or Chore");
+    expect(message(ticketPatchSchema.safeParse({ type: "STORY" }))).toBe("Type must be Bug, Feature, Idea, Chore or Epic");
     expect(message(ticketInputSchema.safeParse({}))).toBe("A title must be text");
+  });
+});
+
+describe("the fields of the redesign", () => {
+  it("reads a GitHub issue link, and refuses another one", () => {
+    expect(issueNumber("https://github.com/a/b/issues/185")).toBe(185);
+    expect(issueNumber("https://github.com/a/b/pull/185")).toBeNull();
+    expect(ticketPatchSchema.parse({ issueUrl: "https://github.com/a/b/issues/7" })).toEqual({ issueUrl: "https://github.com/a/b/issues/7" });
+    expect(message(ticketPatchSchema.safeParse({ issueUrl: "https://github.com/a/b/pull/7" }))).toBe("A GitHub issue link looks like https://github.com/owner/repo/issues/1");
+  });
+  it("wants dates in order", () => {
+    const late = { startDate: "2026-12-02", dueDate: "2026-12-01" };
+    for (const result of [ticketPatchSchema.safeParse(late), ticketInputSchema.safeParse({ title: "a", ...late })]) {
+      expect(message(result)).toBe("The start date is after the due date");
+    }
+    expect(ticketPatchSchema.safeParse({ startDate: "2026-12-01", dueDate: "2026-12-01" }).success).toBe(true);
+  });
+  it("takes lists of ticket numbers without repeats, up to 20", () => {
+    expect(ticketPatchSchema.parse({ blockedBy: [2, 3, 2], relatesTo: [], parent: 4 })).toEqual({ blockedBy: [2, 3], relatesTo: [], parent: 4 });
+    expect(message(ticketPatchSchema.safeParse({ relatesTo: Array.from({ length: 21 }, (_, i) => i + 1) }))).toBe("A ticket can have at most 20 links");
+    expect(message(ticketPatchSchema.safeParse({ parent: 0 }))).toBe("Epic or parent must be a ticket number");
+  });
+  it("only creates a Done ticket as Won't do", () => {
+    expect(message(ticketInputSchema.safeParse({ title: "a", wontDo: true }))).toBe("Only a ticket in Done can be Won't do");
+    expect(ticketInputSchema.safeParse({ title: "a", wontDo: true, status: "DONE" }).success).toBe(true);
+  });
+  it("keeps Won't do while a card stays in Done, and only then", () => {
+    const cards = [card("a", "DONE", { wontDo: true, doneAt: "2026-12-24T00:00:00.000Z" }), card("b", "NEXT")];
+    expect(placeCard(cards, "a", "DONE", "top").find((c) => c.id === "a")!.wontDo).toBe(true);
+    expect(placeCard(cards, "a", "NEXT", "top").find((c) => c.id === "a")!.wontDo).toBe(false);
+    expect(placeCard(cards, "a", "DONE", "top", false).find((c) => c.id === "a")!.wontDo).toBe(false);
+    expect(placeCard(cards, "b", "DONE", "top", true).find((c) => c.id === "b")!.wontDo).toBe(true);
   });
 });
 

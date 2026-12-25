@@ -22,10 +22,12 @@ export type NewTicketView = {
 };
 
 const blank = ({ key, id }: ExactProject): Draft => ({ key, projectId: id, title: "", description: "", type: "BUG", status: "BACKLOG", showOnToday: false, fields: {} });
-/** Without the blocking ticket, which is one of the project the draft was in. */
-const withoutBlocker = (fields: Draft["fields"]): Draft["fields"] => {
+/** Without its links to other tickets, which are of the project the draft was in. */
+const withoutLinks = (fields: Draft["fields"]): Draft["fields"] => {
   const rest = { ...fields };
   delete rest.blockedBy;
+  delete rest.relatesTo;
+  delete rest.parent;
   return rest;
 };
 const isEmpty = (draft: Draft) => !draft.title.trim() && !draft.description.trim() && !Object.keys(draft.fields).length;
@@ -90,7 +92,7 @@ export class NewTicketForm {
   update(patch: Partial<Draft>): void {
     if (this.view.busy) return;
     const draft = { ...this.view.draft, ...patch };
-    if (draft.projectId !== this.view.draft.projectId) draft.fields = withoutBlocker(draft.fields);
+    if (draft.projectId !== this.view.draft.projectId) draft.fields = withoutLinks(draft.fields);
     this.set({ ...this.view, draft, unkept: !this.keep(draft), needsTitle: this.view.needsTitle && !draft.title.trim(), message: "" });
   }
 
@@ -177,7 +179,7 @@ export class NewTicketForm {
       // Its code alone may belong to a new project by now.
       const there = projects.find((p) => p.id === stored.projectId);
       const { key, id } = there ?? page;
-      draft = { key, projectId: id, title, description, type, status, showOnToday, fields: there ? fields : withoutBlocker(fields) };
+      draft = { key, projectId: id, title, description, type, status, showOnToday, fields: there ? fields : withoutLinks(fields) };
     }
     return { draft, restored: !!stored, busy: false, needsTitle: false, message: "", unkept: false, round };
   }

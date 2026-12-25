@@ -9,8 +9,8 @@ import type { TicketCard, TicketStatus, TicketType } from "./tickets";
 function card(number: number, status: TicketStatus, more: Partial<TicketCard> = {}): TicketCard {
   return {
     id: `t${number}`, key: "FERN", number, title: `Ticket ${number}`, status, type: "IDEA", leftOff: "", showOnToday: false, doneAt: null,
-    createdAt: "2026-01-01T00:00:00.000Z", steps: null, waitsOn: null, priority: null, prUrl: null, branch: null, dueDate: null, size: null,
-    labels: [], blockedBy: null, shipsIn: null, environment: null, pageId: null, linkUrl: null, ...more,
+    createdAt: "2026-01-01T00:00:00.000Z", steps: null, waitsOn: [], wontDo: false, color: null, priority: null, prUrl: null, branch: null, dueDate: null, size: null,
+    labels: [], blockedBy: [], relatesTo: [], parent: null, startDate: null, issueUrl: null, shipsIn: null, environment: null, pageId: null, linkUrl: null, ...more,
   };
 }
 
@@ -28,6 +28,7 @@ describe("quickAdd", () => {
     ["a tile on Today", "IDEA", "a tile on Today"],
     ["fix the bug: undo", "IDEA", "fix the bug: undo"],
     ["debug: logs", "IDEA", "debug: logs"],
+    ["epic: trips", "IDEA", "epic: trips"],
   ])("reads %j", (text, type, title) => {
     expect(quickAdd(text)).toEqual({ type, title });
   });

@@ -1,18 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { blockerOptions, FIELDS, isSet, readField, typedField } from "./ticket-fields";
+import { linkOptions, FIELDS, isSet, readField, typedField } from "./ticket-fields";
 import { ticketPatchSchema, type TicketCard, type TicketFields } from "./tickets";
 
 const none: TicketFields = {
-  priority: null, prUrl: null, branch: null, dueDate: null, size: null, labels: [], blockedBy: null, shipsIn: null, environment: null, pageId: null, linkUrl: null,
+  priority: null, prUrl: null, branch: null, dueDate: null, size: null, labels: [], blockedBy: [], relatesTo: [], parent: null, startDate: null, issueUrl: null, shipsIn: null, environment: null, pageId: null, linkUrl: null,
 };
 const card = (number: number, over: Partial<TicketCard> = {}): TicketCard => ({
   ...none, id: "t" + number, key: "FERN", number, title: "Ticket " + number, status: "NEXT", type: "BUG", leftOff: "", showOnToday: false,
-  doneAt: null, createdAt: "2026-12-24T00:00:00.000Z", steps: null, waitsOn: null, ...over,
+  doneAt: null, createdAt: "2026-12-24T00:00:00.000Z", steps: null, waitsOn: [], wontDo: false, color: null, ...over,
 });
 
 describe("optional fields", () => {
-  it("are the ten of the design, all accepted by the ticket's rules", () => {
-    expect(FIELDS.map((f) => f.label)).toEqual(["GitHub PR", "Branch", "Due date", "Size", "Labels", "Blocked by", "Ships in", "Where it happens", "Fern page", "Other link"]);
+  it("are those of the design, all accepted by the ticket's rules", () => {
+    expect(FIELDS.map((f) => f.label)).toEqual(["Size", "Epic or parent", "Labels", "Start date", "Due date", "Version", "Environment", "Branch", "Pull request", "GitHub issue", "Fern page", "Other link", "Blocked by", "Relates to"]);
     for (const { key } of FIELDS) expect(ticketPatchSchema.safeParse({ [key]: none[key] }).success, key).toBe(true);
   });
 
@@ -37,11 +37,12 @@ describe("optional fields", () => {
   });
 });
 
-describe("blockerOptions", () => {
-  it("lists the other open tickets, and keeps the one that is set even when it is done or gone", () => {
+describe("linkOptions", () => {
+  it("lists the other open tickets, and keeps the ones already chosen even when they are done or gone", () => {
     const tickets = [card(1), card(2), card(3, { status: "DONE" })];
-    expect(blockerOptions(tickets, { key: "FERN", number: 1 }, null)).toEqual([{ value: 2, label: "FERN-2 Ticket 2" }]);
-    expect(blockerOptions(tickets, { key: "FERN", number: 1 }, 3)).toEqual([{ value: 3, label: "FERN-3 Ticket 3 (done)" }, { value: 2, label: "FERN-2 Ticket 2" }]);
-    expect(blockerOptions([], { key: "FERN" }, 9)).toEqual([{ value: 9, label: "FERN-9" }]);
+    const two = { value: 2, label: "FERN-2 Ticket 2", done: false };
+    expect(linkOptions(tickets, { key: "FERN", number: 1 }, [])).toEqual([two]);
+    expect(linkOptions(tickets, { key: "FERN", number: 1 }, [2, 3])).toEqual([two, { value: 3, label: "FERN-3 Ticket 3", done: true }]);
+    expect(linkOptions([], { key: "FERN" }, [9])).toEqual([{ value: 9, label: "FERN-9", done: false }]);
   });
 });

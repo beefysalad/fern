@@ -2,9 +2,9 @@
 import type { DraftStore } from "./page-drafts";
 import { readNewDraft } from "./ticket-drafts";
 import { dropPlace, stepPlace } from "./ticket-drop";
-import { placeCard, refOf, sortColumn, STATUSES, TICKET_LIMITS, TYPES, type Place, type TicketCard, type TicketStatus, type TicketType } from "./tickets";
+import { placeCard, refOf, sortColumn, STATUSES, TICKET_LIMITS, WORK_TYPES, type Place, type TicketCard, type TicketStatus, type TicketType } from "./tickets";
 
-const PREFIX = new RegExp(`^(${TYPES.map((t) => t.value).join("|")})\\s*:`, "i");
+const PREFIX = new RegExp(`^(${WORK_TYPES.map((t) => t.value).join("|")})\\s*:`, "i");
 
 /** One line of quick add: "bug: …" picks the type, otherwise it is an idea. Null without a title. */
 export function quickAdd(text: string): { type: TicketType; title: string } | null {

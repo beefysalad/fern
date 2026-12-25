@@ -48,17 +48,17 @@ describe("NewTicketForm", () => {
 
   it("moves a draft whose project is gone to this one", () => {
     const store = fakeStore();
-    open(store).update({ title: "Undo", fields: { blockedBy: 4, branch: "fix/undo" } });
+    open(store).update({ title: "Undo", fields: { blockedBy: [4], relatesTo: [5], parent: 6, branch: "fix/undo" } });
     // FERN-4 was the blocking ticket; TRIP-4 has nothing to do with it.
     expect(open(store, "TRIP", [named("TRIP")]).getView().draft).toMatchObject({ key: "TRIP", title: "Undo", fields: { branch: "fix/undo" } });
-    expect(open(store, "TRIP", [named("TRIP")]).getView().draft.fields).not.toHaveProperty("blockedBy");
-    expect(open(store, "TRIP").getView().draft).toMatchObject({ key: "FERN", fields: { blockedBy: 4 } });
+    expect(open(store, "TRIP", [named("TRIP")]).getView().draft.fields).toEqual({ branch: "fix/undo" });
+    expect(open(store, "TRIP").getView().draft).toMatchObject({ key: "FERN", fields: { blockedBy: [4] } });
   });
 
   it("keeps to the project it was written for when that one is deleted and made again, until the person picks another", async () => {
     const store = fakeStore();
     const form = open(store);
-    form.update({ title: "Undo", fields: { blockedBy: 4, branch: "x" } });
+    form.update({ title: "Undo", fields: { blockedBy: [4], branch: "x" } });
     const again = { key: "FERN", id: "p-new" };
     const add = vi.fn(async (project: ExactProject) =>
       (project.id === again.id ? { ok: true as const, ticket: { key: "FERN", number: 1 } } : { ok: false as const, message: "That project is no longer there" }));
@@ -73,11 +73,11 @@ describe("NewTicketForm", () => {
   it("goes to the project of the page, without its blocker, when opened after its own was made again", () => {
     const store = fakeStore();
     const form = open(store);
-    form.update({ title: "Undo", fields: { blockedBy: 4, branch: "x" } });
+    form.update({ title: "Undo", fields: { blockedBy: [4], branch: "x" } });
     const again = { key: "FERN", id: "p-new" };
     form.open(again, [again]);
     expect(form.getView().draft).toMatchObject({ key: "FERN", projectId: "p-new", title: "Undo", fields: { branch: "x" } });
-    expect(form.getView().draft.fields).not.toHaveProperty("blockedBy");
+    expect(form.getView().draft.fields).toEqual({ branch: "x" });
   });
 
   it("creates one ticket for a double click, and clears the draft only once it is confirmed", async () => {
@@ -212,7 +212,7 @@ describe("NewTicketForm", () => {
 
   it("forgets the blocking ticket when the project changes, as it is in the old one", () => {
     const form = open(fakeStore());
-    form.update({ fields: { blockedBy: 3, branch: "x" } });
+    form.update({ fields: { blockedBy: [3], branch: "x" } });
     form.update({ key: "TRIP", projectId: "p-TRIP" });
     expect(form.getView().draft).toMatchObject({ key: "TRIP", fields: { branch: "x" } });
     expect(form.getView().draft.fields.blockedBy).toBeUndefined();
