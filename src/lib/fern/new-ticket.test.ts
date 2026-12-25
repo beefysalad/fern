@@ -39,6 +39,27 @@ const saved = async () => ({ ok: true as const, ticket: { key: "FERN", number: 7
 const failed = async () => ({ ok: false as const, message: "Could not add the ticket. Please try again." });
 
 describe("NewTicketForm", () => {
+  it("drops what an epic does not have when it becomes one", () => {
+    const form = open(fakeStore());
+    form.update({ title: "Sync", showOnToday: true, fields: { parent: 3, size: "SMALL", branch: "x" } });
+    form.update({ type: "EPIC" });
+    expect(form.getView().draft).toMatchObject({ type: "EPIC", title: "Sync", showOnToday: false });
+    expect(form.getView().draft.fields).toEqual({ branch: "x" });
+  });
+
+  it("starts another with the same fields, which is no draft until something is typed", async () => {
+    const store = fakeStore();
+    const form = open(store);
+    form.update({ title: "One", description: "Text", type: "CHORE", status: "NEXT", fields: { labels: ["ui"] } });
+    expect(await form.create(saved)).toMatchObject({ number: 7 });
+    form.again();
+    expect(form.getView()).toMatchObject({ busy: false, restored: false, draft: { title: "", description: "", type: "CHORE", status: "NEXT", fields: { labels: ["ui"] } } });
+    expect(readNewDraft(store, "u1")).toBeNull();
+    form.update({ title: "Two" });
+    expect(readNewDraft(store, "u1")).toMatchObject({ title: "Two", fields: { labels: ["ui"] } });
+    expect(await form.create(saved)).toMatchObject({ number: 7 });
+  });
+
   it("keeps the draft in the browser and gives it back, for the project it was written for", () => {
     const store = fakeStore();
     open(store).update({ title: "Undo", description: "Text" });

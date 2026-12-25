@@ -7,6 +7,18 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 
 const LOG: Entry[] = [
   {
+    date: "December 25, 2026",
+    title: "Richer tickets",
+    points: [
+      "Group tickets under an epic, or split a ticket into sub-tickets. Both show how much is done.",
+      "New fields: start date, an Urgent priority and a link to a GitHub issue. A ticket can be blocked by several others and related to more. Close one you will not do as Won't do.",
+      "The ticket page is redesigned. Every field is in one panel and changes in place, with where you left off at the top. On a new ticket, Create another keeps the fields for the next one.",
+      "Write notes on a ticket, and change or delete them later. A history shows what changed and whether you or your assistant did it.",
+      "In descriptions and notes, codes like FERN-12 become links. So do issue numbers like #185, when a ticket links to that issue or the project has a GitHub repository.",
+      "Claude and Codex can read and set the new fields too.",
+    ],
+  },
+  {
     date: "December 24, 2026",
     title: "Hand a ticket to Claude or Codex",
     points: [

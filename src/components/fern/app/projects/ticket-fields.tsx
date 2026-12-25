@@ -85,9 +85,11 @@ export function TicketFields({ self, status, wontDo = false, type, color, values
         <Row id={idOf("status")} label="Status">
           <StatusChoice id={idOf("status")} className="tk-flat" status={status} wontDo={wontDo} drafting={drafting} onChange={onStatus} />
         </Row>
-        <Row id={idOf("type")} label="Type">
-          <Choice<TicketType> id={idOf("type")} className="tk-flat" value={type} options={TYPES} onChange={(next) => void onPatch({ type: next })} />
-        </Row>
+        {!drafting && (
+          <Row id={idOf("type")} label="Type">
+            <Choice<TicketType> id={idOf("type")} className="tk-flat" value={type} options={TYPES} onChange={(next) => void onPatch({ type: next })} />
+          </Row>
+        )}
         <Row id={idOf("priority")} label="Priority">
           <Choice<TicketPriority | "NONE"> id={idOf("priority")} className="tk-flat" value={values.priority ?? "NONE"} options={PRIORITY_OPTIONS} onChange={(next) => void onPatch({ priority: next === "NONE" ? null : next })} />
         </Row>

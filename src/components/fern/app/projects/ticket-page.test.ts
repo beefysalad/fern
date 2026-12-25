@@ -30,7 +30,8 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import * as actions from "@/app/actions/tickets";
 import { pagesNeedingPerson, saveOpenPages, unstoredPrint } from "@/lib/fern/open-pages";
-import { NewTicketPage, TicketPage } from "./ticket-page";
+import { NewTicketPage } from "./new-ticket-page";
+import { TicketPage } from "./ticket-page";
 
 const server = vi.mocked(actions) as any;
 const { toast } = shared;
@@ -465,6 +466,33 @@ describe("Keep as draft on a new ticket", () => {
     expect(shared.router.push).toHaveBeenCalledWith("/projects/FERN");
     root.unmount();
     localStorage.removeItem("fern.ticket.draft.u1.new");
+    shared.projects = [];
+  });
+});
+
+describe("Create another on a new ticket", () => {
+  it("empties the text, keeps the fields and stays on the page", async () => {
+    page = await openPage();
+    shared.projects = [{ key: "FERN", id: "p1", name: "Fern", parked: false }];
+    shared.router.replace.mockClear();
+    server.addTicket.mockResolvedValue({ ok: true, ticket: { ...page.ticket, id: "made", number: 1 } });
+    const box: any = document.createElement("div");
+    const root = createRoot(box);
+    root.render(createElement(QueryClientProvider, { client: new QueryClient() } as { client: QueryClient; children: ReactNode }, createElement(NewTicketPage, { projectKey: "FERN" })));
+    await wait(50);
+    const find = (is: (tag: string, props: any) => boolean): any => drawn(box).find(({ tag, props }) => is(tag, props))!.props;
+    const types = () => drawn(box).filter(({ tag, props }) => tag === "BUTTON" && "aria-pressed" in props && !props.className && props["aria-pressed"]).map(({ props }) => props.children);
+    find((_tag, p) => p.children === "Epic").onClick();
+    find((_tag, p) => p.children === "Chore").onClick();
+    find((_tag, p) => p["aria-label"] === "Title").onChange({ target: { value: "One" } });
+    find((_tag, p) => p.type === "checkbox").onChange({ target: { checked: true } });
+    await wait(20);
+    find((tag, p) => tag === "BUTTON" && p.children === "Create ticket").onClick();
+    await wait(50);
+    expect(server.addTicket).toHaveBeenLastCalledWith({ key: "FERN", id: "p1" }, expect.objectContaining({ title: "One", type: "CHORE" }));
+    expect([find((_tag, p) => p["aria-label"] === "Title").value, types()]).toEqual(["", ["Chore"]]);
+    expect(shared.router.replace).not.toHaveBeenCalled();
+    root.unmount();
     shared.projects = [];
   });
 });

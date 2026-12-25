@@ -164,7 +164,12 @@
 .tk-item .tk-md{font-size:14.5px}
 .tk-ask{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;font-size:14px}
 .tk-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
-.tk-end{margin-left:auto}
+.tk-again{display:inline-flex;align-items:center;gap:8px;margin-left:auto;cursor:pointer}
+.tk-again input{width:16px;height:16px;accent-color:var(--accent)}
+.tk-types{display:flex;flex-wrap:wrap;gap:6px}
+.tk-types button{height:34px;padding:0 13px;border:1px solid var(--line);border-radius:8px;font-size:14px;color:var(--text-2)}
+.tk-types button:hover{background:var(--bg-soft);color:var(--text)}
+.tk-types button[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);font-weight:500}
 .tk .tk-today{min-height:34px;margin:0;padding-right:6px}
 .tk .tk-today label{font-size:13px;font-weight:400}
 

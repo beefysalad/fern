@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import TicketRoute from "@/app/(app)/projects/[key]/[number]/page";
 import NewRoute from "@/app/(app)/projects/[key]/new/page";
 
-vi.mock("./ticket-page", () => ({ TicketPage: () => null, NewTicketPage: () => null }));
+vi.mock("./ticket-page", () => ({ TicketPage: () => null }));
+vi.mock("./new-ticket-page", () => ({ NewTicketPage: () => null }));
 
 type Drawn = ReactElement<{ children: ReactElement<{ params: unknown }>; projectKey: string; number: number | null }>;
 
