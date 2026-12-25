@@ -347,7 +347,7 @@ describe("activity", () => {
     await wait(10);
     button("Delete").onClick();
     await wait(20);
-    expect(server.removeNote).toHaveBeenCalledWith(expect.objectContaining({ id: page.ticket.id }), "mine");
+    expect(server.removeNote).toHaveBeenCalledWith(expect.objectContaining({ id: page.ticket.id }), "mine", page.ticket.notes.find((n: { id: string }) => n.id === "mine")!.text);
   });
 
   const editor = () => page.find((_tag, p) => p["aria-label"] === "Edit note");

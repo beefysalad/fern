@@ -36,13 +36,14 @@ export function linkRefs(text: string, { keys, repoUrl, issues }: Refs): ({ text
   return parts;
 }
 
-/** What the texts of one project's tickets can name. */
-export function refsFor(projects: { key: string }[], repoUrl: string | null, tickets: Pick<TicketCard, "key" | "number" | "issueUrl">[]): Refs {
-  const repo = repoOf(repoUrl)?.toLowerCase();
+/** What the texts of one project's tickets can name. A ticket that is a GitHub issue means the numbers of that issue's repository. */
+export function refsFor(projects: { key: string }[], repoUrl: string | null, tickets: Pick<TicketCard, "key" | "number" | "issueUrl">[], issueOf: string | null = null): Refs {
+  const source = repoOf(issueOf);
+  const repo = (source ?? repoOf(repoUrl))?.toLowerCase();
   const issues = new Map<number, TicketRef>();
   for (const { key, number, issueUrl } of tickets) {
     const issue = issueUrl && issueNumber(issueUrl);
     if (issue && (!repo || repoOf(issueUrl)?.toLowerCase() === repo)) issues.set(issue, { key, number });
   }
-  return { keys: projects.map((p) => p.key), repoUrl, issues };
+  return { keys: projects.map((p) => p.key), repoUrl: source ? `https://github.com/${source}` : repoUrl, issues };
 }

@@ -12,7 +12,7 @@ type Reply = Promise<{ ok: true; ticket: TicketDetail } | { ok: false; message: 
 export type NoteActions = {
   addNote: (ticket: TicketDetail, text: string) => Reply;
   editNote: (ticket: TicketDetail, noteId: string, input: { text: string; previous: string }) => Reply;
-  removeNote: (ticket: TicketDetail, noteId: string) => Reply;
+  removeNote: (ticket: TicketDetail, noteId: string, previous: string) => Reply;
 };
 type Show = "all" | "notes" | "history";
 type Item = { kind: "note"; line: TicketNoteView } | { kind: "history"; line: TicketHistoryView };
@@ -78,6 +78,8 @@ function Note({ note, ticket, refs, actions }: { note: TicketNoteView; ticket: T
   const draftId = noteDraftId(ticket.id, note.id);
   const [mode, setMode] = useState<"read" | "edit" | "delete">(() => (noteDraft(draftId) === null ? "read" : "edit"));
   const [message, setMessage] = useState("");
+  /** The text that was on screen when Delete was pressed. */
+  const [asked, setAsked] = useState("");
   const mine = note.actor === "OWNER";
 
   const save = async (text: string, previous: string) => {
@@ -85,7 +87,7 @@ function Note({ note, ticket, refs, actions }: { note: TicketNoteView; ticket: T
     return reply.ok ? { ok: true as const, stored: reply.ticket.notes.find((n) => n.id === note.id)?.text ?? text.trim() } : reply;
   };
   const remove = async () => {
-    const reply = await actions.removeNote(ticket, note.id);
+    const reply = await actions.removeNote(ticket, note.id, asked);
     if (reply.ok) return;
     setMode("read");
     setMessage(reply.message);
@@ -100,7 +102,7 @@ function Note({ note, ticket, refs, actions }: { note: TicketNoteView; ticket: T
           {mine && mode === "read" && (
             <span className="tk-item-acts">
               <button type="button" onClick={() => { setMessage(""); setMode("edit"); }}>Edit</button>
-              <button type="button" onClick={() => { setMessage(""); setMode("delete"); }}>Delete</button>
+              <button type="button" onClick={() => { setMessage(""); setAsked(note.text); setMode("delete"); }}>Delete</button>
             </span>
           )}
         </p>

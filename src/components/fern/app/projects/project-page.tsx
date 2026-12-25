@@ -26,6 +26,7 @@ import { QuickView } from "./quick-view";
 import { TicketBoard } from "./ticket-board";
 import { TicketList } from "./ticket-list";
 import { ProjectBadge } from "./ticket-marks";
+import type { SaveTitle } from "./title-input";
 import { Timeline } from "./timeline";
 import "./board.css";
 
@@ -157,10 +158,12 @@ export function ProjectPage({ projectKey }: { projectKey: string }) {
   const isBoard = setup.view === "board";
   const today = project?.today ?? todayIn(Intl.DateTimeFormat().resolvedOptions().timeZone);
   const editMany = (changes: BulkChange[], message: string) => void changeMany(projectKey, changes, message);
-  const rename = async (ticket: TicketCard, title: string): Promise<boolean> => {
-    const saved = await saveShortText(ticket, "title", title, ticket.title).catch(() => null);
-    if (!saved?.ok) toast(saved && "latest" in saved ? "That title was changed somewhere else, so yours was not saved." : "Could not save the title. Please try again.");
-    return !!saved?.ok;
+  const rename: SaveTitle = async (ticket, title, previous) => {
+    const saved = await saveShortText(ticket, "title", title, previous).catch(() => null);
+    if (saved?.ok) return { ok: true };
+    const latest = saved && "latest" in saved ? saved.latest?.text : undefined;
+    toast(latest === undefined ? "Could not save the title. Please try again." : `The title was changed somewhere else to “${latest}”. Press Enter to use yours, or Esc to keep that one.`);
+    return { ok: false, latest };
   };
   return (
     <div className={"page pj-page" + (ready && setup.view !== "list" ? " fit" : "")}>

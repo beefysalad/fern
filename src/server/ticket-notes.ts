@@ -7,6 +7,10 @@ import { change, log, type Actor } from "./tickets";
 
 export const noteEditSchema = z.object({ text: noteSchema, previous: z.string({ error: "The previous value must be text" }) });
 
+const CHANGED = "That note changed since you opened it";
+/** Lists go by the ticket's own time, which a changed or deleted note does not touch by itself. */
+const touch = (tx: Tx, id: string) => tx.ticket.update({ where: { id }, data: { updatedAt: new Date() } });
+
 export async function addTicketNote(userId: string, ref: ExactTicket, text: string, actor: Actor): Promise<TicketDetail> {
   const note = noteSchema.parse(text);
   return (await change(userId, ref, async (tx, row) => { await log(tx, row.id, actor, note, "NOTE"); })).ticket;
@@ -25,14 +29,18 @@ export async function editTicketNote(userId: string, ref: ExactTicket, noteId: s
     const note = await ownNote(tx, row.id, noteId);
     // A retry whose first answer was lost finds its own text.
     if (note.text === text) return;
-    if (note.text !== previous) throw new RefusedError("That note changed since you opened it");
+    if (note.text !== previous) throw new RefusedError(CHANGED);
     await tx.ticketActivity.update({ where: { id: note.id }, data: { text, editedAt: new Date() } });
+    await touch(tx, row.id);
   })).ticket;
 }
 
-export async function deleteTicketNote(userId: string, ref: ExactTicket, noteId: string): Promise<TicketDetail> {
+/** `previous` is the text on screen, so that a newer one is never deleted unseen. */
+export async function deleteTicketNote(userId: string, ref: ExactTicket, noteId: string, previous: string): Promise<TicketDetail> {
   return (await change(userId, ref, async (tx, row) => {
     const note = await ownNote(tx, row.id, noteId);
+    if (note.text !== previous) throw new RefusedError(CHANGED);
     await tx.ticketActivity.delete({ where: { id: note.id } });
+    await touch(tx, row.id);
   })).ticket;
 }

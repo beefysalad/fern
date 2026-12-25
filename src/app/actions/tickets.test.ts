@@ -69,8 +69,8 @@ it("notes are added, changed and deleted", async () => {
   const id = added.ok ? added.ticket.notes[0].id : "";
   expect(await editNote(one, id, { text: "second", previous: "first" })).toMatchObject({ ok: true, ticket: { notes: [{ text: "second" }] } });
   expect(await editNote(one, id, { text: "third", previous: "first" })).toEqual(invalid("That note changed since you opened it"));
-  expect(await removeNote(one, id)).toMatchObject({ ok: true, ticket: { notes: [] } });
-  expect(await removeNote(one, id)).toEqual(invalid("That note cannot be changed"));
+  expect(await removeNote(one, id, "second")).toMatchObject({ ok: true, ticket: { notes: [] } });
+  expect(await removeNote(one, id, "second")).toEqual(invalid("That note cannot be changed"));
 });
 
 describe("someone else's project", () => {
@@ -83,7 +83,7 @@ describe("someone else's project", () => {
       await editProject(project, { name: "x" }), await removeProject(project, "FERN"), await fetchTickets("FERN"), await fetchTicket(one),
       await addTicket(project, { title: "x" }), await relocateTicket(one, { status: "DONE" }), await editTicket(one, { type: "BUG" }),
       await saveTicketDescription(one, { text: "x", baseRevision: 1 }), await saveTicketShortText(one, { field: "title", text: "x", previous: "First" }),
-      await removeTicket(one), await bringBackTicket(one), await addNote(one, "x"), await editNote(one, "n", { text: "x", previous: "" }), await removeNote(one, "n"),
+      await removeTicket(one), await bringBackTicket(one), await addNote(one, "x"), await editNote(one, "n", { text: "x", previous: "" }), await removeNote(one, "n", ""),
     ]) expect(result).toEqual(missing);
     expect([await testDb.project.findMany(), await testDb.ticket.findMany()]).toEqual(before);
   });
@@ -113,7 +113,7 @@ describe("bad input", () => {
       for (const result of [
         await fetchTicket(ref), await relocateTicket(ref, { status: "DONE" }), await editTicket(ref, {}), await removeTicket(ref), await bringBackTicket(ref),
         await saveTicketDescription(ref, { text: "x", baseRevision: 1 }), await saveTicketShortText(ref, { field: "title", text: "x", previous: "" }),
-        await addNote(ref, "x"), await editNote(ref, "n", { text: "x", previous: "" }), await removeNote(ref, "n"),
+        await addNote(ref, "x"), await editNote(ref, "n", { text: "x", previous: "" }), await removeNote(ref, "n", ""),
       ]) expect(result, JSON.stringify(ref)).toEqual(invalid());
     }
     for (const key of [null, undefined, 1, { not: "" }, "FERN\u0000", "toolong"] as never[]) {
@@ -125,7 +125,7 @@ describe("bad input", () => {
       for (const result of [
         await addProject(bad), await editProject(project, bad), await addTicket(project, bad), await relocateTicket(one, bad), await editTicket(one, bad),
         await saveTicketDescription(one, bad), await saveTicketShortText(one, bad),
-        await editNote(one, "n", bad), ...(typeof bad === "string" ? [] : [await addNote(one, bad), await removeNote(one, bad)]),
+        await editNote(one, "n", bad), ...(typeof bad === "string" ? [] : [await addNote(one, bad), await removeNote(one, bad, "")]),
       ]) expect(result, JSON.stringify(bad)).toEqual(invalid());
     }
     expect(await relocateTicket(one, { status: "DONE", place: { before: 1 } } as never)).toEqual(invalid());

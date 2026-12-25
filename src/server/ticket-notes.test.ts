@@ -52,7 +52,7 @@ it("lets the owner change and delete their own notes", async () => {
   expect(edited.notes.map((n) => [n.text, n.editedAt])).toEqual([["shorter", expect.any(String)], ["second", null]]);
   await expect(editTicketNote(userId, ref, first.id, { text: "late", previous: long })).rejects.toThrow(/^That note changed since you opened it$/);
   await expect(editTicketNote(userId, ref, first.id, { text: "x".repeat(10_001), previous: "shorter" })).rejects.toThrow(/at most 10000/);
-  expect((await deleteTicketNote(userId, ref, first.id)).notes.map((n) => n.text)).toEqual(["second"]);
+  expect((await deleteTicketNote(userId, ref, first.id, "shorter")).notes.map((n) => n.text)).toEqual(["second"]);
 });
 
 it("changes no assistant's note, history, other ticket's or other person's note", async () => {
@@ -65,9 +65,9 @@ it("changes no assistant's note, history, other ticket's or other person's note"
   const before = await testDb.ticketActivity.findMany({ orderBy: { id: "asc" } });
   for (const id of [theirs, history, elsewhere, "nope"]) {
     await expect(editTicketNote(userId, one, id, { text: "x", previous: "by Claude" })).rejects.toThrow(/^That note cannot be changed$/);
-    await expect(deleteTicketNote(userId, one, id)).rejects.toThrow(/^That note cannot be changed$/);
+    await expect(deleteTicketNote(userId, one, id, "by Claude")).rejects.toThrow(/^That note cannot be changed$/);
   }
-  await expect(deleteTicketNote(other, two, elsewhere)).rejects.toThrow(/Ticket not found/);
+  await expect(deleteTicketNote(other, two, elsewhere, "on b")).rejects.toThrow(/Ticket not found/);
   expect(await testDb.ticketActivity.findMany({ orderBy: { id: "asc" } })).toEqual(before);
 });
 
@@ -87,4 +87,33 @@ it("counts a ticket's notes on its card, not its history", async () => {
   await addTicketNote(userId, ref, "x", OWNER);
   await addTicketNote(userId, ref, "y", CLAUDE);
   expect((await listTickets(userId, "FERN")).map((t) => [t.number, t.noteCount]).sort()).toEqual([[1, 2], [2, 0]]);
+});
+
+it("does not delete a note that changed since it was shown", async () => {
+  const userId = await setup("a");
+  const ref = await exactTicket(1);
+  const { notes: [note] } = await addTicketNote(userId, ref, "first", OWNER);
+  await editTicketNote(userId, ref, note.id, { text: "newer", previous: "first" });
+  await expect(deleteTicketNote(userId, ref, note.id, "first")).rejects.toThrow(/^That note changed since you opened it$/);
+  expect((await getTicket(userId, ref)).notes.map((n) => n.text)).toEqual(["newer"]);
+});
+
+it("counts changing and deleting a note as a change of the ticket, in lists too", async () => {
+  const userId = await setup("a");
+  const ref = await exactTicket(1);
+  const { notes: [note] } = await addTicketNote(userId, ref, "first", OWNER);
+  await addTicketNote(userId, ref, "second", OWNER);
+  const old = new Date("2026-01-01T00:00:00Z");
+  const age = async () => {
+    await testDb.ticket.updateMany({ data: { updatedAt: old } });
+    await testDb.ticketActivity.updateMany({ data: { createdAt: old, editedAt: null } });
+  };
+  const listed = async () => (await listTickets(userId, "FERN"))[0].updatedAt;
+  await age();
+  const edited = await editTicketNote(userId, ref, note.id, { text: "newer", previous: "first" });
+  expect(await listed()).toBe(edited.updatedAt);
+  expect(edited.updatedAt > old.toISOString()).toBe(true);
+  await age();
+  await deleteTicketNote(userId, ref, note.id, "newer");
+  expect((await listed()) > old.toISOString()).toBe(true);
 });

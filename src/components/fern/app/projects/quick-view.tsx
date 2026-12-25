@@ -55,6 +55,6 @@ export function QuickView({ card, tickets, projects, onClose }: Props) {
 
 function Text({ ticket, tickets, projects }: { ticket: TicketDetail; tickets: TicketCard[]; projects: ProjectView[] }) {
   const repo = projects.find((p) => p.key === ticket.key)?.repoUrl ?? null;
-  const refs = useMemo(() => refsFor(projects, repo, tickets), [projects, repo, tickets]);
+  const refs = useMemo(() => refsFor(projects, repo, tickets, ticket.issueUrl), [projects, repo, tickets, ticket.issueUrl]);
   return ticket.description.trim() ? <MarkdownPreview source={ticket.description} refs={refs} /> : <p className="tk-none">No description</p>;
 }

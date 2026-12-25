@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeUser, resetDb, testDb } from "@/test/db";
 import { fakeGithub, setGithubEnv, TOKEN, tokens } from "@/test/fake-github";
-import { beginConnect, disconnectGithub, finishConnect, githubStatus, openGithub, readNote } from "./github";
+import { beginConnect, disconnectGithub, finishConnect, githubStatus, inTurns, openGithub, readNote } from "./github";
 
 const HOUR = 3_600_000;
 const GRANT = "DELETE /applications/client/grant";
@@ -88,6 +88,20 @@ describe("the connection", () => {
     await connect();
     await testDb.user.delete({ where: { id: user } });
     expect(await testDb.githubConnection.count()).toBe(0);
+  });
+});
+
+describe("taking turns", () => {
+  it("starts nothing more once one has failed", async () => {
+    let started = 0;
+    const work = inTurns(Array.from({ length: 50 }, (_, i) => i), async (i) => {
+      started++;
+      await new Promise((resolve) => setTimeout(resolve, i ? 5 : 1));
+      if (!i) throw new Error("no");
+    });
+    await expect(work).rejects.toThrow("no");
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(started).toBe(8);
   });
 });
 

@@ -462,7 +462,7 @@ describe("notes", () => {
     expect(await t.addNote(ref(1), "x")).toMatchObject({ ok: true });
     expect(one()!.notes).toEqual([note]);
     expect(await t.editNote(ref(1), "n", { text: "y", previous: "z" })).toEqual({ ok: false, message: "That note changed since you opened it" });
-    expect(await t.removeNote(ref(1), "n")).toEqual({ ok: false, message: "Could not save the note. Please try again." });
+    expect(await t.removeNote(ref(1), "n", "x")).toEqual({ ok: false, message: "Could not save the note. Please try again." });
   });
 });
 

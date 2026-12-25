@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import type { BoardSetup, SortKey } from "@/lib/fern/board-view";
 import { above, bulkEdit, listGroups, nextSort, pickRange, type Edit } from "@/lib/fern/list-view";
 import { dayName, dueTone, timeAgo } from "@/lib/fern/project-view";
@@ -13,6 +13,7 @@ import { LaneHead } from "./lane-head";
 import { TicketId } from "./ticket-bits";
 import { ticketHref } from "./ticket-card";
 import { EpicChip, LabelChip, PriorityIcon, SizeMark, StatusIcon, TypeIcon } from "./ticket-marks";
+import { TitleInput, type SaveTitle } from "./title-input";
 import "./ticket-list.css";
 
 const HEADS: { by: SortKey; label: string }[] = [
@@ -30,8 +31,7 @@ type Props = {
   onChange: (part: Partial<BoardSetup>) => void;
   onEdit: (changes: BulkChange[], message: string) => void;
   onDelete: (tickets: ExactTicket[]) => Promise<boolean>;
-  /** Resolves false when it was not saved, and has said why. */
-  onTitle: (ticket: TicketCard, title: string) => Promise<boolean>;
+  onTitle: SaveTitle;
 };
 
 /** Every ticket as a row whose cells are changed in place, one at a time or many together. */
@@ -85,7 +85,7 @@ export function TicketList({ tickets, all, setup, narrowed, today, onChange, onE
         {cell(t, "type", nameIn(TYPES, t.type), <TypeIcon type={t.type} />)}
         <td className="tl-number"><TicketId ticket={t} /></td>
         <td className="tl-title">
-          {renaming === t.id ? <TitleInput ticket={t} onSave={onTitle} onClose={() => setRenaming(null)} /> : (
+          {renaming === t.id ? <TitleInput ticket={t} onSave={onTitle} onClose={() => setRenaming((id) => (id === t.id ? null : id))} /> : (
             <div>
               <Link href={ticketHref(t)} id={`title-${t.id}`} title={t.title}><span className="tl-ref">{refOf(t)} </span>{t.title}</Link>
               {blockers.length > 0 && <span className="tl-blocked" title={`Blocked by ${blockers.map((number) => refOf({ key: t.key, number })).join(", ")}`}>Blocked</span>}
@@ -165,35 +165,5 @@ export function TicketList({ tickets, all, setup, narrowed, today, onChange, onE
       <p className="pj-sr" role="status">{chosen.length ? `${chosen.length} selected` : ""}</p>
       <FieldMenu asked={asked} all={all} today={today} onEdit={edit} onClose={close} />
     </div>
-  );
-}
-
-/** Enter or leaving it saves, Escape does not. It stays open when the title could not be saved. */
-function TitleInput({ ticket, onSave, onClose }: { ticket: TicketCard; onSave: Props["onTitle"]; onClose: () => void }) {
-  const [text, setText] = useState(ticket.title);
-  const busy = useRef(false);
-  const done = (focus: boolean) => {
-    busy.current = true;
-    onClose();
-    if (focus) requestAnimationFrame(() => document.getElementById(`title-${ticket.id}`)?.focus());
-  };
-  const save = async (focus: boolean) => {
-    if (busy.current) return;
-    const title = text.trim();
-    if (!title || title === ticket.title) return done(focus);
-    busy.current = true;
-    if (await onSave(ticket, title)) done(focus);
-    else busy.current = false;
-  };
-  return (
-    <input
-      className="tl-in" value={text} maxLength={TICKET_LIMITS.title} aria-label={`Title of ${refOf(ticket)}`} autoFocus autoComplete="off"
-      onChange={(e) => setText(e.target.value)} onBlur={() => void save(false)}
-      onKeyDown={(e) => {
-        if (e.nativeEvent.isComposing) return;
-        if (e.key === "Enter") { e.preventDefault(); void save(true); }
-        if (e.key === "Escape") { e.preventDefault(); done(true); }
-      }}
-    />
   );
 }

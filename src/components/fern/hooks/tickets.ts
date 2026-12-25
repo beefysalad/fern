@@ -370,7 +370,7 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
   const notes = {
     addNote: (ticket: ExactTicket, text: string) => onNotes(ticket, (ref) => addNote(ref, text)),
     editNote: (ticket: ExactTicket, noteId: string, input: { text: string; previous: string }) => onNotes(ticket, (ref) => editNote(ref, noteId, input)),
-    removeNote: (ticket: ExactTicket, noteId: string) => onNotes(ticket, (ref) => removeNote(ref, noteId)),
+    removeNote: (ticket: ExactTicket, noteId: string, previous: string) => onNotes(ticket, (ref) => removeNote(ref, noteId, previous)),
   };
 
   /**

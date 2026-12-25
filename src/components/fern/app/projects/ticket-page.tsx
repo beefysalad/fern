@@ -65,7 +65,7 @@ function OpenTicket({ ticket, userId, actions, gone, onLeft }: { ticket: TicketD
   const project = projects.find((p) => p.key === ticket.key);
   // Also lets Undo put a moved or deleted ticket back in its old place.
   const { tickets, add } = useTickets(ticket.key);
-  const refs = useMemo(() => refsFor(projects, project?.repoUrl ?? null, tickets), [projects, project, tickets]);
+  const refs = useMemo(() => refsFor(projects, project?.repoUrl ?? null, tickets, ticket.issueUrl), [projects, project, tickets, ticket.issueUrl]);
   const pages = usePageTree().rows;
   const id = useId();
   const [writing, setWriting] = useState(false);

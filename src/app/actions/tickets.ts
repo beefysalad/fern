@@ -96,9 +96,9 @@ export async function editNote(ref: ExactTicket, noteId: string, input: { text: 
   return answer(async () => ({ ok: true, ticket: await editTicketNote(u.id, exactTicketSchema.parse(ref), noteIdSchema.parse(noteId), noteEditSchema.parse(input)) }));
 }
 
-export async function removeNote(ref: ExactTicket, noteId: string): Promise<{ ok: true; ticket: TicketDetail } | Rejected> {
+export async function removeNote(ref: ExactTicket, noteId: string, previous: string): Promise<{ ok: true; ticket: TicketDetail } | Rejected> {
   const u = await requireUser();
-  return answer(async () => ({ ok: true, ticket: await deleteTicketNote(u.id, exactTicketSchema.parse(ref), noteIdSchema.parse(noteId)) }));
+  return answer(async () => ({ ok: true, ticket: await deleteTicketNote(u.id, exactTicketSchema.parse(ref), noteIdSchema.parse(noteId), noteEditSchema.shape.previous.parse(previous)) }));
 }
 
 export async function removeTicket(ref: ExactTicket): Promise<{ ok: true } | Rejected> {

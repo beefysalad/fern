@@ -213,14 +213,19 @@ export type Github = {
 };
 
 const AT_ONCE = 8;
-/** Runs `work` for every item, a few at a time and in order. */
+/** Runs `work` for every item, a few at a time and in order. Once one fails, no other is started. */
 export async function inTurns<T, R>(items: T[], work: (item: T) => Promise<R>): Promise<R[]> {
   const results: R[] = new Array(items.length);
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(AT_ONCE, items.length) }, async () => {
     while (next < items.length) {
       const i = next++;
-      results[i] = await work(items[i]);
+      try {
+        results[i] = await work(items[i]);
+      } catch (error) {
+        next = items.length;
+        throw error;
+      }
     }
   }));
   return results;

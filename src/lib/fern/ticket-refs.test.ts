@@ -30,4 +30,11 @@ describe("refsFor", () => {
     expect(refsFor([{ key: "WAND" }, { key: "FERN" }], "https://github.com/a/b", tickets)).toEqual({ ...refs, keys: ["WAND", "FERN"] });
     expect([...refsFor([], null, tickets).issues.keys()]).toEqual([185, 9]);
   });
+
+  it("reads the numbers in an imported issue as those of its own repository", () => {
+    const ticket = (number: number, issueUrl: string) => ({ key: "WAND", number, issueUrl }) as TicketCard;
+    const tickets = [ticket(1, "https://github.com/a/b/issues/12"), ticket(2, "https://github.com/other/c/issues/12"), ticket(3, "https://github.com/other/c/issues/5")];
+    const from = refsFor([], "https://github.com/a/b", tickets, tickets[2].issueUrl);
+    expect(linkRefs("#12 #7", from).flatMap((part) => ("href" in part ? [part.href] : []))).toEqual(["/projects/WAND/2", "https://github.com/other/c/issues/7"]);
+  });
 });

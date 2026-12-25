@@ -74,7 +74,7 @@ describe("importing", () => {
       createdAt: "2026-10-01T08:00:00.000Z", history: [{ actor: "OWNER", text: "Imported from GitHub" }],
     });
     expect(open.notes.map((n) => [n.actor, n.actorName, n.createdAt.slice(0, 10), n.text.length])).toEqual([["GITHUB", "bo", "2026-10-02", 9], ["GITHUB", "bo", "2026-10-02", 10_000], ["GITHUB", "bo", "2026-10-02", 500]]);
-    await expect(deleteTicketNote(user, await exactTicket(2, "APP"), open.notes[0].id)).rejects.toThrow("That note cannot be changed");
+    await expect(deleteTicketNote(user, await exactTicket(2, "APP"), open.notes[0].id, open.notes[0].text)).rejects.toThrow("That note cannot be changed");
   });
   it("puts them above what is there, the newest on top, and goes on counting after", async () => {
     await createTicket(user, "APP", { title: "Mine" });
