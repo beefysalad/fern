@@ -51,3 +51,7 @@ ALTER TABLE "VaultItem" ADD CONSTRAINT "VaultItem_title_length_check"
   CHECK (char_length("title") BETWEEN 1 AND 200);
 ALTER TABLE "PasswordItem" ADD CONSTRAINT "PasswordItem_ciphertext_length_check"
   CHECK (char_length("ciphertext") <= 1400);
+ALTER TABLE "Bill" ADD CONSTRAINT "Bill_anchorDay_range_check"
+  CHECK ("anchorDay" IS NULL OR "anchorDay" BETWEEN 1 AND 31);
+ALTER TABLE "Bill" ADD CONSTRAINT "Bill_repeat_needs_anchorDay_check"
+  CHECK ("repeat" = 'NONE' OR "anchorDay" IS NOT NULL);

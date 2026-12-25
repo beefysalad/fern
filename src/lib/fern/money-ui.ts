@@ -15,6 +15,15 @@ export function addMonths(ymd: string, months: number): string {
   return `${String(year).padStart(4, "0")}-${String(month + 1).padStart(2, "0")}-${String(Math.min(d, lastDay)).padStart(2, "0")}`;
 }
 
+/** When a repeating bill is due after `ymd`. `anchorDay` is the day it was made for, so a bill due on the 31st returns to the 31st after February. */
+export function nextDue(ymd: string, repeat: "MONTHLY" | "YEARLY", anchorDay: number): string {
+  // The 1st always exists, so the month is right before the day is clamped to it.
+  const first = addMonths(`${ymd.slice(0, 7)}-01`, repeat === "YEARLY" ? 12 : 1);
+  const [y, m] = first.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return `${first.slice(0, 7)}-${String(Math.min(anchorDay, lastDay)).padStart(2, "0")}`;
+}
+
 /** The stored date is the last known renewal. This rolls it forward to the first renewal on or after today. */
 export function nextRenewal(renewsOn: string, interval: "MONTHLY" | "YEARLY", today: string): string {
   const step = interval === "YEARLY" ? 12 : 1;

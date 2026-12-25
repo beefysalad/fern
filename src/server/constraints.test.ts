@@ -41,6 +41,16 @@ describe("application database constraints", () => {
     await expect(testDb.bill.create({ data: { userId, name: "Bill", category: "OTHER", amountCents: 0, dueDate: day } })).rejects.toThrow(/constraint/i);
   });
 
+  it("rejects a repeating bill without a day of the month, a day out of range, and two bills after the same one", async () => {
+    const { id: userId } = await makeUser();
+    const data = { userId, name: "Card", category: "OTHER" as const, amountCents: 100, dueDate: day };
+    await expect(testDb.bill.create({ data: { ...data, repeat: "MONTHLY" } })).rejects.toThrow(/constraint/i);
+    await expect(testDb.bill.create({ data: { ...data, repeat: "MONTHLY", anchorDay: 32 } })).rejects.toThrow(/constraint/i);
+    const first = await testDb.bill.create({ data: { ...data, repeat: "MONTHLY", anchorDay: 7 } });
+    await testDb.bill.create({ data: { ...data, repeat: "MONTHLY", anchorDay: 7, previousId: first.id } });
+    await expect(testDb.bill.create({ data: { ...data, repeat: "MONTHLY", anchorDay: 7, previousId: first.id } })).rejects.toMatchObject({ code: "P2002" });
+  });
+
   it("rejects Subscription with amountCents 0", async () => {
     const { id: userId } = await makeUser();
     await expect(testDb.subscription.create({ data: { userId, name: "Subscription", amountCents: 0, renewsOn: day, interval: "MONTHLY" } })).rejects.toThrow(/constraint/i);

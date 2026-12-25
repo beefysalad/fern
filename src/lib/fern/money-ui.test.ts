@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addMonths, dayParts, nextRenewal, summarize, whenLabel, type Commitment } from "./money-ui";
+import { addMonths, dayParts, nextRenewal, summarize, whenLabel, type Commitment, nextDue } from "./money-ui";
 
 const item = (name: string, days: number, amt: number, kind: Commitment["kind"] = "bill"): Commitment =>
   ({ key: name, kind, id: name, name, note: "", amt, days, ymd: "2026-12-07" });
@@ -60,5 +60,18 @@ describe("labels", () => {
     expect(whenLabel(0, "Due")).toBe("Due today");
     expect(whenLabel(1, "Renews")).toBe("Renews tomorrow");
     expect(whenLabel(9, "Renews")).toBe("Renews in 9 days");
+  });
+});
+
+describe("nextDue", () => {
+  it("goes back to the original day after a shorter month", () => {
+    expect(nextDue("2027-01-31", "MONTHLY", 31)).toBe("2027-02-28");
+    expect(nextDue("2027-02-28", "MONTHLY", 31)).toBe("2027-03-31");
+    expect(nextDue("2027-04-30", "MONTHLY", 30)).toBe("2027-05-30");
+  });
+  it("crosses the year and handles leap days", () => {
+    expect(nextDue("2026-12-28", "MONTHLY", 28)).toBe("2027-01-28");
+    expect(nextDue("2028-02-29", "YEARLY", 29)).toBe("2029-02-28");
+    expect(nextDue("2031-02-28", "YEARLY", 29)).toBe("2032-02-29");
   });
 });
