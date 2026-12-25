@@ -11,6 +11,7 @@ import type { ImportInput, ImportResult } from "@/server/github-import";
 import { useGithub, useGithubReturn, useImport, useIssues, useRepos } from "../../hooks/github";
 import { useProjects } from "../../hooks/projects";
 import { ticketsQuery } from "../../hooks/tickets";
+import { Icon } from "../../icon";
 import { GithubConnection } from "../github-connection";
 import { PageHeader } from "../shared";
 import { IssuePicker } from "./issue-picker";
@@ -29,7 +30,7 @@ export function ImportPage({ wanted }: { wanted: string }) {
   const state = github.status?.state;
   return (
     <div className="page pj">
-      <PageHeader title="Import from GitHub" sub="Issues become tickets, with their comments. Nothing changes on GitHub." tools={<Link className="btn btn-s btn-sm" href={wanted ? `/projects/${wanted}` : "/projects"}>Cancel</Link>} />
+      <PageHeader title="Import from GitHub" sub="Issues become tickets, with their comments. Nothing changes on GitHub." tools={!done && <Link className="btn btn-s btn-sm" href={wanted ? `/projects/${wanted}` : "/projects"}>Cancel</Link>} />
       {done ? <Imported result={done} onAgain={() => setDone(null)} />
         : github.error ? <Problem title="Could not load your GitHub connection" text="Check your connection and try again." onRetry={github.retry} />
         : !state ? <p className="empty" role="status">Loading…</p>
@@ -49,10 +50,10 @@ export function ImportPage({ wanted }: { wanted: string }) {
 
 function Problem({ title, text, onRetry }: { title: string; text: string; onRetry?: () => void }) {
   return (
-    <section className="pj-first" role="alert">
+    <section className="im-done" role="alert">
       <h2>{title}</h2>
       <p>{text}</p>
-      {onRetry && <button type="button" className="btn btn-s btn-sm" onClick={onRetry}>Try again</button>}
+      {onRetry && <button type="button" className="btn btn-s btn-sm im-retry" onClick={onRetry}>Try again</button>}
     </section>
   );
 }
@@ -115,7 +116,7 @@ function Setup({ wanted, onDone }: { wanted: string; onDone: (result: ImportResu
           <PickList<string>
             id={id + "repo"} className="im-pick" label="Repository" value={repo ? [repo] : []} empty="No repository matches"
             options={list.map((r) => ({ value: r.name, label: r.name, done: r.archived }))}
-            trigger={<span className="pc-cut">{repo || "Pick a repository"}</span>}
+            trigger={<><span className="pc-cut">{repo || "Pick a repository"}</span><Icon n="chevr" /></>}
             onChange={([next]) => { if (next) { setRepo(next); setProblem(""); } }}
           />
         </div>
@@ -124,7 +125,7 @@ function Setup({ wanted, onDone }: { wanted: string; onDone: (result: ImportResu
           <PickList<string>
             id={id + "into"} className="im-pick" label="Project" value={[into]} empty="No project matches"
             options={[{ value: NEW, label: "New project" }, ...projects.map((p) => ({ value: p.id, label: p.name, done: p.parked, mark: <ProjectBadge name={p.name} color={p.color} /> }))]}
-            trigger={<span className="pc-cut">{project ? project.name : "New project"}</span>}
+            trigger={<><span className="pc-cut">{project ? project.name : "New project"}</span><Icon n="chevr" /></>}
             onChange={([next]) => { if (next) { setInto(next); setProblem(""); } }}
           />
         </div>
