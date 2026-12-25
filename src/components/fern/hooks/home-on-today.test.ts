@@ -7,6 +7,7 @@ vi.mock("../store", () => ({ useFern: () => ({ toast: m.toast }) }));
 vi.mock("./account", () => ({ useAccountDay: () => ({ userId: m.user, preferences: { data: m.cache } }) }));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({
   cancelQueries: async () => {},
+  getQueryData: () => m.cache,
   setQueryData: (_: unknown, f: (p: typeof m.cache) => typeof m.cache) => { m.cache = f(m.cache); },
 }) }));
 import { useHomeOnToday } from "./home-on-today";
@@ -30,4 +31,11 @@ it("sends a quick Undo only after the Hide has arrived, and both for the person 
   arrive();
   await Promise.all(both);
   expect(m.save.mock.calls).toEqual([[false, "u"], [true, "u"]]);
+});
+it("stays hidden when Undo is pressed later and fails", async () => {
+  m.save.mockImplementationOnce(server).mockImplementationOnce(fails);
+  const { set } = useHomeOnToday();
+  await set(false);
+  await set(true);
+  expect([m.cache.homeOnToday, m.saved]).toEqual([false, false]);
 });

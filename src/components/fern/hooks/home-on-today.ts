@@ -24,7 +24,8 @@ export function useHomeOnToday() {
   };
   const set = async (on: boolean): Promise<void> => {
     if (!prefs) return;
-    if (saves?.userId !== userId || !saves.waiting) saves = { userId, waiting: 0, last: Promise.resolve(), saved: prefs.homeOnToday };
+    // Read now, not from the render: Undo in a message is pressed long after it.
+    if (saves?.userId !== userId || !saves.waiting) saves = { userId, waiting: 0, last: Promise.resolve(), saved: (client.getQueryData<Preferences>(key) ?? prefs).homeOnToday };
     const mine = saves;
     mine.waiting++;
     // The account is sent along: a save that waited must not land on whoever signed in since.

@@ -77,6 +77,9 @@ function Rooms({ userId }: { userId: string }) {
   useEffect(() => { latest.current = { home, offsetMs, running: !!flow?.active && !flow.active.pausedAt, trying }; });
   // Fern sends the character somewhere, not the person.
   const sent = useRef(false);
+  // Where another tab left the character, until it moves here.
+  const theirs = useRef<Place | null>(null);
+  const saveNow = useRef(() => {});
 
   useEffect(() => {
     if (!ready) return;
@@ -92,10 +95,16 @@ function Rooms({ userId }: { userId: string }) {
     const lessMotion = matchMedia("(prefers-reduced-motion: reduce)");
     const save = () => {
       if (!game.current) return;
-      const { settled, rest, night, doing, pause } = latest.current.home, { x, y, facing } = game.current.place();
+      const { settled, rest, night, doing, pause } = latest.current.home, { x, y, facing } = theirs.current ?? game.current.place();
       writeHome(homeStore(), userId, { settled, rest, night, doing, pause, place: { x, y, facing } });
     };
-    const others = () => setHome((h) => catchUp(h, readHome(homeStore(), userId)));
+    saveNow.current = save;
+    const others = () => {
+      const kept = readHome(homeStore(), userId);
+      if (kept.settled <= latest.current.home.settled) return;
+      theirs.current = kept.place && { ...kept.place, wholeMap: false, rest: null };
+      setHome((h) => catchUp(h, kept));
+    };
     const hidden = () => (document.hidden ? save() : others());
     const rooms = paintHome(), from = left.current;
     openHome(homeStore(), userId);
@@ -113,6 +122,7 @@ function Rooms({ userId }: { userId: string }) {
         const at = serverTime(latest.current.offsetMs);
         // Only the person's own steps are news. Otherwise a session resumed a moment earlier elsewhere would be missed.
         const bySelf = !sent.current;
+        theirs.current = null;
         setHome((h) => (bySelf ? walk(h, at) : { ...h, stand: false }));
         // Going somewhere else closes a card, but a step or two next to the thing does not.
         setOpen((id) => (id === inReach.current ? id : null));
@@ -128,6 +138,8 @@ function Rooms({ userId }: { userId: string }) {
         setHome((h) => goOn(h, id, running, at));
       },
     });
+    // Fern may have kept this page while another tab went on.
+    others();
     // Ready to walk at once, unless the person is already doing something else on the page.
     const at = document.activeElement;
     if (!at || at === document.body || at.closest(".side")) el.focus({ preventScroll: true });
@@ -156,6 +168,9 @@ function Rooms({ userId }: { userId: string }) {
     }
     else game.current?.rise();
   }, [rest, stand, ready]);
+
+  // Sitting down, getting up and being done reach the other tabs at once.
+  useEffect(() => saveNow.current(), [rest, doing]);
 
   // The assistants sit at their desks when they used Fern in the last 5 minutes.
   const { helpers, now: helpersNow } = useHelpers();
