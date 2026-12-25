@@ -8,6 +8,16 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 const LOG: Entry[] = [
   {
     date: "December 25, 2026",
+    title: "Claude and Codex can edit part of a page",
+    points: [
+      "Ask a connected assistant to update one section of a page, such as the plan in your project notes. It replaces what is under that heading and leaves the rest of the page alone.",
+      "If you changed the page after the assistant read it, nothing is replaced, so your edit is safe.",
+      "Sections with colors, underline, toggles, quotes or dividers are left as they are, because an assistant cannot see those.",
+      "It needs a connection that may make changes and use Pages. There is no undo for a replaced section.",
+    ],
+  },
+  {
+    date: "December 25, 2026",
     title: "Bring your GitHub issues to Fern",
     points: [
       "Connect GitHub in Settings, under Connections, or press Import from GitHub on the Projects page. You pick which repositories Fern may read, and it cannot change anything there.",

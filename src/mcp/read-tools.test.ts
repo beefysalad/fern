@@ -100,7 +100,7 @@ describe("read tools: shape", () => {
     expect(await run("list_pages", u)).toMatchObject([{ title: "a-page" }]);
     expect(await run("search_pages", u, { query: "a-needle" })).toMatchObject([{ title: "a-page" }]);
     const page = (await run("list_pages", u)) as { id: string }[];
-    expect(await run("get_page", u, { id: page[0].id })).toEqual({ title: "a-page", markdown: "# a-heading\n\nbody a-needle", truncated: false });
+    expect(await run("get_page", u, { id: page[0].id })).toEqual({ title: "a-page", markdown: "# a-heading\n\nbody a-needle", truncated: false, revision: expect.any(Number) });
     expect(JSON.parse(JSON.stringify(await run("list_pages", u)))).toEqual(await run("list_pages", u));
   });
 });
@@ -201,6 +201,14 @@ describe("get_page", () => {
     const out = (await run("get_page", u, { id })) as { markdown: string; truncated: boolean };
     expect(out.markdown).toHaveLength(50_000);
     expect(out.truncated).toBe(true);
+  });
+
+  it("gives the page's current revision", async () => {
+    const u = await person();
+    const { id } = await createPage(u, { title: "p" });
+    expect(await run("get_page", u, { id })).toMatchObject({ revision: 1 });
+    await testDb.page.update({ where: { id }, data: { revision: 7 } });
+    expect(await run("get_page", u, { id })).toMatchObject({ revision: 7 });
   });
 
   it("throws the same error for another user's page and a missing one", async () => {
