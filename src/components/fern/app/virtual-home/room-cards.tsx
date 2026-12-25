@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { formatAmount } from "@/lib/fern/habit-ui";
 import { filterVault, isWatching, lengthLabel, progressLabel, watchButton, type VaultItemView, type VaultKind } from "@/lib/fern/vault";
+import type { Doing } from "@/lib/fern/virtual-home-store";
 import type { HabitSummary } from "@/server/habits";
 import { useHabits } from "../../hooks/habits";
 import { useVault } from "../../hooks/vault";
 import { Icon } from "../../icon";
 import { Card, SwitchedOff, useHidden, type CardProps } from "./cards";
-import type { Doing } from "./doing";
 
 const KIND: Record<VaultKind, string> = { MOVIE: "Movie", SERIES: "Series", VIDEO: "Video", ARTICLE: "Article" };
 const SHELF = {

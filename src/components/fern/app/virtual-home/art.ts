@@ -529,7 +529,7 @@ const bricks = (color: string): Paper => (c, x, y, w) => {
 /** Each room's own floor and wall. */
 export const LOOKS: Record<RoomId, { floor: Floor; wall: string; cap: string; paper: Paper }> = {
   bedroom: { floor: boards(44, ["#a884a0", "#946f8d", "#b793af"]), wall: "#6d62ad", cap: "#8f84cf", paper: stars("#8378c4") },
-  dev: { floor: boards(52, ["#bd895c", "#a5734a", "#cc9a6c"]), wall: "#3d5a7e", cap: "#5c7fa8", paper: panels("#4d6d94") },
+  office: { floor: boards(52, ["#bd895c", "#a5734a", "#cc9a6c"]), wall: "#3d5a7e", cap: "#5c7fa8", paper: panels("#4d6d94") },
   music: {
     // Carpet: loose threads in two shades.
     floor(c, x, y, w, h) {

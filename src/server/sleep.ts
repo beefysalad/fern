@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { addDays, fromDbDate, toDbDate, todayIn, utcToZoned, zonedTimeToUtc } from "@/lib/fern/dates";
-import { bedtimeSpread, guessNight, onTimeStreak, SLEEP, sleepDebt, sleptMinutes, tonightTarget, weekendDrift, type Night, type SleepPrefs } from "@/lib/fern/sleep";
+import { bedtimeSpread, guessNight, isBedtime, onTimeStreak, SLEEP, sleepDebt, sleptMinutes, tonightTarget, weekendDrift, type Night, type SleepPrefs } from "@/lib/fern/sleep";
 
 export type SleepNightView = { id: string; wakeOn: string; asleepAt: string; awakeAt: string; minutes: number };
 export type SleepSummary = {
@@ -22,6 +22,8 @@ export type SleepSummary = {
   drift: number | null;
   /** A Going to bed tap tonight (since 6 PM, counting until 4 AM). */
   bedTappedTonight: boolean;
+  /** The last Going to bed tap between 6 PM and 6 AM, until noon or until that night is logged. Null when the person is up. */
+  inBedSince: string | null;
 };
 
 const MIN = 60_000;
@@ -63,6 +65,8 @@ export async function getSleepSummary(userId: string, now: Date = new Date()): P
   // Tonight runs from 6 PM until 4 AM: after midnight it is still the evening that started yesterday.
   const local = utcToZoned(now, tz).minutes;
   const tonightFrom = local >= ACTIVE_FROM ? zonedTimeToUtc(today, ACTIVE_FROM, tz) : local < NIGHT_UNTIL ? zonedTimeToUtc(addDays(today, -1), ACTIVE_FROM, tz) : null;
+  const nightFrom = zonedTimeToUtc(local >= ACTIVE_UNTIL ? today : addDays(today, -1), ACTIVE_FROM, tz);
+  const toBed = taps.filter((t) => t >= nightFrom && isBedtime(utcToZoned(t, tz).minutes)).sort((a, b) => b.getTime() - a.getTime())[0];
   const debt = sleepDebt(nights, today, p.needMinutes);
   return {
     today, prefs,
@@ -75,6 +79,7 @@ export async function getSleepSummary(userId: string, now: Date = new Date()): P
     spread: bedtimeSpread(nights, tz),
     drift: weekendDrift(nights, tz),
     bedTappedTonight: tonightFrom !== null && taps.some((t) => t >= tonightFrom),
+    inBedSince: toBed && !(lastRow && lastRow.awakeAt >= toBed) ? toBed.toISOString() : null,
   };
 }
 

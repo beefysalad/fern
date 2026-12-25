@@ -8,6 +8,18 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 const LOG: Entry[] = [
   {
     date: "December 25, 2026",
+    title: "Your character follows you",
+    points: [
+      "Start Flow or press Going to bed anywhere in Fern, and your character in Virtual Home walks to the PC or the bed. It does the same when an assistant does it for you.",
+      "The last thing you did wins, and your own keys always do: walk away and it stays where you put it.",
+      "Reload or come back later in the same browser, and your character is where you left it, still watching or reading if it was.",
+      "It gets up when the session ends, at noon, or when you log your night.",
+      "What happens on another device shows after about a minute for Flow, and up to 5 minutes for bedtime.",
+      "The dev room is now called the office.",
+    ],
+  },
+  {
+    date: "December 25, 2026",
     title: "Watch, read, listen and move in Virtual Home",
     points: [
       "Use the TV to pick a movie, series or video from your Vault, or the reading chair to pick an article. Your character sits down with it, and the card has the link that opens it.",

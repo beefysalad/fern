@@ -18,7 +18,7 @@ vi.mock("../hooks/habits", () => ({ useHabits: () => { s.read.push("habits"); re
 import { createElement, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import type { Doing } from "./virtual-home/doing";
+import type { Doing } from "@/lib/fern/virtual-home-store";
 import { DeckCard, ShelfCard, TreadmillCard } from "./virtual-home/room-cards";
 
 const onPick = vi.fn(), onDone = vi.fn(), card = { onClose: vi.fn(), onStep: vi.fn() };
@@ -32,7 +32,7 @@ const words = (value: unknown): string => (Array.isArray(value) ? value.map(word
 const some = (page: Page, tag: string) => page.filter((e) => e.tag === tag && e.props["aria-label"] !== "Close").map(({ props }) => ({ text: words(props.children), props }));
 const text = (page: Page) => some(page, "P").map((p) => p.text).join(" ");
 const link = (page: Page) => some(page, "A").find((a) => a.props.target);
-const on = (use: Doing["use"], item: string | null): Doing => ({ use, item, since: 0, flow: null });
+const on = (use: Doing["use"], item: string | null): Doing => ({ use, item, since: 0 });
 const shelf = (use: "tv" | "chair", doing: Doing | null = null) => show(createElement(ShelfCard, { use, doing, onPick, onDone, ...card }));
 
 const item = (id: string, kind: VaultItemView["kind"], more: Partial<VaultItemView> = {}): VaultItemView => ({

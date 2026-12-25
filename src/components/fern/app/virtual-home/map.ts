@@ -4,7 +4,7 @@
 export const TILE = 16;
 
 export type Box = readonly [x: number, y: number, w: number, h: number];
-export type RoomId = "bedroom" | "dev" | "music" | "lounge" | "library" | "gym" | "hall";
+export type RoomId = "bedroom" | "office" | "music" | "lounge" | "library" | "gym" | "hall";
 export type Room = {
   id: RoomId;
   name: string;
@@ -29,7 +29,7 @@ export type Thing = {
 
 export const ROOMS: readonly Room[] = [
   { id: "bedroom", name: "Bedroom", floor: [1, 3, 11, 7], spot: [108, 126] },
-  { id: "dev", name: "Dev room", floor: [13, 3, 11, 7], spot: [296, 126] },
+  { id: "office", name: "Office", floor: [13, 3, 11, 7], spot: [296, 126] },
   { id: "music", name: "Music room", floor: [25, 3, 11, 7], spot: [488, 124] },
   { id: "lounge", name: "Lounge", floor: [1, 19, 11, 7], spot: [116, 348] },
   { id: "library", name: "Library", floor: [13, 19, 11, 7], spot: [300, 396] },
@@ -54,7 +54,7 @@ export const THINGS: readonly Thing[] = [
   { kind: "nightstand", x: 66, y: 42, solid: [66, 54, 16, 12], base: 66 },
   { kind: "wardrobe", x: 154, y: 26, solid: [154, 52, 32, 16], base: 68 },
   { kind: "plant", x: 20, y: 129, solid: [22, 148, 12, 10], base: 158 },
-  // Dev room
+  // Office
   { kind: "blueRug", x: 256, y: 112 },
   { kind: "clock", x: 244, y: 20 },
   { kind: "whiteboard", x: 268, y: 16 },

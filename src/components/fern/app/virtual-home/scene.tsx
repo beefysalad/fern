@@ -2,24 +2,36 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { openHome, readHome, writeHome, type Doing } from "@/lib/fern/virtual-home-store";
 import { useAccountDay } from "../../hooks/account";
-import { useFlow } from "../../hooks/flow";
+import { useCoarseNow, useFlow } from "../../hooks/flow";
+import { useSleep } from "../../hooks/sleep";
 import { vaultQueryOptions } from "../../hooks/vault";
 import { BedCard, PcCard } from "./cards";
-import { isOver, isTooLong, type Doing, type DoingUse } from "./doing";
 import { drawFrame, paintHome } from "./draw";
+import { finish, follow, goOn, walk, type Home } from "./follow";
 import { startGame, type Game, type Place } from "./game";
-import { ROOMS, USES, type UseId } from "./map";
+import { canStand, roomAt, ROOMS, USES, type UseId } from "./map";
 import { DeckCard, ShelfCard, TreadmillCard } from "./room-cards";
 
 const SHEET = "/art/virtual-home/you.png";
+const OFFICE = ROOMS.find((r) => r.id === "office")!;
+
+/** Waits until it is known whose home it is, because this browser keeps one for each person. */
+export default function Scene() {
+  const { userId } = useAccountDay();
+  return userId ? <Rooms key={userId} userId={userId} /> : <div className="vh-stage" aria-busy="true" aria-label="Loading your Virtual Home" />;
+}
 
 /** The rooms you walk through, with the same places as plain buttons under them. */
-export default function Scene() {
+function Rooms({ userId }: { userId: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const game = useRef<Game | null>(null);
+  const [saved] = useState(() => readHome(localStorage, userId));
+  const [home, setHome] = useState<Home>({ ...saved, stand: false });
+  const { doing } = home;
   // Fern keeps a page you leave and starts its effects again when you come back, so remember where the character stood.
-  const left = useRef<Place | null>(null);
+  const left = useRef<Place | null>(saved.place && canStand(saved.place.x, saved.place.y) ? { ...saved.place, wholeMap: false, rest: null } : null);
   const [room, setRoom] = useState(ROOMS[0].name);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const [focused, setFocused] = useState(false);
@@ -30,22 +42,48 @@ export default function Scene() {
   const inReach = useRef<UseId | null>(null);
   // Counts the games started, so what the character does is told again to a new one.
   const [started, setStarted] = useState(0);
-  const [doing, setDoing] = useState<Doing | null>(null);
+
+  // What the person did in Fern, here or anywhere else. Times are on the server's clock.
+  const { summary: flow, offsetMs } = useFlow();
+  const { summary: sleep } = useSleep();
+  const now = useCoarseNow(offsetMs);
+  const vault = useQuery({ ...vaultQueryOptions(userId), enabled: !!doing?.item });
+  const next = follow(home, { now, flow, inBed: sleep ? sleep.inBedSince : undefined, items: vault.data });
+  if (next !== home) setHome(next);
+
+  // For what happens outside a render: keys, clicks and leaving the page.
+  const latest = useRef({ home, offsetMs, running: false });
+  useEffect(() => { latest.current = { home, offsetMs, running: !!flow?.active && !flow.active.pausedAt }; });
+  const clock = () => Date.now() + latest.current.offsetMs;
 
   useEffect(() => {
     const el = canvas.current!, pen = el.getContext("2d")!;
     const sheet = new Image();
     const lessMotion = matchMedia("(prefers-reduced-motion: reduce)");
+    const time = () => Date.now() + latest.current.offsetMs;
+    const save = () => {
+      if (!game.current) return;
+      const { settled, rest, night, doing, pause } = latest.current.home, { x, y, facing } = game.current.place();
+      writeHome(localStorage, userId, { settled, rest, night, doing, pause, place: { x, y, facing } });
+    };
+    const hidden = () => { if (document.hidden) save(); };
     sheet.onload = () => {
-      const home = paintHome();
+      const rooms = paintHome(), from = left.current;
+      openHome(localStorage, userId);
       game.current = startGame({
         canvas: el,
-        draw: (frame) => drawFrame(pen, home, sheet, frame),
+        draw: (frame) => drawFrame(pen, rooms, sheet, frame),
         calm: () => lessMotion.matches,
-        from: left.current,
-        onRoom: (r) => setRoom(r.name),
+        // Whatever it was doing is told again below, so someone saved halfway there walks the rest.
+        from: from && { ...from, rest: null },
+        onRoom: (r) => {
+          setRoom(r.name);
+          save();
+        },
         onWalk: () => {
           setWalked(true);
+          const at = time();
+          setHome((h) => walk(h, at));
           // Going somewhere else closes a card, but a step or two next to the thing does not.
           setOpen((id) => (id === inReach.current ? id : null));
         },
@@ -54,8 +92,13 @@ export default function Scene() {
           setNear(now);
           setOpen((id) => (id === before ? null : id));
         },
-        onUse: setOpen,
+        onUse: (id) => {
+          const at = time(), { running } = latest.current;
+          setOpen(id);
+          setHome((h) => goOn(h, id, running, at));
+        },
       });
+      if (from) setRoom((roomAt(from.x, from.y) ?? ROOMS[0]).name);
       setState("ready");
       setStarted((n) => n + 1);
       // Ready to walk at once, unless the person is already doing something else on the page.
@@ -64,40 +107,36 @@ export default function Scene() {
     };
     sheet.onerror = () => setState("failed");
     sheet.src = SHEET;
+    window.addEventListener("pagehide", save);
+    document.addEventListener("visibilitychange", hidden);
     return () => {
+      window.removeEventListener("pagehide", save);
+      document.removeEventListener("visibilitychange", hidden);
       sheet.onload = sheet.onerror = null;
+      save();
       if (game.current) left.current = game.current.stop();
       game.current = null;
     };
-  }, []);
+  }, [userId]);
 
-  // At the PC, the character works while a session runs. Walking off changes nothing about the session.
-  const active = useFlow().summary?.active;
-  const running = !!active && !active.pausedAt;
+  // The game does what the rules say. Walking to the office counts as a walk, which ends `stand`.
+  const { rest, stand } = home;
   useEffect(() => {
-    if (!running) game.current?.rise("pc");
-    else if (open === "pc") game.current?.rest("pc");
-  }, [running, open, started]);
+    if (rest) game.current?.rest(rest);
+    else if (stand) game.current?.goTo(OFFICE.spot);
+    else game.current?.rise();
+  }, [rest, stand, started]);
 
-  // Watching, reading and listening, until you are done or do something else.
-  const flow = running ? active.id : null;
-  const { userId } = useAccountDay();
-  const vault = useQuery({ ...vaultQueryOptions(userId), enabled: !!userId && !!doing?.item });
-  if (doing && isOver(doing, flow, vault.data)) setDoing(null);
-  const pick = (use: DoingUse, item: string | null) => setDoing({ use, item, since: Date.now(), flow });
-  const done = () => setDoing(null);
-  useEffect(() => {
-    for (const use of ["tv", "chair", "deck"] as const) if (use !== doing?.use) game.current?.rise(use);
-    if (doing && open === doing.use) game.current?.rest(doing.use);
-  }, [doing, open, started]);
-  useEffect(() => {
-    if (!doing) return;
-    // Looks at the clock now and then: one long timer would lose the hours a laptop sleeps.
-    const check = () => { if (isTooLong(doing, Date.now())) setDoing(null); };
-    check();
-    const timer = setInterval(check, 60_000);
-    return () => clearInterval(timer);
-  }, [doing]);
+  const pick = (what: Doing["use"], item: string | null) => {
+    const at = clock();
+    setHome((h) => ({ ...h, settled: at, rest: what, stand: false, night: false, doing: { use: what, item, since: at } }));
+  };
+  const done = () => setHome(finish);
+  const sleepNow = () => {
+    const at = clock();
+    setHome((h) => ({ ...h, settled: at, rest: "bed", stand: false, night: false, doing: null }));
+  };
+  const wakeUp = () => setHome((h) => (h.rest === "bed" ? { ...h, rest: null, night: false } : h));
 
   const toRoom = () => canvas.current?.focus({ preventScroll: true });
   const close = () => {
@@ -127,7 +166,7 @@ export default function Scene() {
           <>
             <div className="vh-room-name" role="status">{room}</div>
             <p className="sr-only" role="status">{near && `Press E to use the ${USES.find((u) => u.id === near)!.name}`}</p>
-            {open === "bed" && <BedCard onClose={close} onStep={toRoom} onSleep={() => { done(); game.current?.rest("bed"); close(); }} onWake={() => game.current?.rise("bed")} />}
+            {open === "bed" && <BedCard onClose={close} onStep={toRoom} onSleep={() => { sleepNow(); close(); }} onWake={wakeUp} />}
             {open === "pc" && <PcCard onClose={close} onStep={toRoom} />}
             {(open === "tv" || open === "chair") && <ShelfCard key={open} use={open} doing={doing} onPick={(item) => pick(open, item)} onDone={done} onClose={close} onStep={toRoom} />}
             {open === "deck" && <DeckCard doing={doing} onPick={() => pick("deck", null)} onDone={done} onClose={close} onStep={toRoom} />}

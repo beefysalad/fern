@@ -199,7 +199,7 @@ it("rests only once it is there, moves slowly while resting, and gets up on a st
   expect(frames.at(-1)!.resting).toBeNull();
 });
 
-it("gets up only from the thing it is on, and keeps still with less motion", () => {
+it("gets up where it is, and keeps still with less motion", () => {
   calm = true;
   const game = start();
   game.rest("pc");
@@ -207,12 +207,11 @@ it("gets up only from the thing it is on, and keeps still with less motion", () 
   expect(frames.at(-1)!.resting).toBe("pc");
   vi.advanceTimersByTime(5000);
   expect(queue).toBeNull();
-  game.rise("bed");
+  const { x, y } = me();
+  game.rise();
   run(1);
-  expect(frames.at(-1)!.resting).toBe("pc");
-  game.rise("pc");
-  run(1);
-  expect(frames.at(-1)!.resting).toBeNull();
+  expect(frames.at(-1)!).toMatchObject({ resting: null, me: { x, y } });
+  expect(game.place()).toMatchObject({ x, y, rest: null });
 });
 
 it("is still asleep when you come back, and leaves no timer behind", () => {
