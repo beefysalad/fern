@@ -8,6 +8,14 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 const LOG: Entry[] = [
   {
     date: "December 25, 2026",
+    title: "Cleaner project logos in dark mode",
+    points: [
+      "Project logos no longer show a thin white rim around their corners on project cards or in the sidebar.",
+      "Your existing logos get the fix automatically. No need to upload them again.",
+    ],
+  },
+  {
+    date: "December 25, 2026",
     title: "A brighter Virtual Home, with a pet",
     points: [
       "Your home has lighter floors, softer colors, and grass and trees outside.",
