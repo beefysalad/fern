@@ -7,6 +7,18 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 
 const LOG: Entry[] = [
   {
+    date: "December 26, 2026",
+    title: "A new welcome, and bills that repeat",
+    points: [
+      "Signing up now happens inside your Virtual Home. You choose your character, set your wake time and walk through the rooms. On a phone it is four short steps, without the home.",
+      "Signed up on a phone? The first time you open Virtual Home on a computer, it asks you to choose your character.",
+      "Bills can repeat every month or every year. When you mark one paid, the next one is added with the same reminders.",
+      "If the amount changes each time, turn on Amount changes. Fern asks what you paid, and the next bill starts from that.",
+      "Press the name of a bill or subscription to edit it, reminders included. You can undo after you pay, skip, edit or remove one.",
+      "Paid bills are kept in a Paid list, where you can mark one unpaid. Bills more than two months away show too.",
+    ],
+  },
+  {
     date: "December 25, 2026",
     title: "Things you earn in Virtual Home",
     points: [
