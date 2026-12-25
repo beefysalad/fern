@@ -7,7 +7,7 @@ vi.mock("@/app/actions/tickets", () => ({
   saveTicketShortText: vi.fn(), removeTicket: vi.fn(), bringBackTicket: vi.fn(), addNote: vi.fn(), editNote: vi.fn(), removeNote: vi.fn(),
   editTickets: vi.fn(), undoTickets: vi.fn(), removeTickets: vi.fn(), bringBackTickets: vi.fn(),
 }));
-vi.mock("@/app/actions/projects", () => ({ fetchProjects: vi.fn(), addProject: vi.fn(), editProject: vi.fn(), removeProject: vi.fn() }));
+vi.mock("@/app/actions/projects", () => ({ fetchProjects: vi.fn(), addProject: vi.fn(), editProject: vi.fn(), removeProject: vi.fn(), removeProjectLogo: vi.fn(), saveProjectLogo: vi.fn() }));
 vi.mock("@/lib/auth-client", () => ({ authClient: { useSession: () => ({ data: null }) } }));
 vi.mock("../store", () => ({ useFern: () => ({ toast: vi.fn() }) }));
 

@@ -7,7 +7,10 @@ import { firstProblem, problemField, shownKey, type ProjectField } from "@/lib/f
 import { PROJECT_COLORS, projectInputSchema, TICKET_LIMITS, type ProjectView } from "@/lib/fern/tickets";
 import { useProjects } from "../../hooks/projects";
 import { useFern } from "../../store";
+import type { SmallImage } from "@/lib/fern/shrink-image";
 import { Hues } from "./hues";
+import { LogoField } from "./logo-field";
+import { ProjectBadge } from "./project-badge";
 import "./projects.css";
 
 /** Only what was changed by hand, so everything else follows the saved project. */
@@ -31,14 +34,14 @@ function useShown(onHide?: () => void) {
 }
 
 /** The edit page: the form for one project, or why there is none. */
-export function EditProject({ projectKey }: { projectKey: string }) {
+export function EditProject({ projectKey, logos }: { projectKey: string; logos: boolean }) {
   const { projects, loading, error } = useProjects();
   // Deleting takes the project out of the list before the page has moved on, so the form holds on to it until then.
   const [leaving, setLeaving] = useState<ProjectView | null>(null);
   useEffect(() => () => setLeaving(null), []);
   const project = projects.find((p) => p.key === projectKey) ?? (leaving?.key === projectKey ? leaving : undefined);
 
-  if (project) return <ProjectForm key={project.id} project={project} onLeaving={setLeaving} />;
+  if (project) return <ProjectForm key={project.id} project={project} logos={logos} onLeaving={setLeaving} />;
   return (
     <div className="page pj pj-narrow">
       {loading ? (
@@ -54,12 +57,18 @@ export function EditProject({ projectKey }: { projectKey: string }) {
   );
 }
 
-export function ProjectForm({ project, onLeaving }: { project?: ProjectView; onLeaving?: (project: ProjectView | null) => void }) {
+/** `logos` is whether this copy of Fern can store them. */
+export function ProjectForm({ project, logos, onLeaving }: { project?: ProjectView; logos: boolean; onLeaving?: (project: ProjectView | null) => void }) {
   const router = useRouter();
   const { toast } = useFern();
-  const { projects, create, edit, remove } = useProjects();
+  const { projects, create, edit, remove, setLogo, clearLogo } = useProjects();
   const [draft, setDraft] = useState<Draft>({});
   const [problem, setProblem] = useState("");
+  /** A picture to save, null to remove the saved one, or undefined to leave the logo as it is. */
+  const [picked, setPicked] = useState<SmallImage | null>();
+  const [logoProblem, setLogoProblem] = useState("");
+  const [shrinking, setShrinking] = useState(false);
+  const logoButton = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   // Earlier pages stay in the document, so two forms must not share ids.
@@ -67,9 +76,14 @@ export function ProjectForm({ project, onLeaving }: { project?: ProjectView; onL
   const id = (part: string) => uid + part;
   // A form that was sent stays filled and busy until its page has gone, and is empty when it is next opened.
   const sent = useRef(false);
+  const forget = () => {
+    setDraft({});
+    setPicked(undefined);
+    setLogoProblem("");
+  };
   const reset = () => {
     sent.current = false;
-    setDraft({});
+    forget();
     setBusy(false);
   };
   const shown = useShown(() => {
@@ -87,6 +101,8 @@ export function ProjectForm({ project, onLeaving }: { project?: ProjectView; onL
   const color = draft.color ?? project?.color ?? PROJECT_COLORS[projects.length % PROJECT_COLORS.length];
   const description = draft.description ?? project?.description ?? "";
   const repoUrl = draft.repoUrl ?? project?.repoUrl ?? "";
+
+  const hasLogo = picked === undefined ? !!project?.logo : picked !== null;
 
   const field = problem ? problemField(problem) : null;
   const change = (which: ProjectField, value: string) => {
@@ -115,12 +131,13 @@ export function ProjectForm({ project, onLeaving }: { project?: ProjectView; onL
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || shrinking) return;
     const fields = { name, color, description, repoUrl };
     const wrong = project ? null : firstProblem({ key, ...fields });
     if (wrong) return fail(wrong);
     setBusy(true);
     setProblem("");
+    setLogoProblem("");
     // The suggested color counts the projects, so hold it before the new one joins them.
     if (!project) setDraft((d) => ({ ...d, color }));
     const result = project ? await edit(project, fields) : await create({ key, ...fields });
@@ -128,6 +145,17 @@ export function ProjectForm({ project, onLeaving }: { project?: ProjectView; onL
       setBusy(false);
       fail(result.message);
       return;
+    }
+    // After the rest, because a new project has to be there first.
+    const logo = !logos || picked === undefined ? null : picked ? await setLogo(result.project, picked.blob) : await clearLogo(result.project);
+    if (logo && !logo.ok) {
+      if (project) {
+        setBusy(false);
+        setLogoProblem(logo.message);
+        return;
+      }
+      // Staying would offer to create the project a second time.
+      toast("Project created, but the logo could not be saved. Add it again from Edit project.");
     }
     leave("/projects/" + result.project.key);
   };
@@ -142,7 +170,7 @@ export function ProjectForm({ project, onLeaving }: { project?: ProjectView; onL
       void edit(saved, { parked: !parked }).then((undone) => { if (!undone.ok) toast(undone.message); });
     });
     // Stay when something has been typed and not saved, so it is not lost.
-    if (!Object.keys(draft).length && shown.current) router.push("/projects");
+    if (!Object.keys(draft).length && picked === undefined && shown.current) router.push("/projects");
   };
 
   return (
@@ -162,6 +190,15 @@ export function ProjectForm({ project, onLeaving }: { project?: ProjectView; onL
           </div>
         </div>
         <p id={id("key-note")} className={"vault-field-hint" + (field === "key" || taken || wrongKey ? " err" : "")} aria-live="polite">{keyNote}</p>
+
+        {logos && (
+          <LogoField
+            id={id("logo")} has={hasLogo} problem={logoProblem} disabled={busy || shrinking} opener={logoButton}
+            badge={<ProjectBadge project={{ id: project?.id, name, color, logo: picked === undefined ? project?.logo ?? null : null }} preview={picked?.url} />}
+            note={picked === undefined ? "PNG, JPG or WebP, up to 10 MB. The whole image is kept, nothing is cut off." : `Press ${project ? "Save" : "Create project"} to ${picked ? "keep" : "remove"} it.`}
+            onPick={(image) => { setPicked(image ?? (project?.logo ? null : undefined)); setLogoProblem(""); }} onProblem={setLogoProblem} onWorking={setShrinking}
+          />
+        )}
 
         <fieldset className="vault-field pj-colors">
           <legend>Color</legend>
@@ -184,8 +221,8 @@ export function ProjectForm({ project, onLeaving }: { project?: ProjectView; onL
         {problem && !field && <p className="vault-field-err pj-form-err" role="alert">{problem}</p>}
 
         <div className="pj-acts">
-          <button type="submit" className="btn btn-a" disabled={busy} aria-busy={busy}>{project ? "Save" : "Create project"}</button>
-          <Link href={project ? "/projects/" + project.key : "/projects"} className="btn btn-s" onClick={() => { setDraft({}); setProblem(""); }}>Cancel</Link>
+          <button type="submit" className="btn btn-a" disabled={busy || shrinking} aria-busy={busy || shrinking}>{project ? "Save" : "Create project"}</button>
+          <Link href={project ? "/projects/" + project.key : "/projects"} className="btn btn-s" onClick={() => { forget(); setProblem(""); }}>Cancel</Link>
           {project && <button type="button" className="btn btn-s pj-end" disabled={busy} onClick={() => void park(project)}>{project.parked ? "Bring back" : "Park project"}</button>}
         </div>
       </form>

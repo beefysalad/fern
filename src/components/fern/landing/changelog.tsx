@@ -8,6 +8,15 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 const LOG: Entry[] = [
   {
     date: "December 25, 2026",
+    title: "Give your projects a logo",
+    points: [
+      "Add a logo when you create or edit a project. It shows on the Projects page, at the top of the project, and beside it in the sidebar if you pinned it.",
+      "Use a PNG, JPG or WebP of up to 10 MB. The whole picture is kept, so nothing is cut off.",
+      "Only you can see your logos. Projects without one still show their first letter.",
+    ],
+  },
+  {
+    date: "December 25, 2026",
     title: "A shorter sidebar",
     points: [
       "The sidebar now shows only the projects you pin. Nothing is pinned at first: open a project card's menu on the Projects page and choose Pin to sidebar.",

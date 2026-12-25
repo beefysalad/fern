@@ -68,6 +68,11 @@ Tell me anything that looks wrong.
    - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`: same as local, or a separate production client.
    - `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`: only if you turned on Turnstile in step 2.
 
+   For project logos, add the four `R2_` settings as well. They are optional; without them projects show their first letter.
+   - In Cloudflare, open Storage & databases > R2 and create two buckets, such as `fern-dev` and `fern-prod`. Keep public access off and do not pick a jurisdiction.
+   - Under Account Details, press Manage next to API Tokens and create an account API token for each bucket, with Object Read & Write, limited to that bucket.
+   - `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET`: the production bucket and its key for Production, and the other pair for Preview and your local `.env`.
+
    The build fails if `BETTER_AUTH_SECRET` or `BETTER_AUTH_URL` is missing.
 3. In the Google console (your OAuth client), add your Vercel URL in both places. Use the exact address Vercel gives you, with `https://`:
 

@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { addProject, editProject, fetchProjects, removeProject } from "@/app/actions/projects";
+import { addProject, editProject, fetchProjects, removeProject, removeProjectLogo, saveProjectLogo } from "@/app/actions/projects";
 import { qk } from "@/components/query-keys";
 import { authClient } from "@/lib/auth-client";
 import { clearProjectCopies } from "@/lib/fern/ticket-drafts";
@@ -41,6 +41,19 @@ export function createProjectActions(client: QueryClient, userId: string) {
     return result;
   }), { missing: GONE, failed: "Could not save the project. Please try again." });
 
+  const logo = (send: typeof removeProjectLogo) => ({ key, id }: ExactProject) => orMessage(writeInOrder(client, userId, async () => {
+    const result = await send({ key, id });
+    if (result.ok) update((projects) => projects.map((p) => (p.id === result.project.id ? result.project : p)));
+    return result;
+  }), { missing: GONE, failed: "Could not save the logo. Please try again." });
+  const clearLogo = logo(removeProjectLogo);
+  /** `image` is small already, see shrinkImage. */
+  const setLogo = (project: ExactProject, image: Blob) => logo((exact) => {
+    const form = new FormData();
+    form.set("logo", image);
+    return saveProjectLogo(exact, form);
+  })(project);
+
   /** For good, with its tickets. `confirm` is what the person typed, which has to be the project's code. */
   const remove = ({ key, id }: ExactProject, confirm: string) => orMessage(writeInOrder(client, userId, async () => {
     const result = await removeProject({ key, id }, confirm);
@@ -55,7 +68,7 @@ export function createProjectActions(client: QueryClient, userId: string) {
     return result;
   }), { missing: GONE, failed: "Could not delete the project. Please try again." });
 
-  return { create, edit, remove };
+  return { create, edit, setLogo, clearLogo, remove };
 }
 
 /** Every project, active ones first. */

@@ -61,6 +61,10 @@
 .pj-narrow label i{font-style:normal;font-weight:400;color:var(--text-3)}
 .pj-narrow .vault-text:disabled{background:var(--bg-soft);color:var(--text-3)}
 .pj-narrow .pj-area{height:auto;min-height:84px;padding:10px 14px;line-height:1.5;resize:vertical}
+.pj-logo-l{font-size:13px;font-weight:500;color:var(--text-2)}
+.pj-logo-l i{font-style:normal;font-weight:400;color:var(--text-3)}
+.pj-logo{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.pj-logo .mk-proj{width:56px;height:56px;margin-right:6px;border-radius:14px;font-size:26px}
 .pj-colors{border:0;min-width:0}
 .pj-colors legend{font-size:13px;font-weight:500;color:var(--text-2);margin-bottom:8px}
 .pj-form-err{margin-top:14px}

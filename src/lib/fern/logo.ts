@@ -15,3 +15,9 @@ export function imageKind(bytes: Uint8Array): ImageKind | null {
 }
 
 export const logoUrl = (project: { id: string; logo: string }) => `/api/projects/${project.id}/logo/${project.logo}`;
+
+/** What is wrong with a file someone picked, before anything reads it; null when nothing is. */
+export function pickProblem({ type, size }: { type: string; size: number }): string | null {
+  if (!LOGO.types.includes(type)) return NOT_AN_IMAGE;
+  return size > LOGO.pickBytes ? "That image is over 10 MB. Choose a smaller one." : null;
+}
