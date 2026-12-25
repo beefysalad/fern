@@ -42,6 +42,10 @@ export const SwitchedOff = ({ page }: { page: string }) => (
   <p>{page} is switched off, so this does nothing. You can switch it on in <Link href="/settings">Settings</Link>, under Workspace.</p>
 );
 
+export const Again = ({ what, retry }: { what: string; retry: () => unknown }) => (
+  <p role="alert">Could not read your {what}. <button type="button" className="vh-again" onClick={() => void retry()}>Try again</button></p>
+);
+
 export const useHidden = () => {
   const { preferences } = useAccountDay();
   return { ready: !!preferences.data, hidden: (page: string) => !!preferences.data?.hiddenPages.includes(page as never) };

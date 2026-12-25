@@ -16,7 +16,7 @@ export type Room = {
 export type ThingKind =
   | "bed" | "nightstand" | "wardrobe" | "window" | "picture" | "landscape" | "plant" | "palm" | "cactus" | "desk" | "chair" | "whiteboard" | "clock" | "table"
   | "poster" | "speaker" | "deck" | "guitar" | "tv" | "sofa" | "lamp" | "coralChair" | "tealChair" | "violetChair" | "shelf" | "otherShelf" | "lastShelf"
-  | "mirror" | "treadmill" | "weights" | "mat" | "ball" | "coats" | "console" | "rug" | "blueRug" | "pinkRug" | "loungeRug" | "redRug" | "runner";
+  | "mirror" | "treadmill" | "weights" | "mat" | "ball" | "coats" | "console" | "cups" | "epics" | "rug" | "blueRug" | "pinkRug" | "loungeRug" | "redRug" | "runner";
 export type Thing = {
   kind: ThingKind;
   x: number;
@@ -58,6 +58,7 @@ export const THINGS: readonly Thing[] = [
   { kind: "blueRug", x: 256, y: 112 },
   { kind: "clock", x: 244, y: 20 },
   { kind: "whiteboard", x: 268, y: 16 },
+  { kind: "epics", x: 326, y: 17 },
   ...desk(216),
   ...desk(272),
   ...desk(328),
@@ -93,6 +94,7 @@ export const THINGS: readonly Thing[] = [
   { kind: "table", x: 316, y: 344, solid: [316, 351, 36, 16], base: 368 },
   { kind: "cactus", x: 368, y: 382, solid: [370, 400, 11, 9], base: 409 },
   // Gym
+  { kind: "cups", x: 401, y: 274 },
   { kind: "clock", x: 452, y: 276 },
   { kind: "mirror", x: 520, y: 273 },
   { kind: "treadmill", x: 424, y: 296, solid: [424, 306, 32, 39], base: 345 },
@@ -111,7 +113,7 @@ export const THINGS: readonly Thing[] = [
   { kind: "plant", x: 548, y: 184, solid: [550, 208, 12, 5], base: 213 },
 ];
 
-export type UseId = "bed" | "pc" | "tv" | "chair" | "deck" | "treadmill" | "left" | "right" | "board" | "table" | "plants";
+export type UseId = "bed" | "pc" | "tv" | "chair" | "deck" | "treadmill" | "left" | "right" | "board" | "table" | "plants" | "cups" | "books" | "pictures";
 /** Furniture that does something. */
 export type Use = {
   id: UseId;
@@ -143,6 +145,9 @@ export const USES: readonly Use[] = [
   // The desks stand in front of it, so you read it from behind your chair.
   { id: "board", name: "whiteboard", does: "read the whiteboard", area: [268, 16, 54, 27], solid: [284, 106, 16, 2], spot: [292, 108] },
   { id: "table", name: "hallway table", does: "check the hallway table", area: [440, 182, 36, 36], solid: [440, 208, 36, 6], spot: [458, 224] },
+  { id: "pictures", name: "pictures", does: "look at the pictures", area: [326, 17, 48, 18], solid: [318, 106, 12, 2], spot: [324, 108] },
+  { id: "cups", name: "trophy shelf", does: "look at the trophy shelf", area: [401, 274, 22, 21], solid: [401, 304, 22, 2], spot: [412, 314] },
+  { id: "books", name: "finished shelf", does: "look at the finished shelf", area: [327, 266, 32, 46], solid: [327, 304, 32, 8], spot: [342, 322] },
   // One of them stands for all. A click on any other opens the same card from where you are.
   { id: "plants", name: "plants", does: "look at the plants", area: [548, 184, 16, 29], solid: [550, 208, 12, 5], spot: [556, 222] },
 ];

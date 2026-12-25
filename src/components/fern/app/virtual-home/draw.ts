@@ -16,7 +16,7 @@ function piece(c: Pen, { kind, x, y }: Thing, state: State) {
 }
 const STILL: State = { on: false, asleep: null, beat: 0, day: PLAIN_DAY };
 /** On the wall, but they change with your day, so they are drawn in every frame. */
-const LIVE = THINGS.filter((t) => t.kind === "window" || t.kind === "whiteboard");
+const LIVE = THINGS.filter((t) => ["window", "whiteboard", "cups", "epics"].includes(t.kind));
 
 /** Everything that never changes: the yard, walls, floors and what lies flat on them. Drawn once, then copied into every frame. */
 export function paintHome(): HTMLCanvasElement {
@@ -168,9 +168,9 @@ export function drawFrame(c: Pen, home: CanvasImageSource, sheet: CanvasImageSou
   if (resting === "deck") notes(c, beat);
   if (frame.playing && sheet) note(c, frame);
   if (frame.wholeMap) for (const { id, name, floor } of ROOMS) if (id !== "hall") pill(c, frame, name, (floor[0] + floor[2] / 2) * TILE, (floor[1] + floor[3]) * TILE - 12);
-  // Over the thing itself, but under the whiteboard, so you can still see what is on it.
+  // Over the thing itself, but under what hangs high on a wall, so you can still see it.
   const use = !frame.resting && USES.find((u) => u.id === frame.near);
-  if (use) pill(c, frame, `E  ${capital(doing(use))}`, use.area[0] + use.area[2] / 2, use.id === "board" ? use.area[1] + use.area[3] + 8 : use.area[1] - 10);
+  if (use) pill(c, frame, `E  ${capital(doing(use))}`, use.area[0] + use.area[2] / 2, use.area[1] < TILE * 2 ? use.area[1] + use.area[3] + 8 : use.area[1] - 10);
 }
 
 /** A label at a point in the home. Drawn at screen size so it stays sharp, and kept inside the canvas. */

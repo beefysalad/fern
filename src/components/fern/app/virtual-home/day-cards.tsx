@@ -8,10 +8,8 @@ import { useHabits } from "../../hooks/habits";
 import { useMoney } from "../../hooks/money";
 import { useTodayTickets } from "../../hooks/today-tickets";
 import { useFern } from "../../store";
-import { Card, SwitchedOff, useHidden, type CardProps } from "./cards";
+import { Again, Card, SwitchedOff, useHidden, type CardProps } from "./cards";
 import { dueSoon, keptThisWeek, plantsFor, todaysTasks, whenDue } from "./day";
-
-const again = (what: string, retry: () => unknown) => <p role="alert">Could not read your {what}. <button type="button" className="vh-again" onClick={() => void retry()}>Try again</button></p>;
 
 /** The whiteboard: what is on Today, and what is in Doing. */
 export function BoardCard(card: CardProps) {
@@ -34,7 +32,7 @@ export function BoardCard(card: CardProps) {
           </ul>
         </>
       )}
-      {!noProjects && (doing.isError ? again("tickets", doing.refetch) : !!doing.data?.length && (
+      {!noProjects && (doing.isError ? <Again what="tickets" retry={doing.refetch} /> : !!doing.data?.length && (
         <>
           <p>The purple note is what is in Doing.</p>
           <ul className="vh-list vh-tasks" aria-label="Tickets in Doing">{doing.data.map(ticket)}</ul>
@@ -52,7 +50,7 @@ export function TableCard(card: CardProps) {
   const bills = dueSoon(money.bills);
   return (
     <Card title="Hallway table" {...card}>
-      {off ? <SwitchedOff page="Money" /> : isError && !data ? again("bills", refetch) : !ready || isPending ? <p>One moment…</p> : !bills.length ? (
+      {off ? <SwitchedOff page="Money" /> : isError && !data ? <Again what="bills" retry={refetch} /> : !ready || isPending ? <p>One moment…</p> : !bills.length ? (
         <p>No letters. An envelope lies here when a bill is due within 3 days.</p>
       ) : (
         <>
@@ -74,7 +72,7 @@ export function PlantsCard(card: CardProps) {
   const week = keptThisWeek(habits), mood = plantsFor(week);
   return (
     <Card title="Plants" {...card}>
-      {off ? <SwitchedOff page="Habits" /> : isError && !data ? again("habits", refetch) : !ready || isPending ? <p>One moment…</p> : (
+      {off ? <SwitchedOff page="Habits" /> : isError && !data ? <Again what="habits" retry={refetch} /> : !ready || isPending ? <p>One moment…</p> : (
         <>
           <p className="vh-what">{MOOD[mood]}</p>
           <p>{week.of ? `You kept ${week.kept} of ${week.of} habits in the last 7 days.` : "They follow your habits, and there is nothing to go by yet."}</p>

@@ -22,6 +22,7 @@ import { catchUp, done, follow, goOn, walk, type Home } from "./follow";
 import { startGame, type Frame, type Game, type Place } from "./game";
 import { HelperCard } from "./helper-card";
 import { canStand, capital, doing as doingWith, roomAt, ROOMS, USES, type UseId } from "./map";
+import { CupsCard, FinishedCard, PicturesCard } from "./earned-cards";
 import { LookEditor } from "./look-editor";
 import type { Desk, MateState } from "./mates";
 import { DeckCard, YouCard } from "./music-cards";
@@ -310,6 +311,9 @@ function Rooms({ userId }: { userId: string }) {
             {open === "board" && <BoardCard onClose={close} onStep={toRoom} />}
             {open === "table" && <TableCard onClose={close} onStep={toRoom} />}
             {open === "plants" && <PlantsCard onClose={close} onStep={toRoom} />}
+            {open === "cups" && <CupsCard onClose={close} onStep={toRoom} />}
+            {open === "books" && <FinishedCard onClose={close} onStep={toRoom} />}
+            {open === "pictures" && <PicturesCard onClose={close} onStep={toRoom} />}
             <p className="vh-tip"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrow keys to walk, or click where to go</p>
           </>
         )}

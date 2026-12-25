@@ -12,8 +12,13 @@ export type Day = {
   ticket: boolean;
   /** A bill is due soon: the envelope on the hallway table. */
   mail: boolean;
+  /** What you earned: cups in the gym and pictures in the office. */
+  cups: number;
+  epics: number;
+  /** Books on your finished shelf. Null keeps it full, as it always looked. */
+  books: number | null;
 };
-export const PLAIN_DAY: Day = { light: "day", plants: "usual", board: null, ticket: false, mail: false };
+export const PLAIN_DAY: Day = { light: "day", plants: "usual", board: null, ticket: false, mail: false, cups: 0, epics: 0, books: null };
 
 /** `minutes` after midnight, on the person's own clock. */
 export const lightAt = (minutes: number): Light => (minutes < 300 || minutes >= 1110 ? "night" : minutes < 480 ? "morning" : minutes < 1020 ? "day" : "sunset");
@@ -37,3 +42,6 @@ const SOON = 3;
 export const dueSoon = <T extends { due: number; paid: boolean }>(bills: readonly T[]): T[] => bills.filter((b) => !b.paid && b.due <= SOON).sort((a, b) => a.due - b.due);
 export const whenDue = (days: number): string =>
   days < 0 ? `${-days} ${days === -1 ? "day" : "days"} late` : days === 0 ? "Due today" : days === 1 ? "Due tomorrow" : `Due in ${days} days`;
+
+/** What is finished in Vault, newest first. */
+export const finished = <T extends { doneAt: string | null }>(items: readonly T[]): T[] => items.filter((i) => i.doneAt !== null).sort((a, b) => b.doneAt!.localeCompare(a.doneAt!));

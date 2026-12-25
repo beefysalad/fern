@@ -9,6 +9,7 @@ import { clearHomes, homeStore } from "@/lib/fern/virtual-home-store";
 /** Every key is [domain, userId, ...] so one person's cached data can never answer for another's. */
 export const qk = {
   reminders: (userId: string) => ["reminders", userId] as const,
+  earned: (userId: string) => ["earned", userId] as const,
   habits: (userId: string) => ["habits", userId] as const,
   sleep: (userId: string) => ["sleep", userId] as const,
   flow: (userId: string) => ["flow", userId] as const,

@@ -8,6 +8,16 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 const LOG: Entry[] = [
   {
     date: "December 25, 2026",
+    title: "Things you earn in Virtual Home",
+    points: [
+      "Keep a habit for 30 days in a row and a cup goes on the shelf in the gym. It stays, also when the streak ends.",
+      "Everything you finish in your Vault becomes a book on a shelf in the library.",
+      "Finish an epic and its picture goes up in the office.",
+      "It counts what you already did. Press a shelf or a picture to see what it is for.",
+    ],
+  },
+  {
+    date: "December 25, 2026",
     title: "Your Virtual Home reacts to your day",
     points: [
       "A clock at the top left shows the time. Morning, day, sunset and night follow it, and the lamps come on after dark.",
