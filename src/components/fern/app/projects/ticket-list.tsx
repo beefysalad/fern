@@ -3,9 +3,36 @@
 import Link from "next/link";
 import { useState } from "react";
 import { columnCards } from "@/lib/fern/ticket-view";
-import { STATUSES, type TicketCard } from "@/lib/fern/tickets";
-import { ShowAll, TicketChips, ticketHref } from "./ticket-board";
-import { TicketId } from "./ticket-bits";
+import { prNumber, refOf, STATUSES, TICKET_LIMITS, type TicketCard } from "@/lib/fern/tickets";
+import { PriorityMark, TicketId, TypeMark } from "./ticket-bits";
+import { ticketHref } from "./ticket-card";
+
+const dayLabel = (day: string) => new Date(day + "T12:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
+
+function TicketChips({ ticket: t }: { ticket: TicketCard }) {
+  const pr = t.prUrl ? prNumber(t.prUrl) : null;
+  return (
+    <div className="tmeta">
+      <TypeMark type={t.type} />
+      {t.wontDo && <span className="tg">Won&apos;t do</span>}
+      {(t.priority === "URGENT" || t.priority === "HIGH") && <PriorityMark priority={t.priority} />}
+      {t.steps && <span className="tg">{t.steps.done}/{t.steps.total} steps</span>}
+      {pr !== null && <span className="tg">PR #{pr}</span>}
+      {t.waitsOn.length > 0 && <span className="tg bad">Waits on {t.waitsOn.map((number) => refOf({ key: t.key, number })).join(", ")}</span>}
+      {t.dueDate && <span className="tg">Due {dayLabel(t.dueDate)}</span>}
+    </div>
+  );
+}
+
+/** "Show all" under Done, once there is more than it shows at first. */
+function ShowAll({ total, all, onToggle }: { total: number; all: boolean; onToggle: () => void }) {
+  if (total <= TICKET_LIMITS.doneShown) return null;
+  return (
+    <button type="button" className="badd" aria-expanded={all} onClick={onToggle}>
+      {all ? "Show fewer" : `Show all ${total}`}
+    </button>
+  );
+}
 
 /** The same tickets as the board, in the same order, one row each. */
 export function TicketList({ tickets }: { tickets: TicketCard[] }) {

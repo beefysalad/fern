@@ -121,7 +121,7 @@ Read tools:
 - `search_pages` (Pages): search pages by title or text, up to 20 hits.
 - `get_page` (Pages): one page as Markdown.
 - `list_trash` (Pages): trashed pages (the top page of each trashed branch) with how many pages each holds. Pass the id to `restore_page`.
-- `list_projects` (Projects): projects with their short codes and ticket counts. Parked projects come last.
+- `list_projects` (Projects): projects with their short codes, ticket counts, how many tickets are overdue or blocked, and the next one due. Parked projects come last.
 - `list_tickets` (Projects): tickets, optionally by `project` (its short code), `status` (`BACKLOG`, `NEXT`, `DOING`, `DONE`) or `query` (text, or a code like `FERN-12`). Doing comes first, then Next, Backlog and Done. With a `query`, the ticket whose code it is comes first, then the latest changed, at most 50.
 - `get_ticket` (Projects): one ticket in full, by its code: description, fields, `steps` (each with its exact `text` and `done`), `revision`, `subTickets`, `blocks` (the tickets that wait on it), `notes` and `history`.
 

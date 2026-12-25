@@ -2,20 +2,26 @@
 import type { DraftStore } from "./page-drafts";
 import { readNewDraft } from "./ticket-drafts";
 import { dropPlace, stepPlace } from "./ticket-drop";
-import { placeCard, refOf, sortColumn, STATUSES, TICKET_LIMITS, WORK_TYPES, type Place, type TicketCard, type TicketStatus, type TicketType } from "./tickets";
+import { placeCard, refOf, sortColumn, STATUSES, TICKET_LIMITS, WORK_TYPES, type LaneFields, type Place, type TicketCard, type TicketStatus, type TicketType } from "./tickets";
 
 const PREFIX = new RegExp(`^(${WORK_TYPES.map((t) => t.value).join("|")})\\s*:`, "i");
 
-/** One line of quick add: "bug: …" picks the type, otherwise it is an idea. Null without a title. */
-export function quickAdd(text: string): { type: TicketType; title: string } | null {
+/** One line of a new ticket: "bug: …" picks the type over `type`. Null without a title. */
+export function quickAdd(text: string, type: TicketType = "IDEA"): { type: TicketType; title: string } | null {
   const line = text.trim();
   const match = PREFIX.exec(line);
   const title = match ? line.slice(match[0].length).trim() : line;
-  return title ? { type: match ? (match[1].toUpperCase() as TicketType) : "IDEA", title } : null;
+  return title ? { type: match ? (match[1].toUpperCase() as TicketType) : type, title } : null;
 }
 
 /** An epic is not a card: it is the ticket that others belong to. */
 export const boardTickets = (tickets: TicketCard[]): TicketCard[] => tickets.filter((t) => t.type !== "EPIC");
+
+/** The open tickets it waits on. From the list, which knows at once when one of them is closed here. */
+export const openBlockers = (ticket: TicketCard, all: TicketCard[]): number[] => ticket.blockedBy.filter((number) => {
+  const blocker = all.find((t) => t.number === number);
+  return blocker ? blocker.status !== "DONE" : ticket.waitsOn.includes(number);
+});
 
 export function matchesTicket(ticket: TicketCard, query: string): boolean {
   const q = query.trim().toLowerCase();
@@ -26,15 +32,14 @@ export function matchesTicket(ticket: TicketCard, query: string): boolean {
 export type Found = { query: string; tickets: TicketCard[] };
 
 /**
- * The board's tickets that pass the filter and search. The server also searches descriptions: its results count only
+ * The board's tickets that pass the search. The server also searches descriptions: its results count only
  * for the query still in the box, and a ticket already on the board is shown from the board.
  */
-export function visibleTickets(tickets: TicketCard[], { type, query, found }: { type: TicketType | null; query: string; found: Found | null }): TicketCard[] {
+export function visibleTickets(tickets: TicketCard[], { query, found }: { query: string; found: Found | null }): TicketCard[] {
   const server = found?.query === query.trim() ? found.tickets : [];
   const serverIds = new Set(server.map((t) => t.id));
   const onBoard = new Set(tickets.map((t) => t.id));
-  return [...tickets.filter((t) => serverIds.has(t.id) || matchesTicket(t, query)), ...server.filter((t) => !onBoard.has(t.id))]
-    .filter((t) => !type || t.type === type);
+  return [...tickets.filter((t) => serverIds.has(t.id) || matchesTicket(t, query)), ...server.filter((t) => !onBoard.has(t.id))];
 }
 
 export function columnCards(tickets: TicketCard[], status: TicketStatus, showAll: boolean): TicketCard[] {
@@ -57,7 +62,8 @@ export function boardDrop(visible: { id: string; middle: number }[], y: number, 
 }
 
 export type Direction = "left" | "right" | "up" | "down";
-export type Move = { status: TicketStatus; place?: Place };
+/** `fields` changes with the column, for a card dropped in another lane. */
+export type Move = { status: TicketStatus; place?: Place; fields?: LaneFields };
 
 /** An arrow key or move button, among the visible tickets. Null when there is nowhere to go. */
 export function keyboardMove(visible: TicketCard[], id: string, direction: Direction): Move | null {

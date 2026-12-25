@@ -133,10 +133,6 @@
 .tk-top{display:flex;align-items:center;gap:6px;margin-left:auto}
 .tk-top .btn .i{width:14px;height:14px}
 .tk .tk-dots{width:32px;height:32px;border:1px solid var(--line)}
-.tk-menu{width:220px}
-.tk-menu button{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:0 10px;border-radius:7px;font-size:14px;text-align:left}
-.tk-menu button:hover{background:var(--bg-hover)}
-.tk-del{color:var(--bad)}
 
 .tk-left{margin:10px 0 4px;padding:9px 12px 10px;border-radius:10px;background:var(--accent-soft)}
 .tk-left:focus-within{box-shadow:0 0 0 2px var(--accent)}

@@ -4,7 +4,7 @@ import type { DraftStore } from "./page-drafts";
 import { PRIORITIES, refOf, WORK_TYPES, type LaneFields, type TicketCard, type TicketPriority, type TicketType } from "./tickets";
 
 export type Group = "" | "epic" | "priority" | "type";
-export const GROUPS: { value: Group; label: string }[] = [{ value: "", label: "None" }, { value: "epic", label: "Epic" }, { value: "priority", label: "Priority" }, { value: "type", label: "Type" }];
+export const GROUPS: { value: Group; label: string }[] = [{ value: "", label: "No groups" }, { value: "epic", label: "By epic" }, { value: "priority", label: "By priority" }, { value: "type", label: "By type" }];
 
 export type CardField = "epic" | "labels" | "leftOff" | "progress" | "due" | "links";
 export const CARD_FIELDS: { value: CardField; label: string }[] = [

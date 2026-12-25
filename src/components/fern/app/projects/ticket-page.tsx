@@ -2,8 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { authClient } from "@/lib/auth-client";
 import { isSaveShortcut } from "@/lib/fern/save-shortcut";
 import { settingsTabHref } from "@/lib/fern/settings-tabs";
@@ -11,12 +10,14 @@ import type { TextStatus } from "@/lib/fern/text-saver";
 import { hasSignedOut } from "@/lib/fern/ticket-drafts";
 import { openTicketEditor, type Offer, type TextView } from "@/lib/fern/ticket-editor";
 import { refsFor } from "@/lib/fern/ticket-refs";
+import { openBlockers } from "@/lib/fern/ticket-view";
 import { refOf, type ExactTicket, type TicketDetail } from "@/lib/fern/tickets";
 import { usePageTree } from "../../hooks/pages";
 import { useProjects } from "../../hooks/projects";
 import { useTicket, useTickets } from "../../hooks/tickets";
 import { Icon } from "../../icon";
 import { useFern } from "../../store";
+import { DotsMenu } from "./dots-menu";
 import { MarkdownField } from "./markdown-field";
 import { StatusPill, type StatusTo } from "./status-choice";
 import { TicketActivity } from "./ticket-activity";
@@ -141,11 +142,7 @@ function OpenTicket({ ticket, userId, actions, gone, onLeft }: { ticket: TicketD
     if (await editor.bringBack(offer)) return;
     toast("What is on screen is not saved yet. Save that first, then bring this back.");
   };
-  // From the list, which knows at once when another ticket is closed from this page.
-  const waitsOn = ticket.blockedBy.filter((blocker) => {
-    const card = tickets.find((t) => t.number === blocker);
-    return card ? card.status !== "DONE" : ticket.waitsOn.includes(blocker);
-  });
+  const waitsOn = openBlockers(ticket, tickets);
   const move = (moved: ExactTicket, to: StatusTo) => void saving(actions.move(moved, to));
   const showOnToday = (on: boolean) => void saving(actions.patch(ticket, { showOnToday: on }));
   const copy = async (text: string) => {
@@ -209,12 +206,12 @@ function OpenTicket({ ticket, userId, actions, gone, onLeft }: { ticket: TicketD
             {ticket.status !== "DONE" && waitsOn.length > 0 && <span className="tg bad">Blocked by {waitsOn.map((waits) => refOf({ key: ticket.key, number: waits })).join(", ")}</span>}
             <div className="tk-top">
               <button type="button" className="btn btn-s btn-sm" onClick={() => void copy(`Work on ${name}`)}><Icon n="copy" />Copy “Work on {name}”</button>
-              <More>
+              <DotsMenu label="More actions" className="tk-go tk-dots">
                 {ticket.status !== "DONE" && ticket.type !== "EPIC" && <button type="button" onClick={() => showOnToday(!ticket.showOnToday)}><Icon n="sun" />{ticket.showOnToday ? "Take off Today" : "Show on Today"}</button>}
                 <button type="button" onClick={() => void copy(name)}><Icon n="copy" />Copy {name}</button>
                 {!ticket.wontDo && <button type="button" onClick={() => move(ticket, { status: "DONE", wontDo: true })}><Icon n="x" />Close as Won&apos;t do</button>}
                 <button type="button" className="tk-del" onClick={() => void remove()}><Icon n="trash" />Delete ticket</button>
-              </More>
+              </DotsMenu>
             </div>
           </div>
           <TitleBox value={view.title.text} onChange={(text) => editor.title.edit(text)} invalid={view.title.blank || !!view.title.message} describedBy={`${id}-title`} />
@@ -285,16 +282,5 @@ function Conflict({ name, latest, onChoose }: { name: string; latest: string | n
         <button type="button" className="btn btn-a btn-sm" onClick={() => onChoose("mine")}>Use mine</button>
       </div>
     </div>
-  );
-}
-
-/** Pressing anything in it closes it. */
-function More({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger type="button" className="tk-go tk-dots" aria-label="More actions" title="More actions"><Icon n="dots" /></PopoverTrigger>
-      <PopoverContent align="end" className="tk-menu gap-0 p-1" onClick={() => setOpen(false)}>{children}</PopoverContent>
-    </Popover>
   );
 }

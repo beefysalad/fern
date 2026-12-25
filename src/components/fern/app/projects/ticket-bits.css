@@ -1,1 +1,19 @@
 .pj-id{font-family:var(--mono);font-size:12px;color:var(--text-3);white-space:nowrap}
+/* The search box and buttons above the board and the project cards. */
+.pj-search{display:flex;align-items:center;gap:8px;flex:none;width:200px;height:32px;padding:0 8px 0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text-3)}
+.pj-search:focus-within{border-color:var(--accent)}
+.pj-search .i{flex:none;width:15px;height:15px}
+.pj-search input{flex:1;min-width:0;border:0;background:none;outline:0;color:var(--text);font-size:14px}
+.pj-search kbd{padding:0 5px;border:1px solid var(--line);border-radius:4px;font:11.5px var(--mono)}
+.pj-fbtn.pj-fbtn{display:inline-flex;align-items:center;gap:6px;flex:none;width:auto;max-width:240px;height:32px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:13px;font-weight:500;color:var(--text-2);white-space:nowrap}
+.pj-fbtn>span{overflow:hidden;text-overflow:ellipsis}
+.pj-fbtn.pj-fbtn:hover,.pj-fbtn.pj-fbtn[aria-expanded=true]{background:var(--bg-hover);color:var(--text)}
+.pj-fbtn .i{flex:none;width:13px;height:13px}
+.pj-fbtn.pj-fbtn.on{border-color:color-mix(in srgb,var(--accent) 50%,var(--line));background:var(--accent-soft);color:var(--accent)}
+.pj-fbtn.pj-fbtn.plain{border-color:transparent;background:none}
+.pj-fbtn.pj-fbtn.plain:hover{background:var(--bg-hover)}
+@media (max-width:760px){
+  .pj-search,.pj-fbtn.pj-fbtn{height:40px}
+  .pj-search input{font-size:16px}
+  .pj-search kbd{display:none}
+}

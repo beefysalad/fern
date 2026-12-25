@@ -2,42 +2,27 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { searchTickets } from "@/app/actions/tickets";
 import { qk } from "@/components/query-keys";
 import { authClient } from "@/lib/auth-client";
-import { boardTickets, draftKeyIn, hasUnknown, quickAdd, visibleTickets, type Found, type Move } from "@/lib/fern/ticket-view";
-import { TICKET_LIMITS, WORK_TYPES, type TicketCard, type TicketType } from "@/lib/fern/tickets";
-import { Icon } from "../../icon";
+import { BLANK_SETUP, filterCount, lanesOf, NO_FILTERS, passes, readSetup, usableFilters, writeSetup, type BoardSetup } from "@/lib/fern/board-view";
+import { todayIn } from "@/lib/fern/dates";
+import { repoName } from "@/lib/fern/project-view";
+import { boardTickets, draftKeyIn, hasUnknown, matchesTicket, visibleTickets, type Found } from "@/lib/fern/ticket-view";
+import { refOf, type TicketInput, type TicketStatus } from "@/lib/fern/tickets";
+import { useKept } from "../../hooks/kept";
 import { useProjects } from "../../hooks/projects";
 import { useTickets } from "../../hooks/tickets";
+import { useFern } from "../../store";
 import { PageHeader } from "../shared";
+import { BoardBar, ViewTabs } from "./board-bar";
+import { QuickView } from "./quick-view";
 import { TicketBoard } from "./ticket-board";
 import { TicketList } from "./ticket-list";
+import { ProjectBadge } from "./ticket-marks";
 import "./board.css";
-
-type View = "board" | "list";
-const VIEW_KEY = "fern.tickets.view";
-const viewListeners = new Set<() => void>();
-// Kept here too, for a browser that refuses storage.
-let chosen: View | null = null;
-
-function subscribeView(change: () => void) {
-  viewListeners.add(change);
-  return () => { viewListeners.delete(change); };
-}
-
-function readView(): View {
-  if (chosen) return chosen;
-  try { return localStorage.getItem(VIEW_KEY) === "list" ? "list" : "board"; } catch { return "board"; }
-}
-
-function chooseView(view: View) {
-  chosen = view;
-  try { localStorage.setItem(VIEW_KEY, view); } catch { /* It still holds until the tab closes. */ }
-  viewListeners.forEach((change) => change());
-}
 
 const noSubscribe = () => () => {};
 
@@ -68,24 +53,52 @@ function useServerSearch(key: string, query: string): Found | null {
   return query.length < 2 ? null : found;
 }
 
-const FILTERS: { value: TicketType | null; label: string }[] = [{ value: null, label: "All" }, ...WORK_TYPES.map((t) => ({ value: t.value, label: t.label + "s" }))];
+/** A letter pressed anywhere on the page, unless it is typed into something or a menu is open. */
+function usePageKeys(keys: Record<string, () => void>) {
+  const latest = useRef(keys);
+  useEffect(() => { latest.current = keys; });
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => {
+      const run = latest.current[e.key.toLowerCase()];
+      if (!run || e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if ((e.target as Element | null)?.closest?.("input,textarea,select,[contenteditable=true]")) return;
+      // The app's own dialogs stay on the page while they are closed.
+      const open = document.querySelectorAll('[data-slot="popover-content"],[data-slot="select-content"],[role="dialog"]');
+      if ([...open].some((el) => el.checkVisibility({ visibilityProperty: true }))) return;
+      e.preventDefault();
+      run();
+    };
+    document.addEventListener("keydown", press);
+    return () => document.removeEventListener("keydown", press);
+  }, []);
+}
 
 export function ProjectPage({ projectKey }: { projectKey: string }) {
   const router = useRouter();
   const client = useQueryClient();
+  const { toast } = useFern();
   const userId = authClient.useSession().data?.user.id ?? "";
   const { projects, loading: projectsLoading } = useProjects();
-  const { tickets, loading, error, missing, add, move } = useTickets(projectKey);
+  const { tickets, loading, error, missing, add, move, patch } = useTickets(projectKey);
   const project = projects.find((p) => p.key === projectKey);
   const draftKey = useDraftKey(userId);
-  const view = useSyncExternalStore(subscribeView, readView, () => "board" as View);
+  const projectId = project?.id ?? "";
+  const [setup, keep] = useKept<BoardSetup>(
+    userId && projectId && `board.${userId}.${projectId}`, BLANK_SETUP,
+    () => readSetup(localStorage, userId, projectId), (next) => writeSetup(localStorage, userId, projectId, next),
+  );
+  const change = (part: Partial<BoardSetup>) => keep({ ...setup, ...part });
 
-  const [type, setType] = useState<TicketType | null>(null);
   const [search, setSearch] = useState("");
+  const [peek, setPeek] = useState<string | null>(null);
+  const [composing, setComposing] = useState<{ status: TicketStatus; lane: string } | null>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
   const found = useServerSearch(projectKey, search.trim());
-  const visible = useMemo(() => visibleTickets(tickets, { type, query: search, found }), [tickets, type, search, found]);
+  const filters = useMemo(() => usableFilters(setup.filters, tickets), [setup.filters, tickets]);
+  const visible = useMemo(() => visibleTickets(tickets, { query: search, found }).filter((t) => passes(t, filters, tickets)), [tickets, search, found, filters]);
   const onBoard = useMemo(() => boardTickets(visible), [visible]);
-  const hintId = useId();
+  const narrowed = filterCount(filters) > 0 || !!search.trim();
+  const peeked = tickets.find((t) => t.id === peek);
 
   // A ticket made elsewhere since the board was read: read the board again, once per reply, so it can be moved.
   const checked = useRef<Found | null>(null);
@@ -95,11 +108,20 @@ export function ProjectPage({ projectKey }: { projectKey: string }) {
     if (hasUnknown(found, tickets)) void client.refetchQueries({ queryKey: qk.tickets(userId, projectKey), exact: true });
   }, [found, tickets, client, userId, projectKey]);
 
-  const [line, setLine] = useState("");
-  const [adding, setAdding] = useState(false);
-  const [problem, setProblem] = useState("");
-  const [added, setAdded] = useState("");
-  const parsed = quickAdd(line);
+  const newHref = `/projects/${projectKey}/new`;
+  // There is one draft per person, so it is continued in whichever project it was started.
+  const draft = projects.find((p) => p.key === draftKey);
+  const write = () => router.push(draft ? `/projects/${draft.key}/new` : newHref);
+
+  usePageKeys(missing ? {} : {
+    "/": () => searchBox.current?.focus(),
+    c: () => {
+      // In the first lane that is open, or on a page of its own when there is no column to type in.
+      const lane = lanesOf(setup.group, onBoard, tickets, narrowed).find((l) => !setup.shut.includes(`${setup.group}:${l.id}`));
+      if (setup.view === "board" && tickets.length && lane) setComposing({ status: "BACKLOG", lane: lane.id });
+      else write();
+    },
+  });
 
   if (missing) {
     return (
@@ -111,47 +133,36 @@ export function ProjectPage({ projectKey }: { projectKey: string }) {
     );
   }
 
-  const newHref = `/projects/${projectKey}/new`;
-  // There is one draft per person, so it is continued in whichever project it was started.
-  const draft = projects.find((p) => p.key === draftKey);
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!parsed || adding) return;
+  const addHere = async (input: TicketInput): Promise<string | null> => {
     // The projects could not be read, though the board could.
-    if (!project) return setProblem("Could not add the ticket. Please try again.");
-    const sent = line;
-    setAdding(true);
-    setProblem("");
-    setAdded("");
-    const result = await add(project, { ...parsed, status: "BACKLOG" });
-    setAdding(false);
-    if (!result.ok) return setProblem(result.message);
-    // Only what was sent is cleared, and the filters that could hide the new ticket with it.
-    setLine((now) => (now === sent ? "" : now));
-    setType(null);
-    setSearch("");
-    setAdded(`${projectKey}-${result.ticket.number} added to Backlog`);
+    if (!project) return "Could not add the ticket. Please try again.";
+    const result = await add(project, input);
+    if (!result.ok) return result.message;
+    const hidden = !passes(result.ticket, filters, tickets) || !matchesTicket(result.ticket, search);
+    if (hidden) toast(`${refOf(result.ticket)} added. Your ${search.trim() ? "search" : "filters"} hide it.`);
+    return null;
+  };
+  const closePeek = () => {
+    document.querySelector<HTMLElement>(`[data-ticket="${CSS.escape(peek ?? "")}"] a`)?.focus();
+    setPeek(null);
   };
 
-  const onMove = (ticket: TicketCard, to: Move) => move(ticket, to);
-
-  const doing = boardTickets(tickets).filter((t) => t.status === "DOING").length;
-  const hint = problem || (parsed ? `${WORK_TYPES.find((t) => t.value === parsed.type)!.label}, goes to Backlog` : added || "Quick add takes one line. Use New ticket for a description and more fields.");
-
+  const ready = !loading && !projectsLoading && !error && tickets.length > 0;
+  const isBoard = setup.view === "board";
   return (
-    <div className="page pj-page">
+    <div className={"page pj-page" + (ready && isBoard ? " fit" : "")}>
       <PageHeader
-        title={<>{project && <span className="pj-dot" style={{ background: project.color }} aria-hidden="true" />}{project?.name ?? projectKey}</>}
+        title={<>{project && <ProjectBadge name={project.name} color={project.color} />}{project?.name ?? projectKey}</>}
         sub={
-          <>
-            {project?.description}
-            {project?.description && project.repoUrl && " "}
-            {project?.repoUrl && <a className="pj-repo" href={project.repoUrl} target="_blank" rel="noopener noreferrer">GitHub repo</a>}
-          </>
+          <span className="pj-sub-line">
+            <span className="mono">{projectKey}</span>
+            {project && <span>{project.open} open</span>}
+            {project?.repoUrl && <a className="pj-repo" href={project.repoUrl} target="_blank" rel="noopener noreferrer">{repoName(project.repoUrl)}</a>}
+            {project?.description && <span className="pj-about" title={project.description}>{project.description}</span>}
+          </span>
         }
         tools={<Link className="btn btn-s btn-sm" href={`/projects/${projectKey}/edit`}>Edit project</Link>}
-        action={{ label: draft ? "Continue draft" : "New ticket", onClick: () => router.push(draft ? `/projects/${draft.key}/new` : newHref) }}
+        action={{ label: draft ? "Continue draft" : "New ticket", onClick: write }}
       />
 
       {loading || projectsLoading ? (
@@ -170,32 +181,25 @@ export function ProjectPage({ projectKey }: { projectKey: string }) {
         </section>
       ) : (
         <>
-          <form className="pj-add" onSubmit={(e) => void submit(e)}>
-            <input value={line} onChange={(e) => { setLine(e.target.value); setProblem(""); }} aria-label="Quick ticket" aria-describedby={hintId} placeholder="Quick one? bug: undo gets stuck" autoComplete="off" />
-            <button type="submit" className="btn btn-s btn-sm" aria-disabled={!parsed || adding || undefined}>{adding ? "Adding…" : "Add"}</button>
-          </form>
-          <p id={hintId} className={"pj-hint" + (problem ? " bad" : "")} aria-live="polite">{hint}</p>
-
-          <div className="pj-bar">
-            <div className="seg" role="group" aria-label="View">
-              {(["board", "list"] as const).map((v) => (
-                <button key={v} type="button" className={view === v ? "on" : ""} aria-pressed={view === v} onClick={() => chooseView(v)}>{v === "board" ? "Board" : "List"}</button>
-              ))}
+          <ViewTabs view={setup.view} onView={(view) => change({ view })} />
+          <BoardBar
+            setup={{ ...setup, filters }} tickets={tickets} search={search} searchBox={searchBox} onSearch={setSearch} onChange={change}
+            onClear={narrowed ? () => { change({ filters: NO_FILTERS }); setSearch(""); } : null}
+          />
+          {isBoard ? (
+            <div className="pj-work">
+              <div className="pj-board">
+                <TicketBoard
+                  tickets={onBoard} all={tickets} group={setup.group} hidden={setup.hidden} shut={setup.shut} narrowed={narrowed}
+                  today={project?.today ?? todayIn(Intl.DateTimeFormat().resolvedOptions().timeZone)}
+                  peek={peeked?.id ?? null} composing={composing} onCompose={setComposing}
+                  onPeek={(t) => (t ? setPeek(t.id) : closePeek())} onShut={(shut) => change({ shut })}
+                  onMove={move} onPatch={(t, fields) => void patch(t, fields)} onAdd={addHere}
+                />
+              </div>
+              {peeked && <QuickView key={peeked.id} card={peeked} tickets={tickets} projects={projects} onClose={closePeek} />}
             </div>
-            <div className="seg" role="group" aria-label="Type">
-              {FILTERS.map((f) => (
-                <button key={f.label} type="button" className={type === f.value ? "on" : ""} aria-pressed={type === f.value} onClick={() => setType(f.value)}>{f.label}</button>
-              ))}
-            </div>
-            <label className="pj-search">
-              <Icon n="search" />
-              <input type="search" value={search} maxLength={TICKET_LIMITS.title} onChange={(e) => setSearch(e.target.value)} aria-label="Search tickets" placeholder="Search tickets" autoComplete="off" spellCheck={false} />
-            </label>
-          </div>
-
-          {doing > TICKET_LIMITS.doingNudge && <p className="pj-nudge">{doing} tickets in Doing. Finish or move one back before starting more.</p>}
-
-          {view === "board" ? <TicketBoard tickets={onBoard} onMove={onMove} /> : <TicketList tickets={visible} />}
+          ) : <TicketList tickets={visible} />}
         </>
       )}
     </div>

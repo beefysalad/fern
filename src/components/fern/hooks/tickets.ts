@@ -357,6 +357,7 @@ export function useTickets(key: string) {
     missing: query.data === null,
     add: actions.add,
     move: actions.move,
+    patch: actions.patch,
     remove: actions.remove,
   };
 }

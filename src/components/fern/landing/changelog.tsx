@@ -8,6 +8,18 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 const LOG: Entry[] = [
   {
     date: "December 25, 2026",
+    title: "A new board and Projects page",
+    points: [
+      "Each project card shows what is in progress, where you left off, how many tickets are overdue or blocked, and when something last changed. Below them is everything due in the next two weeks.",
+      "Board cards show the epic, labels, due date, blockers, steps, sub-tickets, pull request and notes. Pick what they show under Card fields.",
+      "Filter by type, priority, label or epic, and group the board by epic, priority or type. Dragging a card into another group changes that field too. Each project remembers your choices in this browser.",
+      "Quick view opens a ticket beside the board, so you can read it and change its fields without leaving. It is not on phones.",
+      "Add a ticket right in a column. Start with \"bug:\", \"feature:\", \"idea:\" or \"chore:\" to pick its type.",
+      "New keys on a project's board: / searches, C adds a ticket, Space opens quick view and M opens a card's menu. On a phone, use that menu to move cards.",
+    ],
+  },
+  {
+    date: "December 25, 2026",
     title: "Richer tickets",
     points: [
       "Group tickets under an epic, or split a ticket into sub-tickets. Both show how much is done.",

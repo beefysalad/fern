@@ -45,12 +45,14 @@ type Props = {
   onPatch: (patch: Patch) => Promise<boolean>;
   /** A new ticket keeps every keystroke in its draft; an existing one saves a field once you leave it. */
   drafting?: boolean;
+  /** Only what is changed most, for quick view. */
+  brief?: boolean;
   /** True while the page goes away because the ticket was deleted. */
   deleted?: RefObject<boolean>;
 };
 
 /** Every field of a ticket, each changed in place. */
-export function TicketFields({ self, status, wontDo = false, type, color, values, showOnToday, page, tickets, pages, onStatus, onToday, onPatch, drafting = false, deleted }: Props) {
+export function TicketFields({ self, status, wontDo = false, type, color, values, showOnToday, page, tickets, pages, onStatus, onToday, onPatch, drafting = false, brief = false, deleted }: Props) {
   const id = useId();
   const [addLink, setAddLink] = useState(false);
   // Once on screen it stays, also while it is emptied to type another.
@@ -84,38 +86,56 @@ export function TicketFields({ self, status, wontDo = false, type, color, values
     </Row>
   );
 
+  const details = (
+    <section className="tk-group" aria-label="Details">
+      <Row id={idOf("status")} label="Status">
+        <StatusChoice id={idOf("status")} className="tk-flat" status={status} wontDo={wontDo} drafting={drafting} onChange={onStatus} />
+      </Row>
+      {!drafting && (
+        <Row id={idOf("type")} label="Type">
+          <Choice<TicketType> id={idOf("type")} className="tk-flat" value={type} options={TYPES} onChange={(next) => void onPatch({ type: next })} />
+        </Row>
+      )}
+      <Row id={idOf("priority")} label="Priority">
+        <Choice<TicketPriority | "NONE"> id={idOf("priority")} className={flat(values.priority)} value={values.priority ?? "NONE"} options={PRIORITY_OPTIONS} onChange={(next) => void onPatch({ priority: next === "NONE" ? null : next })} />
+      </Row>
+      {!isEpic && (
+        <>
+          <Row id={idOf("size")} label={nameOf("size")}>
+            <Choice<TicketSize | "NONE"> id={idOf("size")} className={flat(values.size)} value={values.size ?? "NONE"} options={SIZE_OPTIONS} onChange={(next) => void onPatch({ size: next === "NONE" ? null : next })} />
+          </Row>
+          <Row id={idOf("parent")} label={nameOf("parent")}>
+            <PickList<number> id={idOf("parent")} label={nameOf("parent")} value={parent === null ? [] : [parent]} options={parentOptions(tickets, self, type, parent)} empty="No epics or tickets yet" onChange={([next]) => void onPatch({ parent: next ?? null })} />
+            {parent !== null && <Link className="tk-go" href={`/projects/${self.key}/${parent}`} aria-label={`Open ${self.key}-${parent}`} title={`Open ${self.key}-${parent}`}><Icon n="chevr" /></Link>}
+          </Row>
+        </>
+      )}
+      <Row id={idOf("labels")} label={nameOf("labels")}>
+        <PickList<string> id={idOf("labels")} label={nameOf("labels")} many canAdd value={labels} options={labelOptions} empty="Type a name to add a label" onChange={(next) => void onPatch({ labels: next })} />
+      </Row>
+      {isEpic && !drafting && (
+        <div className="tk-row" role="group" aria-label="Color"><span>Color</span><div className="tk-cell"><Hues value={color ?? null} onPick={(next) => void onPatch({ color: next })} /></div></div>
+      )}
+    </section>
+  );
+  const today = !isEpic && <ShowOnToday status={status} on={showOnToday} onChange={onToday} />;
+
+  if (brief) {
+    return (
+      <div className="tk-panel">
+        {details}
+        <section className="tk-group" aria-label="Planning">
+          {date("dueDate", { min: values.startDate ?? undefined })}
+          {typed("prUrl")}
+          {today}
+        </section>
+      </div>
+    );
+  }
+
   return (
     <div className="tk-panel">
-      <section className="tk-group" aria-label="Details">
-        <Row id={idOf("status")} label="Status">
-          <StatusChoice id={idOf("status")} className="tk-flat" status={status} wontDo={wontDo} drafting={drafting} onChange={onStatus} />
-        </Row>
-        {!drafting && (
-          <Row id={idOf("type")} label="Type">
-            <Choice<TicketType> id={idOf("type")} className="tk-flat" value={type} options={TYPES} onChange={(next) => void onPatch({ type: next })} />
-          </Row>
-        )}
-        <Row id={idOf("priority")} label="Priority">
-          <Choice<TicketPriority | "NONE"> id={idOf("priority")} className={flat(values.priority)} value={values.priority ?? "NONE"} options={PRIORITY_OPTIONS} onChange={(next) => void onPatch({ priority: next === "NONE" ? null : next })} />
-        </Row>
-        {!isEpic && (
-          <>
-            <Row id={idOf("size")} label={nameOf("size")}>
-              <Choice<TicketSize | "NONE"> id={idOf("size")} className={flat(values.size)} value={values.size ?? "NONE"} options={SIZE_OPTIONS} onChange={(next) => void onPatch({ size: next === "NONE" ? null : next })} />
-            </Row>
-            <Row id={idOf("parent")} label={nameOf("parent")}>
-              <PickList<number> id={idOf("parent")} label={nameOf("parent")} value={parent === null ? [] : [parent]} options={parentOptions(tickets, self, type, parent)} empty="No epics or tickets yet" onChange={([next]) => void onPatch({ parent: next ?? null })} />
-              {parent !== null && <Link className="tk-go" href={`/projects/${self.key}/${parent}`} aria-label={`Open ${self.key}-${parent}`} title={`Open ${self.key}-${parent}`}><Icon n="chevr" /></Link>}
-            </Row>
-          </>
-        )}
-        <Row id={idOf("labels")} label={nameOf("labels")}>
-          <PickList<string> id={idOf("labels")} label={nameOf("labels")} many canAdd value={labels} options={labelOptions} empty="Type a name to add a label" onChange={(next) => void onPatch({ labels: next })} />
-        </Row>
-        {isEpic && !drafting && (
-          <div className="tk-row" role="group" aria-label="Color"><span>Color</span><div className="tk-cell"><Hues value={color ?? null} onPick={(next) => void onPatch({ color: next })} /></div></div>
-        )}
-      </section>
+      {details}
 
       <section className="tk-group" aria-labelledby={idOf("plan")}>
         <h3 id={idOf("plan")}>Planning</h3>
@@ -123,7 +143,7 @@ export function TicketFields({ self, status, wontDo = false, type, color, values
         {date("dueDate", { min: values.startDate ?? undefined })}
         {typed("shipsIn")}
         {typed("environment")}
-        {!isEpic && <ShowOnToday status={status} on={showOnToday} onChange={onToday} />}
+        {today}
       </section>
 
       {drafting && (

@@ -1,0 +1,29 @@
+.mk-type{display:inline-grid;place-items:center;flex:none;width:16px;height:16px;border-radius:4px;color:#fff}
+.mk-type svg{width:10px;height:10px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.mk-type.feature{background:#2f7fd6}
+.mk-type.bug{background:#d1433e}
+.mk-type.chore{background:#6c7385}
+.mk-type.idea{background:#ad7411}
+.mk-type.epic{background:#8445c9}
+.mk-status{flex:none;width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:var(--text-3)}
+.mk-status.next{color:var(--accent)}
+.mk-status.doing{color:var(--warn)}
+.mk-status.done{color:var(--good)}
+.mk-pri{flex:none;width:16px;height:16px;fill:var(--text-3);color:var(--text-3)}
+.mk-pri:is(.urgent,.high){fill:var(--bad)}
+.mk-pri.medium{fill:var(--warn)}
+.mk-pri .off{fill:color-mix(in srgb,var(--text-3) 35%,transparent)}
+.mk-size{display:inline-grid;place-items:center;flex:none;min-width:18px;height:18px;padding:0 4px;border-radius:5px;background:var(--bg-hover);font:500 11.5px var(--mono);color:var(--text-2)}
+.mk-epic,.mk-label{display:inline-flex;align-items:center;gap:5px;max-width:100%;height:20px;padding:0 7px;border-radius:5px;font-size:12px;white-space:nowrap}
+.mk-epic>span,.mk-label>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.mk-epic{font-weight:500;color:color-mix(in srgb,var(--c) 72%,var(--text));background:color-mix(in srgb,var(--c) 14%,var(--bg))}
+.mk-epic svg{flex:none;width:9px;height:9px;fill:currentColor}
+.mk-label{border:1px solid var(--line);color:var(--text-2)}
+.mk-dot{display:inline-block;flex:none;width:7px;height:7px;border-radius:50%}
+.mk-due{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.mk-due .i{width:13px;height:13px}
+.mk-due.bad{color:var(--bad);font-weight:500}
+.mk-due.warn{color:var(--warn);font-weight:500}
+.mk-ring{flex:none;width:14px;height:14px;fill:none;stroke-width:2.4;stroke:color-mix(in srgb,var(--text-3) 35%,transparent)}
+.mk-ring .on{stroke:var(--good)}
+.mk-proj{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:8px;font-size:15px;font-weight:600;color:color-mix(in srgb,var(--c) 75%,var(--text));background:color-mix(in srgb,var(--c) 15%,var(--bg))}
