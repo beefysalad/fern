@@ -48,7 +48,7 @@ let numbers = 0;
 async function openPage(over: Record<string, unknown> = {}) {
   const number = ++numbers;
   const ticket: any = {
-    id: `page${number}`, key: "FERN", number, title: "Old title", status: "NEXT", type: "BUG", leftOff: "", description: "", revision: 1, page: null, notes: [], history: [], blocks: [], subTickets: [],
+    id: `page${number}`, key: "FERN", number, title: "Old title", status: "NEXT", type: "BUG", leftOff: "", description: "", revision: 1, page: null, updatedAt: "2026-12-24T00:00:00.000Z", notes: [], history: [], blocks: [], subTickets: [],
     labels: [], blockedBy: [], relatesTo: [], parent: null, showOnToday: false, steps: null, waitsOn: [], wontDo: false, color: null, createdAt: "2026-12-24T00:00:00.000Z", ...over,
   };
   const delay = { fetch: 20, save: 60 };
@@ -268,6 +268,22 @@ describe("the tickets around a ticket", () => {
     expect(words(page.find((_tag, p) => p.className === "tk-prog"))).toBe("1 of 2 done");
   });
 
+  it("counts the sub-tickets of its tickets in an epic's progress", async () => {
+    await openAmong({ type: "EPIC" }, () => [other(801, { parent: page.ticket.number }), other(802, { parent: 801, status: "DONE" }), other(803, { parent: 801, status: "DONE" })]);
+    expect(words(page.find((_tag, p) => p.className === "tk-prog"))).toBe("2 of 3 done");
+  });
+
+  it("is no longer marked as blocked once the other ticket is closed from here", async () => {
+    let status = "NEXT";
+    await openAmong({ blockedBy: [801], waitsOn: [801] }, () => [other(801, { status })]);
+    const mark = () => drawn(page.box).filter(({ props }) => props.className === "tg bad" && words(props).startsWith("Blocked by")).length;
+    expect(mark()).toBe(1);
+    server.relocateTicket.mockImplementation(async () => { status = "DONE"; return { ok: true, ticket: other(801, { status }) }; });
+    page.find((_tag, p) => p.ariaLabel === "Status of FERN-801" || p["aria-label"] === "Status of FERN-801").onChange("DONE");
+    await wait(60);
+    expect(mark()).toBe(0);
+  });
+
   it("groups its links, and removes what it blocks from the other ticket", async () => {
     await openAmong({ blockedBy: [801], relatesTo: [802] }, () => [other(801), other(802), other(803, { blockedBy: [page.ticket.number, 801] })]);
     const groups = drawn(page.box).filter(({ props }) => props.className === "tk-rel").map(({ props }) => props.children);
@@ -290,6 +306,9 @@ describe("where I left off", () => {
     page.close();
     page = await openPage({ type: "EPIC" });
     expect(boxes()).toEqual(["tk-desc"]);
+    page.close();
+    page = await openPage({ type: "EPIC", leftOff: "Written before it was an epic" });
+    expect(boxes()).toEqual(["tk-left", "tk-desc"]);
   });
 });
 
@@ -329,6 +348,69 @@ describe("activity", () => {
     button("Delete").onClick();
     await wait(20);
     expect(server.removeNote).toHaveBeenCalledWith(expect.objectContaining({ id: page.ticket.id }), "mine");
+  });
+
+  const editor = () => page.find((_tag, p) => p["aria-label"] === "Edit note");
+  const sendEdit = () => drawn(page.box).filter(({ tag, props }) => tag === "FORM" && props.className === "tk-note-form").at(-1)!.props.onSubmit({ preventDefault() {} });
+  const storing = () => server.editNote.mockImplementation(async (_ref: unknown, _id: string, { text, previous }: any) => {
+    await new Promise((r) => setTimeout(r, 40));
+    if (page.ticket.notes[0].text !== previous) return { ok: false, rejected: "invalid", message: "That note changed since you opened it" };
+    page.ticket.notes = [{ ...page.ticket.notes[0], text: text.trim() }];
+    return { ok: true, ticket: { ...page.ticket } };
+  });
+
+  it("saves a note you went on typing in while it was being saved", async () => {
+    page = await openPage({ notes: [line("mine", 1)] });
+    storing();
+    button("Edit").onClick();
+    await wait(10);
+    editor().onChange({ target: { value: "one " } });
+    await wait(5);
+    sendEdit();
+    await wait(10);
+    editor().onChange({ target: { value: "one two" } });
+    await wait(80);
+    expect(editor().value).toBe("one two");
+    sendEdit();
+    await wait(80);
+    expect([page.ticket.notes[0].text, editor(), pagesNeedingPerson()]).toEqual(["one two", undefined, []]);
+  });
+
+  it("never replaces a newer note with one you began editing earlier and came back to", async () => {
+    page = await openPage({ notes: [line("mine", 1)], history: [line("Created", 2)] });
+    storing();
+    button("Edit").onClick();
+    await wait(10);
+    editor().onChange({ target: { value: "my version" } });
+    button("History").onClick();
+    await wait(10);
+    page.ticket.notes = [{ ...page.ticket.notes[0], text: "newer, from another tab" }];
+    void page.client.refetchQueries();
+    await wait(50);
+    button("All").onClick();
+    await wait(10);
+    expect(editor().value).toBe("my version");
+    sendEdit();
+    await wait(80);
+    expect([page.ticket.notes[0].text, editor().value]).toEqual(["newer, from another tab", "my version"]);
+    button("Cancel").onClick();
+    await wait(10);
+  });
+
+  it("keeps an unsent note for Undo when its ticket is deleted, without asking about it meanwhile", async () => {
+    page = await openPage();
+    typeNote("Half a thought");
+    server.removeTicket.mockReset();
+    server.removeTicket.mockResolvedValue({ ok: true });
+    server.bringBackTicket.mockResolvedValue({ ok: true, ticket: page.ticket });
+    page.find((_tag, p) => /tk-del/.test(p.className ?? "")).onClick();
+    await wait(60);
+    expect(pagesNeedingPerson()).toEqual([]);
+    toast.mock.calls.at(-1)![1]();
+    await wait(60);
+    expect(pagesNeedingPerson()).toEqual([`FERN-${page.ticket.number} note`]);
+    expect(page.find((_tag, p) => p["aria-label"] === "Add a note").value).toBe("Half a thought");
+    typeNote("");
   });
 
   it("keeps a note that was not saved, and signing out asks about it", async () => {
@@ -385,6 +467,23 @@ describe("a step in the preview", () => {
 });
 
 describe("an optional field with a value that is refused", () => {
+  it("keeps Other link on screen while a new ticket's link is typed again", async () => {
+    page = await openPage();
+    shared.projects = [{ key: "FERN", id: "p1", name: "Fern", parked: false }];
+    localStorage.setItem("fern.ticket.draft.u1.new", JSON.stringify({ key: "FERN", projectId: "p1", title: "x", description: "", type: "BUG", status: "BACKLOG", showOnToday: false, fields: { linkUrl: "https://a.test" }, at: Date.now() }));
+    const box: any = document.createElement("div");
+    const root = createRoot(box);
+    root.render(createElement(QueryClientProvider, { client: new QueryClient() } as { client: QueryClient; children: ReactNode }, createElement(NewTicketPage, { projectKey: "FERN" })));
+    await wait(50);
+    const link = () => drawn(box).find(({ props }) => /-linkUrl$/.test(props.id ?? ""));
+    link()!.props.onChange({ target: { value: "" } });
+    await wait(20);
+    expect(link()?.tag).toBe("INPUT");
+    root.unmount();
+    localStorage.removeItem("fern.ticket.draft.u1.new");
+    shared.projects = [];
+  });
+
   it("says so when you leave the page inside Fern", async () => {
     page = await openPage({ linkUrl: "https://fern.test" });
     page.find((tag, p) => tag === "INPUT" && p.type === "url").onChange({ target: { value: "fern" } });
@@ -476,6 +575,7 @@ describe("Create another on a new ticket", () => {
     shared.projects = [{ key: "FERN", id: "p1", name: "Fern", parked: false }];
     shared.router.replace.mockClear();
     server.addTicket.mockResolvedValue({ ok: true, ticket: { ...page.ticket, id: "made", number: 1 } });
+    const focus = vi.spyOn((document.createElement("div") as any).constructor.prototype, "focus");
     const box: any = document.createElement("div");
     const root = createRoot(box);
     root.render(createElement(QueryClientProvider, { client: new QueryClient() } as { client: QueryClient; children: ReactNode }, createElement(NewTicketPage, { projectKey: "FERN" })));
@@ -485,10 +585,14 @@ describe("Create another on a new ticket", () => {
     find((_tag, p) => p.children === "Epic").onClick();
     find((_tag, p) => p.children === "Chore").onClick();
     find((_tag, p) => p["aria-label"] === "Title").onChange({ target: { value: "One" } });
+    find((_tag, p) => /-priority$/.test(p.id ?? "") && "options" in p).onChange("HIGH");
     find((_tag, p) => p.type === "checkbox").onChange({ target: { checked: true } });
     await wait(20);
+    focus.mockClear();
     find((tag, p) => tag === "BUTTON" && p.children === "Create ticket").onClick();
     await wait(50);
+    expect([focus.mock.calls.length, find((_tag, p) => /-priority$/.test(p.id ?? "") && "options" in p).value]).toEqual([1, "HIGH"]);
+    focus.mockRestore();
     expect(server.addTicket).toHaveBeenLastCalledWith({ key: "FERN", id: "p1" }, expect.objectContaining({ title: "One", type: "CHORE" }));
     expect([find((_tag, p) => p["aria-label"] === "Title").value, types()]).toEqual(["", ["Chore"]]);
     expect(shared.router.replace).not.toHaveBeenCalled();

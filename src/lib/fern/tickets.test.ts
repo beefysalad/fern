@@ -111,6 +111,8 @@ describe("ticket schemas", () => {
     expect(ticketPatchSchema.safeParse({ blockedBy: [2147483647], pageId: "a".repeat(100) }).success).toBe(true);
     expect(message(ticketPatchSchema.safeParse({ blockedBy: [2147483648] }))).toBe("Blocked by must be a ticket number");
     expect(message(ticketPatchSchema.safeParse({ pageId: "a".repeat(101) }))).toBe("A page is at most 100 characters");
+    expect(message(ticketPatchSchema.safeParse({ shipsIn: "a".repeat(41) }))).toBe("A version is at most 40 characters");
+    expect(message(ticketPatchSchema.safeParse({ environment: "a".repeat(121) }))).toBe("An environment is at most 120 characters");
   });
   it("trims labels and drops repeats", () => {
     expect(ticketPatchSchema.parse({ labels: [" mobile", "mobile ", "sync"] })).toEqual({ labels: ["mobile", "sync"] });

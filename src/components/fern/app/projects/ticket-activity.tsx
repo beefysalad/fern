@@ -8,7 +8,7 @@ import { refOf, TICKET_LIMITS, type TicketDetail, type TicketHistoryView, type T
 import { Icon } from "../../icon";
 import { MarkdownPreview } from "./markdown-field";
 
-type Reply = Promise<{ ok: true } | { ok: false; message: string }>;
+type Reply = Promise<{ ok: true; ticket: TicketDetail } | { ok: false; message: string }>;
 export type NoteActions = {
   addNote: (ticket: TicketDetail, text: string) => Reply;
   editNote: (ticket: TicketDetail, noteId: string, input: { text: string; previous: string }) => Reply;
@@ -23,29 +23,33 @@ const who = (line: TicketHistoryView) => (line.actor === "ASSISTANT" ? line.acto
 
 /** A note being written. Its text stays until it is saved, also when saving fails or you look at something else. */
 function NoteForm({ draftId, name, start = "", label, action, onSend, onClose }: {
-  draftId: string; name: string; start?: string; label: string; action: string; onSend: (text: string) => Reply; onClose?: () => void;
+  draftId: string; name: string; start?: string; label: string; action: string; onSend: (text: string, previous: string) => Promise<{ ok: true; stored: string } | { ok: false; message: string }>; onClose?: () => void;
 }) {
   const id = useId();
-  const [text, setText] = useState(() => noteDraft(draftId) ?? start);
+  const [kept] = useState(() => noteDraft(draftId) ?? { text: start, previous: start });
+  const [text, setText] = useState(kept.text);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const latest = useRef(text);
+  const latest = useRef(kept.text);
+  /** The stored note that this text replaces, so that a newer one is never overwritten. */
+  const previous = useRef(kept.previous);
 
   const type = (next: string) => {
     latest.current = next;
     setText(next);
     setMessage("");
-    keepNoteDraft(draftId, name, next === start ? null : next);
+    keepNoteDraft(draftId, name, next === previous.current ? null : next, previous.current);
   };
   const send = async () => {
     if (busy) return;
     const mine = latest.current;
     if (!mine.trim()) return setMessage("Write something first.");
     setBusy(true);
-    const reply = await onSend(mine);
+    const reply = await onSend(mine, previous.current);
     setBusy(false);
     if (!reply.ok) return setMessage(`${reply.message.replace(/\.$/, "")}. Your text is still here.`);
-    if (latest.current !== mine) return; // typed on meanwhile
+    previous.current = reply.stored;
+    if (latest.current !== mine) return type(latest.current); // typed on meanwhile
     keepNoteDraft(draftId, name, null);
     if (onClose) onClose();
     else type("");
@@ -74,10 +78,12 @@ function Note({ note, ticket, refs, actions }: { note: TicketNoteView; ticket: T
   const draftId = noteDraftId(ticket.id, note.id);
   const [mode, setMode] = useState<"read" | "edit" | "delete">(() => (noteDraft(draftId) === null ? "read" : "edit"));
   const [message, setMessage] = useState("");
-  /** The note as it was when editing began: what the new text replaces. */
-  const [before, setBefore] = useState(note.text);
   const mine = note.actor === "OWNER";
 
+  const save = async (text: string, previous: string) => {
+    const reply = await actions.editNote(ticket, note.id, { text, previous });
+    return reply.ok ? { ok: true as const, stored: reply.ticket.notes.find((n) => n.id === note.id)?.text ?? text.trim() } : reply;
+  };
   const remove = async () => {
     const reply = await actions.removeNote(ticket, note.id);
     if (reply.ok) return;
@@ -93,13 +99,13 @@ function Note({ note, ticket, refs, actions }: { note: TicketNoteView; ticket: T
           <b>{who(note)}</b> <Time at={note.createdAt} />{note.editedAt && " (edited)"}
           {mine && mode === "read" && (
             <span className="tk-item-acts">
-              <button type="button" onClick={() => { setBefore(note.text); setMessage(""); setMode("edit"); }}>Edit</button>
+              <button type="button" onClick={() => { setMessage(""); setMode("edit"); }}>Edit</button>
               <button type="button" onClick={() => { setMessage(""); setMode("delete"); }}>Delete</button>
             </span>
           )}
         </p>
         {mode === "edit" ? (
-          <NoteForm draftId={draftId} name={refOf(ticket)} start={before} label="Edit note" action="Save" onSend={(text) => actions.editNote(ticket, note.id, { text, previous: before })} onClose={() => setMode("read")} />
+          <NoteForm draftId={draftId} name={refOf(ticket)} start={note.text} label="Edit note" action="Save" onSend={save} onClose={() => setMode("read")} />
         ) : (
           <MarkdownPreview source={note.text} refs={refs} />
         )}
@@ -133,7 +139,7 @@ export function TicketActivity({ ticket, refs, actions }: { ticket: TicketDetail
           {filters.map((f) => <button key={f.value} type="button" className={show === f.value ? "on" : ""} aria-pressed={show === f.value} onClick={() => setShow(f.value)}>{f.label}</button>)}
         </div>
       </div>
-      <NoteForm draftId={noteDraftId(ticket.id)} name={refOf(ticket)} label="Add a note" action="Add note" onSend={(text) => actions.addNote(ticket, text)} />
+      <NoteForm draftId={noteDraftId(ticket.id)} name={refOf(ticket)} label="Add a note" action="Add note" onSend={async (text) => { const reply = await actions.addNote(ticket, text); return reply.ok ? { ok: true, stored: "" } : reply; }} />
       <ul className="tk-log">
         {items.map(({ kind, line }) => kind === "note"
           ? <Note key={line.id} note={line} ticket={ticket} refs={refs} actions={actions} />

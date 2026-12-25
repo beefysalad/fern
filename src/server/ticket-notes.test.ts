@@ -70,3 +70,13 @@ it("changes no assistant's note, history, other ticket's or other person's note"
   await expect(deleteTicketNote(other, two, elsewhere)).rejects.toThrow(/Ticket not found/);
   expect(await testDb.ticketActivity.findMany({ orderBy: { id: "asc" } })).toEqual(before);
 });
+
+it("says when a ticket last changed, a note on it included", async () => {
+  const userId = await setup("a");
+  const ref = await exactTicket(1);
+  await testDb.ticketActivity.updateMany({ data: { createdAt: new Date("2026-01-01T00:00:00Z") } });
+  await testDb.$executeRaw`UPDATE "Ticket" SET "updatedAt" = '2026-02-01T00:00:00Z'`;
+  expect((await getTicket(userId, ref)).updatedAt).toBe("2026-02-01T00:00:00.000Z");
+  const { notes: [note] } = await addTicketNote(userId, ref, "x", OWNER);
+  expect((await getTicket(userId, ref)).updatedAt).toBe(note.createdAt);
+});

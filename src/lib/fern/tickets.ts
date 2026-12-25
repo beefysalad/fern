@@ -46,7 +46,10 @@ export type TicketNoteView = TicketHistoryView & { editedAt: string | null };
 export type SubTicket = { number: number; title: string; status: TicketStatus; wontDo: boolean };
 
 export type TicketDetail = TicketCard & {
-  description: string; revision: number; page: { id: string; title: string; trashed: boolean } | null;
+  description: string; revision: number;
+  /** When anything about it last changed, its notes included. */
+  updatedAt: string;
+  page: { id: string; title: string; trashed: boolean } | null;
   /** Both oldest first. */
   notes: TicketNoteView[]; history: TicketHistoryView[];
   /** The tickets that wait on this one. */
@@ -222,8 +225,8 @@ const fieldShape = {
   blockedBy: ticketNumbers("Blocked by").optional(),
   relatesTo: ticketNumbers("Relates to").optional(),
   color: z.enum(PROJECT_COLORS, { error: "Pick one of the epic colors" }).nullable().optional(),
-  shipsIn: optionalText("Ships in", TICKET_LIMITS.shipsIn).optional(),
-  environment: optionalText("Where it happens", TICKET_LIMITS.environment).optional(),
+  shipsIn: optionalText("A version", TICKET_LIMITS.shipsIn).optional(),
+  environment: optionalText("An environment", TICKET_LIMITS.environment).optional(),
   pageId: optionalText("A page", TICKET_LIMITS.pageId).optional(),
   linkUrl: optional("A link", webUrl("A link")).optional(),
 };

@@ -53,6 +53,8 @@ type Props = {
 export function TicketFields({ self, status, wontDo = false, type, color, values, showOnToday, page, tickets, pages, onStatus, onToday, onPatch, drafting = false, deleted }: Props) {
   const id = useId();
   const [addLink, setAddLink] = useState(false);
+  // Once on screen it stays, also while it is emptied to type another.
+  if (isSet(values, "linkUrl") && !addLink) setAddLink(true);
   const isEpic = type === "EPIC";
   const idOf = (key: string) => `${id}-${key}`;
   const { labels = [], parent = null, blockedBy = [], relatesTo = [], pageId = null } = values;
@@ -145,7 +147,7 @@ export function TicketFields({ self, status, wontDo = false, type, color, values
           <PickList<string> id={idOf("pageId")} label={nameOf("pageId")} value={pageId === null ? [] : [pageId]} options={pageOptions} empty="No pages yet" onChange={([next]) => void onPatch({ pageId: next ?? null })} />
           {pageId && !page?.trashed && <Link className="tk-go" href={`/pages/${pageId}`} aria-label="Open page" title="Open page"><Icon n="chevr" /></Link>}
         </Row>
-        {isSet(values, "linkUrl") || addLink ? typed("linkUrl") : (
+        {addLink ? typed("linkUrl") : (
           <button type="button" className="tk-add" onClick={() => { setAddLink(true); requestAnimationFrame(() => document.getElementById(idOf("linkUrl"))?.focus()); }}>
             <Icon n="plus" />Add a link
           </button>

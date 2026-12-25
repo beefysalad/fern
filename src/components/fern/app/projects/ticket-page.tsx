@@ -6,7 +6,6 @@ import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { authClient } from "@/lib/auth-client";
 import { isSaveShortcut } from "@/lib/fern/save-shortcut";
-import { dropNoteDrafts } from "@/lib/fern/note-drafts";
 import { settingsTabHref } from "@/lib/fern/settings-tabs";
 import type { TextStatus } from "@/lib/fern/text-saver";
 import { hasSignedOut } from "@/lib/fern/ticket-drafts";
@@ -142,6 +141,11 @@ function OpenTicket({ ticket, userId, actions, gone, onLeft }: { ticket: TicketD
     if (await editor.bringBack(offer)) return;
     toast("What is on screen is not saved yet. Save that first, then bring this back.");
   };
+  // From the list, which knows at once when another ticket is closed from this page.
+  const waitsOn = ticket.blockedBy.filter((blocker) => {
+    const card = tickets.find((t) => t.number === blocker);
+    return card ? card.status !== "DONE" : ticket.waitsOn.includes(blocker);
+  });
   const move = (moved: ExactTicket, to: StatusTo) => void saving(actions.move(moved, to));
   const showOnToday = (on: boolean) => void saving(actions.patch(ticket, { showOnToday: on }));
   const copy = async (text: string) => {
@@ -158,8 +162,7 @@ function OpenTicket({ ticket, userId, actions, gone, onLeft }: { ticket: TicketD
     await editor.flush();
     const removed = actions.remove(ticket); // offers Undo, and says so when it failed
     if (shown.current) router.push(`/projects/${ticket.key}`);
-    if (await removed) dropNoteDrafts(ticket.id);
-    else deleted.current = false;
+    if (!await removed) deleted.current = false;
     deleting.current = false;
   };
   const problem = (text: TextView, part: string) =>
@@ -203,7 +206,7 @@ function OpenTicket({ ticket, userId, actions, gone, onLeft }: { ticket: TicketD
           <div className="tk-marks">
             <TicketId ticket={ticket} /><TypeMark type={ticket.type} /><PriorityMark priority={ticket.priority} />
             <StatusPill ariaLabel="Status" status={ticket.status} wontDo={ticket.wontDo} onChange={(to) => move(ticket, to)} />
-            {ticket.status !== "DONE" && ticket.waitsOn.length > 0 && <span className="tg bad">Blocked by {ticket.waitsOn.map((waits) => refOf({ key: ticket.key, number: waits })).join(", ")}</span>}
+            {ticket.status !== "DONE" && waitsOn.length > 0 && <span className="tg bad">Blocked by {waitsOn.map((waits) => refOf({ key: ticket.key, number: waits })).join(", ")}</span>}
             <div className="tk-top">
               <button type="button" className="btn btn-s btn-sm" onClick={() => void copy(`Work on ${name}`)}><Icon n="copy" />Copy “Work on {name}”</button>
               <More>
@@ -217,7 +220,7 @@ function OpenTicket({ ticket, userId, actions, gone, onLeft }: { ticket: TicketD
           <TitleBox value={view.title.text} onChange={(text) => editor.title.edit(text)} invalid={view.title.blank || !!view.title.message} describedBy={`${id}-title`} />
           {view.title.blank ? <p className="tk-err" id={`${id}-title`} role="alert">A title is needed, so an empty one is not saved. The old one is kept.</p> : problem(view.title, "title")}
 
-          {ticket.type !== "EPIC" && (
+          {(ticket.type !== "EPIC" || view.leftOff.text || view.leftOff.message) && (
             <div className="tk-left">
               <label htmlFor={`${id}-left`}><Icon n="bookmark" />Where I left off</label>
               <textarea id={`${id}-left`} rows={1} value={view.leftOff.text} placeholder="A line for next time" aria-invalid={!!view.leftOff.message || undefined} aria-describedby={`${id}-leftOff`} onChange={(e) => editor.leftOff.edit(e.target.value)} />
@@ -261,7 +264,7 @@ function OpenTicket({ ticket, userId, actions, gone, onLeft }: { ticket: TicketD
             onPatch={(patch) => saving(actions.patch(ticket, patch))}
             deleted={deleted}
           />
-          <p className="tk-note">Created <time dateTime={ticket.createdAt}>{new Date(ticket.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</time></p>
+          <p className="tk-note">Created <time dateTime={ticket.createdAt}>{new Date(ticket.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</time>, updated <time dateTime={ticket.updatedAt}>{new Date(ticket.updatedAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</time></p>
           <p className="tk-note">Claude or Codex can work on this ticket <Link href={settingsTabHref("connections")}>once it can reach Projects</Link>.</p>
         </aside>
       </div>

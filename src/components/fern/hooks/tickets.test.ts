@@ -26,7 +26,7 @@ const card = (number: number, over: Partial<TicketCard> = {}): TicketCard => ({
   createdAt: "2026-12-24T00:00:00.000Z", steps: null, waitsOn: [], wontDo: false, color: null, ...over,
 });
 const detail = (number: number, over: Partial<TicketDetail> = {}): TicketDetail =>
-  ({ ...card(number), description: "", revision: 1, page: null, notes: [], history: [], blocks: [], subTickets: [], ...over });
+  ({ ...card(number), description: "", revision: 1, page: null, updatedAt: "2026-12-24T00:00:00.000Z", notes: [], history: [], blocks: [], subTickets: [], ...over });
 const project = (key: string, over: Partial<ProjectView> = {}): ProjectView => ({
   id: key, key, name: key, color: "#7a2fc2", description: null, repoUrl: null, parked: false, open: 0, doing: 0, done: 0, total: 0, current: null, ...over,
 });

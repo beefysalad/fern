@@ -6,6 +6,7 @@ import {
   addNote, addTicket, bringBackTicket, editNote, editTicket, fetchTicket, fetchTickets, relocateTicket, removeNote, removeTicket, saveTicketDescription, saveTicketShortText,
 } from "@/app/actions/tickets";
 import { qk } from "@/components/query-keys";
+import { markNoteDrafts } from "@/lib/fern/note-drafts";
 import { authClient } from "@/lib/auth-client";
 import { markCopies } from "@/lib/fern/ticket-drafts";
 import type { TextSaver, TextSaveReply, TextStatus } from "@/lib/fern/text-saver";
@@ -80,6 +81,7 @@ function cardOf(ticket: TicketDetail): TicketCard {
   delete card.revision;
   delete card.page;
   delete card.notes;
+  delete card.updatedAt;
   delete card.history;
   delete card.blocks;
   delete card.subTickets;
@@ -206,6 +208,7 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
       if (result.ok) {
         forgetTicket(ref.id);
         inBrowser((store) => markCopies(store, userId, ref.id, { gone: true }));
+        markNoteDrafts(ref.id, true);
       }
       return result;
     }, {
@@ -226,6 +229,7 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
       }), UNDO_FAILED);
       if (!back.ok) return notUndone(back);
       inBrowser((store) => markCopies(store, userId, ref.id, { gone: false }));
+      markNoteDrafts(ref.id, false);
       // The open page was set to missing by the delete.
       client.setQueryData<TicketDetail | null>(qk.ticket(userId, ref.key, ref.number), (old) => (old === null ? keepUnsent(back.ticket) : old));
       return { message: `${refOf(ref)} is back` };

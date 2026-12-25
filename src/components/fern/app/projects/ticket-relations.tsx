@@ -49,7 +49,9 @@ export function SubTickets({ ticket, tickets, project, onMove, onAdd }: Shared &
   const canAdd = !!project && (ticket.parent === null || parent?.type === "EPIC");
   if (!kids.length && !canAdd) return null;
   // Closed without being done, so it neither counts as done nor as still to do.
-  const counted = kids.filter((t) => !t.wontDo);
+  // An epic also counts the sub-tickets of its tickets.
+  const under = isEpic ? tickets.filter((t) => t.parent !== null && (t.parent === ticket.number || kids.some((kid) => kid.number === t.parent))) : kids;
+  const counted = under.filter((t) => !t.wontDo);
 
   const add = async () => {
     if (busy || !project) return;

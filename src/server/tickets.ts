@@ -61,6 +61,7 @@ function toDetail(row: DetailRow): TicketDetail {
     ...toCard(row),
     description: row.description,
     revision: row.revision,
+    updatedAt: new Date(Math.max(row.updatedAt.getTime(), ...row.activity.map((a) => (a.editedAt ?? a.createdAt).getTime()))).toISOString(),
     page: row.page ? { id: row.page.id, title: row.page.title, trashed: row.page.deletedAt !== null } : null,
     blocks: inOrder(row.linksFrom.filter((l) => l.kind === "BLOCKS").map((l) => l.to.number)),
     subTickets: row.children,
