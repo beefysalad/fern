@@ -8,6 +8,17 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 const LOG: Entry[] = [
   {
     date: "December 25, 2026",
+    title: "See what you are listening to in Virtual Home",
+    points: [
+      "Connect Spotify at the music deck. When you play something, a small note floats over your character in any room.",
+      "Press your character, or Your character below the room, to see the song, the artist and the cover. Press the song to open it in Spotify.",
+      "Fern only sees what is playing. It cannot play or change anything, does not save what you listen to, and shows it only to you.",
+      "Changing how your character looks is on the same card now.",
+      "Spotify limits this to a few people for now. For everyone else, the music deck still opens Spotify in a new tab.",
+    ],
+  },
+  {
+    date: "December 25, 2026",
     title: "A bigger Virtual Home, and fixes",
     points: [
       "The room fills the page now, so you see more of your home.",

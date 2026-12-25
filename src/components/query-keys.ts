@@ -23,6 +23,8 @@ export const qk = {
   ticketsToday: (userId: string) => ["tickets", userId, "today"] as const,
   ticketsDoing: (userId: string) => ["tickets", userId, "doing"] as const,
   github: (userId: string) => ["github", userId] as const,
+  /** What plays on Spotify. */
+  listening: (userId: string) => ["listening", userId] as const,
   /** The assistants in Virtual Home. Dropped when one is disconnected, so it is gone at once. */
   helpers: (userId: string) => ["helpers", userId] as const,
   /** What was read from GitHub: repositories and issues. */

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { desksFor, isAtWork, type Helper } from "@/lib/fern/helpers";
 import { homeStore, openHome, readHome, writeHome, type Doing } from "@/lib/fern/virtual-home-store";
@@ -9,27 +9,43 @@ import { useCoarseNow, useFlow } from "../../hooks/flow";
 import { sameLook, type HomeLook } from "@/lib/fern/home-look";
 import { useHelpers } from "../../hooks/helpers";
 import { useDressed, useHomeLook } from "../../hooks/home-look";
+import { useListening } from "../../hooks/listening";
 import { useSleep } from "../../hooks/sleep";
 import { vaultQueryOptions } from "../../hooks/vault";
 import { BedCard, PcCard } from "./cards";
-import { drawFrame, paintHome } from "./draw";
+import { bodyOf, drawFrame, paintHome } from "./draw";
 import { catchUp, done, follow, goOn, walk, type Home } from "./follow";
-import { startGame, type Game, type Place } from "./game";
+import { startGame, type Frame, type Game, type Place } from "./game";
 import { HelperCard } from "./helper-card";
 import { canStand, roomAt, ROOMS, USES, type UseId } from "./map";
 import { LookEditor } from "./look-editor";
 import type { Desk, MateState } from "./mates";
-import { DeckCard, ShelfCard, TreadmillCard } from "./room-cards";
+import { DeckCard, YouCard } from "./music-cards";
+import { ShelfCard, TreadmillCard } from "./room-cards";
 
 const HELPERS = "/art/virtual-home/helpers.png";
 const serverTime = (offsetMs: number) => Date.now() + offsetMs;
 const HALL = ROOMS.find((r) => r.id === "hall")!.name;
+/** From the edge of the room to a card, and from the character to its card. */
+const EDGE = 12, BESIDE = 14;
 const OFFICE = ROOMS.find((r) => r.id === "office")!;
 
 const matesOf = (helpers: Helper[], now: number): MateState[] => {
   const desks = desksFor(helpers);
   return (["left", "right"] as Desk[]).flatMap((desk) => { const h = desks[desk]; return h ? [{ desk, look: h.kind, busy: isAtWork(h, now) }] : []; });
 };
+
+/** Puts a card next to the character: on its right, or on its left where that does not fit, and always inside the room. */
+function putBeside(card: HTMLElement | null, { me, resting, camera }: Frame) {
+  const stage = card?.offsetParent;
+  if (!card || !stage) return;
+  const scale = camera.zoom / (window.devicePixelRatio || 1), body = bodyOf(me, resting);
+  const x = (body.x - camera.x) * scale, y = (body.y - 27 - camera.y) * scale, gap = 8 * scale + BESIDE;
+  const w = card.offsetWidth, h = card.offsetHeight, right = x + gap;
+  const left = right + w <= stage.clientWidth - EDGE ? right : x - gap - w;
+  const within = (at: number, size: number, full: number) => Math.round(Math.max(EDGE, Math.min(full - size - EDGE, at)));
+  card.style.transform = `translate(${within(left, w, stage.clientWidth)}px,${within(y - EDGE, h, stage.clientHeight)}px)`;
+}
 
 /** Waits until it is known whose home it is, because this browser keeps one for each person. */
 export default function Scene() {
@@ -60,7 +76,11 @@ function Rooms({ userId }: { userId: string }) {
   const [room, setRoom] = useState(() => ((saved.place && roomAt(saved.place.x, saved.place.y)) ?? ROOMS[0]).name);
   const [wholeMap, setWholeMap] = useState(false);
   const [near, setNear] = useState<UseId | null>(null);
-  const [open, setOpen] = useState<UseId | null>(null);
+  const [open, setOpen] = useState<UseId | "you" | null>(null);
+  // Your own card stays beside your character while the view moves.
+  const beside = useRef<HTMLDivElement>(null), frame = useRef<Frame | null>(null);
+  const byKeys = useRef(false);
+  const music = useListening(), playing = !!music.song;
   const inReach = useRef<UseId | null>(null);
   const [helpersReady, setHelpersReady] = useState(false);
 
@@ -113,7 +133,11 @@ function Rooms({ userId }: { userId: string }) {
     openHome(homeStore(), userId);
     game.current = startGame({
       canvas: el,
-      draw: (frame) => drawFrame(pen, rooms, drawnYou.current, drawn, frame),
+      draw: (f) => {
+        frame.current = f;
+        drawFrame(pen, rooms, drawnYou.current, drawn, f);
+        putBeside(beside.current, f);
+      },
       calm: () => lessMotion.matches,
       // Whatever it was doing is told again below, so someone saved halfway there walks the rest.
       from: from && { ...from, rest: null },
@@ -139,6 +163,10 @@ function Rooms({ userId }: { userId: string }) {
         const at = serverTime(latest.current.offsetMs), { running } = latest.current;
         setOpen(id);
         setHome((h) => goOn(h, id, running, at));
+      },
+      onYou: () => {
+        byKeys.current = false;
+        setOpen((id) => (id === "you" ? null : "you"));
       },
     });
     // Fern may have kept this page while another tab went on.
@@ -182,6 +210,19 @@ function Rooms({ userId }: { userId: string }) {
   const mates = JSON.stringify(helpers ? matesOf(helpers, helpersNow) : []);
   useEffect(() => { if (helpersReady) game.current?.setMates(JSON.parse(mates) as MateState[]); }, [mates, helpersReady, ready]);
 
+  useEffect(() => { game.current?.setPlaying(playing); }, [playing, ready]);
+
+  // Before it is seen, and when what it says makes it taller.
+  useLayoutEffect(() => {
+    const card = beside.current;
+    if (open !== "you" || !card) return;
+    const put = () => { if (frame.current) putBeside(card, frame.current); };
+    put();
+    const sizes = new ResizeObserver(put);
+    sizes.observe(card);
+    return () => sizes.disconnect();
+  }, [open]);
+
   const pick = (what: Doing["use"], item: string | null) => {
     const at = serverTime(latest.current.offsetMs);
     setHome((h) => ({ ...h, settled: at, rest: what, stand: false, night: false, doing: { use: what, item, since: at } }));
@@ -202,6 +243,11 @@ function Rooms({ userId }: { userId: string }) {
   const close = () => {
     setOpen(null);
     toRoom();
+  };
+  const closeYou = () => {
+    setOpen(null);
+    if (byKeys.current) lookButton.current?.focus({ preventScroll: true });
+    else toRoom();
   };
   // The keyboard goes on from the button that opened the picker. After a mouse click the keys walk again.
   const closeLook = (byMouse: boolean) => {
@@ -242,8 +288,13 @@ function Rooms({ userId }: { userId: string }) {
             {open === "bed" && <BedCard onClose={close} onStep={toRoom} onSleep={() => { sleepNow(); close(); }} onWake={wakeUp} />}
             {open === "pc" && <PcCard onClose={close} onStep={toRoom} />}
             {(open === "tv" || open === "chair") && <ShelfCard key={open} use={open} doing={doing} onPick={(item) => pick(open, item)} onDone={stop} onClose={close} onStep={toRoom} />}
-            {open === "deck" && <DeckCard doing={doing} onPick={() => pick("deck", null)} onDone={stop} onClose={close} onStep={toRoom} />}
+            {open === "deck" && <DeckCard music={music} doing={doing} onPick={() => pick("deck", null)} onDone={stop} onClose={close} onStep={toRoom} />}
             {(open === "left" || open === "right") && <HelperCard key={open} desk={open} onClose={close} onStep={toRoom} />}
+            {open === "you" && (
+              <div ref={beside} className="vh-beside">
+                <YouCard music={music} room={room} onLook={look && (() => { setOpen(null); setTrying((now) => now ?? look); })} onClose={closeYou} onStep={toRoom} />
+              </div>
+            )}
             {open === "treadmill" && <TreadmillCard onClose={close} onStep={toRoom} />}
             <p className="vh-tip"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrow keys to walk, or click where to go</p>
           </>
@@ -264,7 +315,11 @@ function Rooms({ userId }: { userId: string }) {
         </div>
         <div className="vh-go vh-end">
           <button type="button" className="btn btn-s btn-sm" aria-pressed={wholeMap} disabled={!ready} onClick={toggleMap}>Whole map</button>
-          <button ref={lookButton} type="button" className="btn btn-s btn-sm" aria-expanded={!!trying} disabled={!ready || !look} onClick={() => setTrying(trying ? null : look)}>Your character</button>
+          <button ref={lookButton} type="button" className="btn btn-s btn-sm" aria-expanded={open === "you" || !!trying} disabled={!ready} onClick={(e) => {
+            byKeys.current = !e.detail;
+            if (trying) setTrying(null);
+            else setOpen(open === "you" ? null : "you");
+          }}>Your character</button>
         </div>
       </div>
     </div>

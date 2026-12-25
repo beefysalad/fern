@@ -2,12 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { drawn } from "./projects/fake-dom";
 import type { VaultItemView } from "@/lib/fern/vault";
 
-const s = vi.hoisted(() => ({ hiddenPages: [] as string[], items: [] as object[], habits: [] as object[], read: [] as string[], error: false, editItem: vi.fn(), toggle: vi.fn(), add: vi.fn() }));
+const s = vi.hoisted(() => ({ hiddenPages: [] as string[], items: [] as object[], habits: [] as object[], read: [] as string[], error: false, desktop: false, editItem: vi.fn(), toggle: vi.fn(), add: vi.fn() }));
 vi.mock("next/link", async () => {
   const { createElement: draw } = await import("react");
   return { default: (props: object) => draw("a", props) };
 });
 vi.mock("@/app/actions/tickets", () => ({ fetchDoingTickets: vi.fn() }));
+vi.mock("@/lib/auth-client", () => ({ authClient: { useSession: () => ({ data: { user: { name: "Ana" } } }) } }));
+vi.mock("@/lib/fern/desktop", () => ({ useFernDesktop: () => ({ present: s.desktop }) }));
 vi.mock("../hooks/project-writes", () => ({ readBetweenWrites: (f: unknown) => f }));
 vi.mock("../hooks/sleep", () => ({ useSleep: vi.fn() }));
 vi.mock("../hooks/flow", () => ({ useFlowTimer: vi.fn() }));
@@ -19,7 +21,9 @@ import { createElement, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import type { Doing } from "@/lib/fern/virtual-home-store";
-import { DeckCard, ShelfCard, TreadmillCard } from "./virtual-home/room-cards";
+import type { Listening } from "@/lib/fern/listening";
+import { DeckCard, YouCard } from "./virtual-home/music-cards";
+import { ShelfCard, TreadmillCard } from "./virtual-home/room-cards";
 
 const onPick = vi.fn(), onDone = vi.fn(), card = { onClose: vi.fn(), onStep: vi.fn() };
 const show = (element: ReactElement) => {
@@ -42,7 +46,7 @@ const item = (id: string, kind: VaultItemView["kind"], more: Partial<VaultItemVi
 const habit = (id: string, more = {}) => ({ id, name: id, schedule: "DAILY", target: null, unit: null, step: null, amountToday: null, doneToday: false, dueToday: true, ...more });
 
 beforeEach(() => {
-  Object.assign(s, { hiddenPages: [], read: [], habits: [], error: false, items: [
+  Object.assign(s, { hiddenPages: [], read: [], habits: [], error: false, desktop: false, items: [
     item("film", "MOVIE", { tmdbId: 5 }), item("show", "SERIES", { watchLinks: [{ label: null, url: "https://tv.example/show" }] }), item("clip", "VIDEO", { url: "https://video.example/1" }),
     item("seen", "MOVIE", { doneAt: "2026-12-02T00:00:00.000Z" }), item("post", "ARTICLE", { url: "https://blog.example/1", lengthMins: 6 }),
   ] });
@@ -104,15 +108,44 @@ describe("the TV and the reading chair", () => {
   });
 });
 
-it("opens Spotify from a real link, and says you are done only once you are listening", () => {
-  const deck = (doing: Doing | null) => show(createElement(DeckCard, { doing, onPick, onDone, ...card }));
-  const before = deck(null);
-  expect(some(before, "BUTTON")).toEqual([]);
-  expect(link(before)!.props).toMatchObject({ href: "https://open.spotify.com/", target: "_blank", rel: "noopener noreferrer" });
-  link(before)!.props.onClick();
-  expect(onPick).toHaveBeenCalledOnce();
-  some(deck(on("deck", null)), "BUTTON")[0].props.onClick();
-  expect(onDone).toHaveBeenCalledOnce();
+describe("music", () => {
+  const connect = vi.fn(async () => {}), disconnect = vi.fn(async () => {});
+  const music = (now: Listening | null) => ({ now, song: now?.state === "on" ? now.song : null, connect, disconnect });
+  const deck = (now: Listening | null, doing: Doing | null = null) => show(createElement(DeckCard, { music: music(now), doing, onPick, onDone, ...card }));
+  const you = (now: Listening | null, onLook: (() => void) | null = vi.fn()) => show(createElement(YouCard, { music: music(now), room: "Lounge", onLook, ...card }));
+  const song = { title: "<b>Immortals</b>", by: "Fall Out Boy", cover: "https://i.scdn.co/image/300", url: "https://open.spotify.com/track/1" };
+  const buttons = (page: Page) => some(page, "BUTTON").map((b) => b.text);
+
+  it("without a connection the deck opens Spotify from a real link, and says you are done only once you are listening", () => {
+    const before = deck({ state: "off" });
+    expect(buttons(before)).toEqual([]);
+    expect(link(before)!.props).toMatchObject({ href: "https://open.spotify.com/", target: "_blank", rel: "noopener noreferrer" });
+    link(before)!.props.onClick();
+    expect(onPick).toHaveBeenCalledOnce();
+    some(deck({ state: "off" }, on("deck", null)), "BUTTON")[0].props.onClick();
+    expect(onDone).toHaveBeenCalledOnce();
+  });
+  it("shows the song as plain text, linked to Spotify, on both cards", () => {
+    for (const page of [you({ state: "on", song }), deck({ state: "on", song })]) {
+      const tile = some(page, "A").find((a) => a.props.href === song.url)!;
+      expect(tile.text).toContain("<b>Immortals</b>");
+      expect(tile.props).toMatchObject({ target: "_blank", rel: "noopener noreferrer", "aria-label": "<b>Immortals</b> by Fall Out Boy. Open in Spotify" });
+    }
+  });
+  it("offers what helps in each state, and nothing about Spotify to someone who cannot connect", () => {
+    expect([text(you({ state: "off" })), buttons(you({ state: "off" }))]).toEqual(["In the Lounge", ["Change how you look"]]);
+    expect(buttons(you({ state: "none" }))).toEqual(["Connect Spotify", "Change how you look"]);
+    expect(buttons(you({ state: "reconnect" }))).toEqual(["Connect again", "Change how you look"]);
+    expect(text(you({ state: "on", song: null }))).toBe("Nothing playing on Spotify right now.");
+    expect(buttons(deck({ state: "none" }))).toEqual(["Connect Spotify"]);
+    expect(buttons(deck({ state: "reconnect" }))).toEqual(["Connect again", "Disconnect"]);
+    for (const state of ["on", "busy", "denied"] as const) expect(buttons(deck({ state, song: null, waitMs: 1 } as Listening))).toEqual(["Disconnect"]);
+    expect(some(you(null, null), "BUTTON")[0].props.disabled).toBe(true);
+  });
+  it("connects in the browser from the desktop app, which cannot leave Fern", () => {
+    s.desktop = true;
+    expect(link(you({ state: "none" }))).toMatchObject({ text: "Connect Spotify in your browser", props: { href: "/virtual-home" } });
+  });
 });
 
 describe("the treadmill", () => {
