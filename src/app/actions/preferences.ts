@@ -1,10 +1,11 @@
 "use server";
 
 import { z } from "zod";
+import type { HomeLook } from "@/lib/fern/home-look";
 import { PALETTE_KEYS } from "@/lib/fern/palettes";
 import { ACCENT_KEYS, USE_FOR } from "@/lib/fern/onboarding";
 import { HIDEABLE_PAGES } from "@/lib/fern/sidebar";
-import { saveAccent, saveHiddenPages, savePalette, savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
+import { saveAccent, saveHiddenPages, saveHomeLook, savePalette, savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
 import { requireUser } from "@/server/session";
 
 const zoneSchema = z.string().min(1).max(64);
@@ -65,4 +66,10 @@ const hiddenSchema = z.array(z.enum(HIDEABLE_PAGES as [string, ...string[]])).ma
 export async function saveHiddenPagesAction(pages: string[]): Promise<void> {
   const user = await requireUser();
   await saveHiddenPages(user.id, hiddenSchema.parse(pages));
+}
+
+/** Saves how the person's character in Virtual Home looks. */
+export async function saveHomeLookAction(look: HomeLook): Promise<void> {
+  const user = await requireUser();
+  await saveHomeLook(user.id, look);
 }

@@ -113,8 +113,8 @@ const mateLayer = (c: Pen, sheet: CanvasImageSource, mate: Mate, frame: Frame, b
     : { base: mate.y, put: () => character(c, sheet, mate, frame, top) };
 };
 
-/** `helpers` is the sheet of assistants, or null when it could not be loaded: then they are left out. */
-export function drawFrame(c: Pen, home: CanvasImageSource, sheet: CanvasImageSource, helpers: CanvasImageSource | null, frame: Frame) {
+/** `sheet` is you and `helpers` the assistants. Either can be null, while it loads or when it could not: then they are left out. */
+export function drawFrame(c: Pen, home: CanvasImageSource, sheet: CanvasImageSource | null, helpers: CanvasImageSource | null, frame: Frame) {
   const { zoom, x, y } = frame.camera;
   c.setTransform(1, 0, 0, 1, 0, 0);
   c.clearRect(0, 0, c.canvas.width, c.canvas.height);
@@ -127,8 +127,8 @@ export function drawFrame(c: Pen, home: CanvasImageSource, sheet: CanvasImageSou
   const on = [resting && RUNS[resting], ...mates.filter(isTyping).map((m) => DESK[m.desk])];
   const layers = THINGS.filter((t) => t.base !== undefined).map((t) => ({ base: t.base!, put: () => piece(c, t, { asleep, on: on.includes(t), beat }) }));
   const pose = resting && POSES[resting]?.(beat);
-  if (pose) layers.push({ base: pose.base, put: () => c.drawImage(sheet, pose.column * 16, pose.row * 32, 16, 32, pose.x - 8, pose.y - 31, 16, 32) });
-  else if (!asleep) layers.push({ base: frame.me.y, put: () => character(c, sheet, frame.me, frame) });
+  if (sheet && pose) layers.push({ base: pose.base, put: () => c.drawImage(sheet, pose.column * 16, pose.row * 32, 16, 32, pose.x - 8, pose.y - 31, 16, 32) });
+  else if (sheet && !asleep) layers.push({ base: frame.me.y, put: () => character(c, sheet, frame.me, frame) });
   if (helpers) for (const mate of mates) layers.push(mateLayer(c, helpers, mate, frame, beat));
   for (const { put } of layers.sort((a, b) => a.base - b.base)) put();
   if (asleep) night(c, { ...STILL, asleep }, frame);

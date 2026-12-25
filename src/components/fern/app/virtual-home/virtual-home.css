@@ -2,7 +2,8 @@
 .vh{display:flex;flex-direction:column;max-width:1200px;min-height:calc(100dvh - 168px);margin:0 auto}
 .vh-room{flex:1;display:grid}
 .vh-scene{display:flex;flex-direction:column;gap:12px}
-.vh-stage{position:relative;flex:1;min-height:360px;overflow:hidden;border:1px solid var(--line);border-radius:14px;background:var(--bg-soft)}
+.vh-row{flex:1;display:flex;gap:12px}
+.vh-stage{position:relative;flex:1;min-width:0;min-height:360px;overflow:hidden;border:1px solid var(--line);border-radius:14px;background:var(--bg-soft)}
 .vh-canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:13px;image-rendering:pixelated;cursor:pointer}
 .vh-canvas:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 /* These sit on the drawn rooms, which look the same in light and dark, so their colors do too. */
@@ -38,3 +39,17 @@
 .vh-small>svg{width:28px;height:28px;color:var(--text-3)}
 .vh-small h1{font-size:20px;letter-spacing:-.02em}
 .vh-small p{font-size:14px;color:var(--text-2);margin-bottom:6px}
+/* The picker beside the room. It scrolls by itself, so the room keeps its height. */
+.vh-look{display:flex;flex-direction:column;gap:8px;width:272px;flex:none;max-height:max(420px,calc(100dvh - 260px));overflow-y:auto;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg);font-size:13px}
+.vh-look:focus{outline:none}
+.vh-look h2{font-size:15px}
+.vh-look-you{flex:none;width:256px;max-width:100%;height:auto;align-self:center;image-rendering:pixelated;border-radius:10px;background:var(--bg-soft)}
+.vh-style{display:grid;grid-template-columns:62px auto 1fr auto;align-items:center;gap:4px}
+.vh-style span{color:var(--text-3)}
+.vh-style b{text-align:center;font-weight:600}
+.vh-colors{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.vh-colors label{display:block;width:24px;height:24px;border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 1px #0000002e;cursor:pointer}
+.vh-colors label:has(:checked){outline:2px solid var(--accent);outline-offset:2px}
+.vh-colors label:has(:focus-visible){outline:2px solid var(--text);outline-offset:2px}
+.vh-colors input{appearance:none;width:100%;height:100%;margin:0;cursor:pointer;outline:none}
+.vh-look .vh-acts{position:sticky;bottom:-14px;margin:auto -14px -14px;padding:12px 14px;background:var(--bg);border-top:1px solid var(--line)}

@@ -1,4 +1,4 @@
-you.png and helpers.png are put together from the character parts of Pixel Agents, recolored.
+you.png, helpers.png and parts.png are put together from the character parts of Pixel Agents, recolored.
 Source: https://github.com/pixel-agents-hq/pixel-agents, commit 746663cbc0a35ac7a9ed27b2e5f26f1ad5fe38bc, core/src/characters/art
 That art is based on MetroCity by JIK-A-4 (CC0): https://jik-a-4.itch.io/metrocity-free-topdown-character-pack
 Everything else in Virtual Home is drawn by Fern.

@@ -1,6 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { DEFAULT_ORDER, normalizeWidgetOrder } from "@/lib/fern/data";
+import { cleanLook, type HomeLook } from "@/lib/fern/home-look";
 import { cleanIntrosSeen, type IntroPage } from "@/lib/fern/intros";
 import { cleanHiddenPages, HIDEABLE_PAGES, type SidebarKey } from "@/lib/fern/sidebar";
 import { cleanPalette, parsePalette, type PaletteKey } from "@/lib/fern/palettes";
@@ -23,6 +24,8 @@ export type Preferences = {
   introsSeen: IntroPage[];
   /** Sidebar pages switched off in Settings. */
   hiddenPages: SidebarKey[];
+  /** How the character in Virtual Home looks. */
+  homeLook: HomeLook;
 };
 export type PreferencesInput = { theme?: ThemeSetting; widgetOrder?: string[]; monthlyBudgetCents?: number };
 
@@ -71,6 +74,7 @@ export async function getPreferences(userId: string): Promise<Preferences> {
     useFor: cleanUseFor(row.useFor),
     introsSeen: cleanIntrosSeen(row.introsSeen),
     hiddenPages: cleanHiddenPages(row.hiddenPages),
+    homeLook: cleanLook(row.homeLook),
   };
 }
 
@@ -134,4 +138,9 @@ export async function saveUseFor(userId: string, useFor: string[]): Promise<void
 export async function saveHiddenPages(userId: string, pages: string[]): Promise<void> {
   if (!pages.every((k) => (HIDEABLE_PAGES as readonly string[]).includes(k))) throw new Error("Invalid page");
   await db.preference.update({ where: { userId }, data: { hiddenPages: cleanHiddenPages(pages) } });
+}
+
+/** Saves how the character in Virtual Home looks. Anything that is not offered is stored as the usual choice. */
+export async function saveHomeLook(userId: string, look: unknown): Promise<void> {
+  await db.preference.update({ where: { userId }, data: { homeLook: cleanLook(look) } });
 }

@@ -21,6 +21,8 @@ export type Game = {
   rest: (id: UseId) => void;
   /** Gets up, and stays there. */
   rise: () => void;
+  /** Draws once more, after something it draws with changed. */
+  redraw: () => void;
   /** Which assistants are there, and which of them are at work. */
   setMates: (states: readonly MateState[]) => void;
   /** Where the character is now. */
@@ -190,6 +192,7 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
       rest = null;
       wake();
     },
+    redraw: wake,
     setMates(states) {
       mates = matesNow(mates, states, calm());
       wake();
