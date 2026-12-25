@@ -43,7 +43,7 @@ async function views(userId: string, only?: string, now: Date = new Date()): Pro
     const nextDue = due.find((t) => t.dueDate >= today);
     const current = inDoing[0];
     return {
-      id: p.id, key: p.key, name: p.name, color: p.color, description: p.description, repoUrl: p.repoUrl, parked: p.parkedAt !== null,
+      id: p.id, key: p.key, name: p.name, color: p.color, description: p.description, repoUrl: p.repoUrl, parked: p.parkedAt !== null, pinnedAt: p.pinnedAt?.toISOString() ?? null,
       open: count() - count("DONE"), doing: count("DOING"), done: count("DONE"), total: count(),
       current: current ? { number: current.number, title: current.title, leftOff: current.leftOff } : null,
       next: count("NEXT"), backlog: count("BACKLOG"),
@@ -79,13 +79,17 @@ export async function addProject(tx: Tx, userId: string, input: unknown): Promis
 }
 
 export async function updateProject(userId: string, project: ExactProject, patch: unknown): Promise<ProjectView> {
-  const { parked, ...data } = projectPatchSchema.parse(patch);
+  const { parked, pinned, ...data } = projectPatchSchema.parse(patch);
   const id = await db.$transaction(async (tx) => {
     const { id } = await lockProject(tx, userId, project.key, project.id);
-    const { parkedAt } = await tx.project.findUniqueOrThrow({ where: { id }, select: { parkedAt: true } });
+    const { parkedAt, pinnedAt } = await tx.project.findUniqueOrThrow({ where: { id }, select: { parkedAt: true, pinnedAt: true } });
     await tx.project.update({
       where: { id, userId },
-      data: { ...data, parkedAt: parked === undefined ? undefined : parked ? (parkedAt ?? new Date()) : null },
+      data: {
+        ...data,
+        parkedAt: parked === undefined ? undefined : parked ? (parkedAt ?? new Date()) : null,
+        pinnedAt: pinned === undefined ? undefined : pinned ? (pinnedAt ?? new Date()) : null,
+      },
     });
     return id;
   });

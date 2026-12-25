@@ -1,7 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { LISTS } from "@/lib/fern/data";
+import { taskLists } from "@/lib/fern/onboarding";
 import type { Task, TabKey } from "@/lib/fern/types";
+import { useAccountDay } from "../hooks/account";
 import { Icon } from "../icon";
 import { useFern } from "../store";
 import { Board } from "./board";
@@ -24,7 +27,11 @@ function Group({ name, arr }: { name: string; arr: Task[] }) {
 }
 
 export function TasksView() {
-  const { s, setTab, openTaskDialog } = useFern();
+  const { s, setTab, setList, openTaskDialog } = useFern();
+  const { preferences } = useAccountDay();
+  const lists = taskLists(preferences.data?.useFor ?? []);
+  // The chosen list keeps its button, also when Settings has just taken it out.
+  if (s.list !== "all" && !lists.includes(s.list)) lists.push(s.list);
   const [view, setView] = useState<"list" | "board">("list");
   const inList = s.tasks.filter((t) => s.list === "all" || t.list === s.list);
   let ts = inList;
@@ -46,9 +53,17 @@ export function TasksView() {
         ];
   const any = groups.some(([, a]) => a.length);
   return (
-    <div className="page tasks-page" key={s.list}>
+    <div className="page tasks-page">
       <PageIntro page="tasks" />
       <PageHeader title={s.list === "all" ? "Tasks" : s.list} sub={`${inList.filter((t) => !t.done).length} open${s.list === "all" ? " across all lists" : ""}`} action={{ label: "New task", onClick: () => openTaskDialog(), id: "newTask", tour: "tasks-new" }} />
+      <div className="ls-fs" role="group" aria-label="List">
+        {(["all", ...lists] as const).map((l) => (
+          <button key={l} type="button" className={"ls-f" + (s.list === l ? " on" : "")} aria-pressed={s.list === l} onClick={() => setList(l)}>
+            {l !== "all" && <span className="dot" style={{ background: LISTS[l] }} />}
+            {l === "all" ? "All" : l}
+          </button>
+        ))}
+      </div>
       <div className="tk-bar">
         {view === "list" ? (
           <div className="tabs" role="tablist" data-tour="tasks-tabs">

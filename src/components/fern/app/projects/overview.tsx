@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { dayName, dueAcross, findProjects, PROJECT_SORTS, repoName, sortProjects, timeAgo, type ProjectSort } from "@/lib/fern/project-view";
-import { refOf, type ProjectView } from "@/lib/fern/tickets";
+import { refOf, type ProjectPatch, type ProjectView } from "@/lib/fern/tickets";
 import { Choice } from "../../fields";
 import { useGithub } from "../../hooks/github";
 import { useKept } from "../../hooks/kept";
@@ -31,7 +31,7 @@ function writeSort(sort: ProjectSort) {
   try { localStorage.setItem(SORT_KEY, sort); } catch { /* It still holds until the tab closes. */ }
 }
 
-function ProjectCard({ p, onPark }: { p: ProjectView; onPark: () => void }) {
+function ProjectCard({ p, onPark, onPin }: { p: ProjectView; onPark: () => void; onPin: () => void }) {
   const counts = [["doing", p.doing], ["next", p.next], ["backlog", p.backlog], ["done", p.done]] as const;
   const working = p.doing > 0;
   return (
@@ -42,9 +42,11 @@ function ProjectCard({ p, onPark }: { p: ProjectView; onPark: () => void }) {
           <h2><Link className="pc-link" href={"/projects/" + p.key}>{p.name}</Link></h2>
           <p><span className="mono">{p.key}</span>{p.repoUrl && <span className="pc-cut">{repoName(p.repoUrl)}</span>}</p>
         </div>
+        {p.pinnedAt && <span className="pc-pin" role="img" aria-label="Pinned to the sidebar" title="Pinned to the sidebar"><Icon n="pin" /></span>}
         <DotsMenu label={`Actions for ${p.name}`}>
           <Link href={`/projects/${p.key}/new`}><Icon n="plus" />New ticket</Link>
           <Link href={`/projects/${p.key}/edit`}><Icon n="pen" />Edit project</Link>
+          <button type="button" onClick={onPin}><Icon n="pin" />{p.pinnedAt ? "Unpin from sidebar" : "Pin to sidebar"}</button>
           <ExportProject project={p} />
           <button type="button" onClick={onPark}><Icon n="archive" />Park project</button>
         </DotsMenu>
@@ -111,13 +113,15 @@ export function ProjectsOverview() {
   const parked = found.filter((p) => p.parked);
   const live = projects.filter((p) => !p.parked);
 
-  const park = async (p: ProjectView, on: boolean) => {
-    const result = await edit(p, { parked: on });
+  const change = async (p: ProjectView, patch: ProjectPatch, undo: ProjectPatch, done: string) => {
+    const result = await edit(p, patch);
     if (!result.ok) return toast(result.message);
-    toast(on ? `${p.name} parked` : `${p.name} is back`, () => {
-      void edit(p, { parked: !on }).then((undone) => { if (!undone.ok) toast(undone.message); });
+    toast(done, () => {
+      void edit(p, undo).then((undone) => { if (!undone.ok) toast(undone.message); });
     });
   };
+  const park = (p: ProjectView, on: boolean) => change(p, { parked: on }, { parked: !on }, on ? `${p.name} parked` : `${p.name} is back`);
+  const pin = (p: ProjectView, on: boolean) => change(p, { pinned: on }, { pinned: !on }, on ? `${p.name} pinned to the sidebar` : `${p.name} unpinned`);
 
   return (
     <div className="page pj">
@@ -151,7 +155,7 @@ export function ProjectsOverview() {
             </label>
             <Choice<ProjectSort> className="pj-fbtn" ariaLabel="Sort projects" size="sm" value={sort} options={PROJECT_SORTS} onChange={setSort} />
           </div>
-          {active.length > 0 ? <ul className="pj-grid">{active.map((p) => <ProjectCard key={p.id} p={p} onPark={() => void park(p, true)} />)}</ul>
+          {active.length > 0 ? <ul className="pj-grid">{active.map((p) => <ProjectCard key={p.id} p={p} onPark={() => void park(p, true)} onPin={() => void pin(p, !p.pinnedAt)} />)}</ul>
             : (!query.trim() || !parked.length) && (
               <section className="vault-empty">
                 <p className="vault-empty-t">{query.trim() ? "No project matches" : "No active projects"}</p>

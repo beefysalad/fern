@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { projectInputSchema, type ProjectView } from "./tickets";
-import { firstProblem, navProjects, openProjectKey, problemField, shownKey, dayName, dueAcross, dueTone, findProjects, sortProjects, timeAgo } from "./project-view";
+import { firstProblem, pinnedProjects, openProjectKey, problemField, shownKey, dayName, dueAcross, dueTone, findProjects, sortProjects, timeAgo } from "./project-view";
 
 describe("shownKey", () => {
   it("suggests from the name until the code is typed by hand", () => {
@@ -81,31 +81,28 @@ describe("openProjectKey", () => {
   });
 });
 
-describe("navProjects", () => {
+describe("pinnedProjects", () => {
   const project = (key: string, patch: Partial<ProjectView> = {}): ProjectView => ({
-    id: key, key, name: key + " app", color: "#7a2fc2", description: null, repoUrl: null, parked: false,
+    id: key, key, name: key + " app", color: "#7a2fc2", description: null, repoUrl: null, parked: false, pinnedAt: null,
     open: 0, doing: 0, done: 0, total: 0, current: null,
     next: 0, backlog: 0, overdue: 0, blocked: 0, nextDue: null, focus: [], due: [], today: "2026-12-25", lastActivity: "2026-12-24T00:00:00.000Z", ...patch,
   });
 
-  it("lists active projects and counts their tickets in Doing", () => {
-    const result = navProjects([project("AB", { open: 3, doing: 2 }), project("CD", { open: 1, doing: 1 }), project("EF", { parked: true, open: 9, doing: 4 })]);
-    expect(result.list).toEqual([
-      { key: "AB", name: "AB app", color: "#7a2fc2", open: 3 },
-      { key: "CD", name: "CD app", color: "#7a2fc2", open: 1 },
+  it("lists only pinned projects, the oldest pin first, without parked ones", () => {
+    expect(pinnedProjects([
+      project("AB", { pinnedAt: "2026-12-25T10:00:00.000Z", open: 3 }), project("CD"),
+      project("EF", { pinnedAt: "2026-12-24T10:00:00.000Z" }), project("GH", { pinnedAt: "2026-12-23T10:00:00.000Z", parked: true }),
+    ])).toEqual([
+      { key: "EF", name: "EF app", color: "#7a2fc2" },
+      { key: "AB", name: "AB app", color: "#7a2fc2" },
     ]);
-    expect(result.count).toBe(3);
-  });
-
-  it("shows no count at zero, which is also what loading and failing look like", () => {
-    expect(navProjects([]).count).toBe("");
-    expect(navProjects([project("AB", { open: 2 })]).count).toBe("");
+    expect(pinnedProjects([])).toEqual([]);
   });
 });
 
 describe("the Projects page", () => {
   const project = (key: string, patch: Partial<ProjectView> = {}): ProjectView => ({
-    id: key, key, name: key, color: "#7a2fc2", description: null, repoUrl: null, parked: false, open: 0, doing: 0, done: 0, total: 0, current: null,
+    id: key, key, name: key, color: "#7a2fc2", description: null, repoUrl: null, parked: false, pinnedAt: null, open: 0, doing: 0, done: 0, total: 0, current: null,
     next: 0, backlog: 0, overdue: 0, blocked: 0, nextDue: null, focus: [], due: [], today: "2026-12-25", lastActivity: "2026-12-24T00:00:00.000Z", ...patch,
   });
   const due = (dueDate: string) => ({ number: 1, title: "x", dueDate });

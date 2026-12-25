@@ -43,7 +43,7 @@ export function OnboardingFlow({ initialName }: { initialName: string }) {
       className="ob-root"
       style={{ "--ob-accent-l": accent.light, "--ob-accent-d": accent.dark } as React.CSSProperties}
     >
-      <ShellPreview step={step} name={draft.name} useFor={draft.useFor} />
+      <ShellPreview step={step} name={draft.name} />
       <main className="ob-main">
         <motion.section
           className="ob-card"

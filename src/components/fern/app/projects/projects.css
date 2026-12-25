@@ -11,6 +11,8 @@
 .pc-name h2{font-size:15px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pc-name p{display:flex;gap:7px;min-width:0;font-size:12.5px;color:var(--text-3)}
 /* The name covers the card; what else can be pressed sits above it. */
+.pc-pin{flex:none;color:var(--text-3)}
+.pc-pin .i{display:block;width:14px;height:14px}
 .pc-link::after{content:"";position:absolute;inset:0;border-radius:12px}
 .pc-link:focus-visible{outline:0}
 .pc-link:focus-visible::after{outline:2px solid var(--accent);outline-offset:2px}

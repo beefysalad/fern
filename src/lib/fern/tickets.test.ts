@@ -78,6 +78,7 @@ describe("project schemas", () => {
   });
   it("patches only what is named, parks, and never changes the key", () => {
     expect(projectPatchSchema.parse({ parked: true })).toEqual({ parked: true });
+    expect(projectPatchSchema.parse({ pinned: false })).toEqual({ pinned: false });
     expect(message(projectPatchSchema.safeParse({ key: "ABC" }))).toBe("Unknown field: key");
   });
 });

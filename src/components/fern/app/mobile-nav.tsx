@@ -9,7 +9,6 @@ import type { ViewKey } from "@/lib/fern/types";
 import { Icon, type IconName } from "../icon";
 import { ThemeToggle } from "../theme";
 import { useFern } from "../store";
-import { FlowCount } from "./flow-status";
 import { useNavData, useSignOut, type NavKey } from "./nav-data";
 import { useSheetFocus } from "./sheet-focus";
 
@@ -51,9 +50,9 @@ export function MobileNav({ view, userSlot }: { view: string; userSlot: ReactNod
   );
 }
 
-function MoreSheet({ view, userSlot }: { view: string; userSlot: ReactNode }) {
-  const { s, setSideOpen, leaveForView, goList } = useFern();
-  const { counts, sections, lists, projects, showProjects } = useNavData();
+export function MoreSheet({ view, userSlot }: { view: string; userSlot: ReactNode }) {
+  const { setSideOpen, leaveForView } = useFern();
+  const { counts, sections, pinned } = useNavData();
   const { signingOut, signOut } = useSignOut();
   const pathname = usePathname();
   const openKey = openProjectKey(pathname);
@@ -91,48 +90,31 @@ function MoreSheet({ view, userSlot }: { view: string; userSlot: ReactNode }) {
             <Link key={k} href={"/" + k} className={"mre-t" + (view === k ? " on" : "")} onClick={leaveForView} prefetch>
               <Icon n={i as IconName} />
               <b>{NAVMETA[k as ViewKey][0] ?? l}</b>
-              {k === "flow" ? <FlowCount /> : <span className="cnt">{counts[k] || ""}</span>}
+              {k in counts && <span className="cnt">{counts[k]}</span>}
             </Link>
           ))}
           <Link href="/settings" className={"mre-t" + (view === "settings" ? " on" : "")} onClick={leaveForView} prefetch>
             <Icon n="sliders" />
             <b>Settings</b>
-            <span className="cnt" />
           </Link>
           <button type="button" className="mre-t" disabled={signingOut} aria-busy={signingOut} onClick={signOut}>
             <Icon n="arrow" />
             <b>Sign out</b>
-            <span className="cnt" />
           </button>
         </div>
-        {showProjects && (
+        {pinned.length > 0 && (
           <>
-            <div className="mre-lh">Projects</div>
+            <div className="mre-lh">Pinned</div>
             <div className="mre-lists">
-              {projects.map(({ key, name, color, open }) => (
+              {pinned.map(({ key, name, color }) => (
                 <Link key={key} href={"/projects/" + key} className={"mre-l pj-nav-m" + (openKey === key ? " on" : "")} aria-current={openKey === key ? "page" : undefined} onClick={leaveForView}>
                   <span className="dot" style={{ background: color }} />
                   <span className="pj-nav-n">{name}</span>
-                  <small>{open}</small>
                 </Link>
               ))}
-              <Link href="/projects/new" className="mre-l" onClick={leaveForView}>
-                <Icon n="plus" />
-                New project
-              </Link>
             </div>
           </>
         )}
-        <div className="mre-lh">Lists</div>
-        <div className="mre-lists">
-          {lists.map(({ name, color, open }) => (
-            <button key={name} type="button" className={"mre-l" + (view === "tasks" && s.list === name ? " on" : "")} onClick={() => goList(name)}>
-              <span className="dot" style={{ background: color }} />
-              {name}
-              <small>{open}</small>
-            </button>
-          ))}
-        </div>
       </div>
     </div>
   );
