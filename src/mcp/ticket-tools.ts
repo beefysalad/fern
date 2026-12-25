@@ -91,7 +91,9 @@ export const ticketTools: ToolDef[] = [
     description: "The user's projects with their short codes (key), ticket counts and the ticket being worked on; parked ones come last." + STORED,
     write: false,
     input: {},
-    run: (auth) => listProjects(auth.userId),
+    // The lists that only the Projects page draws are left out; list_tickets has them.
+    run: async (auth) => (await listProjects(auth.userId)).map(({ id, key, name, color, description, repoUrl, parked, open, doing, done, total, current, overdue, blocked, nextDue }) =>
+      ({ id, key, name, color, description, repoUrl, parked, open, doing, done, total, current, overdue, blocked, nextDue })),
   }),
   tool({
     name: "list_tickets",

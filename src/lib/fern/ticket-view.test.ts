@@ -9,7 +9,7 @@ import type { TicketCard, TicketStatus, TicketType } from "./tickets";
 function card(number: number, status: TicketStatus, more: Partial<TicketCard> = {}): TicketCard {
   return {
     id: `t${number}`, key: "FERN", number, title: `Ticket ${number}`, status, type: "IDEA", leftOff: "", showOnToday: false, doneAt: null,
-    createdAt: "2026-01-01T00:00:00.000Z", steps: null, waitsOn: [], wontDo: false, color: null, priority: null, prUrl: null, branch: null, dueDate: null, size: null,
+    createdAt: "2026-01-01T00:00:00.000Z", steps: null, waitsOn: [], noteCount: 0, wontDo: false, color: null, priority: null, prUrl: null, branch: null, dueDate: null, size: null,
     labels: [], blockedBy: [], relatesTo: [], parent: null, startDate: null, issueUrl: null, shipsIn: null, environment: null, pageId: null, linkUrl: null, ...more,
   };
 }

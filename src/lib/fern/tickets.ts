@@ -18,7 +18,21 @@ export type ProjectView = {
   id: string; key: string; name: string; color: string; description: string | null; repoUrl: string | null; parked: boolean;
   open: number; doing: number; done: number; total: number;
   current: { number: number; title: string; leftOff: string } | null;
+  next: number; backlog: number;
+  /** Open tickets past their due date, and those that wait on an open one. */
+  overdue: number; blocked: number;
+  /** The first open ticket due today or later. */
+  nextDue: { number: number; title: string; dueDate: string } | null;
+  /** Up to two tickets in Doing, latest changed first, or else the top of Next. */
+  focus: { number: number; title: string; type: TicketType; leftOff: string; status: TicketStatus }[];
+  /** Open tickets that are late or due within two weeks, soonest first. */
+  due: DueTicket[];
+  /** The day it is for the person, which decides what is late. */
+  today: string;
+  /** When any of its tickets, or a note on one, last changed. */
+  lastActivity: string;
 };
+export type DueTicket = { number: number; title: string; type: TicketType; priority: TicketPriority | null; dueDate: string; blocked: boolean };
 
 export type TicketFields = {
   priority: TicketPriority | null; prUrl: string | null; branch: string | null; dueDate: string | null; size: TicketSize | null;
@@ -39,6 +53,7 @@ export type TicketCard = TicketFields & {
   wontDo: boolean;
   /** Only an epic has one. */
   color: string | null;
+  noteCount: number;
 };
 
 export type TicketHistoryView = { id: string; actor: "OWNER" | "ASSISTANT"; actorName: string | null; text: string; createdAt: string };
@@ -248,6 +263,10 @@ export const ticketPatchSchema = strict(fieldShape).refine(datesInOrder, DATES_M
 
 export type TicketInput = z.input<typeof ticketInputSchema>;
 export type TicketPatch = z.input<typeof ticketPatchSchema>;
+
+/** What a move can change besides the column, because board lanes are drawn by it. */
+export const laneFieldsSchema = strict({ type: fieldShape.type, priority: fieldShape.priority, parent: fieldShape.parent });
+export type LaneFields = z.input<typeof laneFieldsSchema>;
 
 /** A save of the description says which revision it was typed over. */
 export const descriptionSaveSchema = strict({ text: descriptionSchema, baseRevision: z.int({ error: "A revision must be a whole number" }) });

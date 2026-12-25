@@ -1,40 +1,64 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
+import { addDays, todayIn } from "@/lib/fern/dates";
 import { RefusedError } from "@/lib/fern/refused";
 import { projectInputSchema, projectPatchSchema, type ExactProject, type ProjectView } from "@/lib/fern/tickets";
-import { lockProject, ProjectNotFoundError } from "./ticket-order";
+import { lockProject, ProjectNotFoundError, TICKET_ORDER } from "./ticket-order";
 
 export { ProjectNotFoundError };
 
-/** The person's projects, oldest first, with their ticket counts. `only` narrows it to one project. */
-async function views(userId: string, only?: string): Promise<ProjectView[]> {
+const DUE_SOON_DAYS = 14;
+
+/** The person's projects, oldest first, with what their cards show. `only` narrows it to one project. */
+async function views(userId: string, only?: string, now: Date = new Date()): Promise<ProjectView[]> {
+  const preference = await db.preference.findUnique({ where: { userId }, select: { timeZone: true } });
+  const today = todayIn(preference?.timeZone ?? "UTC", now);
   // An epic holds tickets and is not one to do.
-  const tickets = { userId, deletedAt: null, type: { not: "EPIC" as const }, ...(only ? { projectId: only } : {}) };
-  const [projects, counts, doing] = await Promise.all([
+  const tickets = { userId, deletedAt: null, type: { not: "EPIC" }, ...(only ? { projectId: only } : {}) } satisfies Prisma.TicketWhereInput;
+  const waiting = { linksTo: { some: { kind: "BLOCKS", from: { deletedAt: null, status: { not: "DONE" } } } } } satisfies Prisma.TicketWhereInput;
+  const shown = { projectId: true, number: true, title: true, type: true, leftOff: true, status: true } satisfies Prisma.TicketSelect;
+  const [projects, counts, doing, next, dated, blocked, activity] = await Promise.all([
     db.project.findMany({ where: { userId, ...(only ? { id: only } : {}) }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
     db.ticket.groupBy({ by: ["projectId", "status"], where: { ...tickets, wontDo: false }, _count: true }),
+    db.ticket.findMany({ where: { ...tickets, status: "DOING" }, select: shown, orderBy: [{ updatedAt: "desc" }, { number: "desc" }] }),
+    db.ticket.findMany({ where: { ...tickets, status: "NEXT" }, select: shown, orderBy: TICKET_ORDER }),
     db.ticket.findMany({
-      where: { ...tickets, status: "DOING" }, select: { projectId: true, number: true, title: true, leftOff: true },
-      orderBy: [{ updatedAt: "desc" }, { number: "desc" }],
+      where: { ...tickets, status: { not: "DONE" }, dueDate: { not: null } }, orderBy: [{ dueDate: "asc" }, ...TICKET_ORDER],
+      select: { projectId: true, number: true, title: true, type: true, priority: true, dueDate: true, _count: { select: { linksTo: { where: waiting.linksTo.some } } } },
     }),
+    db.ticket.groupBy({ by: ["projectId"], where: { ...tickets, status: { not: "DONE" }, ...waiting }, _count: true }),
+    // Notes do not touch the ticket's own row.
+    db.$queryRaw<{ projectId: string; at: Date }[]>`
+      SELECT t."projectId", GREATEST(MAX(t."updatedAt"), MAX(a."createdAt"), MAX(a."editedAt")) AS at
+      FROM "Ticket" t LEFT JOIN "TicketActivity" a ON a."ticketId" = t."id"
+      WHERE t."userId" = ${userId} AND t."deletedAt" IS NULL GROUP BY t."projectId"`,
   ]);
+  const soon = addDays(today, DUE_SOON_DAYS);
   return projects.map((p) => {
-    const count = (status?: string) => counts
-      .filter((c) => c.projectId === p.id && (!status || c.status === status))
-      .reduce((sum, c) => sum + c._count, 0);
-    const current = doing.find((t) => t.projectId === p.id);
+    const mine = <T extends { projectId: string }>(rows: T[]) => rows.filter((row) => row.projectId === p.id);
+    const count = (status?: string) => mine(counts).filter((c) => !status || c.status === status).reduce((sum, c) => sum + c._count, 0);
+    const [inDoing, inNext] = [mine(doing), mine(next)];
+    const due = mine(dated).map((t) => ({ number: t.number, title: t.title, type: t.type, priority: t.priority, dueDate: t.dueDate!.toISOString().slice(0, 10), blocked: t._count.linksTo > 0 }));
+    const nextDue = due.find((t) => t.dueDate >= today);
+    const current = inDoing[0];
     return {
       id: p.id, key: p.key, name: p.name, color: p.color, description: p.description, repoUrl: p.repoUrl, parked: p.parkedAt !== null,
       open: count() - count("DONE"), doing: count("DOING"), done: count("DONE"), total: count(),
       current: current ? { number: current.number, title: current.title, leftOff: current.leftOff } : null,
+      next: count("NEXT"), backlog: count("BACKLOG"),
+      overdue: due.filter((t) => t.dueDate < today).length, blocked: mine(blocked)[0]?._count ?? 0,
+      nextDue: nextDue ? { number: nextDue.number, title: nextDue.title, dueDate: nextDue.dueDate } : null,
+      focus: (inDoing.length ? inDoing : inNext).slice(0, 2).map(({ number, title, type, leftOff, status }) => ({ number, title, type, leftOff, status })),
+      due: due.filter((t) => t.dueDate <= soon), today,
+      lastActivity: (mine(activity)[0]?.at ?? p.createdAt).toISOString(),
     };
   });
 }
 
 /** Active projects first, then parked ones. */
-export async function listProjects(userId: string): Promise<ProjectView[]> {
-  const all = await views(userId);
+export async function listProjects(userId: string, now?: Date): Promise<ProjectView[]> {
+  const all = await views(userId, undefined, now);
   return all.sort((a, b) => Number(a.parked) - Number(b.parked));
 }
 

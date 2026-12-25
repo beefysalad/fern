@@ -49,7 +49,7 @@ async function openPage(over: Record<string, unknown> = {}) {
   const number = ++numbers;
   const ticket: any = {
     id: `page${number}`, key: "FERN", number, title: "Old title", status: "NEXT", type: "BUG", leftOff: "", description: "", revision: 1, page: null, updatedAt: "2026-12-24T00:00:00.000Z", notes: [], history: [], blocks: [], subTickets: [],
-    labels: [], blockedBy: [], relatesTo: [], parent: null, showOnToday: false, steps: null, waitsOn: [], wontDo: false, color: null, createdAt: "2026-12-24T00:00:00.000Z", ...over,
+    labels: [], blockedBy: [], relatesTo: [], parent: null, showOnToday: false, steps: null, waitsOn: [], noteCount: 0, wontDo: false, color: null, createdAt: "2026-12-24T00:00:00.000Z", ...over,
   };
   const delay = { fetch: 20, save: 60 };
   server.fetchTicket.mockImplementation(async () => { await new Promise((r) => setTimeout(r, delay.fetch)); return { ok: true, ticket: { ...ticket } }; });

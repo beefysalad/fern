@@ -1,5 +1,6 @@
 // What the Projects page, form and navigation work out from projects, kept apart so it can be tested.
-import { projectInputSchema, suggestKey, type ProjectInput, type ProjectView } from "./tickets";
+import { addDays, diffDays } from "./dates";
+import { projectInputSchema, suggestKey, type DueTicket, type ProjectInput, type ProjectView } from "./tickets";
 
 /** The short code in the form: suggested from the name until it is typed by hand, and then left as typed. */
 export const shownKey = (name: string, typed?: string): string =>
@@ -39,3 +40,54 @@ export function navProjects(projects: ProjectView[]): { list: NavProject[]; coun
     count: active.reduce((sum, p) => sum + p.doing, 0) || "",
   };
 }
+
+export type ProjectSort = "recent" | "name" | "due" | "open";
+export const PROJECT_SORTS: { value: ProjectSort; label: string }[] = [
+  { value: "recent", label: "Last activity" }, { value: "name", label: "Name" }, { value: "due", label: "Next due" }, { value: "open", label: "Open tickets" },
+];
+
+/** The due date to act on first, a late one included. */
+const firstDue = (p: ProjectView) => p.due[0]?.dueDate ?? p.nextDue?.dueDate ?? "9999";
+
+export function sortProjects(projects: ProjectView[], by: ProjectSort): ProjectView[] {
+  const order: Record<ProjectSort, (a: ProjectView, b: ProjectView) => number> = {
+    recent: (a, b) => b.lastActivity.localeCompare(a.lastActivity),
+    name: (a, b) => a.name.localeCompare(b.name),
+    due: (a, b) => firstDue(a).localeCompare(firstDue(b)),
+    open: (a, b) => b.open - a.open,
+  };
+  return [...projects].sort(order[by]);
+}
+
+export function findProjects(projects: ProjectView[], query: string): ProjectView[] {
+  const q = query.trim().toLowerCase();
+  return projects.filter((p) => [p.name, p.key, p.repoUrl ?? ""].some((text) => text.toLowerCase().includes(q)));
+}
+
+export const dueAcross = (projects: ProjectView[]): (DueTicket & { key: string })[] =>
+  projects.filter((p) => !p.parked).flatMap((p) => p.due.map((t) => ({ ...t, key: p.key }))).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export function dayName(day: string, today: string): string {
+  const near = [-1, 0, 1].findIndex((n) => addDays(today, n) === day);
+  if (near >= 0) return ["Yesterday", "Today", "Tomorrow"][near];
+  const [year, month, date] = day.split("-").map(Number);
+  return `${MONTHS[month - 1]} ${date}` + (Math.abs(diffDays(day, today)) > 200 ? `, ${year}` : "");
+}
+
+/** Late, or close enough to think about. */
+export const dueTone = (day: string, today: string): "bad" | "warn" | "" => (day < today ? "bad" : day <= addDays(today, 2) ? "warn" : "");
+
+export function timeAgo(at: string, now = Date.now()): string {
+  const minutes = Math.floor((now - Date.parse(at)) / 60_000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)}h ago`;
+  if (minutes < 43_200) return `${Math.floor(minutes / 1440)}d ago`;
+  const date = new Date(at);
+  return `${MONTHS[date.getMonth()]} ${date.getDate()}`;
+}
+
+/** "owner/repo", as short as it can be said. */
+export const repoName = (url: string): string => url.replace(/^https?:\/\/(www\.)?github\.com\//, "").replace(/(\.git)?\/?$/, "");

@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { authClient } from "@/lib/auth-client";
 import { clearAllDrafts, draftsFingerprint, type DraftStore } from "@/lib/fern/page-drafts";
 import { announceLock } from "@/lib/fern/passwords/session";
+import { clearSetups } from "@/lib/fern/board-view";
 import { clearTicketDrafts, ticketDraftsFingerprint } from "@/lib/fern/ticket-drafts";
 
 /** Every key is [domain, userId, ...] so one person's cached data can never answer for another's. */
@@ -44,6 +45,7 @@ export async function signOutAndClear(queryClient: QueryClient): Promise<void> {
     if (typeof localStorage !== "undefined") {
       clearAllDrafts(localStorage);
       clearTicketDrafts(localStorage);
+      clearSetups(localStorage);
     }
   } finally {
     queryClient.clear();

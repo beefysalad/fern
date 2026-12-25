@@ -7,7 +7,7 @@ const none: TicketFields = {
 };
 const card = (number: number, over: Partial<TicketCard> = {}): TicketCard => ({
   ...none, id: "t" + number, key: "FERN", number, title: "Ticket " + number, status: "NEXT", type: "BUG", leftOff: "", showOnToday: false,
-  doneAt: null, createdAt: "2026-12-24T00:00:00.000Z", steps: null, waitsOn: [], wontDo: false, color: null, ...over,
+  doneAt: null, createdAt: "2026-12-24T00:00:00.000Z", steps: null, waitsOn: [], noteCount: 0, wontDo: false, color: null, ...over,
 });
 
 describe("optional fields", () => {

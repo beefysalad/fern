@@ -631,3 +631,27 @@ describe("a save that another change follows before its answer is read", () => {
     expect(await saveShortText(userId, one, { field, text: "mine too", previous: "mine" })).toMatchObject({ ok: false, latest: { [field]: "theirs" } });
   });
 });
+
+describe("a move that also changes a field", () => {
+  it("saves both, with a line of history for each", async () => {
+    const userId = await setup();
+    await createTicket(userId, "FERN", { title: "epic", type: "EPIC" });
+    await createTicket(userId, "FERN", { title: "a" });
+    const ref = await exactTicket(2);
+    expect(await moveTicket(userId, ref, { status: "DOING", fields: { parent: 1 } })).toMatchObject({ status: "DOING", parent: 1 });
+    expect(await moveTicket(userId, ref, { status: "DOING", fields: { priority: "URGENT", type: "BUG", parent: null } })).toMatchObject({ priority: "URGENT", type: "BUG", parent: null });
+    const { history } = await getTicket(userId, ref);
+    expect(history.map((h) => h.text)).toContain("Moved to Doing");
+    expect(history.some((h) => /Priority set to Urgent/.test(h.text))).toBe(true);
+  });
+
+  it("saves neither when the field is refused", async () => {
+    const userId = await setup();
+    await createTicket(userId, "FERN", { title: "a" });
+    const ref = await exactTicket(1);
+    await expect(moveTicket(userId, ref, { status: "DONE", fields: { parent: 9 } })).rejects.toThrow();
+    await expect(moveTicket(userId, ref, { status: "DONE", fields: { title: "x" } as never })).rejects.toThrow();
+    expect(await getTicket(userId, ref)).toMatchObject({ status: "BACKLOG", doneAt: null, parent: null });
+    expect((await getTicket(userId, ref)).history.map((h) => h.text)).toEqual(["Created"]);
+  });
+});

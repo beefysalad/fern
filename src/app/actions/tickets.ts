@@ -3,7 +3,7 @@
 import { z } from "zod";
 import {
   descriptionSaveSchema, noteSchema, shortTextSaveSchema, statusSchema, ticketInputSchema, ticketPatchSchema,
-  type ExactProject, type ExactTicket, type Place, type TicketCard, type TicketDetail, type TicketInput, type TicketPatch, type TicketRef, type TicketStatus,
+  type ExactProject, type ExactTicket, type LaneFields, type Place, type TicketCard, type TicketDetail, type TicketInput, type TicketPatch, type TicketRef, type TicketStatus,
 } from "@/lib/fern/tickets";
 import { answer, exactProjectSchema, exactTicketSchema, keySchema, refSchema, type Rejected } from "@/server/action-reply";
 import { addTicketNote, deleteTicketNote, editTicketNote, noteEditSchema } from "@/server/ticket-notes";
@@ -41,7 +41,7 @@ export async function addTicket(project: ExactProject, input: TicketInput): Prom
 }
 
 /** `doneAt` is only for Undo, which puts back the finish time a ticket had before it left Done. */
-export async function relocateTicket(ref: ExactTicket, to: { status: TicketStatus; place?: Place; doneAt?: string; wontDo?: boolean }): Promise<{ ok: true; ticket: TicketCard } | Rejected> {
+export async function relocateTicket(ref: ExactTicket, to: { status: TicketStatus; place?: Place; doneAt?: string; wontDo?: boolean; fields?: LaneFields }): Promise<{ ok: true; ticket: TicketCard } | Rejected> {
   const u = await requireUser();
   return answer(async () => ({ ok: true, ticket: await moveTicket(u.id, exactTicketSchema.parse(ref), moveSchema.parse(to)) }));
 }

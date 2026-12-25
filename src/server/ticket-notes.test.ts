@@ -4,7 +4,7 @@ import { exactTicket, makeUser, resetDb, testDb } from "@/test/db";
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 import { createProject } from "./projects";
 import { addTicketNote, deleteTicketNote, editTicketNote } from "./ticket-notes";
-import { createTicket, findTickets, getTicket, patchTicket } from "./tickets";
+import { createTicket, findTickets, getTicket, listTickets, patchTicket } from "./tickets";
 
 beforeEach(resetDb);
 const OWNER = { kind: "OWNER" } as const;
@@ -79,4 +79,12 @@ it("says when a ticket last changed, a note on it included", async () => {
   expect((await getTicket(userId, ref)).updatedAt).toBe("2026-02-01T00:00:00.000Z");
   const { notes: [note] } = await addTicketNote(userId, ref, "x", OWNER);
   expect((await getTicket(userId, ref)).updatedAt).toBe(note.createdAt);
+});
+
+it("counts a ticket's notes on its card, not its history", async () => {
+  const userId = await setup("a", "b");
+  const ref = await exactTicket(1);
+  await addTicketNote(userId, ref, "x", OWNER);
+  await addTicketNote(userId, ref, "y", CLAUDE);
+  expect((await listTickets(userId, "FERN")).map((t) => [t.number, t.noteCount]).sort()).toEqual([[1, 2], [2, 0]]);
 });

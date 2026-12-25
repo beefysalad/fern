@@ -23,6 +23,8 @@ describe("projects", () => {
     expect(made).toEqual({
       id: expect.any(String), key: "FERN", name: "Fern", color: "#7a2fc2", description: "A planner", repoUrl: null, parked: false,
       open: 0, doing: 0, done: 0, total: 0, current: null,
+      next: 0, backlog: 0, overdue: 0, blocked: 0, nextDue: null, focus: [], due: [],
+      today: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), lastActivity: expect.any(String),
     });
     expect(await listProjects(userId)).toEqual([made]);
   });
@@ -76,6 +78,49 @@ describe("projects", () => {
     await testDb.ticket.updateMany({ where: { userId, number: 1 }, data: { leftOff: "halfway" } });
     const [project] = await listProjects(userId);
     expect(project).toMatchObject({ open: 3, doing: 2, done: 1, total: 4, current: { number: 1, title: "first", leftOff: "halfway" } });
+  });
+
+  it("says what is late, blocked, due and next, by the day in the person's time zone", async () => {
+    const userId = await withProject();
+    // Already the 11th in Manila.
+    const now = new Date("2027-01-10T20:00:00Z");
+    await testDb.preference.upsert({ where: { userId }, create: { userId, timeZone: "Asia/Manila" }, update: { timeZone: "Asia/Manila" } });
+    const make = (title: string, more: object = {}) => createTicket(userId, "FERN", { title, ...more });
+    await make("late", { dueDate: "2027-01-10", priority: "HIGH" });
+    await make("today", { dueDate: "2027-01-11", status: "NEXT", blockedBy: [1] });
+    await make("two weeks", { dueDate: "2027-01-25" });
+    await make("later", { dueDate: "2027-01-26" });
+    await make("done late", { dueDate: "2027-01-01", status: "DONE" });
+    await make("epic", { dueDate: "2027-01-01", type: "EPIC" });
+    await make("was blocked", { status: "NEXT", blockedBy: [5] });
+    const [project] = await listProjects(userId, now);
+    expect(project).toMatchObject({ today: "2027-01-11", next: 2, backlog: 3, overdue: 1, blocked: 1, nextDue: { number: 2, title: "today", dueDate: "2027-01-11" } });
+    expect(project.due.map((t) => [t.number, t.blocked])).toEqual([[1, false], [2, true], [3, false]]);
+    expect(project.due[0]).toEqual({ number: 1, title: "late", type: "IDEA", priority: "HIGH", dueDate: "2027-01-10", blocked: false });
+  });
+
+  it("puts up to two tickets of Doing on the card, or else what is next in its own order", async () => {
+    const userId = await withProject();
+    for (const title of ["a", "b", "c"]) await createTicket(userId, "FERN", { title, status: "NEXT" });
+    const focus = async () => (await listProjects(userId))[0].focus.map((t) => t.title);
+    expect(await focus()).toEqual(["c", "b"]);
+    await moveTicket(userId, await exactTicket(1), { status: "DOING" });
+    expect(await focus()).toEqual(["a"]);
+    expect((await listProjects(userId))[0].focus[0]).toEqual({ number: 1, title: "a", type: "IDEA", leftOff: "", status: "DOING" });
+  });
+
+  it("knows when anything in a project last changed, a note included", async () => {
+    const userId = await withProject();
+    const last = async () => (await listProjects(userId))[0].lastActivity;
+    const { createdAt } = await testDb.project.findFirstOrThrow();
+    expect(await last()).toBe(createdAt.toISOString());
+    await createTicket(userId, "FERN", { title: "a" });
+    await testDb.ticketActivity.updateMany({ data: { createdAt: new Date("2030-01-01T00:00:00Z") } });
+    expect(await last()).toBe("2030-01-01T00:00:00.000Z");
+    await testDb.ticketActivity.updateMany({ data: { kind: "NOTE", editedAt: new Date("2031-01-01T00:00:00Z") } });
+    expect(await last()).toBe("2031-01-01T00:00:00.000Z");
+    await softDelete(userId, 1);
+    expect(await last()).toBe(createdAt.toISOString());
   });
 
   it("leaves epics out of the counts, and Won't do out of what is done", async () => {

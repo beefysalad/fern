@@ -16,7 +16,7 @@ const server = vi.mocked(actions);
 const card = (number: number): TicketCard => ({
   id: `t${number}`, key: "FERN", number, title: `Ticket ${number}`, status: "DOING", type: "IDEA", leftOff: "", priority: null, prUrl: null, branch: null,
   dueDate: null, size: null, labels: [], blockedBy: [], relatesTo: [], parent: null, startDate: null, issueUrl: null, shipsIn: null, environment: null, pageId: null, linkUrl: null, showOnToday: true, doneAt: null,
-  createdAt: "2026-12-24T00:00:00.000Z", steps: null, waitsOn: [], wontDo: false, color: null,
+  createdAt: "2026-12-24T00:00:00.000Z", steps: null, waitsOn: [], noteCount: 0, wontDo: false, color: null,
 });
 const before = { status: "DOING" as const, showOnToday: true, after: null };
 

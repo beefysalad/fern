@@ -23,12 +23,13 @@ const projects = vi.mocked(projectActions);
 const card = (number: number, over: Partial<TicketCard> = {}): TicketCard => ({
   id: `t${number}`, key: "FERN", number, title: `Ticket ${number}`, status: "BACKLOG", type: "IDEA", leftOff: "", priority: null, prUrl: null, branch: null,
   dueDate: null, size: null, labels: [], blockedBy: [], relatesTo: [], parent: null, startDate: null, issueUrl: null, shipsIn: null, environment: null, pageId: null, linkUrl: null, showOnToday: false, doneAt: null,
-  createdAt: "2026-12-24T00:00:00.000Z", steps: null, waitsOn: [], wontDo: false, color: null, ...over,
+  createdAt: "2026-12-24T00:00:00.000Z", steps: null, waitsOn: [], noteCount: 0, wontDo: false, color: null, ...over,
 });
 const detail = (number: number, over: Partial<TicketDetail> = {}): TicketDetail =>
   ({ ...card(number), description: "", revision: 1, page: null, updatedAt: "2026-12-24T00:00:00.000Z", notes: [], history: [], blocks: [], subTickets: [], ...over });
 const project = (key: string, over: Partial<ProjectView> = {}): ProjectView => ({
-  id: key, key, name: key, color: "#7a2fc2", description: null, repoUrl: null, parked: false, open: 0, doing: 0, done: 0, total: 0, current: null, ...over,
+  id: key, key, name: key, color: "#7a2fc2", description: null, repoUrl: null, parked: false, open: 0, doing: 0, done: 0, total: 0, current: null,
+    next: 0, backlog: 0, overdue: 0, blocked: 0, nextDue: null, focus: [], due: [], today: "2026-12-25", lastActivity: "2026-12-24T00:00:00.000Z", ...over,
 });
 const ref = (number: number) => ({ key: "FERN", number, id: `t${number}` });
 
@@ -198,6 +199,33 @@ describe("undoing a move", () => {
     expect(server.relocateTicket.mock.calls.slice(1)).toEqual([[ref(2), { status: "BACKLOG", place: { after: "t1" } }]]);
     expect(server.editTicket.mock.calls).toEqual([[ref(2), { showOnToday: true }]]);
     expect(toast.mock.lastCall).toEqual(["Moved back"]);
+  });
+
+  it("changes the column and a field as one save, shown at once, and one Undo puts both back", async () => {
+    const saved = deferred<{ ok: true; ticket: TicketCard }>();
+    const { t, undo, find, messages } = setup([card(1, { priority: "LOW" }), card(2, { status: "DOING", priority: "HIGH" })]);
+    server.relocateTicket.mockReturnValueOnce(saved.promise).mockImplementation(async (r, to) => ({ ok: true, ticket: card(r.number, { status: to.status, ...to.fields }) }));
+    const done = t.move(ref(1), { status: "DOING", place: { after: "t2" }, fields: { priority: "HIGH" } });
+    await tick();
+    expect(find(1)).toMatchObject({ status: "DOING", priority: "HIGH" });
+    expect(server.relocateTicket.mock.calls).toEqual([[ref(1), { status: "DOING", place: { after: "t2" }, fields: { priority: "HIGH" } }]]);
+    saved.resolve({ ok: true, ticket: card(1, { status: "DOING", priority: "HIGH" }) });
+    await settled(done);
+    undo();
+    await tick();
+    expect(server.relocateTicket.mock.lastCall).toEqual([ref(1), { status: "BACKLOG", place: "top", fields: { priority: "LOW" } }]);
+    expect(server.editTicket).not.toHaveBeenCalled();
+    expect(messages()).toEqual(["Moved to Doing", "Moved back"]);
+  });
+
+  it("changes only the field in the same column, and puts it back when it was refused", async () => {
+    const { t, find, messages } = setup([card(1, { type: "BUG" })]);
+    server.relocateTicket.mockResolvedValueOnce({ ok: false, rejected: "invalid", message: "No" });
+    expect(await t.move(ref(1), { status: "BACKLOG", fields: { type: "CHORE" } })).toBe(false);
+    await tick();
+    expect(server.relocateTicket).toHaveBeenCalledTimes(1);
+    expect(find(1)).toMatchObject({ type: "BUG" });
+    expect(messages().at(-1)).toBe("No");
   });
 
   it("gives a ticket moved out of Done its earlier finish time back", async () => {
@@ -829,4 +857,11 @@ describe("projects", () => {
     projects.fetchProjects.mockResolvedValueOnce({ ok: false, rejected: "invalid" });
     await expect(client.fetchQuery({ ...projectsQuery(userId), staleTime: 0 })).rejects.toThrow("Could not read the projects");
   });
+});
+
+it("counts a new note on the board's card at once", async () => {
+  const { t, find } = setup([card(1)]);
+  server.addNote.mockResolvedValue({ ok: true, ticket: detail(1, { noteCount: 1 }) });
+  await t.addNote(ref(1), "x"); // before the board is read again
+  expect(find(1)).toMatchObject({ noteCount: 1 });
 });

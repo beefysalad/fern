@@ -7,7 +7,7 @@ import {
 
 const card = (id: string, status: TicketStatus, more: Partial<TicketCard> = {}): TicketCard => ({
   id, key: "FERN", number: 1, title: id, status, type: "IDEA", leftOff: "", showOnToday: false, doneAt: null,
-  createdAt: "2026-12-24T00:00:00.000Z", steps: null, waitsOn: [], wontDo: false, color: null, priority: null, prUrl: null, branch: null, dueDate: null,
+  createdAt: "2026-12-24T00:00:00.000Z", steps: null, waitsOn: [], noteCount: 0, wontDo: false, color: null, priority: null, prUrl: null, branch: null, dueDate: null,
   size: null, labels: [], blockedBy: [], relatesTo: [], parent: null, startDate: null, issueUrl: null, shipsIn: null, environment: null, pageId: null, linkUrl: null, ...more,
 });
 const message = (result: { success: boolean; error?: { issues: { message: string }[] } }) => result.error?.issues[0]?.message;

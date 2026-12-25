@@ -7,9 +7,9 @@ import { RefusedError } from "@/lib/fern/refused";
 import { historyOf, type Tracked } from "@/lib/fern/ticket-history";
 import { countSteps, setStepByText } from "@/lib/fern/ticket-markdown";
 import {
-  DATES_MESSAGE, datesInOrder, descriptionSaveSchema, parseRef, PROJECT_COLORS, shortTextSaveSchema, STATUSES, statusSchema, TICKET_LIMITS,
+  DATES_MESSAGE, datesInOrder, descriptionSaveSchema, laneFieldsSchema, parseRef, PROJECT_COLORS, shortTextSaveSchema, STATUSES, statusSchema, TICKET_LIMITS,
   ticketInputSchema, ticketPatchSchema, WONT_DO_MESSAGE,
-  type ExactTicket, type Place, type TicketCard, type TicketDetail, type TicketRef, type TicketStatus, type TicketType,
+  type ExactTicket, type LaneFields, type Place, type TicketCard, type TicketDetail, type TicketRef, type TicketStatus, type TicketType,
 } from "@/lib/fern/tickets";
 import { hasNul } from "@/lib/fern/vault";
 import { applyLinks, mendParents, NO_TICKET, readLinks } from "./ticket-links";
@@ -27,6 +27,7 @@ const cardInclude = {
   parent: { select: { number: true, deletedAt: true } },
   linksFrom: { where: { to: { deletedAt: null } }, select: { kind: true, to: { select: { number: true } } } },
   linksTo: { where: { from: { deletedAt: null } }, select: { kind: true, from: { select: { number: true, status: true } } } },
+  _count: { select: { activity: { where: { kind: "NOTE" } } } },
 } satisfies Prisma.TicketInclude;
 const detailInclude = {
   ...cardInclude,
@@ -52,6 +53,7 @@ function toCard(row: CardRow): TicketCard {
     startDate: dayOf(row.startDate), issueUrl: row.issueUrl, wontDo: row.wontDo, color: row.color,
     parent: row.parent && !row.parent.deletedAt ? row.parent.number : null,
     blockedBy: inOrder(blockers.map((b) => b.number)), relatesTo: inOrder(related.map((t) => t.number)),
+    noteCount: row._count.activity,
     waitsOn: inOrder(blockers.filter((b) => b.status !== "DONE").map((b) => b.number)),
   };
 }
@@ -170,6 +172,7 @@ export const moveSchema = z.object({
   place: z.union([z.literal("top"), z.object({ before: z.string() }), z.object({ after: z.string() })], { error: "That is not a place in a column" }).optional(),
   doneAt: z.iso.datetime({ error: "That is not a finish time", abort: true }).optional(),
   wontDo: z.boolean({ error: "Won't do must be true or false" }).optional(),
+  fields: laneFieldsSchema.optional(),
 }).refine((to) => !to.wontDo || to.status === "DONE", WONT_DO_MESSAGE)
   .refine((to) => to.doneAt === undefined || to.status === "DONE", "Only a ticket moved to Done has a finish time")
   // The minute allows for clocks that differ.
@@ -199,12 +202,13 @@ async function applyMove(tx: Tx, userId: string, row: Row, { status, place, done
 }
 
 export async function moveTicket(
-  userId: string, ref: ExactTicket, to: { status: TicketStatus; place?: Place; doneAt?: string; wontDo?: boolean }, actor: Actor = OWNER,
+  userId: string, ref: ExactTicket, to: { status: TicketStatus; place?: Place; doneAt?: string; wontDo?: boolean; fields?: LaneFields }, actor: Actor = OWNER,
 ): Promise<TicketCard> {
-  const move = moveSchema.parse(to);
+  const { fields, ...move } = moveSchema.parse(to);
   const id = await db.$transaction(async (tx) => {
     const row = await lockTicket(tx, userId, ref);
     await applyMove(tx, userId, row, move, actor);
+    if (fields) await applyPatch(tx, userId, await tx.ticket.findUniqueOrThrow({ where: { id: row.id, userId } }), fields, ref.key, actor);
     return row.id;
   });
   return toCard(await db.ticket.findUniqueOrThrow({ where: { id, userId }, include: cardInclude }));
