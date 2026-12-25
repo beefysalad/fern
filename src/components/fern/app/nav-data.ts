@@ -31,7 +31,7 @@ export function useNavData() {
     tasks: open.length,
     habits: doneCount + "/" + due.length,
   };
-  // Today on its own, then Plan and Track, minus the pages switched off in Settings.
+  // Today and Virtual Home, then Plan and Track, minus the pages switched off in Settings.
   const sections = sidebarSections(preferences.data?.hiddenPages ?? []);
   // Switching Projects off in Settings takes the pinned ones away with it.
   const pinned = sections.some((x) => x.pages.some(([k]) => k === "projects")) ? pinnedProjects(projects) : [];

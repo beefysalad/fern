@@ -83,6 +83,7 @@ export function createInitialState(): FernState {
 
 export const NAVMETA = {
   today: ["Today", "sun"],
+  "virtual-home": ["Virtual Home", "home"],
   pages: ["Pages", "doc"],
   briefings: ["Briefings", "spark"],
   vault: ["Vault", "bookmark"],
@@ -99,10 +100,11 @@ export const NAVMETA = {
 
 /**
  * The sidebar's pages, in order: [route, label, icon]. The real sidebar and the onboarding preview both draw from this.
- * Grouped in sidebar.ts: Today on its own, then Plan (what you write and schedule), then Track (what you log).
+ * Grouped in sidebar.ts: Today and Virtual Home, then Plan (what you write and schedule), then Track (what you log).
  */
 export const SIDEBAR_NAV = [
   ["today", "Today", "sun"],
+  ["virtual-home", "Virtual Home", "home"],
   ["tasks", "All tasks", "tasks"],
   ["projects", "Projects", "ticket"],
   ["calendar", "Calendar", "cal"],

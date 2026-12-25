@@ -1,0 +1,22 @@
+/* Fills what is left of the screen: 48px top bar, 40px and 80px page padding. The intro card takes its part of it. */
+.vh{display:flex;flex-direction:column;max-width:1200px;min-height:calc(100dvh - 168px);margin:0 auto}
+.vh-room{flex:1;display:grid}
+.vh-scene{display:flex;flex-direction:column;gap:12px}
+.vh-stage{position:relative;flex:1;min-height:360px;overflow:hidden;border:1px solid var(--line);border-radius:14px;background:var(--bg-soft)}
+.vh-canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:13px;image-rendering:pixelated;cursor:pointer}
+.vh-canvas:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+/* These sit on the drawn rooms, which look the same in light and dark, so their colors do too. */
+.vh-room-name,.vh-tip{position:absolute;left:12px;background:#14111bd9;color:#fff;border-radius:8px;padding:6px 11px;font-size:13px;pointer-events:none}
+.vh-room-name{top:12px;font-weight:600}
+.vh-tip{bottom:12px;max-width:calc(100% - 24px)}
+.vh-tip kbd{margin-right:4px;padding:1px 6px;border:0;border-radius:5px;background:#ffffff2b;color:#fff;font-size:12px}
+.vh-failed{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:var(--text-2);font-size:14px}
+.vh-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.vh-go{display:flex;flex-wrap:wrap;gap:8px}
+.vh-bar [aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.vh-credit{margin-left:auto;font-size:12px;color:var(--text-3)}
+.vh-credit a{text-decoration:underline;text-underline-offset:2px}
+.vh-small{display:flex;flex-direction:column;align-items:center;gap:10px;max-width:36ch;margin:12vh auto 0;text-align:center}
+.vh-small>svg{width:28px;height:28px;color:var(--text-3)}
+.vh-small h1{font-size:20px;letter-spacing:-.02em}
+.vh-small p{font-size:14px;color:var(--text-2);margin-bottom:6px}

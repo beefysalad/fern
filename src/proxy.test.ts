@@ -35,6 +35,11 @@ describe("proxy", () => {
     expect(unstable_doesMiddlewareMatch({ config, url: "/briefings" })).toBe(true);
   });
 
+  it("covers Virtual Home and comes back to it after sign-in", () => {
+    expect(unstable_doesMiddlewareMatch({ config, url: "/virtual-home" })).toBe(true);
+    expect(proxy(at("/virtual-home")).headers.get("location")).toBe(`${ORIGIN}/auth?next=%2Fvirtual-home`);
+  });
+
   it("sends a signed-out visitor of the consent page to sign in, keeping the whole request", () => {
     const res = proxy(at("/oauth/consent?client_id=x"));
     expect(res.status).toBe(307);

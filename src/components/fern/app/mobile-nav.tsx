@@ -5,10 +5,12 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { NAVMETA } from "@/lib/fern/data";
 import { openProjectKey } from "@/lib/fern/project-view";
+import { COMPUTER_ONLY } from "@/lib/fern/sidebar";
 import type { ViewKey } from "@/lib/fern/types";
 import { Icon, type IconName } from "../icon";
 import { ThemeToggle } from "../theme";
 import { useFern } from "../store";
+import { WIDE } from "../hooks/wide";
 import { useNavData, useSignOut, type NavKey } from "./nav-data";
 import { useSheetFocus } from "./sheet-focus";
 import { NavMark } from "./projects/project-badge";
@@ -59,7 +61,7 @@ export function MoreSheet({ view, userSlot }: { view: string; userSlot: ReactNod
   const openKey = openProjectKey(pathname);
   const sheet = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setSideOpen(false), [setSideOpen]);
-  const rest = sections.flatMap((x) => x.pages).filter(([k]) => !TABS.includes(k));
+  const rest = sections.flatMap((x) => x.pages).filter(([k]) => !TABS.includes(k) && !COMPUTER_ONLY.includes(k));
 
   // Moving to another page, or growing past the phone layout, closes the sheet.
   const first = useRef(pathname);
@@ -67,7 +69,7 @@ export function MoreSheet({ view, userSlot }: { view: string; userSlot: ReactNod
     if (pathname !== first.current) setSideOpen(false);
   }, [pathname, setSideOpen]);
   useEffect(() => {
-    const mq = matchMedia("(min-width: 901px)");
+    const mq = matchMedia(WIDE);
     const h = () => mq.matches && setSideOpen(false);
     mq.addEventListener("change", h);
     return () => mq.removeEventListener("change", h);

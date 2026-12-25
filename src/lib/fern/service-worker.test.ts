@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import vm from "node:vm";
 import { describe, expect, it, vi } from "vitest";
+import { SIDEBAR_NAV } from "./data";
 
 type Win = { url: string; postMessage: ReturnType<typeof vi.fn>; focus: ReturnType<typeof vi.fn> };
 const win = (path: string): Win => ({ url: "https://fern.test" + path, postMessage: vi.fn(), focus: vi.fn() });
@@ -49,6 +50,14 @@ describe("service worker: Going to bed", () => {
     const flow = win("/flow");
     const open = await tap([flow], "bed");
     expect(flow.postMessage).toHaveBeenCalledWith({ type: "fern:bed" });
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  // The worker cannot import the app's page list, so this catches a new page that was not added to its own.
+  it.each([...SIDEBAR_NAV.map(([k]) => k), "settings"])("counts /%s as an app page", async (key) => {
+    const page = win("/" + key);
+    const open = await tap([page], "bed");
+    expect(page.postMessage).toHaveBeenCalledWith({ type: "fern:bed" });
     expect(open).not.toHaveBeenCalled();
   });
 

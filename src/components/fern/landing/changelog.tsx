@@ -8,6 +8,18 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 const LOG: Entry[] = [
   {
     date: "December 25, 2026",
+    title: "Walk around your Virtual Home",
+    points: [
+      "Virtual Home is a new page under Today: a small pixel-art home with a bedroom and a dev room, and a character you walk around.",
+      "Use W, A, S and D or the arrow keys, click where you want to go, or press a Go to button.",
+      "It works on computers only, in the browser and the desktop app. You won't see it on your phone.",
+      "This is the first part: the furniture does not do anything yet.",
+      "Don't want it? Switch it off in Settings, under Workspace.",
+      "Pressing Going to bed on a reminder now works while Projects or Briefings is open. Before, it opened the Sleep page instead.",
+    ],
+  },
+  {
+    date: "December 25, 2026",
     title: "Give your projects a logo",
     points: [
       "Add a logo when you create or edit a project. It shows on the Projects page, at the top of the project, and beside it in the sidebar if you pinned it.",

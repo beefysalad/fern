@@ -30,6 +30,7 @@ const DURS = [["30", "30 min"], ["60", "1 hour"], ["90", "1.5 hours"], ["120", "
 const durOptions = (cur: string) => [...DURS.map(([value, label]) => ({ value: value as string, label })), ...(DURS.some(([v]) => v === cur) ? [] : [{ value: cur, label: `${cur} min` }])];
 import { inPopup } from "@/lib/fern/fields";
 import type { QuickAdd, QuickNow } from "@/lib/fern/quick-add";
+import { useWide } from "./hooks/wide";
 import { palItems, useFern, useToastState, type PalItem } from "./store";
 
 export function Overlays() {
@@ -77,6 +78,7 @@ const findTickets = async (q: string) => {
 
 function Palette() {
   const { s, palOpen, closePal, palRun, zonedNow, toast } = useFern();
+  const wide = useWide();
   const { saveFor } = useReminderRules();
   // Read when the box opens and as you type, so a preview never changes between reading it and pressing Enter.
   const [now, setNow] = useState<QuickNow | null>(null);
@@ -123,7 +125,7 @@ function Palette() {
   useEffect(() => (searching ? searchLater(q, findTickets, (asked, tickets) => setHits({ q: asked, tickets })) : undefined), [searching, q]);
 
   const found = hits && hits.q === q.trim() ? hits.tickets : [];
-  const items = palOpen ? palItems(q, now, s.list === "all" ? "Personal" : s.list, { projects, found }) : [];
+  const items = palOpen ? palItems(q, now, s.list === "all" ? "Personal" : s.list, { projects, found, phone: !wide }) : [];
   const keys = items.map(palKey);
   const cur = keys.length ? markedIndex(keys, marked) : -1;
   // Remember the row as soon as it is shown, before anything can arrive above it.

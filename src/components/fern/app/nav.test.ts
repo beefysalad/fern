@@ -84,6 +84,11 @@ it("shows a pinned project's logo in both menus instead of its dot", () => {
   }
 });
 
+it("shows Virtual Home in the sidebar, but not on the phone", () => {
+  expect(links(show(createElement(Sidebar, { view: "today", userSlot: null })))).toContain("/virtual-home");
+  expect(links(show(createElement(MoreSheet, { view: "today", userSlot: null })))).not.toContain("/virtual-home");
+});
+
 describe("the sidebar", () => {
   const on = (view: string, openKey?: string) => show(createElement(Sidebar, { view, openKey, userSlot: null }))
     .filter(({ tag, props }) => tag === "A" && / on$/.test(props.className ?? "")).map(({ props }) => props.href);
