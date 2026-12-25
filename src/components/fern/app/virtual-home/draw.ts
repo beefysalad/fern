@@ -133,7 +133,7 @@ export function drawFrame(c: Pen, home: CanvasImageSource, sheet: CanvasImageSou
   for (const { put } of layers.sort((a, b) => a.base - b.base)) put();
   if (asleep) night(c, { ...STILL, asleep }, frame);
   if (resting === "deck") notes(c, beat);
-  if (frame.wholeMap) for (const { name, floor } of ROOMS) pill(c, frame, name, (floor[0] + floor[2] / 2) * TILE, (floor[1] + floor[3]) * TILE - 12);
+  if (frame.wholeMap) for (const { id, name, floor } of ROOMS) if (id !== "hall") pill(c, frame, name, (floor[0] + floor[2] / 2) * TILE, (floor[1] + floor[3]) * TILE - 12);
   const use = !frame.resting && USES.find((u) => u.id === frame.near);
   if (use) pill(c, frame, `E  Use the ${use.name}`, use.area[0] + use.area[2] / 2, use.area[1] - 10);
 }

@@ -69,6 +69,9 @@ export function LookEditor({ look, sheet, saving, onChange, onSave, onCancel }: 
       <Style label="Bottoms" field="pants" {...own} />
       <Colors label="Bottoms color" field="pantsColor" options={CLOTHES} {...own} />
       <Style label="Glasses" field="glasses" {...own} />
+      <p className="vh-credit">
+        Characters by <a href="https://github.com/pixel-agents-hq/pixel-agents" target="_blank" rel="noopener noreferrer">Pixel Agents</a> (MIT), based on <a href="https://jik-a-4.itch.io/metrocity-free-topdown-character-pack" target="_blank" rel="noopener noreferrer">MetroCity</a>
+      </p>
       <div className="vh-acts">
         <button type="button" className="btn btn-a btn-sm" disabled={saving} onClick={onSave}>Save</button>
         <button type="button" className="btn btn-s btn-sm" disabled={saving} onClick={onCancel}>Cancel</button>

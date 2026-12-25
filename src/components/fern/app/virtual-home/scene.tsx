@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { desksFor, isAtWork, type Helper } from "@/lib/fern/helpers";
 import { openHome, readHome, writeHome, type Doing } from "@/lib/fern/virtual-home-store";
@@ -22,6 +22,8 @@ import type { Desk, MateState } from "./mates";
 import { DeckCard, ShelfCard, TreadmillCard } from "./room-cards";
 
 const HELPERS = "/art/virtual-home/helpers.png";
+const serverTime = (offsetMs: number) => Date.now() + offsetMs;
+const HALL = ROOMS.find((r) => r.id === "hall")!.name;
 const OFFICE = ROOMS.find((r) => r.id === "office")!;
 
 const matesOf = (helpers: Helper[], now: number): MateState[] => {
@@ -55,8 +57,6 @@ function Rooms({ userId }: { userId: string }) {
   // Fern keeps a page you leave and starts its effects again when you come back, so remember where the character stood.
   const left = useRef<Place | null>(saved.place && canStand(saved.place.x, saved.place.y) ? { ...saved.place, wholeMap: false, rest: null } : null);
   const [room, setRoom] = useState(() => ((saved.place && roomAt(saved.place.x, saved.place.y)) ?? ROOMS[0]).name);
-  const [focused, setFocused] = useState(false);
-  const [walked, setWalked] = useState(false);
   const [wholeMap, setWholeMap] = useState(false);
   const [near, setNear] = useState<UseId | null>(null);
   const [open, setOpen] = useState<UseId | null>(null);
@@ -74,7 +74,6 @@ function Rooms({ userId }: { userId: string }) {
   // For what happens outside a render: keys, clicks and leaving the page.
   const latest = useRef({ home, offsetMs, running: false });
   useEffect(() => { latest.current = { home, offsetMs, running: !!flow?.active && !flow.active.pausedAt }; });
-  const clock = () => Date.now() + latest.current.offsetMs;
 
   useEffect(() => {
     if (!ready) return;
@@ -88,7 +87,6 @@ function Rooms({ userId }: { userId: string }) {
     };
     helpers.src = HELPERS;
     const lessMotion = matchMedia("(prefers-reduced-motion: reduce)");
-    const time = () => Date.now() + latest.current.offsetMs;
     const save = () => {
       if (!game.current) return;
       const { settled, rest, night, doing, pause } = latest.current.home, { x, y, facing } = game.current.place();
@@ -108,8 +106,7 @@ function Rooms({ userId }: { userId: string }) {
         save();
       },
       onWalk: () => {
-        setWalked(true);
-        const at = time();
+        const at = serverTime(latest.current.offsetMs);
         setHome((h) => walk(h, at));
         // Going somewhere else closes a card, but a step or two next to the thing does not.
         setOpen((id) => (id === inReach.current ? id : null));
@@ -120,7 +117,7 @@ function Rooms({ userId }: { userId: string }) {
         setOpen((id) => (id === before ? null : id));
       },
       onUse: (id) => {
-        const at = time(), { running } = latest.current;
+        const at = serverTime(latest.current.offsetMs), { running } = latest.current;
         setOpen(id);
         setHome((h) => goOn(h, id, running, at));
       },
@@ -154,12 +151,12 @@ function Rooms({ userId }: { userId: string }) {
   useEffect(() => { if (helpersReady) game.current?.setMates(JSON.parse(mates) as MateState[]); }, [mates, helpersReady, ready]);
 
   const pick = (what: Doing["use"], item: string | null) => {
-    const at = clock();
+    const at = serverTime(latest.current.offsetMs);
     setHome((h) => ({ ...h, settled: at, rest: what, stand: false, night: false, doing: { use: what, item, since: at } }));
   };
   const done = () => setHome(finish);
   const sleepNow = () => {
-    const at = clock();
+    const at = serverTime(latest.current.offsetMs);
     setHome((h) => ({ ...h, settled: at, rest: "bed", stand: false, night: false, doing: null }));
   };
   const wakeUp = () => setHome((h) => (h.rest === "bed" ? { ...h, rest: null, night: false } : h));
@@ -168,6 +165,8 @@ function Rooms({ userId }: { userId: string }) {
     if (!trying || !look || sameLook(trying, look) || (await saveLook(trying))) setTrying(null);
   };
   const toRoom = () => canvas.current?.focus({ preventScroll: true });
+  // After a mouse click the keys walk on at once. Someone on the keyboard stays at the button.
+  const walkOn = (e: MouseEvent) => { if (e.detail) toRoom(); };
   const close = () => {
     setOpen(null);
     toRoom();
@@ -187,13 +186,11 @@ function Rooms({ userId }: { userId: string }) {
           tabIndex={0}
           role="application"
           aria-label="Your Virtual Home. Walk with W, A, S and D or the arrow keys. Press E next to something to use it. The buttons below do the same."
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
         />
         {failed && <p className="vh-failed" role="alert">Your Virtual Home could not load. Check your connection and reload the page.</p>}
         {ready && (
           <>
-            <div className="vh-room-name" role="status">{room}</div>
+            <div className={room === HALL ? "sr-only" : "vh-room-name"} role="status">{room}</div>
             <p className="sr-only" role="status">{near && `Press E to use the ${USES.find((u) => u.id === near)!.name}`}</p>
             {open === "bed" && <BedCard onClose={close} onStep={toRoom} onSleep={() => { sleepNow(); close(); }} onWake={wakeUp} />}
             {open === "pc" && <PcCard onClose={close} onStep={toRoom} />}
@@ -201,34 +198,27 @@ function Rooms({ userId }: { userId: string }) {
             {open === "deck" && <DeckCard doing={doing} onPick={() => pick("deck", null)} onDone={done} onClose={close} onStep={toRoom} />}
             {(open === "left" || open === "right") && <HelperCard key={open} desk={open} onClose={close} onStep={toRoom} />}
             {open === "treadmill" && <TreadmillCard onClose={close} onStep={toRoom} />}
-            {!(walked && focused) && (
-              <p className="vh-tip">
-                {focused ? <><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrow keys to walk, or click where to go</> : "Click the room to walk with your keys"}
-              </p>
-            )}
+            <p className="vh-tip"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrow keys to walk, or click where to go</p>
           </>
         )}
       </div>
       {trying && <LookEditor look={trying} sheet={you} saving={saving} onChange={(change) => setTrying((t) => t && { ...t, ...change })} onSave={() => void keepLook()} onCancel={() => setTrying(null)} />}
       </div>
       <div className="vh-bar">
-        <div className="vh-go" role="group" aria-label="Go to a room">
-          <span>Go to</span>
-          {ROOMS.map((r) => (
-            <button key={r.id} type="button" className="btn btn-s btn-sm" aria-label={`Go to ${r.name}`} disabled={!ready} onClick={() => game.current?.goTo(r.spot)}>{r.name}</button>
+        <div className="seg" role="group" aria-label="Go to a room">
+          {ROOMS.filter((r) => r.id !== "hall").map((r) => (
+            <button key={r.id} type="button" className={r.name === room ? "on" : ""} aria-label={`Go to ${r.name}`} aria-current={r.name === room || undefined} disabled={!ready} onClick={(e) => { game.current?.goTo(r.spot); walkOn(e); }}>{r.name}</button>
           ))}
         </div>
-        <div className="vh-go" role="group" aria-label="Use something">
-          <span>Use the</span>
-          {USES.map((u) => (
-            <button key={u.id} type="button" className="btn btn-s btn-sm" aria-label={`Use the ${u.name}`} disabled={!ready} onClick={() => game.current?.visit(u.id)}>{u.name}</button>
+        <div className="vh-go" role="group" aria-label="Use something in this room">
+          {USES.filter((u) => roomAt(...u.spot)?.name === room).map((u) => (
+            <button key={u.id} type="button" className="btn btn-s btn-sm" disabled={!ready} onClick={() => game.current?.visit(u.id)}>Use the {u.name}</button>
           ))}
         </div>
-        <button type="button" className="btn btn-s btn-sm" aria-pressed={wholeMap} disabled={!ready} onClick={toggleMap}>Whole map</button>
-        <button type="button" className="btn btn-s btn-sm" aria-expanded={!!trying} disabled={!ready || !look} onClick={() => setTrying(trying ? null : look)}>Your character</button>
-        <p className="vh-credit">
-          Characters by <a href="https://github.com/pixel-agents-hq/pixel-agents" target="_blank" rel="noopener noreferrer">Pixel Agents</a> (MIT), based on <a href="https://jik-a-4.itch.io/metrocity-free-topdown-character-pack" target="_blank" rel="noopener noreferrer">MetroCity</a>
-        </p>
+        <div className="vh-go vh-end">
+          <button type="button" className="btn btn-s btn-sm" aria-pressed={wholeMap} disabled={!ready} onClick={toggleMap}>Whole map</button>
+          <button type="button" className="btn btn-s btn-sm" aria-expanded={!!trying} disabled={!ready || !look} onClick={() => setTrying(trying ? null : look)}>Your character</button>
+        </div>
       </div>
     </div>
   );
