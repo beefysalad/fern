@@ -1,162 +1,72 @@
-/** Draws the home. Every shape here is Fern's own; only the character comes from an art pack (see public/art/virtual-home). */
+/** Draws the home: puts the pieces, the rooms and the character together. */
+import { DOORWAY, fill, INK, LOOKS, PIECES, WOOD, type Pen, type State } from "./art";
 import type { Frame } from "./game";
-import { DOORS, ROOMS, SIZE, THINGS, TILE, USES, type Thing, type ThingKind } from "./map";
+import { DOORS, ROOMS, SIZE, THINGS, TILE, USES, type Thing } from "./map";
 import type { Facing } from "./walk";
 
-type Pen = CanvasRenderingContext2D;
-/** Fills boxes of one color, four numbers each: x, y, width, height. */
-const fill = (c: Pen, color: string, ...boxes: number[]) => {
-  c.fillStyle = color;
-  for (let i = 0; i < boxes.length; i += 4) c.fillRect(boxes[i], boxes[i + 1], boxes[i + 2], boxes[i + 3]);
-};
-
-const EDGE = "#2b2438";
-const WOOD = { dark: "#5a3420", mid: "#8a5434", light: "#a96f43" };
-
-const SHAPES: Record<ThingKind, (c: Pen, x: number, y: number) => void> = {
-  bed(c, x, y) {
-    fill(c, WOOD.dark, x, y, 32, 48);
-    fill(c, WOOD.mid, x + 1, y + 1, 30, 7);
-    fill(c, "#f3efe6", x + 2, y + 8, 28, 36);
-    fill(c, "#ffffff", x + 5, y + 10, 22, 10);
-    fill(c, "#dcd6ea", x + 5, y + 19, 22, 1);
-    fill(c, "#6f4fb0", x + 2, y + 23, 28, 21);
-    fill(c, "#8a6acb", x + 2, y + 23, 28, 3);
-    fill(c, "#5b3f95", x + 12, y + 30, 2, 2, x + 20, y + 34, 2, 2, x + 7, y + 36, 2, 2);
-    fill(c, WOOD.dark, x, y + 44, 32, 4);
-  },
-  nightstand(c, x, y) {
-    fill(c, "#f5d98b", x + 4, y, 8, 6);
-    fill(c, "#c9a24e", x + 7, y + 6, 2, 4);
-    fill(c, WOOD.dark, x, y + 10, 16, 12);
-    fill(c, WOOD.light, x + 1, y + 10, 14, 3);
-    fill(c, WOOD.mid, x + 2, y + 15, 12, 5);
-    fill(c, "#e6c48f", x + 7, y + 17, 2, 1);
-  },
-  wardrobe(c, x, y) {
-    fill(c, WOOD.dark, x, y, 32, 40);
-    fill(c, WOOD.light, x + 1, y + 1, 30, 4);
-    fill(c, WOOD.mid, x + 2, y + 7, 13, 29, x + 17, y + 7, 13, 29);
-    fill(c, "#e6c48f", x + 12, y + 21, 2, 4, x + 18, y + 21, 2, 4);
-  },
-  window(c, x, y) {
-    fill(c, "#d9c9a8", x, y, 32, 22);
-    fill(c, "#8fc4ea", x + 2, y + 2, 28, 18);
-    fill(c, "#c5e2f5", x + 5, y + 5, 8, 2, x + 19, y + 9, 8, 2);
-    fill(c, "#74b27c", x + 2, y + 16, 28, 4);
-    fill(c, "#d9c9a8", x + 15, y + 2, 2, 18);
-  },
-  picture(c, x, y) {
-    fill(c, WOOD.dark, x, y, 18, 14);
-    fill(c, "#f0e4cf", x + 1, y + 1, 16, 12);
-    fill(c, "#d98a6a", x + 3, y + 7, 7, 6);
-    fill(c, "#7a9bc4", x + 9, y + 4, 6, 9);
-  },
-  plant(c, x, y) {
-    fill(c, "#3f8a55", x + 6, y, 4, 20, x + 2, y + 5, 4, 10, x + 10, y + 4, 4, 11);
-    fill(c, "#5cab70", x + 7, y + 2, 2, 12, x + 3, y + 7, 2, 5, x + 11, y + 6, 2, 6);
-    fill(c, "#9a4f33", x + 3, y + 17, 10, 11);
-    fill(c, "#bd6a47", x + 2, y + 16, 12, 3);
-  },
-  desk(c, x, y) {
-    fill(c, WOOD.dark, x, y + 13, 48, 21);
-    fill(c, WOOD.light, x + 1, y + 13, 46, 11);
-    fill(c, WOOD.mid, x + 2, y + 26, 10, 7, x + 36, y + 26, 10, 7);
-    fill(c, EDGE, x + 13, y + 24, 22, 10);
-    // The computer: a dark screen, a stand, a keyboard.
-    fill(c, "#23202b", x + 14, y - 2, 20, 15);
-    fill(c, "#3a3548", x + 15, y - 1, 18, 12);
-    fill(c, "#5d5672", x + 17, y + 1, 7, 1, x + 17, y + 4, 11, 1);
-    fill(c, "#23202b", x + 22, y + 13, 4, 3);
-    fill(c, "#e4e0ec", x + 16, y + 18, 16, 4);
-    fill(c, "#b9b3c8", x + 17, y + 20, 14, 1);
-  },
-  chair(c, x, y) {
-    fill(c, "#00000026", x + 1, y + 12, 14, 3);
-    fill(c, EDGE, x + 2, y + 2, 12, 11);
-    fill(c, "#6a5a96", x + 3, y + 3, 10, 7);
-    fill(c, "#8272b3", x + 3, y + 3, 10, 2);
-  },
-  whiteboard(c, x, y) {
-    fill(c, "#8c8799", x, y, 52, 24);
-    fill(c, "#f7f6fa", x + 2, y + 2, 48, 20);
-    fill(c, "#7a2fc2", x + 5, y + 5, 14, 2);
-    fill(c, "#a9a5b8", x + 5, y + 10, 18, 1, x + 5, y + 13, 14, 1, x + 5, y + 16, 16, 1);
-    fill(c, "#f2c879", x + 28, y + 5, 8, 7);
-    fill(c, "#7fc4a0", x + 39, y + 5, 8, 7);
-    fill(c, "#e59a9a", x + 28, y + 14, 8, 6);
-  },
-  table(c, x, y) {
-    fill(c, WOOD.dark, x, y + 4, 36, 20);
-    fill(c, WOOD.light, x + 1, y + 4, 34, 13);
-    fill(c, "#ffffff", x + 7, y + 5, 6, 6);
-    fill(c, "#6b412a", x + 8, y + 6, 4, 2);
-    fill(c, "#7a9bc4", x + 20, y + 7, 10, 7);
-    fill(c, "#f0e4cf", x + 21, y + 13, 8, 1);
-  },
-  rug(c, x, y) {
-    fill(c, "#5d4a9a", x, y, 72, 44);
-    fill(c, "#b9a6ee", x + 3, y + 3, 66, 1, x + 3, y + 40, 66, 1, x + 3, y + 3, 1, 38, x + 68, y + 3, 1, 38);
-    fill(c, "#6d59ad", x + 8, y + 8, 56, 28);
-  },
-};
+function piece(c: Pen, { kind, x, y }: Thing, state: State) {
+  c.save();
+  c.translate(x, y);
+  PIECES[kind](c, state);
+  c.restore();
+}
+const STILL: State = { on: false, asleep: null, beat: 0 };
 
 /** Everything that never changes: walls, floors and what lies flat on them. Drawn once, then copied into every frame. */
 export function paintHome(): HTMLCanvasElement {
   const home = document.createElement("canvas");
   [home.width, home.height] = [SIZE.w, SIZE.h];
   const c = home.getContext("2d")!;
-  fill(c, EDGE, 0, 0, SIZE.w, SIZE.h);
-  fill(c, "#3a3149", 1, 1, SIZE.w - 2, SIZE.h - 2);
-  const boards = ([x, y, w, h]: readonly number[], floor: string, seam: string) => {
-    fill(c, floor, x, y, w, h);
-    for (let row = 0; row * 8 < h; row++) {
-      fill(c, seam, x, y + row * 8 + 7, w, 1);
-      for (let bx = (row % 2) * 24 + 16; bx < w; bx += 48) fill(c, seam, x + bx, y + row * 8, 1, 7);
-    }
-  };
-  for (const { floor, colors } of ROOMS) {
-    const [x, y, w, h] = floor.map((n) => n * TILE);
-    fill(c, colors.wall, x, y - 32, w, 32);
-    fill(c, "#ffffff1f", x, y - 32, w, 2);
-    fill(c, "#ffffff2e", x, y - 5, w, 1);
-    fill(c, "#0000003d", x, y - 4, w, 4);
-    boards([x, y, w, h], colors.floor, colors.seam);
-    fill(c, "#00000029", x, y, w, 3);
+  fill(c, INK, 0, 0, SIZE.w, SIZE.h);
+  fill(c, "#372c48", 1, 1, SIZE.w - 2, SIZE.h - 2);
+  for (const { id, floor } of ROOMS) {
+    const [x, y, w, h] = floor.map((n) => n * TILE), look = LOOKS[id];
+    fill(c, INK, x - 1, y - 33, w + 2, h + 34);
+    fill(c, look.wall, x, y - 32, w, 32);
+    look.paper(c, x, y - 32, w);
+    fill(c, look.cap, x, y - 32, w, 2);
+    // The skirting board, and the shadow the wall throws on the floor.
+    fill(c, "#f0e6da", x, y - 5, w, 5);
+    fill(c, "#fffaf2", x, y - 5, w, 1);
+    fill(c, "#b8a99c", x, y - 1, w, 1);
+    look.floor(c, x, y, w, h);
+    fill(c, "#1a10242e", x, y, w, 4, x, y, 2, h);
   }
   for (const [x, y, w, h] of DOORS.map((d) => d.map((n) => n * TILE))) {
-    fill(c, "#544a68", x, y - 26, w, 26);
-    fill(c, "#0000003d", x, y - 4, w, 4);
-    boards([x, y, w, h], "#a98c74", "#967b65");
-    fill(c, "#00000029", x, y, w, 3);
-    fill(c, WOOD.dark, x, y, 1, h, x + w - 1, y, 1, h);
+    DOORWAY(c, x, y, w, h);
+    fill(c, INK, x - 4, y - 1, 4, h + 2, x + w, y - 1, 4, h + 2);
+    fill(c, WOOD.light, x - 3, y, 2, h, x + w + 1, y, 2, h);
+    fill(c, WOOD.bright, x - 3, y, 1, h, x + w + 1, y, 1, h);
+    fill(c, "#1a102433", x, y, w, 3);
+    // A doormat.
+    fill(c, "#7b4a55", x + 5, y + 20, 22, 9);
+    fill(c, "#e2b39a", x + 6, y + 21, 20, 1, x + 6, y + 27, 20, 1);
   }
-  for (const t of THINGS) if (t.base === undefined) SHAPES[t.kind](c, t.x, t.y);
+  for (const t of THINGS) if (t.base === undefined) piece(c, t, STILL);
   return home;
 }
 
-const ROW: Record<Facing, number> = { down: 0, up: 1, right: 2, left: 2 };
-const STEPS = [0, 1, 2, 1];
+const BED = THINGS.find((t) => t.kind === "bed")!, WINDOW = THINGS.find((t) => t.kind === "window")!;
+const PC = THINGS.find((t) => t.kind === "desk" && t.x === USES.find((u) => u.id === "pc")!.solid[0])!;
 
-const BED = THINGS.find((t) => t.kind === "bed")!, DESK = THINGS.find((t) => t.kind === "desk")!;
-
-/** Asleep under the blanket, from the last column of the sheet, with a Z that rises. */
-function asleep(c: Pen, sheet: CanvasImageSource, { beat, calm }: Frame) {
-  c.drawImage(sheet, 128, 0, 16, 20, BED.x + 8, BED.y + 3, 16, 20);
+/** Night in the bedroom, with a Z that rises from the bed. */
+function night(c: Pen, state: State, { beat, calm }: Frame) {
+  piece(c, WINDOW, state);
   for (const n of calm ? [1] : [beat % 4, (beat + 2) % 4]) {
     const x = BED.x + 27 + n * 2, y = BED.y + 2 - n * 5;
     fill(c, "#ffffff", x, y, 4, 1, x + 2, y + 1, 1, 1, x + 1, y + 2, 1, 1, x, y + 3, 4, 1);
   }
+  const [x, y, w, h] = ROOMS[0].floor.map((n) => n * TILE);
+  fill(c, "#0b0a2a70", x, y - 32, w, h + 32);
 }
 
 /** At the PC, seen from behind: columns four and five of the "up" row are hands on the keyboard. */
 function working(c: Pen, sheet: CanvasImageSource, { beat, calm }: Frame) {
-  const shift = calm ? 0 : beat % 3;
-  fill(c, "#2d2553", DESK.x + 15, DESK.y - 1, 18, 12);
-  fill(c, "#9be3b4", DESK.x + 17, DESK.y + 1, 7 + shift * 2, 1, DESK.x + 17, DESK.y + 6, 12 - shift * 3, 1);
-  fill(c, "#b9a6ee", DESK.x + 19, DESK.y + 3, 10 - shift, 1, DESK.x + 19, DESK.y + 8, 5 + shift * 2, 1);
-  c.drawImage(sheet, (calm ? 3 : 3 + (beat % 2)) * 16, 32, 16, 32, DESK.x + 16, DESK.y + 21, 16, 32);
+  c.drawImage(sheet, (calm ? 3 : 3 + (beat % 2)) * 16, 32, 16, 32, PC.x + 16, PC.y + 21, 16, 32);
 }
+
+const ROW: Record<Facing, number> = { down: 0, up: 1, right: 2, left: 2 };
+const STEPS = [0, 1, 2, 1];
 
 /** The character sheet has frames of 16 by 32: walking in the first three columns, and one row each for down, up and right. */
 function character(c: Pen, sheet: CanvasImageSource, { me, time, calm }: Frame) {
@@ -181,14 +91,12 @@ export function drawFrame(c: Pen, home: CanvasImageSource, sheet: CanvasImageSou
   c.drawImage(home, 0, 0);
   // From the back of the room to the front, so the character passes behind and in front of furniture.
   const standing = THINGS.filter((t): t is Thing & { base: number } => t.base !== undefined).sort((a, b) => a.base - b.base);
-  for (const t of standing) if (t.base <= frame.me.y) SHAPES[t.kind](c, t.x, t.y);
+  const asleep = frame.resting === "bed" ? sheet : null;
+  const put = (t: Thing) => piece(c, t, { asleep, on: t === PC && frame.resting === "pc", beat: frame.calm ? 0 : frame.beat });
+  for (const t of standing) if (t.base <= frame.me.y) put(t);
   if (!frame.resting) character(c, sheet, frame);
-  for (const t of standing) if (t.base > frame.me.y) SHAPES[t.kind](c, t.x, t.y);
-  if (frame.resting === "bed") {
-    asleep(c, sheet, frame);
-    const [rx, ry, rw, rh] = ROOMS[0].floor.map((n) => n * TILE);
-    fill(c, "#0b0a2a80", rx, ry - 32, rw, rh + 32);
-  }
+  for (const t of standing) if (t.base > frame.me.y) put(t);
+  if (asleep) night(c, { ...STILL, asleep }, frame);
   if (frame.resting === "pc") working(c, sheet, frame);
   if (frame.wholeMap) for (const { name, floor } of ROOMS) pill(c, frame, name, (floor[0] + floor[2] / 2) * TILE, (floor[1] + floor[3]) * TILE - 12);
   const use = !frame.resting && USES.find((u) => u.id === frame.near);
