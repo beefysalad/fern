@@ -80,20 +80,6 @@ function Now({ item, onStart, onDone }: { item: VaultItemView; onStart: () => vo
   );
 }
 
-/** The music deck: a way out to Spotify. Fern does not know what plays there. */
-export function DeckCard({ doing, onPick, onDone, ...card }: DoingProps & { onPick: () => void }) {
-  const listening = doing?.use === "deck";
-  return (
-    <Card title="Music deck" {...card}>
-      <p>{listening ? "Your character is listening. Only Virtual Home shows this." : "Opens Spotify in a new tab, and your character puts a record on. Nothing is saved."}</p>
-      <div className="vh-acts">
-        <a className="btn btn-a btn-sm" href="https://open.spotify.com/" target="_blank" rel="noopener noreferrer" onClick={onPick}>Open Spotify<Icon n="out" /></a>
-        {listening && <button type="button" className="btn btn-s btn-sm" onClick={onDone}>I&apos;m done</button>}
-      </div>
-    </Card>
-  );
-}
-
 /** The treadmill: today's habits, with the same buttons as the Habits page. */
 export function TreadmillCard(card: CardProps) {
   const { ready, hidden } = useHidden();

@@ -80,6 +80,21 @@ const POSES: Partial<Record<UseId, (beat: number) => Pose>> = {
   deck: (beat) => ({ x: DECK.x + 28, y: DECK.y + 50 - (beat % 2), base: DECK.base! + 1, column: 1, row: 1 }),
 };
 
+/** Where the character is drawn: the middle of its feet. What it rests on can hold it a little away from where it walked to. */
+export function bodyOf(me: { x: number; y: number }, resting: UseId | null): { x: number; y: number } {
+  if (resting === "bed") return { x: BED.x + 16, y: BED.y + 32 };
+  const pose = resting && POSES[resting]?.(0);
+  return pose ? { x: pose.x, y: pose.y } : { x: me.x, y: me.y };
+}
+
+const NOTE = [[2, 0, 6, 2], [2, 0, 1, 7], [7, 0, 1, 6], [0, 6, 3, 2], [5, 5, 3, 2]];
+/** A note over the character while music plays, in any room. */
+function note(c: Pen, { me, resting, beat, calm }: Frame) {
+  const { x, y } = bodyOf(me, resting), left = Math.round(x) - 4, top = Math.round(y) - 41 - (calm ? 0 : beat % 2);
+  for (const [dx, dy, w, h] of NOTE) fill(c, INK, left + dx - 1, top + dy - 1, w + 2, h + 2);
+  for (const [dx, dy, w, h] of NOTE) fill(c, "#ffffff", left + dx, top + dy, w, h);
+}
+
 /** Notes that rise from the music deck. */
 function notes(c: Pen, beat: number) {
   ["#ffd27d", "#ff9fc0", "#9be3b4"].forEach((color, n) => {
@@ -133,6 +148,7 @@ export function drawFrame(c: Pen, home: CanvasImageSource, sheet: CanvasImageSou
   for (const { put } of layers.sort((a, b) => a.base - b.base)) put();
   if (asleep) night(c, { ...STILL, asleep }, frame);
   if (resting === "deck") notes(c, beat);
+  if (frame.playing && sheet) note(c, frame);
   if (frame.wholeMap) for (const { id, name, floor } of ROOMS) if (id !== "hall") pill(c, frame, name, (floor[0] + floor[2] / 2) * TILE, (floor[1] + floor[3]) * TILE - 12);
   const use = !frame.resting && USES.find((u) => u.id === frame.near);
   if (use) pill(c, frame, `E  Use the ${use.name}`, use.area[0] + use.area[2] / 2, use.area[1] - 10);

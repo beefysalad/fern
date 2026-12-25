@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { bringIssues, endGithub, fetchGithubStatus, fetchIssues, fetchRepos, startGithub, takeBackIssues } from "@/app/actions/github";
 import { qk } from "@/components/query-keys";
@@ -8,8 +7,8 @@ import { authClient } from "@/lib/auth-client";
 import type { Rejected } from "@/server/action-reply";
 import type { ReturnTo } from "@/server/github";
 import type { ImportInput, ImportResult } from "@/server/github-import";
-import { useFern } from "../store";
 import { orMessage, writeInOrder } from "./project-writes";
+import { useReturnFlag } from "./return-flag";
 
 const FAILED = "Could not reach GitHub. Please try again.";
 const say = (failed: string) => ({ missing: "That project is no longer there", failed });
@@ -86,15 +85,4 @@ export function useImport() {
 const SAID: Record<string, string> = {
   connected: "GitHub is connected", cancelled: "GitHub was not connected", failed: "GitHub could not be connected. Please try again.",
 };
-/** Says how connecting went when GitHub sends the person back, and takes that out of the address. */
-export function useGithubReturn() {
-  const { toast } = useFern();
-  useEffect(() => {
-    const url = new URL(window.location.href);
-    const flag = url.searchParams.get("github");
-    if (!flag) return;
-    url.searchParams.delete("github");
-    window.history.replaceState(null, "", url.pathname + url.search);
-    if (SAID[flag]) toast(SAID[flag]);
-  }, [toast]);
-}
+export const useGithubReturn = () => useReturnFlag("github", SAID);

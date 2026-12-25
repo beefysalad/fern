@@ -38,6 +38,7 @@ export function PrivacyPage() {
         <li><b>Google Calendar, only if you connect it.</b> Events from your primary calendar (title, start and end time, repeat rule and any meeting link), plus the permission token Google gives Fern so it can keep your calendar in sync.</li>
         <li><b>Project logos, only if you add them.</b> Your browser makes the picture small before sending it, which also removes hidden details such as where a photo was taken. Only you can see it in Fern.</li>
         <li><b>GitHub, only if you connect it.</b> Your GitHub username and the access tokens GitHub gives Fern, which are stored encrypted. While you import, Fern reads the names of the repositories you allowed and their issues. It saves only the issues you pick, with their comments and the usernames of the people who wrote them. Fern can also see pull requests in those repositories, but does not save them.</li>
+        <li><b>Spotify, only if you connect it.</b> The access tokens Spotify gives Fern, which are stored encrypted. While Virtual Home is open, Fern asks Spotify what you are playing and shows it to you. Fern does not store what you listen to and cannot control your music. Spotify also lets connected apps see your public profile, but Fern does not read it. Your browser loads the cover from Spotify.</li>
         <li><b>Emails.</b> When you sign up with a password or ask to reset it, Fern sends you a one-off confirmation or reset link through Resend, an email delivery service. Fern does not send marketing email.</li>
         <li><b>Technical data.</b> A session cookie that keeps you signed in, and ordinary server logs. Fern has no analytics, advertising or tracking scripts.</li>
       </ul>
@@ -65,6 +66,7 @@ export function PrivacyPage() {
         <li>Vercel hosts the app, and Neon hosts the Postgres database where your data is stored.</li>
         <li>Google, for sign-in and for Google Calendar if you connect it.</li>
         <li>GitHub, if you connect it to import issues.</li>
+        <li>Spotify, if you connect it to see what you are listening to.</li>
         <li>Cloudflare R2 stores the project logos you upload, in private storage.</li>
         <li>Cloudflare Turnstile, a bot check that may appear on the email sign-in and sign-up forms.</li>
       </ul>
@@ -80,6 +82,7 @@ export function PrivacyPage() {
         <li>When you replace or remove a project&apos;s logo, or delete the project, Fern deletes the old picture. Deleting your account deletes any pictures left.</li>
         <li>Disconnecting Google Calendar in Settings removes Fern&apos;s stored Google link and tokens. Events already in Fern stay until you delete them, and nothing is deleted in Google.</li>
         <li>Disconnecting GitHub in Settings removes Fern&apos;s stored GitHub name and tokens, and asks GitHub to end the access. Tickets you imported stay until you delete them.</li>
+        <li>Disconnecting Spotify at the music deck in Virtual Home removes the tokens Fern stored. You can also end Fern&apos;s access at <a href="https://www.spotify.com/account/apps/" target="_blank" rel="noopener noreferrer">spotify.com/account/apps</a>.</li>
         <li>You can also withdraw Fern&apos;s access to Google at any time at <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">myaccount.google.com/permissions</a>.</li>
       </ul>
 

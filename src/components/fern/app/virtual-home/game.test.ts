@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { bodyOf } from "./draw";
 import { startGame, type Frame, type Place } from "./game";
 import { ROOMS, USES } from "./map";
 
@@ -11,7 +12,7 @@ const events = () => {
 let page: ReturnType<typeof events> & { hidden: boolean };
 let canvas: ReturnType<typeof events> & { width: number; height: number; clientWidth: number; clientHeight: number; getBoundingClientRect: () => object };
 let queue: ((now: number) => void) | null, now: number, resize: () => void, frames: Frame[], watching: boolean;
-const onRoom = vi.fn(), onWalk = vi.fn(), onNear = vi.fn(), onUse = vi.fn();
+const onRoom = vi.fn(), onWalk = vi.fn(), onNear = vi.fn(), onUse = vi.fn(), onYou = vi.fn();
 let calm = false;
 
 const run = (seconds: number) => {
@@ -23,7 +24,7 @@ const run = (seconds: number) => {
 };
 const key = (k: string, more = {}) => ({ key: k, preventDefault: vi.fn(), ...more });
 const start = (from?: Place) => {
-  const game = startGame({ from, canvas: canvas as unknown as HTMLCanvasElement, draw: (f) => frames.push(structuredClone(f)), calm: () => calm, onRoom, onWalk, onNear, onUse });
+  const game = startGame({ from, canvas: canvas as unknown as HTMLCanvasElement, draw: (f) => frames.push(structuredClone(f)), calm: () => calm, onRoom, onWalk, onNear, onUse, onYou });
   resize();
   run(1);
   return game;
@@ -34,7 +35,7 @@ beforeEach(() => {
   page = { ...events(), hidden: false };
   canvas = { ...events(), width: 0, height: 0, clientWidth: 1000, clientHeight: 500, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000 }) };
   [queue, now, frames, watching] = [null, 1000, [], false];
-  for (const f of [onRoom, onWalk, onNear, onUse]) f.mockClear();
+  for (const f of [onRoom, onWalk, onNear, onUse, onYou]) f.mockClear();
   calm = false;
   vi.useFakeTimers();
   vi.stubGlobal("document", page);
@@ -263,4 +264,47 @@ it("lets an assistant stroll now and then, only in view and never with less moti
   expect(moved({ ...office, x: 108 })).toBe(false);
   calm = true;
   expect(moved(office)).toBe(false);
+});
+
+/** Presses a point in the home. */
+const press = (x: number, y: number) => {
+  const { camera } = frames.at(-1)!, scale = 1000 / canvas.width;
+  canvas.on.pointerdown({ button: 0, clientX: (x - camera.x) * camera.zoom * scale, clientY: (y - camera.y) * camera.zoom * scale });
+};
+it("says so when you press your own character, standing or seated, and does not walk", () => {
+  const game = start();
+  onWalk.mockClear();
+  press(me().x, me().y - 12);
+  expect(onYou).toHaveBeenCalledOnce();
+  game.rest("pc");
+  run(14);
+  const at = bodyOf(me(), "pc");
+  press(at.x, at.y - 12);
+  expect(onYou).toHaveBeenCalledTimes(2);
+  expect([onWalk, onUse].map((f) => f.mock.calls.length)).toEqual([0, 0]);
+  press(at.x + 60, at.y + 20);
+  expect(onYou).toHaveBeenCalledTimes(2);
+});
+it("still opens the bed when you press it asleep", () => {
+  const game = start();
+  game.rest("bed");
+  run(8);
+  const at = bodyOf(me(), "bed");
+  press(at.x, at.y - 12);
+  expect(onYou).not.toHaveBeenCalled();
+  expect(onUse).toHaveBeenCalledWith("bed");
+});
+it("keeps a slow beat while music plays, without moving, and is still again after", () => {
+  const game = start(), { x, y } = me();
+  run(3);
+  expect(queue).toBeNull();
+  game.setPlaying(true);
+  run(1);
+  const { beat } = frames.at(-1)!;
+  for (let i = 0; i < 3; i++) { vi.advanceTimersByTime(500); run(1); }
+  expect(frames.at(-1)!).toMatchObject({ playing: true, beat: beat + 3, me: { x, y } });
+  game.setPlaying(false);
+  run(1);
+  vi.advanceTimersByTime(5000);
+  expect([queue, frames.at(-1)!.playing]).toEqual([null, false]);
 });

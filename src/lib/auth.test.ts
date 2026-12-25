@@ -47,6 +47,21 @@ describe("Better Auth", () => {
     expect(wrong.headers.get("set-cookie")).toBeNull();
   });
 
+  it("knows no Spotify sign-in, and gives no page the Spotify tokens it holds", async () => {
+    vi.stubEnv("SPOTIFY_CLIENT_ID", "client");
+    vi.stubEnv("SPOTIFY_CLIENT_SECRET", "secret");
+    const signedUp = await signUp(), { user } = await signedUp.clone().json(), own = cookieHeaders(signedUp);
+    await testDb.account.create({ data: { id: "sp", providerId: "spotify", accountId: user.id, userId: user.id, accessToken: "sealed-a", refreshToken: "sealed-r" } });
+    expect((await auth.api.signInSocial({ body: { provider: "spotify" }, headers, asResponse: true })).status).toBe(404);
+    expect((await auth.api.linkSocialAccount({ body: { provider: "spotify" }, headers: own, asResponse: true })).status).toBe(404);
+    for (const reply of [
+      await auth.api.getAccessToken({ body: { accountId: "sp" }, headers: own, asResponse: true }),
+      await auth.api.refreshToken({ body: { accountId: "sp" }, headers: own, asResponse: true }),
+      await auth.api.listUserAccounts({ headers: own, asResponse: true }),
+    ]) expect(await reply.text()).not.toContain("sealed");
+    vi.unstubAllEnvs();
+  });
+
   it("rejects passwords shorter than 8 characters", async () => {
     const response = await auth.api.signUpEmail({ body: { ...body, password: "short" }, headers, asResponse: true });
     expect(response.ok).toBe(false);
