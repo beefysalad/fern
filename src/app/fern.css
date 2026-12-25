@@ -962,6 +962,8 @@ button.lp:disabled{opacity:.5;cursor:not-allowed}
 .ob-body{display:flex;overflow-x:hidden;overflow-y:auto;padding:20px 40px}
 .ob-slot{width:100%;max-width:560px;margin:auto}
 .ob-step h1{font-size:36px;letter-spacing:-.035em;line-height:1.08;margin-bottom:10px;font-weight:600}
+/* It only takes the focus so a screen reader reads it. */
+.ob-step h1:focus{outline:0}
 .ob-sub{color:var(--text-2);font-size:16px}
 .ob-hint{color:var(--text-2);font-size:13.5px;margin-top:14px}
 .ob-label{display:block;font-size:14px;font-weight:500;letter-spacing:0;margin:22px 0 9px}

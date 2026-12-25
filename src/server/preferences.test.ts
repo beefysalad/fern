@@ -4,7 +4,7 @@ import { makeUser, resetDb, testDb } from "@/test/db";
 
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 
-import { getPreferences, markIntroSeen, resetIntros, saveHiddenPages, saveHomeLook, saveHomeOnToday, saveAccent, savePalette, savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
+import { getPreferences, keepHomeLook, markIntroSeen, resetIntros, saveHiddenPages, saveHomeLook, saveHomeOnToday, saveAccent, savePalette, savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
 
 beforeEach(resetDb);
 
@@ -97,6 +97,17 @@ describe("getPreferences / savePreferences", () => {
     expect((await getPreferences(id)).homeLookChosen).toBe(false);
     await saveHomeLook(id, USUAL_LOOK);
     expect((await getPreferences(id)).homeLookChosen).toBe(true);
+  });
+
+  it("keeps the usual look for someone who chose none, and never replaces one that was chosen", async () => {
+    const id = await userWithPreference(), other = await userWithPreference();
+    expect(await keepHomeLook(id)).toEqual(USUAL_LOOK);
+    expect((await getPreferences(id)).homeLookChosen).toBe(true);
+    expect((await getPreferences(other)).homeLookChosen).toBe(false);
+    const look = { ...USUAL_LOOK, hair: "bob", pet: "dog" } as const;
+    await saveHomeLook(other, look);
+    expect(await keepHomeLook(other)).toEqual(look);
+    expect((await getPreferences(other)).homeLook).toEqual(look);
   });
 
   it("saves only the fields given and round trips them", async () => {

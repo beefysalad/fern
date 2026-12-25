@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { DEFAULT_ORDER, normalizeWidgetOrder } from "@/lib/fern/data";
-import { cleanLook, type HomeLook } from "@/lib/fern/home-look";
+import { cleanLook, USUAL_LOOK, type HomeLook } from "@/lib/fern/home-look";
 import { cleanIntrosSeen, type IntroPage } from "@/lib/fern/intros";
 import { cleanHiddenPages, HIDEABLE_PAGES, type SidebarKey } from "@/lib/fern/sidebar";
 import { cleanPalette, parsePalette, type PaletteKey } from "@/lib/fern/palettes";
@@ -147,6 +147,12 @@ export async function saveHiddenPages(userId: string, pages: string[]): Promise<
 /** Saves how the character in Virtual Home looks. Anything that is not offered is stored as the usual choice. */
 export async function saveHomeLook(userId: string, look: unknown): Promise<void> {
   await db.preference.update({ where: { userId }, data: { homeLook: cleanLook(look) } });
+}
+
+/** For someone who closes the first question about their character: keeps the usual look, unless one was chosen by then. Returns the look that is stored. */
+export async function keepHomeLook(userId: string): Promise<HomeLook> {
+  await db.preference.updateMany({ where: { userId, homeLook: { equals: {} } }, data: { homeLook: USUAL_LOOK } });
+  return cleanLook((await db.preference.findUniqueOrThrow({ where: { userId }, select: { homeLook: true } })).homeLook);
 }
 
 export async function saveHomeOnToday(userId: string, homeOnToday: boolean): Promise<void> {

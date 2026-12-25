@@ -17,8 +17,8 @@ export const NAME_MAX = 80;
 export type FlowState = { step: StepId; dir: 1 | -1; draft: OnboardingInput; error: string | null };
 export type FlowAction =
   | { type: "set"; patch: Partial<OnboardingInput> }
-  | { type: "next"; wide: boolean }
-  | { type: "back"; wide: boolean };
+  /** `from` is the step it was pressed on. One that is already sliding away can still get a second Enter, which must do nothing. */
+  | { type: "next" | "back"; wide: boolean; from?: StepId };
 
 export function initialState(name: string): FlowState {
   return { step: "welcome", dir: 1, draft: { name, accent: "violet", useFor: [], timeZone: "", wakeMinutes: DEFAULT_WAKE_MINUTES, sleepNeedMinutes: DEFAULT_SLEEP_NEED_MINUTES }, error: null };
@@ -27,6 +27,7 @@ export function initialState(name: string): FlowState {
 export function flowReducer(state: FlowState, action: FlowAction): FlowState {
   if (action.type === "set") return { ...state, draft: { ...state.draft, ...action.patch }, error: null };
   const steps = stepsFor(action.wide), step = landOn(state.step, action.wide), at = steps.indexOf(step);
+  if (action.from && action.from !== step) return state;
   if (action.type === "back") return at === 0 ? state : { ...state, step: steps[at - 1], dir: -1, error: null };
   if (step === "welcome") {
     const name = state.draft.name.trim();

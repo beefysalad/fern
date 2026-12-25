@@ -69,3 +69,10 @@ describe("flowReducer", () => {
     expect(walk(false).s.draft.homeLook).toBeUndefined();
   });
 });
+
+it("ignores a second press that came from the step before", () => {
+  const you = flowReducer(initialState("Sam"), { type: "next", wide: true, from: "welcome" });
+  expect(you.step).toBe("you");
+  expect(flowReducer(you, { type: "next", wide: true, from: "welcome" })).toBe(you);
+  expect(flowReducer(you, { type: "next", wide: true, from: "you" }).step).toBe("life");
+});

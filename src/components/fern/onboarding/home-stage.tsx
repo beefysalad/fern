@@ -71,6 +71,7 @@ export default function HomeStage({ scene, look, room, open, onSheet, onRoom, on
     game.current = startGame({
       canvas: el,
       calm: () => lessMotion.matches,
+      shown: () => shown,
       draw: (frame) => {
         last = frame;
         paint();

@@ -68,7 +68,7 @@ function Rooms({ userId }: { userId: string }) {
   const [home, setHome] = useState<Home>({ ...saved, stand: false });
   const { doing } = home;
   // How you look, or what you are trying on.
-  const { look, chosen, saving, save: saveLook } = useHomeLook();
+  const { look, chosen, saving, save: saveLook, keep: keepLookAsIs } = useHomeLook();
   const [trying, setTrying] = useState<HomeLook | null>(null);
   const { sheet: you, failed } = useDressed(trying ?? look), drawnYou = useRef(you);
   // Once you are drawn, the game starts. The effects after that one tell it what is going on, also when Fern starts them all again.
@@ -282,7 +282,7 @@ function Rooms({ userId }: { userId: string }) {
   };
   // Closing it the first time keeps the character as it is, so it is not asked again.
   const leaveLook = (byMouse: boolean) => {
-    if (!chosen && look) void saveLook(look);
+    if (!chosen && !saving) keepLookAsIs();
     closeLook(byMouse);
   };
   const toggleMap = () => {

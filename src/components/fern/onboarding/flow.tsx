@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useReducer, useState, useSyncExternalStore, useTransition } from "react";
+import { useEffect, useReducer, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "framer-motion";
 import { finishOnboarding } from "@/app/actions/onboarding";
@@ -14,7 +14,7 @@ import { useAssistant } from "../hooks/assistant";
 import { useWide } from "../hooks/wide";
 import { Icon } from "../icon";
 import { FernLogo } from "../logo";
-import { flowReducer, initialState, landOn, stepsFor } from "./flow-state";
+import { flowReducer, initialState, landOn, stepsFor, type StepId } from "./flow-state";
 import { sceneFor } from "./home-scene";
 import type { StageProps } from "./home-stage";
 import { EASE } from "./motion";
@@ -26,6 +26,15 @@ function NoStage({ onSheet }: StageProps) {
   return <p className="ob-noroom" role="status">Your home could not load. You can go on without it.</p>;
 }
 const HomeStage = dynamic(() => import("./home-stage").catch(() => ({ default: NoStage })), { ssr: false });
+
+/** After a step appears, Continue waits this long, so the second half of a double click does not skip it. */
+const SETTLE = 250;
+/** One step on screen. It says when it is there, which is only after the one before it has gone. */
+function Slot({ id, onShown, children }: { id: StepId; onShown: (id: StepId, el: HTMLElement) => () => void; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null), tell = useRef(onShown);
+  useEffect(() => tell.current(id, box.current!), [id]);
+  return <div ref={box} className="ob-slot">{children}</div>;
+}
 
 export function OnboardingFlow({ initialName }: { initialName: string }) {
   const [state, dispatch] = useReducer(flowReducer, initialName, initialState);
@@ -60,11 +69,29 @@ export function OnboardingFlow({ initialName }: { initialName: string }) {
         setFailed(true);
       }
     });
-  const move = (type: "next" | "back") => {
-    setRoom(null);
-    dispatch({ type, wide });
+  /** The step on screen, and the one whose buttons work: the same step, a moment later. */
+  const shown = useRef<StepId | null>(null), ready = useRef<StepId | null>(null);
+  const onShown = (id: StepId, el: HTMLElement) => {
+    const timer = window.setTimeout(() => { ready.current = id; }, SETTLE), before = shown.current;
+    shown.current = id;
+    if (before && before !== id) {
+      // The keyboard and a screen reader start at the top of the new step.
+      el.closest(".ob-body")?.scrollTo(0, 0);
+      const title = el.querySelector("h1");
+      if (title) title.tabIndex = -1;
+      title?.focus({ preventScroll: true });
+    }
+    return () => window.clearTimeout(timer);
   };
-  const advance = () => (last ? submit() : move("next"));
+  const move = (type: "next" | "back") => {
+    if (ready.current !== step) return;
+    setRoom(null);
+    dispatch({ type, wide, from: step });
+  };
+  const advance = () => {
+    if (!last) move("next");
+    else if (ready.current === step) submit();
+  };
   const name = draft.name.trim().split(/\s+/)[0];
 
   return (
@@ -79,13 +106,13 @@ export function OnboardingFlow({ initialName }: { initialName: string }) {
           </header>
           <div className="ob-body">
             <AnimatePresence mode="wait" custom={dir} initial={false}>
-              <div key={step} className="ob-slot">
+              <Slot key={step} id={step} onShown={onShown}>
                 {STEP_VIEW[step]({
                   draft, dispatch, dir, error, onEnter: advance, wide, sheet,
                   tour: { at: room, seen, go: (id) => { setRoom(id); visit(id); } },
                   assistant: { picked, pick: (a) => { setPicked(a); if (a) remember(a); } },
                 })}
-              </div>
+              </Slot>
             </AnimatePresence>
           </div>
           <footer className="ob-foot">
