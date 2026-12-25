@@ -340,7 +340,7 @@ describe("deleting and restoring", () => {
     for (const number of [1, 2]) {
       const [before, row] = [await get(userId, number), (await rows())[number - 1]];
       await deleteTicket(userId, await exactTicket(number));
-      expect(await restoreTicket(userId, await exactTicket(number))).toEqual(before);
+      expect(await restoreTicket(userId, await exactTicket(number))).toEqual({ ...before, updatedAt: expect.any(String) });
       expect((await rows())[number - 1]).toMatchObject({ position: row.position, deletedAt: null });
       await expect(restoreTicket(userId, await exactTicket(number))).rejects.toThrow(TicketNotFoundError);
     }
