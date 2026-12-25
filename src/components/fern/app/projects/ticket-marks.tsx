@@ -86,8 +86,3 @@ export function StepRing({ done, total }: { done: number; total: number }) {
     </svg>
   );
 }
-
-/** A project by its first letter, in its color. */
-export function ProjectBadge({ name, color }: { name: string; color: string }) {
-  return <span className="mk-proj" style={{ "--c": color } as CSSProperties} aria-hidden="true">{[...name.trim()][0]?.toUpperCase()}</span>;
-}

@@ -18,6 +18,8 @@ export type ProjectView = {
   id: string; key: string; name: string; color: string; description: string | null; repoUrl: string | null; parked: boolean;
   /** When it was pinned to the sidebar. */
   pinnedAt: string | null;
+  /** Its file name, for logoUrl. Null as well when this copy of Fern has no image storage. */
+  logo: string | null;
   open: number; doing: number; done: number; total: number;
   current: { number: number; title: string; leftOff: string } | null;
   next: number; backlog: number;

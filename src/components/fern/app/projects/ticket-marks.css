@@ -26,4 +26,3 @@
 .mk-due.warn{color:var(--warn);font-weight:500}
 .mk-ring{flex:none;width:14px;height:14px;fill:none;stroke-width:2.4;stroke:color-mix(in srgb,var(--text-3) 35%,transparent)}
 .mk-ring .on{stroke:var(--good)}
-.mk-proj{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:8px;font-size:15px;font-weight:600;color:color-mix(in srgb,var(--c) 75%,var(--text));background:color-mix(in srgb,var(--c) 15%,var(--bg))}

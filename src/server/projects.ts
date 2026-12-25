@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { addDays, todayIn } from "@/lib/fern/dates";
 import { RefusedError } from "@/lib/fern/refused";
 import { projectInputSchema, projectPatchSchema, type ExactProject, type ProjectView } from "@/lib/fern/tickets";
+import { discardFile, logoKey, storageReady } from "./storage";
 import { lockProject, ProjectNotFoundError, TICKET_ORDER, type Tx } from "./ticket-order";
 
 export { ProjectNotFoundError };
@@ -43,7 +44,7 @@ async function views(userId: string, only?: string, now: Date = new Date()): Pro
     const nextDue = due.find((t) => t.dueDate >= today);
     const current = inDoing[0];
     return {
-      id: p.id, key: p.key, name: p.name, color: p.color, description: p.description, repoUrl: p.repoUrl, parked: p.parkedAt !== null, pinnedAt: p.pinnedAt?.toISOString() ?? null,
+      id: p.id, key: p.key, name: p.name, color: p.color, description: p.description, repoUrl: p.repoUrl, parked: p.parkedAt !== null, pinnedAt: p.pinnedAt?.toISOString() ?? null, logo: storageReady() ? p.logo : null,
       open: count() - count("DONE"), doing: count("DOING"), done: count("DONE"), total: count(),
       current: current ? { number: current.number, title: current.title, leftOff: current.leftOff } : null,
       next: count("NEXT"), backlog: count("BACKLOG"),
@@ -60,6 +61,13 @@ async function views(userId: string, only?: string, now: Date = new Date()): Pro
 export async function listProjects(userId: string, now?: Date): Promise<ProjectView[]> {
   const all = await views(userId, undefined, now);
   return all.sort((a, b) => Number(a.parked) - Number(b.parked));
+}
+
+/** One project as its card shows it, after a change to it. */
+export async function viewProject(userId: string, id: string): Promise<ProjectView> {
+  const [project] = await views(userId, id);
+  if (!project) throw new ProjectNotFoundError();
+  return project;
 }
 
 export async function createProject(userId: string, input: unknown): Promise<ProjectView> {
@@ -98,9 +106,10 @@ export async function updateProject(userId: string, project: ExactProject, patch
 
 /** Permanent, and takes the tickets with it, so the short code has to be typed. */
 export async function deleteProject(userId: string, { key, id }: ExactProject, confirm: string): Promise<void> {
-  await db.$transaction(async (tx) => {
+  const logo = await db.$transaction(async (tx) => {
     const project = await lockProject(tx, userId, key, id);
     if (confirm !== project.key) throw new RefusedError("Type the short code to delete this project");
-    await tx.project.delete({ where: { id: project.id, userId } });
+    return (await tx.project.delete({ where: { id: project.id, userId }, select: { logo: true } })).logo;
   });
+  if (logo) await discardFile(logoKey(userId, logo));
 }

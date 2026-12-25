@@ -48,7 +48,7 @@ const show = (element: ReactElement) => {
   return drawn(box);
 };
 const links = (page: ReturnType<typeof show>) => page.filter(({ tag }) => tag === "A").map(({ props }) => props.href);
-const project = (key: string, pinnedAt: string | null) => ({ key, name: key, color: "#7a2fc2", parked: false, pinnedAt });
+const project = (key: string, pinnedAt: string | null) => ({ id: key, key, name: key, color: "#7a2fc2", parked: false, pinnedAt, logo: null as string | null });
 
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
 
@@ -75,6 +75,13 @@ describe.each([
     shared.preferences = { hiddenPages: ["projects"], useFor: [] };
     expect(links(draw("today")).some((href) => href.startsWith("/projects"))).toBe(false);
   });
+});
+
+it("shows a pinned project's logo in both menus instead of its dot", () => {
+  shared.projects = [{ ...project("BB", "2026-12-25T00:00:00.000Z"), logo: "b.png" }];
+  for (const menu of [show(createElement(Sidebar, { view: "today", userSlot: null })), show(createElement(MoreSheet, { view: "today", userSlot: null }))]) {
+    expect(menu.filter(({ tag }) => tag === "IMG").map(({ props }) => props.src)).toContain("/api/projects/BB/logo/b.png");
+  }
 });
 
 describe("the sidebar", () => {

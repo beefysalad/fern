@@ -11,6 +11,7 @@ import { ThemeToggle } from "../theme";
 import { useFern } from "../store";
 import { useNavData, useSignOut, type NavKey } from "./nav-data";
 import { useSheetFocus } from "./sheet-focus";
+import { NavMark } from "./projects/project-badge";
 
 /** The pages that get a tab on a phone, in order. Everything else lives in the More sheet. */
 const TABS: NavKey[] = ["today", "tasks", "calendar", "pages"];
@@ -106,9 +107,9 @@ export function MoreSheet({ view, userSlot }: { view: string; userSlot: ReactNod
           <>
             <div className="mre-lh">Pinned</div>
             <div className="mre-lists">
-              {pinned.map(({ key, name, color }) => (
+              {pinned.map(({ key, name, ...rest }) => (
                 <Link key={key} href={"/projects/" + key} className={"mre-l pj-nav-m" + (openKey === key ? " on" : "")} aria-current={openKey === key ? "page" : undefined} onClick={leaveForView}>
-                  <span className="dot" style={{ background: color }} />
+                  <NavMark project={{ name, ...rest }} />
                   <span className="pj-nav-n">{name}</span>
                 </Link>
               ))}

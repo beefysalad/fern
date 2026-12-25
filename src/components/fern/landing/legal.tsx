@@ -36,6 +36,7 @@ export function PrivacyPage() {
         <li><b>Account details.</b> Your name and email address, and a password if you sign up with email. Passwords are stored only as a one-way hash. If you sign in with Google, Fern receives your name, email address and profile picture from Google.</li>
         <li><b>What you add.</b> Tasks, lists, notes, projects and tickets (with their text, links and activity), habits, bills and spending entries, calendar events, and your settings (theme, accent colour, time zone, monthly budget, dashboard layout).</li>
         <li><b>Google Calendar, only if you connect it.</b> Events from your primary calendar (title, start and end time, repeat rule and any meeting link), plus the permission token Google gives Fern so it can keep your calendar in sync.</li>
+        <li><b>Project logos, only if you add them.</b> Your browser makes the picture small before sending it, which also removes hidden details such as where a photo was taken. Only you can see it in Fern.</li>
         <li><b>GitHub, only if you connect it.</b> Your GitHub username and the access tokens GitHub gives Fern, which are stored encrypted. While you import, Fern reads the names of the repositories you allowed and their issues. It saves only the issues you pick, with their comments and the usernames of the people who wrote them. Fern can also see pull requests in those repositories, but does not save them.</li>
         <li><b>Emails.</b> When you sign up with a password or ask to reset it, Fern sends you a one-off confirmation or reset link through Resend, an email delivery service. Fern does not send marketing email.</li>
         <li><b>Technical data.</b> A session cookie that keeps you signed in, and ordinary server logs. Fern has no analytics, advertising or tracking scripts.</li>
@@ -64,6 +65,7 @@ export function PrivacyPage() {
         <li>Vercel hosts the app, and Neon hosts the Postgres database where your data is stored.</li>
         <li>Google, for sign-in and for Google Calendar if you connect it.</li>
         <li>GitHub, if you connect it to import issues.</li>
+        <li>Cloudflare R2 stores the project logos you upload, in private storage.</li>
         <li>Cloudflare Turnstile, a bot check that may appear on the email sign-in and sign-up forms.</li>
       </ul>
       <p>Fern does not sell or rent your information to anyone.</p>
@@ -75,6 +77,7 @@ export function PrivacyPage() {
       <ul>
         <li>Your data stays until you delete it or ask me to delete your account. Email <Contact /> to ask, and I will delete your account and its data.</li>
         <li>A ticket you delete is hidden right away. Fern keeps it for at least 30 days, and removes it for good the next time you delete a ticket after that. Deleting a project removes it and all its tickets right away.</li>
+        <li>When you replace or remove a project&apos;s logo, or delete the project, Fern deletes the old picture. Deleting your account deletes any pictures left.</li>
         <li>Disconnecting Google Calendar in Settings removes Fern&apos;s stored Google link and tokens. Events already in Fern stay until you delete them, and nothing is deleted in Google.</li>
         <li>Disconnecting GitHub in Settings removes Fern&apos;s stored GitHub name and tokens, and asks GitHub to end the access. Tickets you imported stay until you delete them.</li>
         <li>You can also withdraw Fern&apos;s access to Google at any time at <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">myaccount.google.com/permissions</a>.</li>

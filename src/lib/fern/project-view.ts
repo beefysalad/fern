@@ -30,12 +30,12 @@ export function firstProblem(input: ProjectInput): string | null {
   return [...issues].sort((a, b) => place(a.path) - place(b.path))[0]?.message ?? null;
 }
 
-export type NavProject = Pick<ProjectView, "key" | "name" | "color">;
+export type NavProject = Pick<ProjectView, "id" | "key" | "name" | "color" | "logo">;
 
 /** The projects under Pinned in the sidebar and phone menu, the oldest pin first. A parked one comes back when it is unparked. */
 export function pinnedProjects(projects: ProjectView[]): NavProject[] {
   return projects.filter((p) => p.pinnedAt && !p.parked).sort((a, b) => a.pinnedAt!.localeCompare(b.pinnedAt!))
-    .map(({ key, name, color }) => ({ key, name, color }));
+    .map(({ id, key, name, color, logo }) => ({ id, key, name, color, logo }));
 }
 
 export type ProjectSort = "recent" | "name" | "due" | "open";
