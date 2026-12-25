@@ -8,7 +8,8 @@ import { useAccountDay } from "../../hooks/account";
 import { useCoarseNow, useFlow } from "../../hooks/flow";
 import { sameLook, type HomeLook } from "@/lib/fern/home-look";
 import { useHelpers } from "../../hooks/helpers";
-import { useDressed, useHomeLook } from "../../hooks/home-look";
+import { useDressed } from "../../hooks/dressed";
+import { useHomeLook } from "../../hooks/home-look";
 import { useListening } from "../../hooks/listening";
 import { useSleep } from "../../hooks/sleep";
 import { vaultQueryOptions } from "../../hooks/vault";
@@ -67,11 +68,17 @@ function Rooms({ userId }: { userId: string }) {
   const [home, setHome] = useState<Home>({ ...saved, stand: false });
   const { doing } = home;
   // How you look, or what you are trying on.
-  const { look, saving, save: saveLook } = useHomeLook();
+  const { look, chosen, saving, save: saveLook } = useHomeLook();
   const [trying, setTrying] = useState<HomeLook | null>(null);
   const { sheet: you, failed } = useDressed(trying ?? look), drawnYou = useRef(you);
   // Once you are drawn, the game starts. The effects after that one tell it what is going on, also when Fern starts them all again.
   const ready = !!you;
+  // Someone who never chose a character, such as after signing up on a phone, is asked on their first visit.
+  const [asked, setAsked] = useState(false);
+  if (!chosen && !asked && look && ready) {
+    setAsked(true);
+    setTrying(look);
+  }
   useEffect(() => {
     drawnYou.current = you;
     game.current?.redraw();
@@ -269,9 +276,14 @@ function Rooms({ userId }: { userId: string }) {
   };
   const keepLook = async (byMouse: boolean) => {
     if (!trying || !look) return;
-    if (!sameLook(trying, look) && !(await saveLook(trying))) return;
+    if ((!chosen || !sameLook(trying, look)) && !(await saveLook(trying))) return;
     // Changed again while it was saving: that is still open to save.
     if (latest.current.trying && sameLook(latest.current.trying, trying)) closeLook(byMouse);
+  };
+  // Closing it the first time keeps the character as it is, so it is not asked again.
+  const leaveLook = (byMouse: boolean) => {
+    if (!chosen && look) void saveLook(look);
+    closeLook(byMouse);
   };
   const toggleMap = () => {
     game.current?.setWholeMap(!wholeMap);
@@ -318,7 +330,7 @@ function Rooms({ userId }: { userId: string }) {
           </>
         )}
       </div>
-      {trying && <LookEditor look={trying} sheet={you} saving={saving} onChange={(change) => setTrying((t) => t && { ...t, ...change })} onSave={(byMouse) => void keepLook(byMouse)} onCancel={closeLook} />}
+      {trying && <LookEditor look={trying} sheet={you} saving={saving} onChange={(change) => setTrying((t) => t && { ...t, ...change })} onSave={(byMouse) => void keepLook(byMouse)} onCancel={leaveLook} first={!chosen} />}
       </div>
       <div className="vh-bar">
         <div className="seg" role="group" aria-label="Go to a room">
@@ -335,7 +347,7 @@ function Rooms({ userId }: { userId: string }) {
           <button type="button" className="btn btn-s btn-sm" aria-pressed={wholeMap} disabled={!ready} onClick={toggleMap}>Whole map</button>
           <button ref={lookButton} type="button" className="btn btn-s btn-sm" aria-expanded={open === "you" || !!trying} disabled={!ready} onClick={(e) => {
             byKeys.current = !e.detail;
-            if (trying) setTrying(null);
+            if (trying) leaveLook(e.detail > 0);
             else setOpen(open === "you" ? null : "you");
           }}>Your character</button>
         </div>

@@ -1,15 +1,31 @@
 "use client";
 
-import { useReducer, useState, useTransition } from "react";
+import dynamic from "next/dynamic";
+import { useEffect, useReducer, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "framer-motion";
 import { finishOnboarding } from "@/app/actions/onboarding";
+import type { Assistant } from "@/lib/fern/assistant";
+import { USUAL_LOOK } from "@/lib/fern/home-look";
 import { ACCENTS } from "@/lib/fern/onboarding";
+import type { Sheet } from "../app/virtual-home/look-controls";
+import type { RoomId } from "../app/virtual-home/map";
+import { useAssistant } from "../hooks/assistant";
+import { useWide } from "../hooks/wide";
 import { Icon } from "../icon";
-import { flowReducer, initialState, STEPS } from "./flow-state";
+import { FernLogo } from "../logo";
+import { flowReducer, initialState, landOn, stepsFor } from "./flow-state";
+import { sceneFor } from "./home-scene";
+import type { StageProps } from "./home-stage";
 import { EASE } from "./motion";
-import { ShellPreview } from "./shell-preview";
 import { STEP_VIEW } from "./steps";
+
+/** When the rooms cannot load, the questions go on without them. */
+function NoStage({ onSheet }: StageProps) {
+  useEffect(() => onSheet("failed"), [onSheet]);
+  return <p className="ob-noroom" role="status">Your home could not load. You can go on without it.</p>;
+}
+const HomeStage = dynamic(() => import("./home-stage").catch(() => ({ default: NoStage })), { ssr: false });
 
 export function OnboardingFlow({ initialName }: { initialName: string }) {
   const [state, dispatch] = useReducer(flowReducer, initialName, initialState);
@@ -18,10 +34,19 @@ export function OnboardingFlow({ initialName }: { initialName: string }) {
   const [pending, start] = useTransition();
   const router = useRouter();
   const reduced = useReducedMotion();
-  const { step, dir, draft, error } = state;
-  const last = step === STEPS[STEPS.length - 1];
-  const progress = (STEPS.indexOf(step) + 1) / STEPS.length;
+  const wide = useWide();
+  // The server does not know the width. Until the browser says it, neither the home nor its picture loads.
+  const known = useSyncExternalStore(() => () => {}, () => true, () => false);
+  const { dir, draft, error } = state, step = landOn(state.step, wide), steps = stepsFor(wide);
+  const last = step === steps[steps.length - 1];
   const accent = ACCENTS[draft.accent];
+
+  const [sheet, setSheet] = useState<Sheet | "failed">(null);
+  const [room, setRoom] = useState<RoomId | null>(null);
+  const [seen, setSeen] = useState<readonly RoomId[]>([]);
+  const visit = (id: RoomId) => setSeen((all) => (all.includes(id) ? all : [...all, id]));
+  const [picked, setPicked] = useState<Assistant | null>(null);
+  const [, remember] = useAssistant();
 
   const submit = () =>
     start(async () => {
@@ -35,55 +60,64 @@ export function OnboardingFlow({ initialName }: { initialName: string }) {
         setFailed(true);
       }
     });
-  const advance = () => (last ? submit() : dispatch({ type: "next" }));
+  const move = (type: "next" | "back") => {
+    setRoom(null);
+    dispatch({ type, wide });
+  };
+  const advance = () => (last ? submit() : move("next"));
+  const name = draft.name.trim().split(/\s+/)[0];
 
   return (
     <MotionConfig reducedMotion="user">
-    <div
-      className="ob-root"
-      style={{ "--ob-accent-l": accent.light, "--ob-accent-d": accent.dark } as React.CSSProperties}
-    >
-      <ShellPreview step={step} name={draft.name} />
-      <main className="ob-main">
-        <motion.section
-          className="ob-card"
-          initial={reduced ? false : { opacity: 0, y: 18, scale: 0.985 }}
-          animate={leaving ? { opacity: 0, y: -10, scale: 0.98 } : { opacity: 1, y: 0, scale: 1 }}
-          transition={{ duration: leaving ? 0.4 : 0.7, ease: EASE }}
-          aria-label="Welcome to Fern"
-        >
-          <motion.div className="ob-progress" animate={{ scaleX: progress }} initial={false} transition={{ duration: 0.6, ease: EASE }} />
+      <div className={"ob-root" + (leaving ? " leaving" : "") + (step === "welcome" ? " first" : "")} style={{ "--ob-accent-l": accent.light, "--ob-accent-d": accent.dark } as React.CSSProperties}>
+        <main className="ob-panel" aria-label="Welcome to Fern">
+          <header className="ob-top">
+            <FernLogo size={28} withWordmark={false} />
+            <div className="ob-progress" role="img" aria-label={`Step ${steps.indexOf(step) + 1} of ${steps.length}`}>
+              {steps.map((s, i) => <i key={s} className={i <= steps.indexOf(step) ? "on" : ""} />)}
+            </div>
+          </header>
           <div className="ob-body">
             <AnimatePresence mode="wait" custom={dir} initial={false}>
               <div key={step} className="ob-slot">
-                {STEP_VIEW[step]({ draft, dispatch, dir, error, onEnter: advance })}
+                {STEP_VIEW[step]({
+                  draft, dispatch, dir, error, onEnter: advance, wide, sheet,
+                  tour: { at: room, seen, go: (id) => { setRoom(id); visit(id); } },
+                  assistant: { picked, pick: (a) => { setPicked(a); if (a) remember(a); } },
+                })}
               </div>
             </AnimatePresence>
           </div>
           <footer className="ob-foot">
             <div>
               {step !== "welcome" && (
-                <motion.button type="button" className="btn btn-s" whileTap={{ scale: 0.97 }} onClick={() => dispatch({ type: "back" })} disabled={pending}>
+                <button type="button" className="btn btn-s" onClick={() => move("back")} disabled={pending || leaving}>
                   <Icon n="back" />
                   Back
-                </motion.button>
+                </button>
               )}
             </div>
             <div className="ob-foot-r">
-              {failed && (
-                <span className="ob-err" role="alert">
-                  Something went wrong. Please try again.
-                </span>
-              )}
-              <motion.button type="button" className="btn btn-p" whileTap={{ scale: 0.97 }} onClick={advance} disabled={pending || leaving}>
-                {step === "welcome" ? "Get started" : last ? "Open Today" : "Continue"}
+              {failed && <span className="ob-err" role="alert">Something went wrong. Please try again.</span>}
+              <button type="button" className="btn btn-p" onClick={advance} disabled={pending || leaving}>
+                {step === "welcome" ? (known && !wide ? "Get started" : "Move in") : last ? "Open Today" : "Continue"}
                 <Icon n="arrow" />
-              </motion.button>
+              </button>
             </div>
           </footer>
+        </main>
+        <motion.section className="ob-stage" aria-label="Your home" initial={false} animate={{ opacity: known ? 1 : 0 }} transition={{ duration: 0.6, ease: EASE }}>
+          {known && wide && (
+            <>
+              <HomeStage scene={sceneFor(step, draft, picked)} look={draft.homeLook ?? USUAL_LOOK} room={room} open={step === "tour"} onSheet={setSheet} onRoom={visit} onWalk={() => setRoom(null)} />
+              <div className="ob-plate">{name ? `${name}'s home` : "Your home"}</div>
+              {step === "tour" && <p className="ob-tip">Click a spot to walk there, or click here and use W, A, S, D</p>}
+            </>
+          )}
+          {/* eslint-disable-next-line @next/next/no-img-element -- a small local picture, only for phones */}
+          {known && !wide && <img src="/art/virtual-home/house.png" alt="" />}
         </motion.section>
-      </main>
-    </div>
+      </div>
     </MotionConfig>
   );
 }

@@ -52,4 +52,12 @@ export type PetKind = Exclude<HomeLook["pet"], "none">;
 /** Any stored value as a look: whatever is missing or no longer offered becomes the usual choice. */
 export const cleanLook = (value: unknown): HomeLook => lookSchema.parse(value && typeof value === "object" && !Array.isArray(value) ? value : {});
 export const USUAL_LOOK = cleanLook({});
+/** A look drawn by chance. The pet stays. */
+export function anyLook(pet: HomeLook["pet"], random: () => number = Math.random): HomeLook {
+  const any = (options: object) => { const all = Object.keys(options); return all[Math.floor(random() * all.length)]; };
+  return cleanLook({
+    body: any(STYLES.body), skin: any(SKINS), hair: any(STYLES.hair), hairColor: any(HAIR_COLORS), top: any(STYLES.top), topColor: any(CLOTHES_COLORS),
+    jacket: any(STYLES.jacket), jacketColor: any(CLOTHES_COLORS), pants: any(STYLES.pants), pantsColor: any(CLOTHES_COLORS), glasses: any(STYLES.glasses), pet,
+  });
+}
 export const sameLook = (a: HomeLook, b: HomeLook): boolean => (Object.keys(USUAL_LOOK) as (keyof HomeLook)[]).every((k) => a[k] === b[k]);

@@ -5,25 +5,22 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { NAVMETA } from "@/lib/fern/data";
 import { openProjectKey } from "@/lib/fern/project-view";
-import { COMPUTER_ONLY } from "@/lib/fern/sidebar";
+import { COMPUTER_ONLY, PHONE_TABS } from "@/lib/fern/sidebar";
 import type { ViewKey } from "@/lib/fern/types";
 import { Icon, type IconName } from "../icon";
 import { ThemeToggle } from "../theme";
 import { useFern } from "../store";
 import { WIDE } from "../hooks/wide";
-import { useNavData, useSignOut, type NavKey } from "./nav-data";
+import { useNavData, useSignOut } from "./nav-data";
 import { useSheetFocus } from "./sheet-focus";
 import { NavMark } from "./projects/project-badge";
-
-/** The pages that get a tab on a phone, in order. Everything else lives in the More sheet. */
-const TABS: NavKey[] = ["today", "tasks", "calendar", "pages"];
 
 /** The phone's way around: four tabs and More. Replaces the sidebar below 901px; the sidebar itself is untouched above it. */
 export function MobileNav({ view, userSlot }: { view: string; userSlot: ReactNode }) {
   const { sideOpen, setSideOpen, leaveForView } = useFern();
   const { counts, sections } = useNavData();
   const shown = sections.flatMap((x) => x.pages);
-  const tabs = shown.filter(([k]) => TABS.includes(k));
+  const tabs = shown.filter(([k]) => PHONE_TABS.includes(k));
   const onTab = tabs.some(([k]) => k === view);
   const overdue = Number(counts.today) || 0;
   return (
@@ -61,7 +58,7 @@ export function MoreSheet({ view, userSlot }: { view: string; userSlot: ReactNod
   const openKey = openProjectKey(pathname);
   const sheet = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setSideOpen(false), [setSideOpen]);
-  const rest = sections.flatMap((x) => x.pages).filter(([k]) => !TABS.includes(k) && !COMPUTER_ONLY.includes(k));
+  const rest = sections.flatMap((x) => x.pages).filter(([k]) => !PHONE_TABS.includes(k) && !COMPUTER_ONLY.includes(k));
 
   // Moving to another page, or growing past the phone layout, closes the sheet.
   const first = useRef(pathname);
