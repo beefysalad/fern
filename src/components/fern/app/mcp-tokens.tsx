@@ -98,6 +98,7 @@ export function McpTokens({ onBusyChange }: { onBusyChange?: (busy: boolean) => 
     mutationFn: (id: string) => revokeTokenAction(id),
     onSuccess: () => {
       toast("Token revoked");
+      qc.removeQueries({ queryKey: qk.helpers(userId) });
       void qc.invalidateQueries({ queryKey: key });
       requestAnimationFrame(() => heading.current?.focus()); // the row that held the button is gone
     },
