@@ -110,11 +110,49 @@ describe("tickets: database constraints", () => {
     });
   });
 
-  it("rejects activity text over 1,000 characters", async () => {
+  it("rejects activity text over 10,000 characters", async () => {
     const { id: ticketId } = await testDb.ticket.create({ data: ticketData(await makeProject()) });
-    await expect(testDb.ticketActivity.create({ data: { ticketId, actor: "OWNER", text: "x".repeat(1001) } }))
+    await expect(testDb.ticketActivity.create({ data: { ticketId, actor: "OWNER", text: "x".repeat(10_001) } }))
       .rejects.toThrow(/TicketActivity_text_check/);
-    await testDb.ticketActivity.create({ data: { ticketId, actor: "ASSISTANT", text: "x".repeat(1000) } });
+    const row = await testDb.ticketActivity.create({ data: { ticketId, actor: "ASSISTANT", text: "x".repeat(10_000) } });
+    expect(row).toMatchObject({ kind: "HISTORY", editedAt: null });
+  });
+
+  it("only takes Won't do on a Done ticket, a color on an epic, and dates in order", async () => {
+    const data = ticketData(await makeProject());
+    const [early, late] = [new Date("2026-12-01"), new Date("2026-12-02")];
+    const cases = [
+      [{ wontDo: true }, /Ticket_wontDo_check/],
+      [{ color: "#7a2fc2" }, /Ticket_color_check/],
+      [{ startDate: late, dueDate: early }, /Ticket_dates_check/],
+      [{ issueUrl: "x".repeat(2001) }, /Ticket_issueUrl_check/],
+    ] as const;
+    for (const [extra, name] of cases) {
+      await expect(testDb.ticket.create({ data: { ...data, ...extra } })).rejects.toThrow(name);
+    }
+    await testDb.ticket.create({ data: { ...data, type: "EPIC", color: "#7a2fc2", startDate: early, dueDate: early, priority: "URGENT" } });
+    await testDb.ticket.create({ data: { ...data, number: 2, status: "DONE", doneAt: new Date(), wontDo: true } });
+  });
+
+  it("rejects a ticket that is its own parent, and clears the parent when that row goes", async () => {
+    const project = await makeProject();
+    const parent = await testDb.ticket.create({ data: ticketData(project, 1) });
+    await expect(testDb.ticket.update({ where: { id: parent.id }, data: { parentId: parent.id } })).rejects.toThrow(/Ticket_parent_check/);
+    const child = await testDb.ticket.create({ data: { ...ticketData(project, 2), parentId: parent.id } });
+    await testDb.ticket.delete({ where: { id: parent.id } });
+    expect((await testDb.ticket.findUniqueOrThrow({ where: { id: child.id } })).parentId).toBeNull();
+  });
+
+  it("rejects a link to itself or a repeated one, and drops links with either ticket", async () => {
+    const project = await makeProject();
+    const [a, b] = [await testDb.ticket.create({ data: ticketData(project, 1) }), await testDb.ticket.create({ data: ticketData(project, 2) })];
+    const link = { fromId: a.id, toId: b.id, kind: "BLOCKS" as const };
+    await expect(testDb.ticketLink.create({ data: { ...link, toId: a.id } })).rejects.toThrow(/TicketLink_self_check/);
+    await testDb.ticketLink.create({ data: link });
+    await expect(testDb.ticketLink.create({ data: link })).rejects.toMatchObject({ code: "P2002" });
+    await testDb.ticketLink.create({ data: { ...link, kind: "RELATES" } });
+    await testDb.ticket.delete({ where: { id: b.id } });
+    expect(await testDb.ticketLink.count()).toBe(0);
   });
 
   it("clears blockedById and pageId when the target row is deleted, and removes tickets and activity with their project", async () => {

@@ -76,9 +76,11 @@ enum TicketType {
   FEATURE
   IDEA
   CHORE
+  EPIC
 }
 
 enum TicketPriority {
+  URGENT
   HIGH
   MEDIUM
   LOW
@@ -89,6 +91,17 @@ enum TicketSize {
   SMALL
   MEDIUM
   LARGE
+}
+
+/// BLOCKS reads "from blocks to". RELATES has no direction, and is stored once with the smaller id in fromId.
+enum TicketLinkKind {
+  BLOCKS
+  RELATES
+}
+
+enum TicketActivityKind {
+  HISTORY
+  NOTE
 }
 
 /// Who did something to a ticket: its owner, or an assistant acting for them.
@@ -1023,60 +1036,88 @@ model Project {
 }
 
 model Ticket {
-  id          String          @id @default(uuid())
+  id          String           @id @default(uuid())
   userId      String
-  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   projectId   String
-  project     Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project     Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
   number      Int
   title       String
   /// Markdown, stored exactly as typed.
-  description String          @default("")
-  status      TicketStatus    @default(BACKLOG)
-  type        TicketType      @default(IDEA)
+  description String           @default("")
+  status      TicketStatus     @default(BACKLOG)
+  type        TicketType       @default(IDEA)
   priority    TicketPriority?
-  leftOff     String          @default("")
+  leftOff     String           @default("")
   /// Order inside a status column of its project.
   position    Int
-  showOnToday Boolean         @default(false)
+  showOnToday Boolean          @default(false)
   /// Set exactly when status is DONE (CHECK in the migration).
-  doneAt      DateTime?       @db.Timestamptz(3)
-  revision    Int             @default(1)
-  deletedAt   DateTime?       @db.Timestamptz(3)
+  doneAt      DateTime?        @db.Timestamptz(3)
+  revision    Int              @default(1)
+  deletedAt   DateTime?        @db.Timestamptz(3)
   prUrl       String?
   branch      String?
-  dueDate     DateTime?       @db.Date
+  dueDate     DateTime?        @db.Date
   size        TicketSize?
-  labels      String[]        @default([])
-  /// A ticket in the same project, never itself.
+  labels      String[]         @default([])
+  /// Unused since 2026-12-25; kept for one release so a running older version does not break. Blockers are TicketLinks.
   blockedById String?
-  blockedBy   Ticket?         @relation("TicketBlocks", fields: [blockedById], references: [id], onDelete: SetNull)
-  blocks      Ticket[]        @relation("TicketBlocks")
+  blockedBy   Ticket?          @relation("TicketBlocks", fields: [blockedById], references: [id], onDelete: SetNull)
+  blocks      Ticket[]         @relation("TicketBlocks")
   shipsIn     String?
   environment String?
   pageId      String?
-  page        Page?           @relation(fields: [pageId], references: [id], onDelete: SetNull)
+  page        Page?            @relation(fields: [pageId], references: [id], onDelete: SetNull)
   linkUrl     String?
-  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime        @updatedAt @db.Timestamptz(3)
+  issueUrl    String?
+  /// Only an epic has one.
+  color       String?
+  /// An epic, or the ticket this is a part of, in the same project.
+  parentId    String?
+  parent      Ticket?          @relation("TicketParent", fields: [parentId], references: [id], onDelete: SetNull)
+  children    Ticket[]         @relation("TicketParent")
+  startDate   DateTime?        @db.Date
+  /// Closed without being done; only while status is DONE.
+  wontDo      Boolean          @default(false)
+  linksFrom   TicketLink[]     @relation("TicketLinkFrom")
+  linksTo     TicketLink[]     @relation("TicketLinkTo")
+  createdAt   DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime         @updatedAt @db.Timestamptz(3)
   activity    TicketActivity[]
 
   @@unique([projectId, number])
   @@index([projectId, status, position])
   @@index([userId, status, dueDate])
   @@index([blockedById])
+  @@index([parentId])
   @@index([pageId])
 }
 
-/// Creation, status changes and assistants' notes on a ticket.
+model TicketLink {
+  id     String         @id @default(uuid())
+  fromId String
+  from   Ticket         @relation("TicketLinkFrom", fields: [fromId], references: [id], onDelete: Cascade)
+  toId   String
+  to     Ticket         @relation("TicketLinkTo", fields: [toId], references: [id], onDelete: Cascade)
+  kind   TicketLinkKind
+
+  @@unique([fromId, toId, kind])
+  @@index([toId])
+}
+
+/// What changed on a ticket, and the notes written on it.
 model TicketActivity {
-  id        String      @id @default(uuid())
+  id        String             @id @default(uuid())
   ticketId  String
-  ticket    Ticket      @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  ticket    Ticket             @relation(fields: [ticketId], references: [id], onDelete: Cascade)
   actor     TicketActor
   actorName String?
+  kind      TicketActivityKind @default(HISTORY)
   text      String
-  createdAt DateTime    @default(now()) @db.Timestamptz(3)
+  /// Set when the owner changed their note.
+  editedAt  DateTime?          @db.Timestamptz(3)
+  createdAt DateTime           @default(now()) @db.Timestamptz(3)
 
   @@index([ticketId, createdAt])
 }
