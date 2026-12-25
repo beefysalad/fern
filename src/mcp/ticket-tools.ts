@@ -6,7 +6,8 @@ import {
   type TicketCard, type TicketDetail, type TicketRef, type TicketStatus,
 } from "@/lib/fern/tickets";
 import { listProjects, ProjectNotFoundError } from "@/server/projects";
-import { addTicketNote, createTicket, findTickets, getTicket, listTickets, setTicketStep, updateTicketAtOnce } from "@/server/tickets";
+import { addTicketNote } from "@/server/ticket-notes";
+import { createTicket, findTickets, getTicket, listTickets, setTicketStep, updateTicketAtOnce } from "@/server/tickets";
 import { actorOf, type McpAuth, type ToolDef } from "./context";
 import { clamp, DEFAULT_LIMIT, MAX_LIMIT } from "./read-tools";
 

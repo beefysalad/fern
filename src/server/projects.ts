@@ -9,10 +9,11 @@ export { ProjectNotFoundError };
 
 /** The person's projects, oldest first, with their ticket counts. `only` narrows it to one project. */
 async function views(userId: string, only?: string): Promise<ProjectView[]> {
-  const tickets = { userId, deletedAt: null, ...(only ? { projectId: only } : {}) };
+  // An epic holds tickets and is not one to do.
+  const tickets = { userId, deletedAt: null, type: { not: "EPIC" as const }, ...(only ? { projectId: only } : {}) };
   const [projects, counts, doing] = await Promise.all([
     db.project.findMany({ where: { userId, ...(only ? { id: only } : {}) }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
-    db.ticket.groupBy({ by: ["projectId", "status"], where: tickets, _count: true }),
+    db.ticket.groupBy({ by: ["projectId", "status"], where: { ...tickets, wontDo: false }, _count: true }),
     db.ticket.findMany({
       where: { ...tickets, status: "DOING" }, select: { projectId: true, number: true, title: true, leftOff: true },
       orderBy: [{ updatedAt: "desc" }, { number: "desc" }],

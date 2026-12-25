@@ -2,10 +2,11 @@
 
 import { z } from "zod";
 import {
-  descriptionSaveSchema, shortTextSaveSchema, statusSchema, ticketInputSchema, ticketPatchSchema,
+  descriptionSaveSchema, noteSchema, shortTextSaveSchema, statusSchema, ticketInputSchema, ticketPatchSchema,
   type ExactProject, type ExactTicket, type Place, type TicketCard, type TicketDetail, type TicketInput, type TicketPatch, type TicketRef, type TicketStatus,
 } from "@/lib/fern/tickets";
 import { answer, exactProjectSchema, exactTicketSchema, keySchema, refSchema, type Rejected } from "@/server/action-reply";
+import { addTicketNote, deleteTicketNote, editTicketNote, noteEditSchema } from "@/server/ticket-notes";
 import { requireUser } from "@/server/session";
 import {
   completeTicket, createTicket, deleteTicket, findTickets, getTicket, listTickets, listTodayTickets, moveSchema, moveTicket, patchTicket, restoreTicket,
@@ -14,6 +15,7 @@ import {
 
 const SEARCH = "Search for up to 200 characters";
 const searchSchema = z.string({ error: SEARCH }).max(200, SEARCH);
+const noteIdSchema = z.string({ error: "That is not a note" }).max(100, "That is not a note");
 const NO_UNDO = "That cannot be undone";
 const beforeSchema = z.object(
   { status: statusSchema, showOnToday: z.boolean({ error: NO_UNDO }), after: z.string({ error: NO_UNDO }).nullable() },
@@ -39,7 +41,7 @@ export async function addTicket(project: ExactProject, input: TicketInput): Prom
 }
 
 /** `doneAt` is only for Undo, which puts back the finish time a ticket had before it left Done. */
-export async function relocateTicket(ref: ExactTicket, to: { status: TicketStatus; place?: Place; doneAt?: string }): Promise<{ ok: true; ticket: TicketCard } | Rejected> {
+export async function relocateTicket(ref: ExactTicket, to: { status: TicketStatus; place?: Place; doneAt?: string; wontDo?: boolean }): Promise<{ ok: true; ticket: TicketCard } | Rejected> {
   const u = await requireUser();
   return answer(async () => ({ ok: true, ticket: await moveTicket(u.id, exactTicketSchema.parse(ref), moveSchema.parse(to)) }));
 }
@@ -61,6 +63,22 @@ export async function saveTicketShortText(
 ): Promise<TextReply | Rejected> {
   const u = await requireUser();
   return answer(() => saveShortText(u.id, exactTicketSchema.parse(ref), shortTextSaveSchema.parse(input)));
+}
+
+export async function addNote(ref: ExactTicket, text: string): Promise<{ ok: true; ticket: TicketDetail } | Rejected> {
+  const u = await requireUser();
+  return answer(async () => ({ ok: true, ticket: await addTicketNote(u.id, exactTicketSchema.parse(ref), noteSchema.parse(text), { kind: "OWNER" }) }));
+}
+
+/** Refused when the note is no longer `previous`, or is not one the person wrote. */
+export async function editNote(ref: ExactTicket, noteId: string, input: { text: string; previous: string }): Promise<{ ok: true; ticket: TicketDetail } | Rejected> {
+  const u = await requireUser();
+  return answer(async () => ({ ok: true, ticket: await editTicketNote(u.id, exactTicketSchema.parse(ref), noteIdSchema.parse(noteId), noteEditSchema.parse(input)) }));
+}
+
+export async function removeNote(ref: ExactTicket, noteId: string): Promise<{ ok: true; ticket: TicketDetail } | Rejected> {
+  const u = await requireUser();
+  return answer(async () => ({ ok: true, ticket: await deleteTicketNote(u.id, exactTicketSchema.parse(ref), noteIdSchema.parse(noteId)) }));
 }
 
 export async function removeTicket(ref: ExactTicket): Promise<{ ok: true } | Rejected> {

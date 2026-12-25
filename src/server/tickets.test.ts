@@ -5,9 +5,10 @@ import { exactProject, exactTicket, makeUser, resetDb, testDb } from "@/test/db"
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 import { createProject, listProjects, updateProject } from "./projects";
 import {
-  addTicketNote, completeTicket, createTicket, deleteTicket, findTickets, getTicket, listTickets, listTodayTickets, moveTicket,
+  completeTicket, createTicket, deleteTicket, findTickets, getTicket, listTickets, listTodayTickets, moveTicket,
   patchTicket, restoreTicket, saveDescription, saveShortText, setTicketStep, TicketNotFoundError, undoComplete, updateTicketAtOnce,
 } from "./tickets";
+import { addTicketNote } from "./ticket-notes";
 
 beforeEach(resetDb);
 
@@ -72,7 +73,7 @@ describe("patching a ticket", () => {
     const theirs = await testDb.page.create({ data: { userId: (await makeUser()).id } });
     await expect(patchTicket(userId, await exactTicket(1), { pageId: theirs.id })).rejects.toThrow(/^Page not found$/);
     await deleteTicket(userId, await exactTicket(2));
-    for (const blockedBy of [2, 9]) {
+    for (const blockedBy of [[2], [9]]) {
       await expect(patchTicket(userId, await exactTicket(1), { blockedBy })).rejects.toThrow(/^No ticket with that number in this project$/);
     }
   });
@@ -80,37 +81,36 @@ describe("patching a ticket", () => {
   it("refuses a ticket that would block itself, directly or through others", async () => {
     const userId = await setup("a", "b", "c");
     const loop = /^That would make the tickets block each other$/;
-    await expect(patchTicket(userId, await exactTicket(1), { blockedBy: 1 })).rejects.toThrow(loop);
-    await patchTicket(userId, await exactTicket(1), { blockedBy: 2 });
-    await expect(patchTicket(userId, await exactTicket(2), { blockedBy: 1 })).rejects.toThrow(loop);
-    await patchTicket(userId, await exactTicket(2), { blockedBy: 3 });
-    await expect(patchTicket(userId, await exactTicket(3), { blockedBy: 1 })).rejects.toThrow(loop);
-    expect(await get(userId, 3)).toMatchObject({ blockedBy: null });
-    expect(await get(userId, 1)).toMatchObject({ blockedBy: 2 });
+    await expect(patchTicket(userId, await exactTicket(1), { blockedBy: [1] })).rejects.toThrow(loop);
+    await patchTicket(userId, await exactTicket(1), { blockedBy: [2] });
+    await expect(patchTicket(userId, await exactTicket(2), { blockedBy: [1] })).rejects.toThrow(loop);
+    await patchTicket(userId, await exactTicket(2), { blockedBy: [3] });
+    await expect(patchTicket(userId, await exactTicket(3), { blockedBy: [1] })).rejects.toThrow(loop);
+    expect(await get(userId, 3)).toMatchObject({ blockedBy: [] });
+    expect(await get(userId, 1)).toMatchObject({ blockedBy: [2] });
   });
 
   it("walks through deleted tickets when looking for a loop", async () => {
     const userId = await setup("a", "b", "c");
-    await patchTicket(userId, await exactTicket(1), { blockedBy: 2 });
-    await patchTicket(userId, await exactTicket(2), { blockedBy: 3 });
+    await patchTicket(userId, await exactTicket(1), { blockedBy: [2] });
+    await patchTicket(userId, await exactTicket(2), { blockedBy: [3] });
     await deleteTicket(userId, await exactTicket(2));
-    await expect(patchTicket(userId, await exactTicket(3), { blockedBy: 1 })).rejects.toThrow(/block each other/);
+    await expect(patchTicket(userId, await exactTicket(3), { blockedBy: [1] })).rejects.toThrow(/block each other/);
   });
 
   it("finishes when the data already holds a loop", async () => {
     const userId = await setup("a", "b", "c");
     const [a, b] = await rows();
-    await testDb.ticket.update({ where: { id: a.id }, data: { blockedById: b.id } });
-    await testDb.ticket.update({ where: { id: b.id }, data: { blockedById: a.id } });
-    expect(await patchTicket(userId, await exactTicket(3), { blockedBy: 1 })).toMatchObject({ blockedBy: 1 });
+    await testDb.ticketLink.createMany({ data: [{ fromId: a.id, toId: b.id, kind: "BLOCKS" }, { fromId: b.id, toId: a.id, kind: "BLOCKS" }] });
+    expect(await patchTicket(userId, await exactTicket(3), { blockedBy: [1] })).toMatchObject({ blockedBy: [1] });
   });
 
   it("waits on nothing once the blocker is deleted", async () => {
     const userId = await setup("blocker", "blocked");
-    await patchTicket(userId, await exactTicket(2), { blockedBy: 1 });
-    expect(await get(userId, 2)).toMatchObject({ waitsOn: 1 });
+    await patchTicket(userId, await exactTicket(2), { blockedBy: [1] });
+    expect(await get(userId, 2)).toMatchObject({ waitsOn: [1] });
     await deleteTicket(userId, await exactTicket(1));
-    expect(await get(userId, 2)).toMatchObject({ blockedBy: null, waitsOn: null });
+    expect(await get(userId, 2)).toMatchObject({ blockedBy: [], waitsOn: [] });
   });
 
   it("still reads a ticket whose page was trashed or deleted for good", async () => {
@@ -228,16 +228,17 @@ describe("steps and notes", () => {
   it("adds a trimmed note under the name of who wrote it", async () => {
     const userId = await setup("a");
     const noted = await addTicketNote(userId, await exactTicket(1), "  Shipped it  ", { kind: "ASSISTANT", name: "Claude" });
-    expect(noted.activity.map((a) => [a.actor, a.actorName, a.text])).toEqual([["OWNER", null, "Created"], ["ASSISTANT", "Claude", "Shipped it"]]);
-    for (const bad of ["  ", "x".repeat(1001), "a\u0000"]) await expect(addTicketNote(userId, await exactTicket(1), bad, { kind: "OWNER" })).rejects.toThrow();
-    expect((await addTicketNote(userId, await exactTicket(1), "x".repeat(1000), { kind: "OWNER" })).activity).toHaveLength(3);
+    expect(noted.history.map((a) => a.text)).toEqual(["Created"]);
+    expect(noted.notes).toEqual([{ id: expect.any(String), actor: "ASSISTANT", actorName: "Claude", text: "Shipped it", createdAt: expect.any(String), editedAt: null }]);
+    for (const bad of ["  ", "x".repeat(10_001), "a\u0000"]) await expect(addTicketNote(userId, await exactTicket(1), bad, { kind: "OWNER" })).rejects.toThrow();
+    expect((await addTicketNote(userId, await exactTicket(1), "x".repeat(10_000), { kind: "OWNER" })).notes).toHaveLength(2);
   });
 });
 
 describe("several changes at once", () => {
   const claude = { kind: "ASSISTANT", name: "Claude" } as const;
   const STALE = /^This ticket changed since you read it\. Read it again with get_ticket\.$/;
-  const activity = async (userId: string) => (await get(userId)).activity.map((a) => [a.actor, a.actorName, a.text]);
+  const activity = async (userId: string) => (await get(userId)).history.map((a) => [a.actor, a.actorName, a.text]);
 
   it("applies them all, each on top of the one before, and logs the move under the assistant's name", async () => {
     const userId = await setup("a", "blocker");
@@ -246,18 +247,19 @@ describe("several changes at once", () => {
       leftOff: { text: "halfway", previous: "" },
       description: { text: "- [ ] one", baseRevision: 1 },
       status: "DOING" as const,
-      patch: { showOnToday: true, branch: "fix/undo", blockedBy: 2, labels: ["ui"] },
+      patch: { showOnToday: true, branch: "fix/undo", blockedBy: [2], labels: ["ui"] },
     };
     const after = {
       title: "b", leftOff: "halfway", description: "- [ ] one", revision: 2, status: "DOING", showOnToday: true, branch: "fix/undo",
-      blockedBy: 2, labels: ["ui"], steps: { done: 0, total: 1 },
+      blockedBy: [2], labels: ["ui"], steps: { done: 0, total: 1 },
     };
     expect(await updateTicketAtOnce(userId, await exactTicket(1), all, claude)).toMatchObject(after);
     expect(await get(userId)).toMatchObject(after);
-    expect(await activity(userId)).toEqual([["OWNER", null, "Created"], ["ASSISTANT", "Claude", "Moved to Doing"]]);
+    expect(await activity(userId)).toEqual([["OWNER", null, "Created"], ["ASSISTANT", "Claude", "Moved to Doing"],
+      ["ASSISTANT", "Claude", "Labels set to ui"], ["ASSISTANT", "Claude", "Branch set to fix/undo"], ["ASSISTANT", "Claude", "Blocked by FERN-2 added"]]);
     // The same call again, as a retry would send it.
     expect(await updateTicketAtOnce(userId, await exactTicket(1), all, claude)).toMatchObject(after);
-    expect(await activity(userId)).toHaveLength(2);
+    expect(await activity(userId)).toHaveLength(5);
   });
 
   it("follows the new status when it sets Show on Today", async () => {
@@ -298,8 +300,8 @@ describe("several changes at once", () => {
     const before = await rows();
     const good = { title: { text: "b", previous: "a" }, description: { text: "mine", baseRevision: 1 }, status: "DONE" as const, patch: { branch: "x" } };
     const refused: [object, RegExp][] = [
-      [{ patch: { blockedBy: 1 } }, /block each other/],
-      [{ patch: { blockedBy: 9 } }, /^No ticket with that number in this project$/],
+      [{ patch: { blockedBy: [1] } }, /block each other/],
+      [{ patch: { blockedBy: [9] } }, /^No ticket with that number in this project$/],
       [{ patch: { pageId: "nope" } }, /^Page not found$/],
       [{ patch: { branch: "x".repeat(201) } }, /at most 200/],
       [{ title: { text: " ", previous: "a" } }, /^Invalid title$/],
@@ -458,6 +460,12 @@ describe("tickets on Today", () => {
     expect(await today(userId)).toEqual(["overdue", "due today", "shown"]);
   });
 
+  it("leaves out epics, whatever their due date", async () => {
+    const userId = await setup();
+    await add(userId, "epic", { type: "EPIC", dueDate: "2026-12-01", showOnToday: true });
+    expect(await today(userId)).toEqual([]);
+  });
+
   it("leaves out parked projects", async () => {
     const userId = await setup();
     await add(userId, "parked", { showOnToday: true });
@@ -517,7 +525,7 @@ describe("completing a ticket and undoing it", () => {
     expect(await completeTicket(userId, await exactTicket(2))).toEqual({ status: "BACKLOG", showOnToday: true, after: await idOf(3) });
     const done = await get(userId, 2);
     expect(done).toMatchObject({ status: "DONE", showOnToday: false, doneAt: expect.any(String) });
-    expect(done.activity.map((a) => a.text)).toEqual(["Created", "Moved to Done"]);
+    expect(done.history.map((a) => a.text)).toEqual(["Created", "Moved to Done"]);
     expect(await completeTicket(userId, await exactTicket(3))).toEqual({ status: "BACKLOG", showOnToday: false, after: null });
   });
 

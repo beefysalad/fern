@@ -99,7 +99,7 @@ it("a new ticket written for the old project is not filed under the new one", as
   await removeProject(old.project, "FERN");
   const now = await make();
   const was = await stored();
-  expect(await addTicket(old.project, { title: "Late", blockedBy: 1 })).toEqual(missing);
+  expect(await addTicket(old.project, { title: "Late", blockedBy: [1] })).toEqual(missing);
   for (const id of [undefined, null, 1, ""] as never[]) expect(await addTicket({ key: "FERN", id }, { title: "Late" })).toMatchObject({ ok: false, rejected: "invalid" });
   expect(await stored()).toEqual(was);
   expect(await addTicket(now.project, { title: "In time" })).toMatchObject({ ok: true });

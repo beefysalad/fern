@@ -78,10 +78,19 @@ describe("projects", () => {
     expect(project).toMatchObject({ open: 3, doing: 2, done: 1, total: 4, current: { number: 1, title: "first", leftOff: "halfway" } });
   });
 
+  it("leaves epics out of the counts, and Won't do out of what is done", async () => {
+    const userId = await withProject();
+    await createTicket(userId, "FERN", { title: "open" });
+    await createTicket(userId, "FERN", { title: "shipped", status: "DONE" });
+    await createTicket(userId, "FERN", { title: "dropped", status: "DONE", wontDo: true });
+    await createTicket(userId, "FERN", { title: "epic", type: "EPIC", status: "DOING" });
+    expect((await listProjects(userId))[0]).toMatchObject({ open: 1, doing: 0, done: 1, total: 2, current: null });
+  });
+
   it("deletes a project and its tickets only when the short code is typed", async () => {
     const userId = await withProject();
     await createTicket(userId, "FERN", { title: "a" });
-    await createTicket(userId, "FERN", { title: "b", blockedBy: 1 });
+    await createTicket(userId, "FERN", { title: "b", blockedBy: [1] });
     for (const confirm of ["fern", "", "Fern"]) {
       await expect(deleteProject(userId, await exactProject(), confirm)).rejects.toThrow(/^Type the short code to delete this project$/);
     }
@@ -112,10 +121,10 @@ describe("creating tickets", () => {
     const made = await createTicket(userId, "FERN", { title: " Fix undo " });
     expect(made).toMatchObject({
       key: "FERN", number: 1, title: "Fix undo", status: "BACKLOG", type: "IDEA", priority: null, leftOff: "", description: "", revision: 1,
-      showOnToday: false, doneAt: null, prUrl: null, branch: null, dueDate: null, size: null, labels: [], blockedBy: null, waitsOn: null,
+      showOnToday: false, doneAt: null, prUrl: null, branch: null, dueDate: null, size: null, labels: [], blockedBy: [], waitsOn: [],
       shipsIn: null, environment: null, pageId: null, page: null, linkUrl: null, steps: null,
     });
-    expect(made.activity).toEqual([{ id: expect.any(String), actor: "OWNER", actorName: null, text: "Created", createdAt: expect.any(String) }]);
+    expect(made.history).toEqual([{ id: expect.any(String), actor: "OWNER", actorName: null, text: "Created", createdAt: expect.any(String) }]);
     expect(await getTicket(userId, { key: "FERN", number: 1 })).toEqual(made);
   });
 
@@ -125,15 +134,15 @@ describe("creating tickets", () => {
     const page = await testDb.page.create({ data: { userId, title: "Notes" } });
     const fields = {
       type: "BUG", priority: "HIGH", prUrl: "https://github.com/a/b/pull/7", branch: "fix/undo", dueDate: "2026-12-31", size: "SMALL",
-      labels: ["ui", "undo"], blockedBy: 1, shipsIn: "1.2.0", environment: "Safari", pageId: page.id, linkUrl: "https://example.com",
+      labels: ["ui", "undo"], blockedBy: [1], shipsIn: "1.2.0", environment: "Safari", pageId: page.id, linkUrl: "https://example.com",
       showOnToday: true,
     };
     const description = "  - [x] one\n- [ ] two\n\n";
     const made = await createTicket(userId, "FERN", { title: "full", description, status: "NEXT", ...fields }, { kind: "ASSISTANT", name: "Claude" });
     expect(made).toMatchObject({
-      ...fields, description, status: "NEXT", waitsOn: 1, steps: { done: 1, total: 2 }, page: { id: page.id, title: "Notes", trashed: false },
+      ...fields, description, status: "NEXT", waitsOn: [1], steps: { done: 1, total: 2 }, page: { id: page.id, title: "Notes", trashed: false },
     });
-    expect(made.activity).toMatchObject([{ actor: "ASSISTANT", actorName: "Claude", text: "Created" }]);
+    expect(made.history).toMatchObject([{ actor: "ASSISTANT", actorName: "Claude", text: "Created" }]);
     await testDb.page.update({ where: { id: page.id }, data: { deletedAt: new Date(), trashRootId: page.id } });
     expect((await getTicket(userId, { key: "FERN", number: 2 })).page).toMatchObject({ trashed: true });
   });
@@ -172,7 +181,7 @@ describe("creating tickets", () => {
     await softDelete(userId, 1);
     // 1 is deleted here and alive in SIDE; 2 exists only in SIDE.
     await testDb.ticket.updateMany({ where: { userId, number: 1, project: { key: "SIDE" } }, data: { deletedAt: null } });
-    for (const blockedBy of [1, 2]) {
+    for (const blockedBy of [[1], [2]]) {
       await expect(createTicket(userId, "FERN", { title: "t", blockedBy })).rejects.toThrow(/^No ticket with that number in this project$/);
     }
     expect(await testDb.ticket.count({ where: { project: { key: "FERN" } } })).toBe(1);
@@ -181,14 +190,14 @@ describe("creating tickets", () => {
   it("shows who a ticket waits on only while the blocker is open", async () => {
     const userId = await withProject();
     await createTicket(userId, "FERN", { title: "blocker" });
-    await createTicket(userId, "FERN", { title: "blocked", blockedBy: 1 });
+    await createTicket(userId, "FERN", { title: "blocked", blockedBy: [1] });
     const blocked = () => getTicket(userId, { key: "FERN", number: 2 });
-    expect(await blocked()).toMatchObject({ blockedBy: 1, waitsOn: 1 });
+    expect(await blocked()).toMatchObject({ blockedBy: [1], waitsOn: [1] });
     await moveTicket(userId, await exactTicket(1), { status: "DONE" });
-    expect(await blocked()).toMatchObject({ blockedBy: 1, waitsOn: null });
+    expect(await blocked()).toMatchObject({ blockedBy: [1], waitsOn: [] });
     await moveTicket(userId, await exactTicket(1), { status: "NEXT" });
     await softDelete(userId, 1);
-    expect(await blocked()).toMatchObject({ blockedBy: null, waitsOn: null });
+    expect(await blocked()).toMatchObject({ blockedBy: [], waitsOn: [] });
   });
 
   it("numbers parallel creations 1 to 10 and never reuses a number", async () => {
