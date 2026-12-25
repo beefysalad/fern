@@ -77,8 +77,8 @@ function Rooms({ userId }: { userId: string }) {
   useEffect(() => { latest.current = { home, offsetMs, running: !!flow?.active && !flow.active.pausedAt, trying }; });
   // Fern sends the character somewhere, not the person.
   const sent = useRef(false);
-  // Where another tab left the character, until it moves here.
-  const theirs = useRef<Place | null>(null);
+  // Another tab moved the character last. Until it moves here, the position that is stored stays.
+  const theirs = useRef(false);
   const saveNow = useRef(() => {});
 
   useEffect(() => {
@@ -95,14 +95,14 @@ function Rooms({ userId }: { userId: string }) {
     const lessMotion = matchMedia("(prefers-reduced-motion: reduce)");
     const save = () => {
       if (!game.current) return;
-      const { settled, rest, night, doing, pause } = latest.current.home, { x, y, facing } = theirs.current ?? game.current.place();
+      const { settled, rest, night, doing, pause } = latest.current.home, { x, y, facing } = (theirs.current && readHome(homeStore(), userId).place) || game.current.place();
       writeHome(homeStore(), userId, { settled, rest, night, doing, pause, place: { x, y, facing } });
     };
     saveNow.current = save;
     const others = () => {
       const kept = readHome(homeStore(), userId);
       if (kept.settled <= latest.current.home.settled) return;
-      theirs.current = kept.place && { ...kept.place, wholeMap: false, rest: null };
+      theirs.current = true;
       setHome((h) => catchUp(h, kept));
     };
     const hidden = () => (document.hidden ? save() : others());
@@ -122,7 +122,7 @@ function Rooms({ userId }: { userId: string }) {
         const at = serverTime(latest.current.offsetMs);
         // Only the person's own steps are news. Otherwise a session resumed a moment earlier elsewhere would be missed.
         const bySelf = !sent.current;
-        theirs.current = null;
+        theirs.current = false;
         setHome((h) => (bySelf ? walk(h, at) : { ...h, stand: false }));
         // Going somewhere else closes a card, but a step or two next to the thing does not.
         setOpen((id) => (id === inReach.current ? id : null));
