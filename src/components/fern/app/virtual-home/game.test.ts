@@ -223,3 +223,36 @@ it("is still asleep when you come back, and leaves no timer behind", () => {
   start(left);
   expect(frames.at(-1)!.resting).toBe("bed");
 });
+
+it("opens the desk of an assistant you click, without walking there", () => {
+  const game = start({ x: 296, y: 126, facing: "down", wholeMap: false, rest: null });
+  game.setMates([{ desk: "left", look: "claude", busy: false }]);
+  run(1);
+  const { mates, camera } = frames.at(-1)!, before = { ...me() }, scale = 1000 / canvas.width;
+  onWalk.mockClear();
+  canvas.on.pointerdown({ button: 0, clientX: (mates[0].x - camera.x) * camera.zoom * scale, clientY: (mates[0].y - 12 - camera.y) * camera.zoom * scale });
+  run(1);
+  expect(onUse).toHaveBeenLastCalledWith("left");
+  expect(onWalk).not.toHaveBeenCalled();
+  expect(me()).toMatchObject({ x: before.x, y: before.y });
+});
+
+it("lets an assistant stroll now and then, only in view and never with less motion", () => {
+  const free = [{ desk: "left", look: "claude", busy: false }] as const;
+  const moved = (from: Place) => {
+    const game = start(from);
+    game.setMates(free);
+    run(1);
+    expect(queue).toBeNull();
+    const seen = frames.length;
+    vi.advanceTimersByTime(9100);
+    run(0.2);
+    game.stop();
+    return frames.length > seen;
+  };
+  const office: Place = { x: 296, y: 126, facing: "down", wholeMap: false, rest: null };
+  expect(moved(office)).toBe(true);
+  expect(moved({ ...office, x: 108 })).toBe(false);
+  calm = true;
+  expect(moved(office)).toBe(false);
+});

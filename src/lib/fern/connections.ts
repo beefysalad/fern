@@ -54,7 +54,7 @@ export function lastActivity(c: Connection): Date {
   return new Date(Math.max(time(c.approvedAt), c.lastUsedAt === null ? -Infinity : time(c.lastUsedAt)));
 }
 
-function relative(from: number, now: number): string {
+export function relative(from: number, now: number): string {
   const s = Math.max(0, Math.floor((now - from) / 1000));
   if (s < 60) return "just now";
   const m = Math.floor(s / 60);

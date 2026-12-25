@@ -2,20 +2,30 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { desksFor, isAtWork, type Helper } from "@/lib/fern/helpers";
 import { openHome, readHome, writeHome, type Doing } from "@/lib/fern/virtual-home-store";
 import { useAccountDay } from "../../hooks/account";
 import { useCoarseNow, useFlow } from "../../hooks/flow";
+import { useHelpers } from "../../hooks/helpers";
 import { useSleep } from "../../hooks/sleep";
 import { vaultQueryOptions } from "../../hooks/vault";
 import { BedCard, PcCard } from "./cards";
 import { drawFrame, paintHome } from "./draw";
 import { finish, follow, goOn, walk, type Home } from "./follow";
 import { startGame, type Game, type Place } from "./game";
+import { HelperCard } from "./helper-card";
 import { canStand, roomAt, ROOMS, USES, type UseId } from "./map";
+import type { Desk, MateState } from "./mates";
 import { DeckCard, ShelfCard, TreadmillCard } from "./room-cards";
 
 const SHEET = "/art/virtual-home/you.png";
+const HELPERS = "/art/virtual-home/helpers.png";
 const OFFICE = ROOMS.find((r) => r.id === "office")!;
+
+const matesOf = (helpers: Helper[], now: number): MateState[] => {
+  const desks = desksFor(helpers);
+  return (["left", "right"] as Desk[]).flatMap((desk) => { const h = desks[desk]; return h ? [{ desk, look: h.kind, busy: isAtWork(h, now) }] : []; });
+};
 
 /** Waits until it is known whose home it is, because this browser keeps one for each person. */
 export default function Scene() {
@@ -42,6 +52,7 @@ function Rooms({ userId }: { userId: string }) {
   const inReach = useRef<UseId | null>(null);
   // Counts the games started, so what the character does is told again to a new one.
   const [started, setStarted] = useState(0);
+  const [helpersReady, setHelpersReady] = useState(false);
 
   // What the person did in Fern, here or anywhere else. Times are on the server's clock.
   const { summary: flow, offsetMs } = useFlow();
@@ -58,7 +69,14 @@ function Rooms({ userId }: { userId: string }) {
 
   useEffect(() => {
     const el = canvas.current!, pen = el.getContext("2d")!;
-    const sheet = new Image();
+    const sheet = new Image(), helpers = new Image();
+    let drawn: HTMLImageElement | null = null;
+    // Without them the rooms still work, so nothing waits for this one.
+    helpers.onload = () => {
+      drawn = helpers;
+      setHelpersReady(true);
+    };
+    helpers.src = HELPERS;
     const lessMotion = matchMedia("(prefers-reduced-motion: reduce)");
     const time = () => Date.now() + latest.current.offsetMs;
     const save = () => {
@@ -72,7 +90,7 @@ function Rooms({ userId }: { userId: string }) {
       openHome(localStorage, userId);
       game.current = startGame({
         canvas: el,
-        draw: (frame) => drawFrame(pen, rooms, sheet, frame),
+        draw: (frame) => drawFrame(pen, rooms, sheet, drawn, frame),
         calm: () => lessMotion.matches,
         // Whatever it was doing is told again below, so someone saved halfway there walks the rest.
         from: from && { ...from, rest: null },
@@ -112,7 +130,7 @@ function Rooms({ userId }: { userId: string }) {
     return () => {
       window.removeEventListener("pagehide", save);
       document.removeEventListener("visibilitychange", hidden);
-      sheet.onload = sheet.onerror = null;
+      sheet.onload = sheet.onerror = helpers.onload = null;
       save();
       if (game.current) left.current = game.current.stop();
       game.current = null;
@@ -126,6 +144,11 @@ function Rooms({ userId }: { userId: string }) {
     else if (stand) game.current?.goTo(OFFICE.spot);
     else game.current?.rise();
   }, [rest, stand, started]);
+
+  // The assistants sit at their desks when they used Fern in the last 5 minutes.
+  const { helpers, now: helpersNow } = useHelpers();
+  const mates = JSON.stringify(helpers ? matesOf(helpers, helpersNow) : []);
+  useEffect(() => { if (helpersReady) game.current?.setMates(JSON.parse(mates) as MateState[]); }, [mates, helpersReady, started]);
 
   const pick = (what: Doing["use"], item: string | null) => {
     const at = clock();
@@ -170,6 +193,7 @@ function Rooms({ userId }: { userId: string }) {
             {open === "pc" && <PcCard onClose={close} onStep={toRoom} />}
             {(open === "tv" || open === "chair") && <ShelfCard key={open} use={open} doing={doing} onPick={(item) => pick(open, item)} onDone={done} onClose={close} onStep={toRoom} />}
             {open === "deck" && <DeckCard doing={doing} onPick={() => pick("deck", null)} onDone={done} onClose={close} onStep={toRoom} />}
+            {(open === "left" || open === "right") && <HelperCard key={open} desk={open} onClose={close} onStep={toRoom} />}
             {open === "treadmill" && <TreadmillCard onClose={close} onStep={toRoom} />}
             {!(walked && focused) && (
               <p className="vh-tip">
@@ -194,7 +218,7 @@ function Rooms({ userId }: { userId: string }) {
         </div>
         <button type="button" className="btn btn-s btn-sm" aria-pressed={wholeMap} disabled={!ready} onClick={toggleMap}>Whole map</button>
         <p className="vh-credit">
-          Character by <a href="https://github.com/pixel-agents-hq/pixel-agents" target="_blank" rel="noopener noreferrer">Pixel Agents</a> (MIT), based on <a href="https://jik-a-4.itch.io/metrocity-free-topdown-character-pack" target="_blank" rel="noopener noreferrer">MetroCity</a>
+          Characters by <a href="https://github.com/pixel-agents-hq/pixel-agents" target="_blank" rel="noopener noreferrer">Pixel Agents</a> (MIT), based on <a href="https://jik-a-4.itch.io/metrocity-free-topdown-character-pack" target="_blank" rel="noopener noreferrer">MetroCity</a>
         </p>
       </div>
     </div>

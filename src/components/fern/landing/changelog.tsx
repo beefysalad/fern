@@ -8,6 +8,16 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 const LOG: Entry[] = [
   {
     date: "December 25, 2026",
+    title: "Claude and Codex have desks in your Virtual Home",
+    points: [
+      "Assistants you connected to Fern now live in the office. They sit at their desk when they used Fern in the last 5 minutes, and walk around when they did not.",
+      "Click one, or use its desk, to see when it last used Fern. It never shows what it did.",
+      "Any other assistant gets a desk too, if one of the two is free.",
+      "No assistant connected? The desks are empty, with a link to connect one.",
+    ],
+  },
+  {
+    date: "December 25, 2026",
     title: "Your character follows you",
     points: [
       "Start Flow or press Going to bed anywhere in Fern, and your character in Virtual Home walks to the PC or the bed. It does the same when an assistant does it for you.",

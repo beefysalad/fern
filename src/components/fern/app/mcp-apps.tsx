@@ -137,6 +137,7 @@ export function McpApps() {
   const setupShown = setupChoice ?? (list.isError ? true : (startOpen ?? false));
 
   const settled = () => {
+    qc.removeQueries({ queryKey: qk.helpers(userId) });
     void qc.invalidateQueries({ queryKey: key });
     // The row that held the button may be gone, so keyboard focus goes to the list heading.
     requestAnimationFrame(() => heading.current?.focus());

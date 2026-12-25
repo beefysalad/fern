@@ -110,7 +110,7 @@ export const THINGS: readonly Thing[] = [
   { kind: "plant", x: 548, y: 184, solid: [550, 208, 12, 5], base: 213 },
 ];
 
-export type UseId = "bed" | "pc" | "tv" | "chair" | "deck" | "treadmill";
+export type UseId = "bed" | "pc" | "tv" | "chair" | "deck" | "treadmill" | "left" | "right";
 /** Furniture that does something. */
 export type Use = {
   id: UseId;
@@ -134,6 +134,9 @@ export const USES: readonly Use[] = [
   { id: "chair", name: "reading chair", area: [284, 338, 24, 27], solid: [284, 347, 24, 17], spot: [296, 372] },
   { id: "deck", name: "music deck", area: [460, 42, 58, 32], solid: [460, 52, 58, 22], spot: [488, 84] },
   { id: "treadmill", name: "treadmill", area: [424, 296, 32, 49], solid: [424, 306, 32, 39], spot: [440, 356] },
+  // The desks on either side are for assistants. You stand behind the chair.
+  { id: "left", name: "left desk", area: [216, 43, 48, 61], solid: [216, 60, 48, 22], seat: [230, 84, 20, 20], spot: [240, 114] },
+  { id: "right", name: "right desk", area: [328, 43, 48, 61], solid: [328, 60, 48, 22], seat: [342, 84, 20, 20], spot: [352, 114] },
 ];
 
 const inside = ([x, y, w, h]: Box, px: number, py: number) => px >= x && px < x + w && py >= y && py < y + h;

@@ -1,13 +1,16 @@
 /** How often a resting character moves, in milliseconds. Slow, so a long session costs next to nothing. */
 const BEAT = 450;
+/** How often an assistant with nothing to do goes for a stroll, in milliseconds. */
+const STROLL = 9000;
 
 /** Runs the home on a canvas: keys and clicks in, frames out. React only starts it, stops it and shows what it reports. */
 import { roomAt, ROOMS, thingAt, nearestThing, USES, type Room, type UseId } from "./map";
+import { isTyping, mateAt, matesNow, stepMates, stroll, type Mate, type MateState } from "./mates";
 import { cameraFor, findPath, step, type Camera, type Facing, type Point, type Walker, type Way } from "./walk";
 
 const KEYS: Record<string, Way> = { w: "up", arrowup: "up", s: "down", arrowdown: "down", a: "left", arrowleft: "left", d: "right", arrowright: "right" };
 
-export type Frame = { me: Walker; camera: Camera; time: number; calm: boolean; wholeMap: boolean; near: UseId | null; resting: UseId | null; beat: number };
+export type Frame = { me: Walker; camera: Camera; time: number; calm: boolean; wholeMap: boolean; near: UseId | null; resting: UseId | null; beat: number; mates: readonly Mate[] };
 /** Where a game was left, so the next one can carry on from there. */
 export type Place = { x: number; y: number; facing: Facing; wholeMap: boolean; rest: UseId | null };
 export type Game = {
@@ -18,6 +21,8 @@ export type Game = {
   rest: (id: UseId) => void;
   /** Gets up, and stays there. */
   rise: () => void;
+  /** Which assistants are there, and which of them are at work. */
+  setMates: (states: readonly MateState[]) => void;
   /** Where the character is now. */
   place: () => Place;
   setWholeMap: (on: boolean) => void;
@@ -47,6 +52,7 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
   // What the person asked for, while on the way there.
   let asked: UseId | null = null;
   let near: UseId | null = null, rest = from?.rest ?? null, beat = 0, nextBeat: ReturnType<typeof setTimeout> | undefined;
+  let mates: Mate[] = [], nextStroll: ReturnType<typeof setTimeout> | undefined;
   let camera: Camera = { zoom: 1, x: 0, y: 0 };
 
   const view = () => ({ w: canvas.width, h: canvas.height, density: window.devicePixelRatio || 1 });
@@ -58,6 +64,7 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
     last = now;
     time += dt;
     step(me, held, dt);
+    const strolling = stepMates(mates, dt);
     const here = roomAt(me.x, me.y);
     if (here && here !== room) onRoom((room = here));
     if (!me.path.length) asked = null;
@@ -74,12 +81,19 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
     const ease = snap || calm() || wholeMap ? 1 : Math.min(1, dt * 8);
     camera = { zoom: aim.zoom, x: camera.x + (aim.x - camera.x) * ease, y: camera.y + (aim.y - camera.y) * ease };
     snap = false;
-    draw({ me, camera, time, calm: calm(), wholeMap, near, resting, beat });
+    draw({ me, camera, time, calm: calm(), wholeMap, near, resting, beat, mates });
     // Once everything is still, drawing stops until the next key, click or resize. Someone resting moves now and then.
-    if (held.size || me.path.length || me.moving || Math.abs(aim.x - camera.x) + Math.abs(aim.y - camera.y) > 0.1) wake();
+    if (held.size || me.path.length || me.moving || strolling || Math.abs(aim.x - camera.x) + Math.abs(aim.y - camera.y) > 0.1) wake();
     else {
       last = 0;
-      if (resting && !calm()) nextBeat = setTimeout(() => { beat++; wake(); }, BEAT);
+      if (calm()) return;
+      if (resting || mates.some(isTyping)) nextBeat = setTimeout(() => { beat++; wake(); }, BEAT);
+      // Only while you can see it.
+      if (mates.some((m) => !m.busy) && (room.id === "office" || wholeMap)) nextStroll ??= setTimeout(() => {
+        nextStroll = undefined;
+        if (!calm()) stroll(mates, Math.random);
+        wake();
+      }, STROLL);
     }
   };
   const wake = () => {
@@ -88,6 +102,8 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
   const sleep = () => {
     cancelAnimationFrame(pending);
     clearTimeout(nextBeat);
+    clearTimeout(nextStroll);
+    nextStroll = undefined;
     pending = last = 0;
   };
 
@@ -134,8 +150,9 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
     if (e.button) return;
     const box = canvas.getBoundingClientRect(), scale = canvas.width / box.width / camera.zoom;
     const to: Point = [(e.clientX - box.left) * scale + camera.x, (e.clientY - box.top) * scale + camera.y];
-    const thing = thingAt(...to);
-    if (thing) visit(thing.id);
+    const mate = mateAt(mates, ...to), thing = thingAt(...to);
+    if (mate) onUse(mate.desk);
+    else if (thing) visit(thing.id);
     else goTo(to);
   };
   const fit = () => {
@@ -171,6 +188,10 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
     rise() {
       if (!rest) return;
       rest = null;
+      wake();
+    },
+    setMates(states) {
+      mates = matesNow(mates, states, calm());
       wake();
     },
     setWholeMap(on) {

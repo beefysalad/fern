@@ -2,7 +2,8 @@
 import { DOORWAY, fill, INK, LOOKS, PIECES, WOOD, type Pen, type State } from "./art";
 import type { Frame } from "./game";
 import { DOORS, ROOMS, SIZE, THINGS, TILE, USES, type Thing, type ThingKind, type UseId } from "./map";
-import type { Facing } from "./walk";
+import { isTyping, type Mate } from "./mates";
+import type { Facing, Walker } from "./walk";
 
 function piece(c: Pen, { kind, x, y }: Thing, state: State) {
   c.save();
@@ -61,6 +62,10 @@ function night(c: Pen, state: State, { beat, calm }: Frame) {
   fill(c, "#0b0a2a70", x, y - 32, w, h + 32);
 }
 
+const DESK = { left: THINGS.find((t) => t.kind === "desk" && t.x === 216)!, right: THINGS.find((t) => t.kind === "desk" && t.x === 328)! };
+/** Where each look starts in the sheet of assistants. */
+const LOOK = { claude: 0, codex: 96, other: 192 };
+
 /** What is on while the character is there. */
 const RUNS: Partial<Record<UseId, Thing>> = { pc: PC, tv: TV, deck: DECK };
 /** The poses, by their place in the character sheet: where the feet are, how far forward it is drawn, and which column and row. */
@@ -87,7 +92,7 @@ const ROW: Record<Facing, number> = { down: 0, up: 1, right: 2, left: 2 };
 const STEPS = [0, 1, 2, 1];
 
 /** The character sheet has frames of 16 by 32: walking in the first three columns, and one row each for down, up and right. */
-function character(c: Pen, sheet: CanvasImageSource, { me, time, calm }: Frame) {
+function character(c: Pen, sheet: CanvasImageSource, me: Walker, { time, calm }: Frame, top = 0) {
   const x = Math.round(me.x) - 8, y = Math.round(me.y) - 31;
   const column = me.moving && !calm ? STEPS[Math.floor(time * 8) % 4] : 1;
   fill(c, "#00000033", x + 3, y + 29, 10, 3);
@@ -96,11 +101,20 @@ function character(c: Pen, sheet: CanvasImageSource, { me, time, calm }: Frame) 
     c.translate(x * 2 + 16, 0);
     c.scale(-1, 1);
   }
-  c.drawImage(sheet, column * 16, ROW[me.facing] * 32, 16, 32, x, y, 16, 32);
+  c.drawImage(sheet, column * 16, top + ROW[me.facing] * 32, 16, 32, x, y, 16, 32);
   c.restore();
 }
 
-export function drawFrame(c: Pen, home: CanvasImageSource, sheet: CanvasImageSource, frame: Frame) {
+/** An assistant: typing with its back to you, or walking about. */
+const mateLayer = (c: Pen, sheet: CanvasImageSource, mate: Mate, frame: Frame, beat: number) => {
+  const top = LOOK[mate.look], { x, y, base } = DESK[mate.desk];
+  return isTyping(mate)
+    ? { base: base! + 1, put: () => c.drawImage(sheet, (3 + (beat % 2)) * 16, top + 32, 16, 32, x + 16, y + 21, 16, 32) }
+    : { base: mate.y, put: () => character(c, sheet, mate, frame, top) };
+};
+
+/** `helpers` is the sheet of assistants, or null when it could not be loaded: then they are left out. */
+export function drawFrame(c: Pen, home: CanvasImageSource, sheet: CanvasImageSource, helpers: CanvasImageSource | null, frame: Frame) {
   const { zoom, x, y } = frame.camera;
   c.setTransform(1, 0, 0, 1, 0, 0);
   c.clearRect(0, 0, c.canvas.width, c.canvas.height);
@@ -109,10 +123,13 @@ export function drawFrame(c: Pen, home: CanvasImageSource, sheet: CanvasImageSou
   c.drawImage(home, 0, 0);
   // From the back of the room to the front, so the character passes behind and in front of furniture.
   const { resting } = frame, beat = frame.calm ? 0 : frame.beat, asleep = resting === "bed" ? sheet : null;
-  const layers = THINGS.filter((t) => t.base !== undefined).map((t) => ({ base: t.base!, put: () => piece(c, t, { asleep, on: !!resting && t === RUNS[resting], beat }) }));
+  const mates = helpers ? frame.mates : [];
+  const on = [resting && RUNS[resting], ...mates.filter(isTyping).map((m) => DESK[m.desk])];
+  const layers = THINGS.filter((t) => t.base !== undefined).map((t) => ({ base: t.base!, put: () => piece(c, t, { asleep, on: on.includes(t), beat }) }));
   const pose = resting && POSES[resting]?.(beat);
   if (pose) layers.push({ base: pose.base, put: () => c.drawImage(sheet, pose.column * 16, pose.row * 32, 16, 32, pose.x - 8, pose.y - 31, 16, 32) });
-  else if (!asleep) layers.push({ base: frame.me.y, put: () => character(c, sheet, frame) });
+  else if (!asleep) layers.push({ base: frame.me.y, put: () => character(c, sheet, frame.me, frame) });
+  if (helpers) for (const mate of mates) layers.push(mateLayer(c, helpers, mate, frame, beat));
   for (const { put } of layers.sort((a, b) => a.base - b.base)) put();
   if (asleep) night(c, { ...STILL, asleep }, frame);
   if (resting === "deck") notes(c, beat);
