@@ -96,8 +96,7 @@ function Rooms({ userId }: { userId: string }) {
     const lessMotion = matchMedia("(prefers-reduced-motion: reduce)");
     const save = () => {
       if (!game.current) return;
-      const { settled, rest, night, doing, pause } = latest.current.home, here = game.current.place(), spot = USES.find((u) => u.id === rest)?.spot;
-      const arrived = !!spot && Math.hypot(here.x - spot[0], here.y - spot[1]) < 2;
+      const { settled, rest, night, doing, pause } = latest.current.home, here = game.current.place(), arrived = !!rest && game.current.resting() === rest;
       const { x, y, facing } = (theirs.current === settled && !arrived && readHome(homeStore(), userId).place) || here;
       writeHome(homeStore(), userId, { settled, rest, night, doing, pause, place: { x, y, facing } });
     };

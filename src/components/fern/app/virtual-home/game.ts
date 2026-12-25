@@ -27,6 +27,8 @@ export type Game = {
   setMates: (states: readonly MateState[]) => void;
   /** Where the character is now. */
   place: () => Place;
+  /** What it is resting on, once it is there. */
+  resting: () => UseId | null;
   setWholeMap: (on: boolean) => void;
   /** Stops everything and says where the character was. */
   stop: () => Place;
@@ -57,6 +59,7 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
   let mates: Mate[] = [], nextStroll: ReturnType<typeof setTimeout> | undefined;
   let camera: Camera = { zoom: 1, x: 0, y: 0 };
 
+  const restingOn = () => (me.path.length ? null : rest);
   const view = () => ({ w: canvas.width, h: canvas.height, density: window.devicePixelRatio || 1 });
   const frame = (now: number) => {
     pending = 0;
@@ -77,7 +80,7 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
       near = reach;
       onNear(near, before);
     }
-    const resting = me.path.length ? null : rest;
+    const resting = restingOn();
     const [lookX, lookY] = USES.find((u) => u.id === resting)?.view ?? [me.x, me.y];
     const aim = cameraFor(view(), { x: lookX, y: lookY }, wholeMap);
     const ease = snap || calm() || wholeMap ? 1 : Math.min(1, dt * 8);
@@ -203,6 +206,7 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
       wake();
     },
     place,
+    resting: restingOn,
     stop() {
       sleep();
       sizes.disconnect();
