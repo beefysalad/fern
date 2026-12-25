@@ -51,12 +51,15 @@ describe("replaceSection", () => {
     const nested = block("bulletListItem", [text("item")], undefined, [h(2, "Plan"), p("other plan")]);
     expect(() => replaceSection([nested, h(2, "Plan"), p("a")], "Plan", "x")).toThrow("More than one heading has that text");
     expect(() => replaceSection([p("## Plan"), p("b"), h(2, "Plan"), p("a")], "Plan", "x")).toThrow("More than one heading has that text"); // typed as text
+    // Both read as "## *Plan*", although only the first is typed as text and the words differ once read back.
+    expect(() => replaceSection([p("## *Plan*"), p("b"), h(2, "*Plan*"), p("a")], "*Plan*", "x")).toThrow("More than one heading has that text");
+    expect(() => replaceSection([h(2, "*Plan*"), p("a")], "*Plan*", "x")).not.toThrow();
     expect(() => replaceSection([block("codeBlock", [text("# Plan")]), h(2, "Plan"), p("a")], "Plan", "x")).not.toThrow();
   });
 
   it("refuses new text that is empty or would start another section", () => {
     const doc = markdownToBlocks(PAGE);
-    for (const nothing of [" \n ", "[](https://fern.test/)", "\0", "- ", "| |\n| - |", "```\n```"]) expect(() => replaceSection(doc, "Plan", nothing), nothing).toThrow("Give the new text");
+    for (const nothing of [" \n ", "[](https://fern.test/)", "\0", "\u200b", "\u2060 \ufeff", "- \u00ad", "- ", "| |\n| - |", "```\n```"]) expect(() => replaceSection(doc, "Plan", nothing), nothing).toThrow("Give the new text");
     expect(() => replaceSection(doc, "Plan", "## Plan\n\nx")).toThrow("Leave out the heading itself");
     expect(() => replaceSection(doc, "Plan", "x\n\n# Big")).toThrow("Leave out the heading itself");
     expect(() => replaceSection(doc, "Task 1", "#### Deep")).toThrow("Leave out the heading itself"); // level 4 becomes 3
@@ -112,5 +115,13 @@ describe("replaceSection", () => {
     const saved = parsePageDoc(JSON.parse(JSON.stringify(editor.document)));
     expect(saved[1].props).toMatchObject({ textColor: "default" }); // the editor writes every default out
     expect(blocksToMarkdown(replaceSection(saved, "Plan", "new"))).toBe("# Plan\n\nnew");
+  });
+
+  it("stays quick with a very long run of spaces", () => {
+    const spaces = " ".repeat(100_000);
+    const doc = [h(1, "Plan"), block("paragraph", [text(`a${spaces}b`, { bold: true }), text(`c${spaces}d`)])];
+    const start = performance.now();
+    replaceSection(doc, "Plan", "x");
+    expect(performance.now() - start).toBeLessThan(2000);
   });
 });
