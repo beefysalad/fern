@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { USUAL_LOOK } from "@/lib/fern/home-look";
 import { makeUser, resetDb, testDb } from "@/test/db";
 
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 
-import { getPreferences, markIntroSeen, resetIntros, saveHiddenPages, saveAccent, savePalette, savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
+import { getPreferences, markIntroSeen, resetIntros, saveHiddenPages, saveHomeLook, saveAccent, savePalette, savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
 
 beforeEach(resetDb);
 
@@ -69,7 +70,17 @@ describe("getPreferences / savePreferences", () => {
       useFor: [],
       introsSeen: [],
       hiddenPages: [],
+      homeLook: USUAL_LOOK,
     });
+  });
+
+  it("saves how the character looks for that person alone, and only what is offered", async () => {
+    const id = await userWithPreference(), other = await userWithPreference();
+    const look = { ...USUAL_LOOK, hair: "bob", hairColor: "blue", skin: "dark" } as const;
+    await saveHomeLook(id, { ...look, glasses: "monocle", note: "x" });
+    expect((await getPreferences(id)).homeLook).toEqual(look);
+    expect((await testDb.preference.findUniqueOrThrow({ where: { userId: id } })).homeLook).toEqual(look);
+    expect((await getPreferences(other)).homeLook).toEqual(USUAL_LOOK);
   });
 
   it("saves only the fields given and round trips them", async () => {

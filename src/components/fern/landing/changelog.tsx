@@ -8,6 +8,15 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 const LOG: Entry[] = [
   {
     date: "December 25, 2026",
+    title: "Choose your character",
+    points: [
+      "Press Your character in Virtual Home to change its body, skin, hair, clothes and glasses, and their colors.",
+      "You see every change on your character right away. Nothing is kept until you press Save.",
+      "Your look is saved to your account, so it is the same on every computer.",
+    ],
+  },
+  {
+    date: "December 25, 2026",
     title: "Claude and Codex have desks in your Virtual Home",
     points: [
       "Assistants you connected to Fern now live in the office. They sit at their desk when they used Fern in the last 5 minutes, and walk around when they did not.",
