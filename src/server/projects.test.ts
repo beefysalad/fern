@@ -21,7 +21,7 @@ describe("projects", () => {
     const userId = await person();
     const made = await createProject(userId, { ...fern, name: "  Fern  ", description: "  A planner ", repoUrl: "" });
     expect(made).toEqual({
-      id: expect.any(String), key: "FERN", name: "Fern", color: "#7a2fc2", description: "A planner", repoUrl: null, parked: false, pinnedAt: null,
+      id: expect.any(String), key: "FERN", name: "Fern", color: "#7a2fc2", description: "A planner", repoUrl: null, parked: false, pinnedAt: null, logo: null,
       open: 0, doing: 0, done: 0, total: 0, current: null,
       next: 0, backlog: 0, overdue: 0, blocked: 0, nextDue: null, focus: [], due: [],
       today: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), lastActivity: expect.any(String),

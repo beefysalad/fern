@@ -72,3 +72,10 @@ export async function deleteFolder(prefix: string): Promise<number> {
   }
   return deleted;
 }
+
+export const logoKey = (userId: string, file: string) => `${accountFolder(userId)}logos/${file}`;
+
+/** Deletes a file nothing names any more. When that fails it is only left over, so what the person asked for still succeeds. */
+export async function discardFile(key: string): Promise<void> {
+  await deleteFile(key).catch(() => console.error("[storage] left over:", key));
+}

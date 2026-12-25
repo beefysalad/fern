@@ -83,7 +83,7 @@ describe("openProjectKey", () => {
 
 describe("pinnedProjects", () => {
   const project = (key: string, patch: Partial<ProjectView> = {}): ProjectView => ({
-    id: key, key, name: key + " app", color: "#7a2fc2", description: null, repoUrl: null, parked: false, pinnedAt: null,
+    id: key, key, name: key + " app", color: "#7a2fc2", description: null, repoUrl: null, parked: false, pinnedAt: null, logo: null,
     open: 0, doing: 0, done: 0, total: 0, current: null,
     next: 0, backlog: 0, overdue: 0, blocked: 0, nextDue: null, focus: [], due: [], today: "2026-12-25", lastActivity: "2026-12-24T00:00:00.000Z", ...patch,
   });
@@ -102,7 +102,7 @@ describe("pinnedProjects", () => {
 
 describe("the Projects page", () => {
   const project = (key: string, patch: Partial<ProjectView> = {}): ProjectView => ({
-    id: key, key, name: key, color: "#7a2fc2", description: null, repoUrl: null, parked: false, pinnedAt: null, open: 0, doing: 0, done: 0, total: 0, current: null,
+    id: key, key, name: key, color: "#7a2fc2", description: null, repoUrl: null, parked: false, pinnedAt: null, logo: null, open: 0, doing: 0, done: 0, total: 0, current: null,
     next: 0, backlog: 0, overdue: 0, blocked: 0, nextDue: null, focus: [], due: [], today: "2026-12-25", lastActivity: "2026-12-24T00:00:00.000Z", ...patch,
   });
   const due = (dueDate: string) => ({ number: 1, title: "x", dueDate });
