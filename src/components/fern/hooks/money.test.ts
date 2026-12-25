@@ -44,7 +44,7 @@ const base: MoneyOverview = {
   month: "2026-12", today: "2026-12-16", spentCents: 0,
   byCategory: { HOUSING: 0, FOOD: 0, TRANSPORT: 0, FUN: 0, HEALTH: 0, OTHER: 0 },
   monthlySubscriptionCents: 0, transactions: [],
-  bills: [{ id: "b1", name: "Rent", category: "HOUSING", amountCents: 50000, dueDate: "2026-12-20", paidAt: null, paidCents: null, repeat: "NONE", anchorDay: null, amountVaries: false }],
+  bills: [{ id: "b1", name: "Rent", category: "HOUSING", amountCents: 50000, dueDate: "2026-12-20", paidAt: null, paidCents: null, paymentId: null, repeat: "NONE", anchorDay: null, amountVaries: false }],
   subscriptions: [],
 };
 const key = [...qk.money("u", "2026-12"), "2026-12-16"];
@@ -129,17 +129,17 @@ describe("useMoney optimistic paths", () => {
 
   it("says when the next bill is due, and Undo marks the bill unpaid", async () => {
     const { data } = setup();
-    m.markBillPaid.mockResolvedValue({ status: "paid", nextId: "b2", nextDue: "2027-01-20" });
+    m.markBillPaid.mockResolvedValue({ status: "paid", nextId: "b2", nextDue: "2027-01-20", paymentId: "t1" });
     m.undoBillPaid.mockResolvedValue({ status: "unpaid" });
     useMoney().pay("b1", 51000);
     await settle();
-    expect(m.markBillPaid).toHaveBeenCalledWith("b1", 51000);
+    expect(m.markBillPaid).toHaveBeenCalledWith("b1", "2026-12-20", 51000);
     expect(data().bills[0]).toMatchObject({ paidCents: 51000 });
     expect(undoOf().text).toBe("Rent paid. Next one is due Jan 20.");
     undoOf().undo();
     await settle();
-    expect(m.undoBillPaid).toHaveBeenCalledWith("b1");
-    expect(data().bills[0]).toMatchObject({ paidAt: null, paidCents: null });
+    expect(m.undoBillPaid).toHaveBeenCalledWith("b1", "t1");
+    expect(data().bills[0]).toMatchObject({ paidAt: null, paidCents: null, paymentId: null });
   });
 
   it("keeps a bill paid when marking it unpaid is refused or fails", async () => {
@@ -164,9 +164,10 @@ describe("useMoney optimistic paths", () => {
     undoOf().undo(); await settle();
     expect(m.undoDeleteBill).toHaveBeenCalledWith("b1");
 
-    m.skipBillOnce.mockResolvedValue({ dueDate: "2027-01-31" }); m.editBill.mockResolvedValue(undefined);
+    m.skipBillOnce.mockResolvedValue({ status: "skipped", dueDate: "2027-01-31" }); m.editBill.mockResolvedValue(undefined);
     const old = { name: "Rent", category: "HOUSING" as const, amountCents: 50000, dueDate: "2026-12-31", repeat: "MONTHLY" as const, amountVaries: false };
     await useMoney().skip("b1", old, 31);
+    expect(m.skipBillOnce).toHaveBeenCalledWith("b1", "2026-12-31");
     expect(undoOf().text).toBe("Rent skipped. Next one is due Jan 31.");
     undoOf().undo(); await settle();
     expect(m.editBill).toHaveBeenCalledWith("b1", old, 31);
@@ -207,5 +208,38 @@ describe("useMoney optimistic paths", () => {
     m.deleteBill.mockResolvedValue(false);
     await useMoney().remove({ kind: "bill", id: "b1", name: "Rent" });
     expect(m.toast).toHaveBeenLastCalledWith("Rent was already paid or removed.");
+  });
+
+  it.each([
+    ["changed", "Rent changed somewhere else. Check it, then try again."],
+    ["needs_amount", "The amount of Rent changes each time now. Press Mark paid again to enter it."],
+  ])("shows the bill unpaid again when paying is refused: %s", async (status, text) => {
+    const { data } = setup();
+    m.markBillPaid.mockResolvedValue({ status, nextId: null, nextDue: null, paymentId: null });
+    useMoney().pay("b1");
+    await settle();
+    expect(data().bills[0].paidAt).toBeNull();
+    expect(m.toast).toHaveBeenLastCalledWith(text);
+  });
+
+  it.each([
+    ["next_changed", "You changed the next Rent bill. Remove that one first, then mark this one unpaid."],
+    ["paid_again", "Rent was paid again since then, so nothing was undone."],
+  ])("keeps the payment when taking it back is refused: %s", async (status, text) => {
+    const { data, client } = setup();
+    client.setQueryData(key, { ...base, bills: [{ ...base.bills[0], paidAt: "2026-12-10T00:00:00.000Z", paidCents: 50000, paymentId: "t9" }] });
+    m.undoBillPaid.mockResolvedValue({ status });
+    useMoney().unpay("b1");
+    await settle();
+    expect(m.undoBillPaid).toHaveBeenCalledWith("b1", "t9");
+    expect(data().bills[0].paidAt).not.toBeNull();
+    expect(m.toast).toHaveBeenLastCalledWith(text);
+  });
+
+  it("does not say skipped when the bill had already moved", async () => {
+    setup();
+    m.skipBillOnce.mockResolvedValue({ status: "changed", dueDate: "2027-01-31" });
+    await useMoney().skip("b1", { name: "Rent", category: "HOUSING", amountCents: 50000, dueDate: "2026-12-31", repeat: "MONTHLY" }, 31);
+    expect(m.toast).toHaveBeenLastCalledWith("Rent changed somewhere else. Check it, then try again.");
   });
 });

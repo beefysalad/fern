@@ -290,4 +290,12 @@ describe("api token constraints", () => {
     await testDb.apiToken.delete({ where: { id: ok.id } });
     expect(await testDb.mcpCall.count()).toBe(0);
   });
+
+  it("refuses to pay a repeating bill without its next one, as a server from before repeating bills would", async () => {
+    const user = await makeUser();
+    const bill = await testDb.bill.create({ data: { userId: user.id, name: "Rent", category: "HOUSING", amountCents: 100, dueDate: new Date("2026-01-31"), repeat: "MONTHLY", anchorDay: 31 } });
+    await expect(testDb.bill.updateMany({ where: { id: bill.id, paidAt: null }, data: { paidAt: new Date() } })).rejects.toThrow();
+    expect((await testDb.bill.findUniqueOrThrow({ where: { id: bill.id } })).paidAt).toBeNull();
+    await testDb.bill.update({ where: { id: bill.id }, data: { repeat: "NONE", paidAt: new Date() } });
+  });
 });

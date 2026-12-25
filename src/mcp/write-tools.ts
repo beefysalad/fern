@@ -540,11 +540,11 @@ export const writeTools: ToolDef[] = [
     input: payBillInput,
     run: async (auth, args) => {
       const a = parse(payBillInput, args);
-      const bill = await db.bill.findFirst({ where: { id: a.id, userId: auth.userId, removedAt: null }, select: { id: true, amountVaries: true, paidAt: true } });
+      const bill = await db.bill.findFirst({ where: { id: a.id, userId: auth.userId, removedAt: null }, select: { id: true } });
       if (!bill) throw new Error("Bill not found");
-      // Guessing would record a wrong expense and start the next bill from it.
-      if (bill.amountVaries && !bill.paidAt && a.amount === undefined) throw new Error("This bill's amount changes each time. Ask the user what they paid and give it as amount.");
-      return { id: bill.id, ...(await payBill(auth.userId, bill.id, a.amount === undefined ? undefined : toCents(a.amount))) };
+      const { status, nextId, nextDue } = await payBill(auth.userId, bill.id, a.amount === undefined ? undefined : toCents(a.amount));
+      if (status === "needs_amount") throw new Error("This bill's amount changes each time. Ask the user what they paid and give it as amount.");
+      return { id: bill.id, status, nextId, nextDue };
     },
   }),
   write({

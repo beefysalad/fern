@@ -9,8 +9,8 @@ const base: MoneyOverview = {
   monthlySubscriptionCents: 0,
   transactions: [{ id: "x1", name: "Lunch", category: "FOOD", amountCents: 1000, occurredOn: "2026-12-15", billId: null }],
   bills: [
-    { id: "b1", name: "Rent", category: "HOUSING", amountCents: 50000, dueDate: "2026-12-20", paidAt: null, paidCents: null, repeat: "NONE", anchorDay: null, amountVaries: false },
-    { id: "b2", name: "Power", category: "OTHER", amountCents: 8000, dueDate: "2026-12-22", paidAt: null, paidCents: null, repeat: "NONE", anchorDay: null, amountVaries: false },
+    { id: "b1", name: "Rent", category: "HOUSING", amountCents: 50000, dueDate: "2026-12-20", paidAt: null, paidCents: null, paymentId: null, repeat: "NONE", anchorDay: null, amountVaries: false },
+    { id: "b2", name: "Power", category: "OTHER", amountCents: 8000, dueDate: "2026-12-22", paidAt: null, paidCents: null, paymentId: null, repeat: "NONE", anchorDay: null, amountVaries: false },
   ],
   subscriptions: [],
 };

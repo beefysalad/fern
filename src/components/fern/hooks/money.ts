@@ -20,7 +20,10 @@ const moneyGroup = createPendingGroup();
 
 const empty = { spent: 0, subscriptionTotal: 0, tx: [], bills: [], subs: [], paid: [], commitments: [], ...summarize([], [], "1970-01-01") } as ReturnType<typeof moneyForView>;
 
-class NewerPaid extends Error {}
+/** The server said no and changed nothing. The message is for the person. */
+class Refused extends Error {}
+const why = (e: unknown, otherwise: string) => (e instanceof Refused ? e.message : otherwise);
+const CHANGED = (name: string) => `${name} changed somewhere else. Check it, then try again.`;
 
 /** `on` is false while the page is switched off: then nothing is read. */
 export function useMoney(on = true) {
@@ -59,26 +62,40 @@ export function useMoney(on = true) {
     });
   /** The button goes away when it is pressed, not when the server answers, so a second press cannot undo something else. */
   const toastUndo = (text: string, undo: () => void) => toast(text, () => { toast("Undoing…"); undo(); });
+  const cachedBill = (billId: string) => client.getQueryData<MoneyOverview>(key)?.bills.find((b) => b.id === billId);
   const unpayment = useMutation({
-    mutationFn: (billId: string) => setPaid(billId, () => ({ paidAt: null, paidCents: null }), async () => {
-      if ((await undoBillPaid(billId)).status === "newer_paid") throw new NewerPaid();
-    }),
+    mutationFn: ({ billId, paymentId }: { billId: string; paymentId?: string }) => {
+      const name = cachedBill(billId)?.name ?? "The bill";
+      return setPaid(billId, () => ({ paidAt: null, paidCents: null }), async () => {
+        const { status } = await undoBillPaid(billId, paymentId);
+        if (status === "newer_paid") throw new Refused("Mark the newer payment unpaid first.");
+        if (status === "next_changed") throw new Refused(`You changed the next ${name} bill. Remove that one first, then mark this one unpaid.`);
+        if (status === "paid_again") throw new Refused(`${name} was paid again since then, so nothing was undone.`);
+      });
+    },
     onSuccess: () => { requestRefresh(); reloadReminders(); toast("Marked unpaid"); },
-    onError: (e) => toast(e instanceof NewerPaid ? "Mark the newer payment unpaid first." : "Could not mark it unpaid. Please try again."),
+    onError: (e) => toast(why(e, "Could not mark it unpaid. Please try again.")),
   });
   const payment = useMutation({
     mutationFn: async ({ billId, amountCents }: { billId: string; amountCents?: number }) => {
-      const name = client.getQueryData<MoneyOverview>(key)?.bills.find((b) => b.id === billId)?.name ?? "Bill";
-      const paidAt = new Date().toISOString();
-      return { name, ...(await setPaid(billId, () => ({ paidAt, paidCents: amountCents ?? null }), () => markBillPaid(billId, amountCents))) };
+      const bill = cachedBill(billId);
+      if (!bill) throw new Error("Bill not on screen");
+      const { name, dueDate } = bill, paidAt = new Date().toISOString();
+      const result = await setPaid(billId, () => ({ paidAt, paidCents: amountCents ?? null }), async () => {
+        const answer = await markBillPaid(billId, dueDate, amountCents);
+        if (answer.status === "changed") throw new Refused(CHANGED(name));
+        if (answer.status === "needs_amount") throw new Refused(`The amount of ${name} changes each time now. Press Mark paid again to enter it.`);
+        return answer;
+      });
+      return { name, ...result };
     },
-    onSuccess: ({ status, name, nextDue }, { billId }) => {
+    onSuccess: ({ status, name, nextDue, paymentId }, { billId }) => {
       requestRefresh(); // the bill may have completed a linked task, which the page state reloads from the server
       reloadReminders();
       if (status !== "paid") return toast("Bill already paid");
-      toastUndo(`${name} paid.${nextDue ? ` Next one is due ${dateLabel(nextDue, today ?? nextDue)}.` : ""}`, () => unpayment.mutate(billId));
+      toastUndo(`${name} paid.${nextDue ? ` Next one is due ${dateLabel(nextDue, today ?? nextDue)}.` : ""}`, () => unpayment.mutate({ billId, paymentId: paymentId ?? undefined }));
     },
-    onError: () => toast("Could not pay the bill. Please try again."),
+    onError: (e) => toast(why(e, "Could not pay the bill. Please try again.")),
   });
   const bill = useMutation({
     mutationFn: createBill,
@@ -117,9 +134,10 @@ export function useMoney(on = true) {
     onError: () => toast("Could not save the subscription. Please try again."),
   });
   const skipping = useMutation({
-    mutationFn: ({ id }: { id: string; was: BillInput; anchorDay?: number }) => skipBillOnce(id),
-    onSuccess: async ({ dueDate }, { id, was, anchorDay }) => {
+    mutationFn: ({ id, was }: { id: string; was: BillInput; anchorDay?: number }) => skipBillOnce(id, was.dueDate),
+    onSuccess: async ({ status, dueDate }, { id, was, anchorDay }) => {
       await refresh();
+      if (status === "changed") return toast(CHANGED(was.name));
       toastUndo(`${was.name} skipped. Next one is due ${dateLabel(dueDate, today ?? dueDate)}.`, () => {
         void billEdit.mutateAsync({ id, input: was, anchorDay }).then(() => toast(`${was.name} is due ${dateLabel(was.dueDate, today ?? was.dueDate)} again.`), () => {});
       });
@@ -138,7 +156,7 @@ export function useMoney(on = true) {
     },
     /** `amountCents` is what was really paid, for a bill whose amount changes. */
     pay: (billId: string, amountCents?: number) => payment.mutate({ billId, amountCents }),
-    unpay: (billId: string) => unpayment.mutate(billId),
+    unpay: (billId: string) => unpayment.mutate({ billId, paymentId: cachedBill(billId)?.paymentId ?? undefined }),
     addBill: async (input: Parameters<typeof createBill>[0]) => { try { return (await bill.mutateAsync(input)).id; } catch { return null; } },
     addSubscription: async (input: Parameters<typeof createSubscription>[0]) => { try { return (await subscription.mutateAsync(input)).id; } catch { return null; } },
     editBill: (id: string, input: BillInput, anchorDay?: number) => worked(billEdit.mutateAsync({ id, input, anchorDay })),

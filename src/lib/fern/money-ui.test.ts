@@ -77,14 +77,14 @@ describe("nextDue", () => {
 });
 
 describe("moneyForView", () => {
-  const bill = { category: "OTHER" as const, amountCents: 100, repeat: "NONE" as const, anchorDay: null, amountVaries: false, paidAt: null, paidCents: null };
+  const bill = { category: "OTHER" as const, amountCents: 100, repeat: "NONE" as const, anchorDay: null, amountVaries: false, paidAt: null, paidCents: null, paymentId: null };
   it("lists what is due however far away it is, and paid bills newest first", () => {
     const view = moneyForView({
       month: "2026-12", today: "2026-12-07", spentCents: 0, byCategory: { HOUSING: 0, FOOD: 0, TRANSPORT: 0, FUN: 0, HEALTH: 0, OTHER: 0 }, monthlySubscriptionCents: 0, transactions: [], subscriptions: [],
       bills: [
         { ...bill, id: "far", name: "Insurance", dueDate: "2027-11-30", repeat: "YEARLY", anchorDay: 30 },
-        { ...bill, id: "old", name: "Old", dueDate: "2026-11-01", paidAt: "2026-11-01T00:00:00.000Z", paidCents: 100 },
-        { ...bill, id: "new", name: "New", dueDate: "2026-10-01", paidAt: "2026-12-01T00:00:00.000Z", paidCents: 250 },
+        { ...bill, id: "old", name: "Old", dueDate: "2026-11-01", paidAt: "2026-11-01T00:00:00.000Z", paidCents: 100, paymentId: "t1" },
+        { ...bill, id: "new", name: "New", dueDate: "2026-10-01", paidAt: "2026-12-01T00:00:00.000Z", paidCents: 250, paymentId: "t2" },
       ],
     }, "2026-12-07");
     expect(view.groups.map((g) => [g.key, g.items.map((c) => c.id)])).toEqual([["later", ["far"]]]);

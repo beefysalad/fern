@@ -3,10 +3,10 @@ import type { ExpenseInput } from "./money-input";
 
 const txId = (tempId: string) => "tmp-" + tempId;
 
-/** When a bill was paid and how much for. Both are null while it is unpaid. */
+/** When a bill was paid and how much for. Both are null while it is unpaid. Which payment it was comes with the next refetch. */
 export type Payment = { paidAt: string | null; paidCents: number | null };
 export const setPayment = (data: MoneyOverview, billId: string, { paidAt, paidCents }: Payment): MoneyOverview =>
-  ({ ...data, bills: data.bills.map((b) => (b.id === billId ? { ...b, paidAt, paidCents: paidAt ? paidCents ?? b.amountCents : null } : b)) });
+  ({ ...data, bills: data.bills.map((b) => (b.id === billId ? { ...b, paidAt, paymentId: null, paidCents: paidAt ? paidCents ?? b.amountCents : null } : b)) });
 
 /** Marks one bill paid. Other bills are untouched. */
 export const markPaid = (data: MoneyOverview, billId: string, at: Date, paidCents: number | null = null): MoneyOverview =>
