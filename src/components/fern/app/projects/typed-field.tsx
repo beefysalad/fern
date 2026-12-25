@@ -26,8 +26,8 @@ const goLabel = (field: TypedKey, url: string) =>
 type Patch = Partial<Fields>;
 
 /** What is typed here stays on screen until it is saved, also when it was refused or the connection failed. */
-export function TypedField({ id, field, ticket, label, value, placeholder, drafting, deleted, onPatch }: {
-  id: string; field: TypedKey; /** What the ticket is called. */ ticket: string; label: string; value: string; placeholder?: string; drafting: boolean; deleted?: RefObject<boolean>;
+export function TypedField({ id, field, ticket, label, value, drafting, deleted, onPatch }: {
+  id: string; field: TypedKey; /** What the ticket is called. */ ticket: string; label: string; value: string; drafting: boolean; deleted?: RefObject<boolean>;
   onPatch: (patch: Patch) => Promise<boolean>;
 }) {
   const { toast } = useFern();
@@ -109,7 +109,7 @@ export function TypedField({ id, field, ticket, label, value, placeholder, draft
         className="tk-flat tk-flat-in"
         type={isUrl(field) ? "url" : "text"}
         value={shown}
-        placeholder={placeholder ?? "None"}
+        placeholder="None"
         autoComplete="off"
         spellCheck={field === "environment"}
         aria-invalid={problem ? true : undefined}

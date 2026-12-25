@@ -23,6 +23,9 @@ const SIZE_HINTS: Record<TicketSize, string> = { SMALL: "under an hour", MEDIUM:
 const SIZE_OPTIONS: WithNone<TicketSize> = [{ value: "NONE", label: "None" }, ...SIZES.map((s) => ({ value: s.value, label: `${s.label}, ${SIZE_HINTS[s.value]}` }))];
 const nameOf = (key: FieldKey) => FIELDS.find((f) => f.key === key)!.label;
 
+/** An empty field is drawn quietly. */
+const flat = (value: unknown) => (value ? "tk-flat" : "tk-flat none");
+
 type Patch = Partial<Fields> & { type?: TicketType; color?: string };
 type Props = {
   self: { key: string; number?: number };
@@ -62,14 +65,14 @@ export function TicketFields({ self, status, wontDo = false, type, color, values
 
   const typed = (key: TypedKey) => (
     <TypedField
-      key={key} id={idOf(key)} field={key} label={nameOf(key)} placeholder={drafting ? FIELDS.find((f) => f.key === key)!.placeholder : undefined}
+      key={key} id={idOf(key)} field={key} label={nameOf(key)}
       ticket={self.number === undefined ? "New ticket" : refOf({ key: self.key, number: self.number })}
       value={typedField(values, key)} drafting={drafting} deleted={deleted} onPatch={onPatch}
     />
   );
   const date = (key: "startDate" | "dueDate", limits: { min?: string; max?: string }) => (
     <Row id={idOf(key)} label={nameOf(key)}>
-      <DateChoice id={idOf(key)} className="tk-flat" value={values[key] ?? ""} placeholder="None" {...limits} onChange={(ymd) => void onPatch({ [key]: ymd || null })} />
+      <DateChoice id={idOf(key)} className={flat(values[key])} value={values[key] ?? ""} placeholder="None" {...limits} onChange={(ymd) => void onPatch({ [key]: ymd || null })} />
       {values[key] && <button type="button" className="tk-go" aria-label={`Clear ${nameOf(key)}`} title="Clear" onClick={() => void onPatch({ [key]: null })}><Icon n="x" /></button>}
     </Row>
   );
@@ -91,12 +94,12 @@ export function TicketFields({ self, status, wontDo = false, type, color, values
           </Row>
         )}
         <Row id={idOf("priority")} label="Priority">
-          <Choice<TicketPriority | "NONE"> id={idOf("priority")} className="tk-flat" value={values.priority ?? "NONE"} options={PRIORITY_OPTIONS} onChange={(next) => void onPatch({ priority: next === "NONE" ? null : next })} />
+          <Choice<TicketPriority | "NONE"> id={idOf("priority")} className={flat(values.priority)} value={values.priority ?? "NONE"} options={PRIORITY_OPTIONS} onChange={(next) => void onPatch({ priority: next === "NONE" ? null : next })} />
         </Row>
         {!isEpic && (
           <>
             <Row id={idOf("size")} label={nameOf("size")}>
-              <Choice<TicketSize | "NONE"> id={idOf("size")} className="tk-flat" value={values.size ?? "NONE"} options={SIZE_OPTIONS} onChange={(next) => void onPatch({ size: next === "NONE" ? null : next })} />
+              <Choice<TicketSize | "NONE"> id={idOf("size")} className={flat(values.size)} value={values.size ?? "NONE"} options={SIZE_OPTIONS} onChange={(next) => void onPatch({ size: next === "NONE" ? null : next })} />
             </Row>
             <Row id={idOf("parent")} label={nameOf("parent")}>
               <PickList<number> id={idOf("parent")} label={nameOf("parent")} value={parent === null ? [] : [parent]} options={parentOptions(tickets, self, type, parent)} empty="No epics or tickets yet" onChange={([next]) => void onPatch({ parent: next ?? null })} />

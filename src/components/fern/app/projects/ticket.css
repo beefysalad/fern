@@ -13,7 +13,7 @@
 
 .tk-label,.tk label{font-size:13px;font-weight:500;color:var(--text-2)}
 .tk-desc{margin-top:14px}
-.tk-desc-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.tk-desc-h{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;margin-bottom:8px}
 .tk-ed{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg)}
 .tk-ed:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 .tk-tools{display:flex;flex-wrap:wrap;gap:2px;padding:5px 6px;border-bottom:1px solid var(--line);background:var(--bg-soft)}
@@ -70,9 +70,10 @@
 .tk-row>:first-child{padding:7px 6px 0 0;font-size:13px;font-weight:400;color:var(--text-2)}
 .tk-cell{display:flex;flex-wrap:wrap;align-items:center;min-width:0}
 .tk .tk-flat{display:flex;flex:1;flex-wrap:wrap;align-items:center;gap:5px;width:0;min-width:0;height:auto;min-height:32px;padding:4px 8px;border:1px solid transparent;border-radius:8px;background:none;box-shadow:none;color:var(--text);font-size:13.5px;line-height:20px;text-align:left}
+.tk .tk-flat.none{color:var(--text-3)}
 .tk button.tk-flat{justify-content:flex-start}
 .tk .tk-flat[data-slot=select-trigger]{flex-wrap:nowrap;justify-content:space-between}
-.tk .tk-flat>svg{opacity:0}
+.tk .tk-flat>svg{order:1;margin-left:auto;opacity:0}
 .tk .tk-flat:is(:hover,[aria-expanded=true]){background:var(--bg-hover)}
 .tk .tk-flat:is(:hover,:focus-visible,[aria-expanded=true])>svg{opacity:1}
 .tk .tk-flat:focus-visible{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);background:var(--bg)}
@@ -102,8 +103,8 @@
 .tk-sec-h h2{font-size:15px;letter-spacing:-.01em}
 .tk-sec-h>:last-child:not(h2,.tk-prog){margin-left:auto}
 .tk-prog{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text-2);white-space:nowrap}
-.tk-bar{width:80px;height:6px;border-radius:4px;background:var(--bg-hover);overflow:hidden}
-.tk-bar i{display:block;height:100%;background:var(--good)}
+.tk-meter{width:80px;height:6px;border-radius:4px;background:var(--bg-hover);overflow:hidden}
+.tk-meter i{display:block;height:100%;background:var(--good)}
 .tk-desc-h .tk-prog{margin-right:auto}
 .tk-quiet{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 9px;border-radius:8px;font-size:13px;color:var(--text-2)}
 .tk-quiet:hover{background:var(--bg-hover);color:var(--text)}
@@ -181,7 +182,8 @@
   .tk .st-pill,.tk-item-acts button,.tk-quiet{min-height:36px}
   .tk-left textarea{font-size:16px}
   .tk .pg-bar{flex-wrap:wrap}
-  .tk-title{font-size:25px}
+  #view .tk-title{font-size:23px}
+  .tk-desc-h .tk-prog{order:1;flex-basis:100%}
   .tk-in,.tk .tk-pick{height:44px;font-size:16px}
   .tk-tools button{min-width:40px;height:40px}
   .tk-row{grid-template-columns:120px minmax(0,1fr)}

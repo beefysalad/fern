@@ -5,19 +5,19 @@ export type FieldKey = Exclude<keyof TicketFields, "priority">;
 /** The fields that are typed rather than picked. */
 export type TypedKey = "prUrl" | "branch" | "shipsIn" | "environment" | "linkUrl" | "issueUrl";
 
-export const FIELDS: { key: FieldKey; label: string; placeholder?: string }[] = [
+export const FIELDS: { key: FieldKey; label: string }[] = [
   { key: "size", label: "Size" },
   { key: "parent", label: "Epic or parent" },
   { key: "labels", label: "Labels" },
   { key: "startDate", label: "Start date" },
   { key: "dueDate", label: "Due date" },
-  { key: "shipsIn", label: "Version", placeholder: "v1.4.0" },
-  { key: "environment", label: "Environment", placeholder: "Safari on iPhone" },
-  { key: "branch", label: "Branch", placeholder: "fix/undo-stack" },
-  { key: "prUrl", label: "Pull request", placeholder: "https://github.com/you/app/pull/12" },
-  { key: "issueUrl", label: "GitHub issue", placeholder: "https://github.com/you/app/issues/12" },
+  { key: "shipsIn", label: "Version" },
+  { key: "environment", label: "Environment" },
+  { key: "branch", label: "Branch" },
+  { key: "prUrl", label: "Pull request" },
+  { key: "issueUrl", label: "GitHub issue" },
   { key: "pageId", label: "Fern page" },
-  { key: "linkUrl", label: "Other link", placeholder: "https://" },
+  { key: "linkUrl", label: "Other link" },
   { key: "blockedBy", label: "Blocked by" },
   { key: "relatesTo", label: "Relates to" },
 ];
