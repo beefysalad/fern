@@ -42,6 +42,8 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
   const me: Walker = { x, y, facing: from?.facing ?? "down", moving: false, path: [] };
   const held = new Set<Way>();
   let room = roomAt(x, y) ?? ROOMS[0], wholeMap = from?.wholeMap ?? false, snap = true, time = 0, last = 0, pending = 0;
+  // What the person asked for, while on the way there.
+  let asked: UseId | null = null;
   let near: UseId | null = null, rest = from?.rest ?? null, beat = 0, nextBeat: ReturnType<typeof setTimeout> | undefined;
   let camera: Camera = { zoom: 1, x: 0, y: 0 };
 
@@ -56,17 +58,20 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
     step(me, held, dt);
     const here = roomAt(me.x, me.y);
     if (here && here !== room) onRoom((room = here));
+    if (!me.path.length) asked = null;
     const reach = nearestThing(me.x, me.y);
-    if (reach !== near) {
+    // The way to something can lead around it, which is not leaving it.
+    if (reach !== near && (!asked || near !== asked)) {
       const before = near;
       near = reach;
       onNear(near, before);
     }
-    const aim = cameraFor(view(), me, wholeMap);
+    const resting = me.path.length ? null : rest;
+    const [lookX, lookY] = USES.find((u) => u.id === resting)?.view ?? [me.x, me.y];
+    const aim = cameraFor(view(), { x: lookX, y: lookY }, wholeMap);
     const ease = snap || calm() || wholeMap ? 1 : Math.min(1, dt * 8);
     camera = { zoom: aim.zoom, x: camera.x + (aim.x - camera.x) * ease, y: camera.y + (aim.y - camera.y) * ease };
     snap = false;
-    const resting = me.path.length ? null : rest;
     draw({ me, camera, time, calm: calm(), wholeMap, near, resting, beat });
     // Once everything is still, drawing stops until the next key, click or resize. Someone resting moves now and then.
     if (held.size || me.path.length || me.moving || Math.abs(aim.x - camera.x) + Math.abs(aim.y - camera.y) > 0.1) wake();
@@ -96,7 +101,7 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
     if (!way) return;
     e.preventDefault();
     held.add(way);
-    rest = null;
+    rest = asked = null;
     onWalk();
     wake();
   };
@@ -109,14 +114,17 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
     } else wake();
   };
   const goTo = (to: Point) => {
-    rest = null;
+    rest = asked = null;
     me.path = findPath([me.x, me.y], to);
     onWalk();
     wake();
   };
   const spotOf = (id: UseId) => USES.find((u) => u.id === id)!.spot;
   const visit = (id: UseId) => {
-    if (rest !== id) goTo(spotOf(id));
+    if (rest !== id) {
+      goTo(spotOf(id));
+      asked = id;
+    }
     onUse(id);
   };
   const press = (e: PointerEvent) => {
@@ -152,7 +160,7 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
     visit,
     rest(id) {
       if (rest === id) return;
-      rest = id;
+      rest = asked = id;
       held.clear();
       me.path = findPath([me.x, me.y], spotOf(id));
       wake();

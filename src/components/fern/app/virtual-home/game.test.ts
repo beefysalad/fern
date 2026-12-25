@@ -160,6 +160,28 @@ it("walks over and opens it when you click it or press its button", () => {
   expect(frames.at(-1)!).toMatchObject({ near: "pc", resting: null });
 });
 
+it("stays with what you asked for on the way there, even where the way leads around it", () => {
+  for (const room of ROOMS) for (const { id } of USES) {
+    const game = start({ x: room.spot[0], y: room.spot[1], facing: "down", wholeMap: false, rest: null });
+    onNear.mockClear();
+    game.visit(id);
+    run(14);
+    expect(onNear.mock.calls.filter(([, before]) => before === id), `${id} from ${room.name}`).toEqual([]);
+    expect(frames.at(-1)!.near).toBe(id);
+    game.stop();
+  }
+});
+
+it("shows the whole TV to someone on the sofa", () => {
+  const game = start(), tv = USES.find((u) => u.id === "tv")!;
+  game.rest("tv");
+  run(14);
+  const { camera, resting } = frames.at(-1)!;
+  expect(resting).toBe("tv");
+  expect(camera.y).toBeLessThanOrEqual(tv.area[1]);
+  expect(camera.y + canvas.height / camera.zoom).toBeGreaterThan(tv.seat![1] + tv.seat![3]);
+});
+
 it("rests only once it is there, moves slowly while resting, and gets up on a step", () => {
   const game = start();
   game.rest("bed");
