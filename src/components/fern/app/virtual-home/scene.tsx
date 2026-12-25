@@ -211,6 +211,8 @@ function Rooms({ userId }: { userId: string }) {
   useEffect(() => { if (helpersReady) game.current?.setMates(JSON.parse(mates) as MateState[]); }, [mates, helpersReady, ready]);
 
   useEffect(() => { game.current?.setPlaying(playing); }, [playing, ready]);
+  const pet = (trying ?? look)?.pet ?? "none";
+  useEffect(() => { game.current?.setPet(pet === "none" ? null : pet); }, [pet, ready]);
 
   // Before it is seen, and when what it says makes it taller.
   useLayoutEffect(() => {

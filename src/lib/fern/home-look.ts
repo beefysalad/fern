@@ -27,6 +27,8 @@ export const STYLES = {
   jacket: { open_shirt: "Open shirt", blazer: "Blazer", bomber: "Bomber", vest: "Vest", long_coat: "Long coat", none: "None" },
   pants: { jeans: "Jeans", shorts: "Shorts", skirt: "Skirt", long_skirt: "Long skirt" },
   glasses: { none: "None", glasses: "Glasses", shades: "Sunglasses" },
+  /** Not worn, but chosen and saved in the same place. */
+  pet: { cat: "Cat", dog: "Dog", none: "None" },
 } as const;
 
 const one = <T extends string>(options: Record<T, unknown>, usual: NoInfer<T>) => z.enum(Object.keys(options) as [T, ...T[]]).catch(usual);
@@ -42,8 +44,10 @@ const lookSchema = z.object({
   pants: one(STYLES.pants, "jeans"),
   pantsColor: one(CLOTHES_COLORS, "blue"),
   glasses: one(STYLES.glasses, "none"),
+  pet: one(STYLES.pet, "cat"),
 });
 export type HomeLook = z.infer<typeof lookSchema>;
+export type PetKind = Exclude<HomeLook["pet"], "none">;
 
 /** Any stored value as a look: whatever is missing or no longer offered becomes the usual choice. */
 export const cleanLook = (value: unknown): HomeLook => lookSchema.parse(value && typeof value === "object" && !Array.isArray(value) ? value : {});

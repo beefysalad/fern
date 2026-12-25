@@ -1,5 +1,5 @@
 /** How the character and the camera move. Pure: no canvas, no React, no clock of its own. */
-import { canStand, SIZE } from "./map";
+import { canStand, FRONT, SIZE } from "./map";
 
 export type Point = readonly [x: number, y: number];
 export type Facing = "down" | "up" | "right" | "left";
@@ -25,6 +25,9 @@ function nearestOpen(x: number, y: number): number {
   });
   return best;
 }
+
+/** A free place a step away from someone. */
+export const canStandNear = ({ x, y }: { x: number; y: number }): Point => middle(nearestOpen(x + 20, y + 4));
 
 /** Whether a straight walk between two points stays clear. */
 export function clearLine([ax, ay]: Point, [bx, by]: Point): boolean {
@@ -97,13 +100,15 @@ export function step(me: Walker, held: ReadonlySet<Way>, dt: number): void {
   }
 }
 
-/** Keeps the view inside the home, or centres the home when the view is larger. */
-const hold = (centre: number, view: number, full: number) => (view >= full ? (full - view) / 2 : Math.max(0, Math.min(full - view, centre - view / 2)));
+/** How much of the yard you see past the walls. */
+const PAST = 40;
+/** Keeps the view on the home and the edge of its yard, or centres them when the view is larger. */
+const hold = (centre: number, view: number, full: number) => (view >= full + PAST * 2 ? (full - view) / 2 : Math.max(-PAST, Math.min(full + PAST - view, centre - view / 2)));
 
 /** Where the camera wants to be, for a canvas of this many real pixels. `density` is the screen's pixels per CSS pixel. */
 export function cameraFor(view: { w: number; h: number; density: number }, me: { x: number; y: number }, wholeMap: boolean): Camera {
-  const fit = Math.min(view.w / (SIZE.w + 16), view.h / (SIZE.h + 16));
+  const fit = Math.min(view.w / (SIZE.w + PAST * 2), view.h / (SIZE.h + FRONT + PAST * 2));
   const close = Math.round(Math.min(view.w / 250, view.h / 140) * 2) / 2;
   const zoom = wholeMap ? fit : Math.max(fit, close, 1.5 * view.density);
-  return { zoom, x: hold(me.x, view.w / zoom, SIZE.w), y: hold(me.y - 12, view.h / zoom, SIZE.h) };
+  return { zoom, x: hold(me.x, view.w / zoom, SIZE.w), y: hold(me.y - 12, view.h / zoom, SIZE.h + FRONT) };
 }
