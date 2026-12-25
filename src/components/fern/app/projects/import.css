@@ -1,0 +1,33 @@
+/* Importing issues. The table is the List's own. */
+.im-conn{margin-bottom:18px;padding:14px 16px;border:1px solid var(--line);border-radius:12px}
+.im-conn p{margin-top:10px;font-size:13.5px;color:var(--text-2);max-width:62ch}
+.im-from{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:16px}
+.im-from .vault-field{flex:1 1 200px;min-width:0;max-width:320px}
+.im-from .im-key{flex:0 0 110px}
+.im-from .vault-text,.im-pick{height:40px;font-size:14px;border-radius:9px}
+.im-pick{display:flex;align-items:center;width:100%;padding:0 12px;border:1px solid var(--line);background:var(--bg);text-align:left}
+.im-pick .pc-cut{flex:1}
+.im-pick .i{flex:none;width:13px;height:13px;color:var(--text-3);transform:rotate(90deg)}
+.im-pick:hover,.im-pick[aria-expanded=true]{background:var(--bg-hover)}
+.im-err{margin:-4px 0 14px}
+.im-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-bottom:10px}
+.im-opt{display:flex;align-items:center;gap:7px;min-height:32px;font-size:13.5px;color:var(--text-2);cursor:pointer}
+.im-opt input{width:16px;height:16px;margin:0;accent-color:var(--accent)}
+.im-more{margin-bottom:10px;font-size:13.5px;color:var(--text-2)}
+.im-th{display:block;padding:0 8px;font-size:12.5px;color:var(--text-2);white-space:nowrap}
+.tl-title .im-tag{flex:none;padding:2px 7px;font-weight:400;white-space:nowrap}
+.im-off .tl-title a:first-child,.im-off .tl-number{color:var(--text-3)}
+.im-off input{cursor:default}
+.tl-bulk .im-go,.tl-bulk .im-go:hover{margin-left:6px;padding:0 14px;background:var(--accent);color:var(--accent-ink);font-weight:500}
+.im-done{padding:26px 24px;border:1px solid var(--line);border-radius:12px}
+.im-done h2{font-size:18px}
+.im-done p{margin-top:6px;font-size:14px;color:var(--text-2)}
+.im-retry{margin-top:14px}
+@media (max-width:760px){
+  .im-from .vault-field:not(.im-key){flex-basis:100%;max-width:none}
+  .im-from .vault-text,.im-pick{height:44px;font-size:16px}
+  .im-bar .pj-search{flex:1 1 100%}
+  .im-opt{min-height:40px}
+  .tl-bulk .im-go{order:-1;margin:0 8px 0 0}
+}
+@container tickets (max-width:600px){.tl thead .tl-type .im-th,.tl thead .tl-status .im-th{display:none}.im-off .tl-title>div{display:block}}

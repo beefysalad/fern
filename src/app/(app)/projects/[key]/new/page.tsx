@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { NewTicketPage } from "@/components/fern/app/projects/ticket-page";
+import { NewTicketPage } from "@/components/fern/app/projects/new-ticket-page";
 
 // A project is only known per request, so this route renders on demand instead of from a prerendered shell.
 export const instant = false;

@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
-import type { ProjectView, TicketCard, TicketDetail } from "@/lib/fern/tickets";
+import type { ProjectView, Stored, TicketCard, TicketDetail, WasChanged } from "@/lib/fern/tickets";
 
 vi.mock("@/app/actions/tickets", () => ({
   fetchTickets: vi.fn(), fetchTicket: vi.fn(), addTicket: vi.fn(), relocateTicket: vi.fn(), editTicket: vi.fn(), saveTicketDescription: vi.fn(),
-  saveTicketShortText: vi.fn(), removeTicket: vi.fn(), bringBackTicket: vi.fn(),
+  saveTicketShortText: vi.fn(), removeTicket: vi.fn(), bringBackTicket: vi.fn(), addNote: vi.fn(), editNote: vi.fn(), removeNote: vi.fn(),
+  editTickets: vi.fn(), undoTickets: vi.fn(), removeTickets: vi.fn(), bringBackTickets: vi.fn(),
 }));
 vi.mock("@/app/actions/projects", () => ({ fetchProjects: vi.fn(), addProject: vi.fn(), editProject: vi.fn(), removeProject: vi.fn() }));
 vi.mock("@/lib/auth-client", () => ({ authClient: { useSession: () => ({ data: null }) } }));
@@ -22,14 +23,21 @@ const projects = vi.mocked(projectActions);
 
 const card = (number: number, over: Partial<TicketCard> = {}): TicketCard => ({
   id: `t${number}`, key: "FERN", number, title: `Ticket ${number}`, status: "BACKLOG", type: "IDEA", leftOff: "", priority: null, prUrl: null, branch: null,
-  dueDate: null, size: null, labels: [], blockedBy: null, shipsIn: null, environment: null, pageId: null, linkUrl: null, showOnToday: false, doneAt: null,
-  createdAt: "2026-12-24T00:00:00.000Z", steps: null, waitsOn: null, ...over,
+  dueDate: null, size: null, labels: [], blockedBy: [], relatesTo: [], parent: null, startDate: null, issueUrl: null, shipsIn: null, environment: null, pageId: null, linkUrl: null, showOnToday: false, doneAt: null,
+  createdAt: "2026-12-24T00:00:00.000Z", steps: null, waitsOn: [], noteCount: 0, updatedAt: "2026-12-24T00:00:00.000Z", wontDo: false, color: null, ...over,
 });
 const detail = (number: number, over: Partial<TicketDetail> = {}): TicketDetail =>
-  ({ ...card(number), description: "", revision: 1, page: null, activity: [], ...over });
+  ({ ...card(number), description: "", revision: 1, page: null, updatedAt: "2026-12-24T00:00:00.000Z", notes: [], history: [], blocks: [], subTickets: [], ...over });
 const project = (key: string, over: Partial<ProjectView> = {}): ProjectView => ({
-  id: key, key, name: key, color: "#7a2fc2", description: null, repoUrl: null, parked: false, open: 0, doing: 0, done: 0, total: 0, current: null, ...over,
+  id: key, key, name: key, color: "#7a2fc2", description: null, repoUrl: null, parked: false, open: 0, doing: 0, done: 0, total: 0, current: null,
+    next: 0, backlog: 0, overdue: 0, blocked: 0, nextDue: null, focus: [], due: [], today: "2026-12-25", lastActivity: "2026-12-24T00:00:00.000Z", ...over,
 });
+const standing = (over: Partial<Stored> = {}): Stored =>
+  ({ type: "IDEA", status: "BACKLOG", wontDo: false, priority: null, size: null, labels: [], dueDate: null, parent: null, color: null, showOnToday: false, doneAt: null, ...over });
+const was = (number: number, before: Partial<Stored>, after: Partial<Stored>, over: Partial<WasChanged> = {}): WasChanged =>
+  ({ id: `t${number}`, number, before: standing(before), after: standing(after), moved: false, above: null, below: null, ...over });
+type Moved = { ok: true; ticket: TicketCard; was: WasChanged };
+const didMove = (ticket: TicketCard, did = was(ticket.number, {}, { status: ticket.status }, { moved: true })): Moved => ({ ok: true, ticket, was: did });
 const ref = (number: number) => ({ key: "FERN", number, id: `t${number}` });
 
 function deferred<T>() {
@@ -88,9 +96,9 @@ describe("moving tickets", () => {
   });
 
   it("sends and settles two quick moves in the order they were made", async () => {
-    const first = deferred<{ ok: true; ticket: TicketCard }>();
+    const first = deferred<Moved>();
     const { t, client, stored, ids } = setup([card(1), card(2), card(3)]);
-    server.relocateTicket.mockImplementationOnce(() => first.promise).mockImplementation(async (r) => ({ ok: true, ticket: card(r.number) }));
+    server.relocateTicket.mockImplementationOnce(() => first.promise).mockImplementation(async (r) => (didMove(card(r.number))));
     // Stopping a read holds up the first move before it can show anything; the second must not overtake it.
     vi.spyOn(client, "cancelQueries").mockImplementationOnce(tick as () => Promise<void>);
     const moves = [t.move(ref(3), { status: "BACKLOG", place: { before: "t1" } }), t.move(ref(2), { status: "BACKLOG", place: { before: "t1" } })];
@@ -99,7 +107,7 @@ describe("moving tickets", () => {
     expect(ids()).toEqual(["t3", "t2", "t1"]);
     expect(server.relocateTicket.mock.calls.map(([r]) => r.number)).toEqual([3]);
     stored.cards = [card(3), card(2), card(1)];
-    first.resolve({ ok: true, ticket: card(3) });
+    first.resolve(didMove(card(3)));
     expect(await Promise.all(moves)).toEqual([true, true]);
     expect(server.relocateTicket.mock.calls.map(([r]) => r.number)).toEqual([3, 2]);
     expect(ids()).toEqual(["t3", "t2", "t1"]);
@@ -107,7 +115,7 @@ describe("moving tickets", () => {
 
   it("keeps the second move when the first one fails", async () => {
     const first = deferred<never>();
-    const second = deferred<{ ok: true; ticket: TicketCard }>();
+    const second = deferred<Moved>();
     server.relocateTicket.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
     const { t, ids, stored } = setup([card(1), card(2), card(3)]);
     const moves = [t.move(ref(3), { status: "BACKLOG", place: "top" }), t.move(ref(2), { status: "BACKLOG", place: { after: "t3" } })];
@@ -116,24 +124,24 @@ describe("moving tickets", () => {
     first.reject(new Error("offline"));
     await tick();
     stored.cards = [card(1), card(3), card(2)];
-    second.resolve({ ok: true, ticket: card(2) });
+    second.resolve(didMove(card(2)));
     expect(await Promise.all(moves)).toEqual([false, true]);
     expect(ids()).toEqual(["t1", "t3", "t2"]);
   });
 
   it("does not read the board again until every write is settled, then reads projects too", async () => {
-    const answers = [deferred<{ ok: true; ticket: TicketCard }>(), deferred<{ ok: true; ticket: TicketCard }>()];
+    const answers = [deferred<Moved>(), deferred<Moved>()];
     answers.forEach((a) => server.relocateTicket.mockReturnValueOnce(a.promise));
     const { t, client, userId } = setup([card(1), card(2)]);
     const invalidate = vi.spyOn(client, "invalidateQueries");
     const moves = [t.move(ref(1), { status: "DOING" }), t.move(ref(2), { status: "DOING" })];
     await tick();
-    answers[0].resolve({ ok: true, ticket: card(1, { status: "DOING" }) });
+    answers[0].resolve(didMove(card(1, { status: "DOING" })));
     await moves[0];
     await tick();
     expect(server.fetchTickets).not.toHaveBeenCalled();
     expect(invalidate).not.toHaveBeenCalled();
-    answers[1].resolve({ ok: true, ticket: card(2, { status: "DOING" }) });
+    answers[1].resolve(didMove(card(2, { status: "DOING" })));
     await moves[1];
     await tick();
     expect(server.fetchTickets).toHaveBeenCalledTimes(1);
@@ -159,7 +167,7 @@ describe("moving tickets", () => {
   });
 
   it("changes the open ticket too, and keeps its text", async () => {
-    const answer = deferred<{ ok: true; ticket: TicketCard }>();
+    const answer = deferred<Moved>();
     server.relocateTicket.mockReturnValue(answer.promise);
     const { t, one, stored } = setup([card(1, { showOnToday: true })], detail(1, { description: "long", showOnToday: true }));
     const moved = t.move(ref(1), { status: "DONE" });
@@ -167,13 +175,13 @@ describe("moving tickets", () => {
     expect(one()).toMatchObject({ status: "DONE", showOnToday: false, description: "long", revision: 1 });
     const done = { status: "DONE", doneAt: "2026-12-24T10:00:00.000Z" } as const;
     stored.open = detail(1, { ...done, description: "long" });
-    answer.resolve({ ok: true, ticket: card(1, done) });
+    answer.resolve(didMove(card(1, done)));
     await moved;
     expect(one()).toMatchObject({ ...done, description: "long" });
   });
 
   it("sends a move within a column that this tab has not loaded", async () => {
-    server.relocateTicket.mockResolvedValue({ ok: true, ticket: card(1) });
+    server.relocateTicket.mockResolvedValue(didMove(card(1)));
     const { t, client, userId } = setup([], detail(1));
     client.removeQueries({ queryKey: qk.tickets(userId, "FERN") });
     expect(await t.move(ref(1), { status: "BACKLOG", place: "top" })).toBe(true);
@@ -184,10 +192,12 @@ describe("moving tickets", () => {
 describe("undoing a move", () => {
   const settled = async (work: Promise<unknown>) => { await work; await tick(); };
 
-  it("puts the card back beside its old neighbour, and back on Today when Done took it off", async () => {
+  it("sends back what the server said it did, in one save, and only once", async () => {
     const { t, undo, messages, toast } = setup([card(1), card(2, { showOnToday: true }), card(3)]);
-    server.relocateTicket.mockImplementation(async (r, to) => ({ ok: true, ticket: card(r.number, { status: to.status }) }));
-    server.editTicket.mockImplementation(async (r) => ({ ok: true, ticket: detail(r.number, { showOnToday: true }) }));
+    // An assistant had made it Urgent, which this browser did not know yet.
+    const did = was(2, { priority: "URGENT", showOnToday: true }, { priority: "URGENT", status: "DONE", doneAt: "2026-12-24T10:00:00.000Z" }, { moved: true, above: "t1", below: "t3" });
+    server.relocateTicket.mockResolvedValue(didMove(card(2, { status: "DONE" }), did));
+    server.undoTickets.mockResolvedValue({ ok: true, tickets: [card(2, { priority: "URGENT", showOnToday: true })] });
     await settled(t.move(ref(2), { status: "DONE" }));
     expect(messages()).toEqual(["Moved to Done"]);
     const press = toast.mock.lastCall![1]!;
@@ -195,83 +205,65 @@ describe("undoing a move", () => {
     press(); // pressing twice does not run it twice
     await tick();
     await tick();
-    expect(server.relocateTicket.mock.calls.slice(1)).toEqual([[ref(2), { status: "BACKLOG", place: { after: "t1" } }]]);
-    expect(server.editTicket.mock.calls).toEqual([[ref(2), { showOnToday: true }]]);
+    expect(server.undoTickets.mock.calls).toEqual([["FERN", [did]]]);
+    expect([server.relocateTicket.mock.calls.length, server.editTicket.mock.calls.length]).toEqual([1, 0]);
     expect(toast.mock.lastCall).toEqual(["Moved back"]);
   });
 
-  it("gives a ticket moved out of Done its earlier finish time back", async () => {
-    const doneAt = "2026-12-01T08:30:00.000Z";
-    const back = deferred<{ ok: true; ticket: TicketCard }>();
-    const { t, undo, find } = setup([card(1, { status: "DONE", doneAt })]);
-    server.relocateTicket.mockResolvedValueOnce({ ok: true, ticket: card(1, { status: "NEXT" }) }).mockReturnValueOnce(back.promise);
-    await settled(t.move(ref(1), { status: "NEXT" }));
+  it("shows it back in its place with its fields at once, on the open page too", async () => {
+    const back = deferred<{ ok: true; tickets: TicketCard[] }>();
+    const { t, undo, ids, find, one, stored } = setup([card(1), card(2, { priority: "LOW" }), card(3)], detail(2, { priority: "LOW", description: "long" }));
+    server.relocateTicket.mockResolvedValue(didMove(card(2, { status: "DOING", priority: "HIGH" }), was(2, { priority: "LOW" }, { status: "DOING", priority: "HIGH" }, { moved: true, above: "t1", below: "t3" })));
+    server.undoTickets.mockReturnValue(back.promise);
+    stored.cards = [card(2, { status: "DOING", priority: "HIGH" }), card(1), card(3)];
+    stored.open = detail(2, { status: "DOING", priority: "HIGH", description: "long" });
+    await settled(t.move(ref(2), { status: "DOING", fields: { priority: "HIGH" } }));
     undo();
     await tick();
-    expect(server.relocateTicket.mock.lastCall).toEqual([ref(1), { status: "DONE", place: "top", doneAt }]);
-    expect(find(1)).toMatchObject({ status: "DONE", doneAt });
-    back.resolve({ ok: true, ticket: card(1, { status: "DONE", doneAt }) });
+    expect(ids()).toEqual(["t1", "t2", "t3"]);
+    expect(find(2)).toMatchObject({ status: "BACKLOG", priority: "LOW" });
+    expect(one()).toMatchObject({ status: "BACKLOG", priority: "LOW", description: "long" });
+    back.resolve({ ok: true, tickets: [card(2, { priority: "LOW" })] });
     await tick();
   });
 
-  it("never sends back a finish time that this browser made up, as its clock may be ahead", async () => {
-    const first = deferred<{ ok: true; ticket: TicketCard }>();
-    const { t, undo } = setup([card(1, { status: "NEXT" })]);
-    server.relocateTicket.mockReturnValueOnce(first.promise).mockImplementation(async (r, to) => ({ ok: true, ticket: card(r.number, { status: to.status }) }));
-    const done = t.move(ref(1), { status: "DONE" });
+  it("changes only the field in the same column, and puts it back when it was refused", async () => {
+    const { t, find, messages } = setup([card(1, { type: "BUG" })]);
+    server.relocateTicket.mockResolvedValueOnce({ ok: false, rejected: "invalid", message: "No" });
+    expect(await t.move(ref(1), { status: "BACKLOG", fields: { type: "CHORE" } })).toBe(false);
     await tick();
-    // Moved out again before the server has said when the ticket was finished.
-    const out = t.move(ref(1), { status: "NEXT" });
-    first.resolve({ ok: true, ticket: card(1, { status: "DONE", doneAt: "2026-12-24T10:00:00.000Z" }) });
-    await settled(Promise.all([done, out]));
-    undo();
-    await tick();
-    expect(server.relocateTicket.mock.lastCall).toEqual([ref(1), { status: "DONE", place: "top" }]);
+    expect(server.relocateTicket).toHaveBeenCalledTimes(1);
+    expect(find(1)).toMatchObject({ type: "BUG" });
+    expect(messages().at(-1)).toBe("No");
   });
 
-  it("undoes without the finish time when the server refuses it", async () => {
-    const doneAt = "2126-12-01T08:30:00.000Z";
-    const { t, undo, find, messages } = setup([card(1, { status: "DONE", doneAt })]);
-    server.relocateTicket
-      .mockResolvedValueOnce({ ok: true, ticket: card(1, { status: "NEXT" }) })
-      .mockResolvedValueOnce({ ok: false, rejected: "invalid", message: "A finish time cannot be in the future" })
-      .mockImplementation(async (r, to) => ({ ok: true, ticket: card(r.number, { status: to.status, doneAt: "2026-12-24T10:00:00.000Z" }) }));
-    await settled(t.move(ref(1), { status: "NEXT" }));
+  it("leaves the card and says why when something else changed it", async () => {
+    const { t, undo, find, stored, toast } = setup([card(1)]);
+    server.relocateTicket.mockResolvedValue(didMove(card(1, { status: "DOING" })));
+    server.undoTickets.mockResolvedValue({ ok: false, rejected: "invalid", message: "FERN-1: It was changed since" });
+    stored.cards = [card(1, { status: "DOING" })];
+    await settled(t.move(ref(1), { status: "DOING" }));
     undo();
     await tick();
     await tick();
-    expect(server.relocateTicket.mock.lastCall).toEqual([ref(1), { status: "DONE", place: "top" }]);
-    expect(find(1)).toMatchObject({ status: "DONE" });
-    expect(messages().at(-1)).toBe("Moved back");
-  });
-
-  it.each([
-    ["the one below when the one above has left the column", [card(1, { status: "NEXT" }), card(3)], { before: "t3" }],
-    ["the top when both have gone", [card(1, { status: "NEXT" })], "top"],
-  ])("uses %s", async (_name, later, place) => {
-    const { t, undo, stored } = setup([card(1), card(2), card(3)]);
-    server.relocateTicket.mockImplementation(async (r, to) => ({ ok: true, ticket: card(r.number, { status: to.status }) }));
-    stored.cards = [card(2, { status: "DOING" }), ...later];
-    await settled(t.move(ref(2), { status: "DOING" }));
-    undo();
-    await tick();
-    expect(server.relocateTicket.mock.lastCall).toEqual([ref(2), { status: "BACKLOG", place }]);
-    expect(server.editTicket).not.toHaveBeenCalled();
+    // Trying again would be refused again, so it is not offered.
+    expect(toast.mock.lastCall).toEqual(["FERN-1: It was changed since"]);
+    expect(find(1)).toMatchObject({ status: "DOING" });
   });
 
   it("waits for the move, does nothing when it failed, and offers itself again when undoing fails", async () => {
     const answer = deferred<never>();
     server.relocateTicket.mockReturnValueOnce(answer.promise);
     const { t, undo, toast } = setup([card(1), card(2)]);
-    const moved = t.move(ref(1), { status: "DOING" });
+    const moving = t.move(ref(1), { status: "DOING" });
     undo();
     await tick();
-    expect(server.relocateTicket).toHaveBeenCalledTimes(1);
     answer.reject(new Error("offline"));
-    await settled(moved);
-    expect(server.relocateTicket).toHaveBeenCalledTimes(1);
+    await settled(moving);
+    expect(server.undoTickets).not.toHaveBeenCalled();
 
-    server.relocateTicket.mockResolvedValueOnce({ ok: true, ticket: card(1, { status: "DOING" }) }).mockRejectedValueOnce(new Error("offline"));
+    server.relocateTicket.mockResolvedValueOnce(didMove(card(1, { status: "DOING" })));
+    server.undoTickets.mockRejectedValueOnce(new Error("offline"));
     await settled(t.move(ref(1), { status: "DOING" }));
     undo();
     await tick();
@@ -323,7 +315,7 @@ describe("deleting a ticket", () => {
 describe("adding a ticket", () => {
   it("shows the saved ticket on top of its column, also while an earlier move is unfinished, and never a temporary one", async () => {
     const answer = deferred<{ ok: true; ticket: TicketDetail }>();
-    const move = deferred<{ ok: true; ticket: TicketCard }>();
+    const move = deferred<Moved>();
     server.addTicket.mockReturnValue(answer.promise);
     server.relocateTicket.mockReturnValue(move.promise);
     const { t, ids, list, stored } = setup([card(1, { status: "DOING" }), card(2), card(3)]);
@@ -337,7 +329,7 @@ describe("adding a ticket", () => {
     expect(ids()).toContain("t4");
     expect(list()?.find((c) => c.id === "t4")).not.toHaveProperty("description");
     stored.cards = [card(1, { status: "DOING" }), card(3), card(4), card(2)];
-    move.resolve({ ok: true, ticket: card(3) });
+    move.resolve(didMove(card(3)));
     await moved;
     expect(ids()).toEqual(["t1", "t3", "t4", "t2"]);
   });
@@ -356,16 +348,38 @@ describe("changing fields", () => {
   it("shows the change on the ticket and its card at once, and takes it back when refused", async () => {
     const answer = deferred<{ ok: false; rejected: "invalid"; message: string }>();
     server.editTicket.mockReturnValue(answer.promise);
-    const { t, one, find, messages } = setup([card(1), card(2)], detail(1, { pageId: "p", page: { id: "p", title: "Notes", trashed: false } }));
-    const patched = t.patch(ref(1), { branch: " fix/undo ", blockedBy: 2, pageId: null });
+    const { t, one, find, messages } = setup([card(1), card(2), card(3, { status: "DONE" })], detail(1, { pageId: "p", page: { id: "p", title: "Notes", trashed: false } }));
+    const patched = t.patch(ref(1), { branch: " fix/undo ", blockedBy: [2, 3], pageId: null });
     await tick();
-    expect(one()).toMatchObject({ branch: "fix/undo", blockedBy: 2, waitsOn: 2, page: null });
-    expect(find(1)).toMatchObject({ branch: "fix/undo", waitsOn: 2 });
+    expect(one()).toMatchObject({ branch: "fix/undo", blockedBy: [2, 3], waitsOn: [2], page: null });
+    expect(find(1)).toMatchObject({ branch: "fix/undo", waitsOn: [2] });
     expect(find(1)).not.toHaveProperty("page");
     answer.resolve({ ok: false, rejected: "invalid", message: "That would make the tickets block each other" });
     expect(await patched).toBe(false);
-    expect(one()).toMatchObject({ branch: null, blockedBy: null, waitsOn: null, page: { title: "Notes" } });
+    expect(one()).toMatchObject({ branch: null, blockedBy: [], waitsOn: [], wontDo: false, color: null, page: { title: "Notes" } });
     expect(messages()).toEqual(["That would make the tickets block each other"]);
+  });
+
+  it("reads the other tickets again once a link is saved, as it shows on them too", async () => {
+    const { t, find, stored } = setup([card(1), card(2)]);
+    server.editTicket.mockImplementation(async () => {
+      stored.cards = [card(1, { relatesTo: [2] }), card(2, { relatesTo: [1] })];
+      return { ok: true, ticket: detail(1, { relatesTo: [2] }) };
+    });
+    await t.patch(ref(1), { relatesTo: [2] });
+    await vi.waitFor(() => expect(find(2)!.relatesTo).toEqual([1]));
+  });
+
+  it("shows an epic off Today, and a ticket that is no longer one without its color", async () => {
+    const { t, find } = setup([card(1, { showOnToday: true }), card(2, { type: "EPIC", color: "#0f7b6c" })]);
+    const answer = deferred<{ ok: false; rejected: "missing" }>();
+    server.editTicket.mockReturnValue(answer.promise);
+    const both = [t.patch(ref(1), { type: "EPIC" }), t.patch(ref(2), { type: "CHORE" })];
+    await tick();
+    expect(find(1)).toMatchObject({ type: "EPIC", showOnToday: false });
+    expect(find(2)).toMatchObject({ type: "CHORE", color: null });
+    answer.resolve({ ok: false, rejected: "missing" });
+    await Promise.all(both);
   });
 
   it("refuses a bad value without sending it", async () => {
@@ -373,6 +387,37 @@ describe("changing fields", () => {
     expect(await t.patch(ref(1), { linkUrl: "nope" })).toBe(false);
     expect(messages()).toEqual(["A link must start with http:// or https://"]);
     expect(server.editTicket).not.toHaveBeenCalled();
+  });
+});
+
+describe("Won't do", () => {
+  const doneAt = "2026-12-20T00:00:00.000Z";
+
+  it("switches on a Done ticket, and Undo switches it back", async () => {
+    const { t, find, undo, messages } = setup([card(1, { status: "DONE", doneAt })]);
+    const answer = deferred<Moved>();
+    server.relocateTicket.mockReturnValue(answer.promise);
+    const moving = t.move(ref(1), { status: "DONE", wontDo: true });
+    await vi.waitFor(() => expect(find(1)).toMatchObject({ wontDo: true, doneAt }));
+    answer.resolve(didMove(card(1, { status: "DONE", doneAt, wontDo: true })));
+    await moving;
+    expect(messages()).toEqual(["Closed as Won't do"]);
+    undo();
+    await vi.waitFor(() => expect(server.undoTickets).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("notes", () => {
+  it("show once they are saved, and otherwise say why", async () => {
+    const note = { id: "n", actor: "OWNER" as const, actorName: null, text: "x", createdAt: "2026-12-24T00:00:00.000Z", editedAt: null };
+    const { t, one, stored } = setup([card(1)], detail(1));
+    server.addNote.mockImplementation(async () => { stored.open = detail(1, { notes: [note] }); return { ok: true, ticket: stored.open }; });
+    server.editNote.mockResolvedValue({ ok: false, rejected: "invalid", message: "That note changed since you opened it" });
+    server.removeNote.mockRejectedValue(new Error("secret"));
+    expect(await t.addNote(ref(1), "x")).toMatchObject({ ok: true });
+    expect(one()!.notes).toEqual([note]);
+    expect(await t.editNote(ref(1), "n", { text: "y", previous: "z" })).toEqual({ ok: false, message: "That note changed since you opened it" });
+    expect(await t.removeNote(ref(1), "n", "x")).toEqual({ ok: false, message: "Could not save the note. Please try again." });
   });
 });
 
@@ -689,7 +734,7 @@ describe("text left in the browser", () => {
 
 describe("reading", () => {
   it("gives null for a missing project or ticket, and waits for writes to finish", async () => {
-    const answer = deferred<{ ok: true; ticket: TicketCard }>();
+    const answer = deferred<Moved>();
     server.relocateTicket.mockReturnValue(answer.promise);
     const { t, client, userId } = setup([card(1)]);
     const moved = t.move(ref(1), { status: "NEXT" });
@@ -697,7 +742,7 @@ describe("reading", () => {
     const read = client.fetchQuery(ticketQuery(userId, ref(9)));
     await tick();
     expect(server.fetchTicket).not.toHaveBeenCalled();
-    answer.resolve({ ok: true, ticket: card(1, { status: "NEXT" }) });
+    answer.resolve(didMove(card(1, { status: "NEXT" })));
     await moved;
     expect(await read).toBeNull();
     server.fetchTickets.mockResolvedValue({ ok: false, rejected: "missing" });
@@ -707,7 +752,7 @@ describe("reading", () => {
 
 describe("reading during a write", () => {
   it("reads another project's board once the write is settled, instead of leaving it stale", async () => {
-    const answer = deferred<{ ok: true; ticket: TicketCard }>();
+    const answer = deferred<Moved>();
     server.relocateTicket.mockReturnValue(answer.promise);
     const { t, client, userId } = setup([card(1)]);
     client.setQueryData(qk.tickets(userId, "SIDE"), [card(5, { key: "SIDE" })], { updatedAt: 1 });
@@ -715,7 +760,7 @@ describe("reading during a write", () => {
     cleanups.push(new QueryObserver(client, ticketsQuery(userId, "SIDE")).subscribe(() => {}));
     await tick();
     expect(server.fetchTickets).not.toHaveBeenCalled();
-    answer.resolve({ ok: true, ticket: card(1, { status: "NEXT" }) });
+    answer.resolve(didMove(card(1, { status: "NEXT" })));
     await moved;
     await tick();
     expect(server.fetchTickets).toHaveBeenCalledWith("SIDE");
@@ -767,5 +812,65 @@ describe("projects", () => {
     expect(await client.fetchQuery({ ...projectsQuery(userId), staleTime: 0 })).toMatchObject([{ key: "AA" }]);
     projects.fetchProjects.mockResolvedValueOnce({ ok: false, rejected: "invalid" });
     await expect(client.fetchQuery({ ...projectsQuery(userId), staleTime: 0 })).rejects.toThrow("Could not read the projects");
+  });
+});
+
+it("counts a new note on the board's card at once", async () => {
+  const { t, find } = setup([card(1)]);
+  server.addNote.mockResolvedValue({ ok: true, ticket: detail(1, { noteCount: 1 }) });
+  await t.addNote(ref(1), "x"); // before the board is read again
+  expect(find(1)).toMatchObject({ noteCount: 1 });
+});
+
+describe("changing many tickets", () => {
+  const name = (number: number) => ({ id: `t${number}`, number });
+
+  it("shows the change at once, and puts all of it back when it is refused", async () => {
+    const answer = deferred<Awaited<ReturnType<typeof actions.editTickets>>>();
+    server.editTickets.mockReturnValue(answer.promise);
+    const { t, ids, find, messages } = setup([card(1), card(2, { labels: ["ui"] }), card(3)]);
+    const saved = t.changeMany("FERN", [{ ...name(1), move: { status: "DOING" } }, { ...name(2), label: { name: "speed", on: true } }], "2 tickets changed");
+    await tick();
+    expect([find(1)?.status, find(2)?.labels, find(3)?.status]).toEqual(["DOING", ["ui", "speed"], "BACKLOG"]);
+    answer.resolve({ ok: false, rejected: "invalid", message: "FERN-2: At most 10 labels" });
+    expect(await saved).toBe(false);
+    expect([find(1)?.status, find(2)?.labels]).toEqual(["BACKLOG", ["ui"]]);
+    expect(ids()).toEqual(["t1", "t2", "t3"]);
+    expect(messages()).toEqual(["2 tickets changed", "FERN-2: At most 10 labels"]);
+  });
+
+  it("undoes them all in one save, by what the server said it did, each back in its place", async () => {
+    const { t, stored, ids, find, undo, messages } = setup([card(1), card(2), card(3)]);
+    const after = { status: "DONE", doneAt: "2026-12-25T00:00:00.000Z", labels: ["docs"] } as const;
+    const did = [was(1, { labels: ["urgent"] }, { ...after, labels: ["docs"] }, { moved: true, below: "t2" }), was(2, {}, { ...after, labels: [] }, { moved: true, above: "t1", below: "t3" })];
+    const cards = stored.cards;
+    server.editTickets.mockResolvedValue({ ok: true, tickets: [], was: did });
+    stored.cards = [card(3), card(1, { status: "DONE" }), card(2, { status: "DONE" })];
+    await t.changeMany("FERN", [2, 1].map((n) => ({ ...name(n), move: { status: "DONE" as const } })), "2 tickets moved");
+    await tick();
+    const back = deferred<{ ok: true; tickets: TicketCard[] }>();
+    server.undoTickets.mockReturnValue(back.promise);
+    undo();
+    await vi.waitFor(() => expect(server.undoTickets).toHaveBeenCalledWith("FERN", did));
+    expect(ids()).toEqual(["t1", "t2", "t3"]);
+    expect(find(1)).toMatchObject({ status: "BACKLOG", labels: ["urgent"], doneAt: null });
+    stored.cards = cards;
+    back.resolve({ ok: true, tickets: [] });
+    await vi.waitFor(() => expect(messages().at(-1)).toBe("Changed back"));
+  });
+
+  it("deletes many, and brings them back to their places", async () => {
+    const { t, stored, ids, undo, messages } = setup([card(1), card(2), card(3)]);
+    const cards = stored.cards;
+    server.removeTickets.mockResolvedValue({ ok: true });
+    stored.cards = [card(2)];
+    expect(await t.removeMany([ref(1), ref(3)])).toBe(true);
+    expect(ids()).toEqual(["t2"]);
+    server.bringBackTickets.mockResolvedValue({ ok: true, tickets: [card(1), card(3)] });
+    stored.cards = cards;
+    undo();
+    await vi.waitFor(() => expect(messages().at(-1)).toBe("2 tickets are back"));
+    expect(ids()).toEqual(["t1", "t2", "t3"]);
+    expect(server.bringBackTickets).toHaveBeenCalledWith("FERN", [name(1), name(3)]);
   });
 });

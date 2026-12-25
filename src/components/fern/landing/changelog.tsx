@@ -7,6 +7,54 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 
 const LOG: Entry[] = [
   {
+    date: "December 25, 2026",
+    title: "Bring your GitHub issues to Fern",
+    points: [
+      "Connect GitHub in Settings, under Connections, or press Import from GitHub on the Projects page. You pick which repositories Fern may read, and it cannot change anything there.",
+      "Choose up to 100 issues at a time and set their status, type, priority and labels before importing. They go into a project you have or a new one.",
+      "Comments come along as notes with their author and date. Comments by bots are left out.",
+      "Issues that are already in the project are marked and never added twice. Undo import removes the new tickets, but keeps any you have changed since.",
+      "Importing is one way: later changes on GitHub do not reach the ticket. In the desktop app, connecting happens in your browser.",
+      "Take your work out too: copy a ticket as Markdown, or download a whole project as one file. The desktop app copies the project instead.",
+    ],
+  },
+  {
+    date: "December 25, 2026",
+    title: "A ticket table and a timeline",
+    points: [
+      "A project's List is now a table. Press a cell to change it there: status, priority, type, size, epic, labels or due date. The pencil renames a ticket.",
+      "Tick several tickets, or hold Shift to take a whole range, and change or delete up to 200 at once. One Undo puts them all back.",
+      "Sort by any column, and group by status, epic, priority or type. The browser remembers both for each project.",
+      "Timeline shows epics and their tickets over time, with a line for today. Late work is red, and a ticket with one date is a mark on that day.",
+      "A narrow window shows fewer columns. On a phone the table keeps the type, title, status and due date.",
+      "In every date picker, the arrow keys now move between days.",
+    ],
+  },
+  {
+    date: "December 25, 2026",
+    title: "A new board and Projects page",
+    points: [
+      "Each project card shows what is in progress, where you left off, how many tickets are overdue or blocked, and when something last changed. Below them is everything due in the next two weeks.",
+      "Board cards show the epic, labels, due date, blockers, steps, sub-tickets, pull request and notes. Pick what they show under Card fields.",
+      "Filter by type, priority, label or epic, and group the board by epic, priority or type. Dragging a card into another group changes that field too. Each project remembers your choices in this browser.",
+      "Quick view opens a ticket beside the board, so you can read it and change its fields without leaving. It is not on phones.",
+      "Add a ticket right in a column. Start with \"bug:\", \"feature:\", \"idea:\" or \"chore:\" to pick its type.",
+      "New keys on a project's board: / searches, C adds a ticket, Space opens quick view and M opens a card's menu. On a phone, use that menu to move cards.",
+    ],
+  },
+  {
+    date: "December 25, 2026",
+    title: "Richer tickets",
+    points: [
+      "Group tickets under an epic, or split a ticket into sub-tickets. Both show how much is done.",
+      "New fields: start date, an Urgent priority and a link to a GitHub issue. A ticket can be blocked by several others and related to more. Close one you will not do as Won't do.",
+      "The ticket page is redesigned. Every field is in one panel and changes in place, with where you left off at the top. On a new ticket, Create another keeps the fields for the next one.",
+      "Write notes on a ticket, and change or delete them later. A history shows what changed and whether you or your assistant did it.",
+      "In descriptions and notes, codes like FERN-12 become links. So do issue numbers like #185, when a ticket links to that issue or the project has a GitHub repository.",
+      "Claude and Codex can read and set the new fields too.",
+    ],
+  },
+  {
     date: "December 24, 2026",
     title: "Hand a ticket to Claude or Codex",
     points: [

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { writeNewDraft, type NewTicketDraft } from "./ticket-drafts";
 import {
-  announcement, boardDrop, columnCards, draftKeyIn, followAfterRender, followAfterSettle, hasUnknown, keyboardMove, matchesTicket, quickAdd,
+  announcement, boardDrop, boardTickets, columnCards, draftKeyIn, followAfterRender, followAfterSettle, hasUnknown, keyboardMove, matchesTicket, openBlockers, quickAdd,
   spot, visibleTickets,
 } from "./ticket-view";
 import type { TicketCard, TicketStatus, TicketType } from "./tickets";
@@ -9,8 +9,8 @@ import type { TicketCard, TicketStatus, TicketType } from "./tickets";
 function card(number: number, status: TicketStatus, more: Partial<TicketCard> = {}): TicketCard {
   return {
     id: `t${number}`, key: "FERN", number, title: `Ticket ${number}`, status, type: "IDEA", leftOff: "", showOnToday: false, doneAt: null,
-    createdAt: "2026-01-01T00:00:00.000Z", steps: null, waitsOn: null, priority: null, prUrl: null, branch: null, dueDate: null, size: null,
-    labels: [], blockedBy: null, shipsIn: null, environment: null, pageId: null, linkUrl: null, ...more,
+    createdAt: "2026-01-01T00:00:00.000Z", steps: null, waitsOn: [], noteCount: 0, updatedAt: "2026-12-24T00:00:00.000Z", wontDo: false, color: null, priority: null, prUrl: null, branch: null, dueDate: null, size: null,
+    labels: [], blockedBy: [], relatesTo: [], parent: null, startDate: null, issueUrl: null, shipsIn: null, environment: null, pageId: null, linkUrl: null, ...more,
   };
 }
 
@@ -18,7 +18,20 @@ const ids = (cards: TicketCard[]) => cards.map((c) => c.id);
 /** Visible cards 100 px tall, one under the other. */
 const laid = (...list: string[]) => list.map((id, i) => ({ id, middle: i * 100 + 50 }));
 
+it("leaves epics off the board", () => {
+  expect(ids(boardTickets([card(1, "DOING", { type: "EPIC" }), card(2, "DOING")]))).toEqual(["t2"]);
+});
+
+it("knows what a ticket still waits on, from the list first", () => {
+  const waiting = card(3, "NEXT", { blockedBy: [1, 2, 9, 8], waitsOn: [1, 9] });
+  expect(openBlockers(waiting, [card(1, "DONE"), card(2, "DOING"), waiting])).toEqual([2, 9]);
+});
+
 describe("quickAdd", () => {
+  it("takes the type it is given, unless the line names one", () => {
+    expect([quickAdd("a", "BUG")?.type, quickAdd("chore: a", "BUG")?.type]).toEqual(["BUG", "CHORE"]);
+  });
+
   it.each<[string, TicketType, string]>([
     ["bug: undo gets stuck", "BUG", "undo gets stuck"],
     ["  BuG :  undo ", "BUG", "undo"],
@@ -28,6 +41,7 @@ describe("quickAdd", () => {
     ["a tile on Today", "IDEA", "a tile on Today"],
     ["fix the bug: undo", "IDEA", "fix the bug: undo"],
     ["debug: logs", "IDEA", "debug: logs"],
+    ["epic: trips", "IDEA", "epic: trips"],
   ])("reads %j", (text, type, title) => {
     expect(quickAdd(text)).toEqual({ type, title });
   });
@@ -50,25 +64,23 @@ describe("search and type filter", () => {
   });
 
   it("filters by type and text", () => {
-    expect(ids(visibleTickets([one, two], { type: "BUG", query: "", found: null }))).toEqual(["t12"]);
-    expect(ids(visibleTickets([one, two], { type: null, query: "dark", found: null }))).toEqual(["t13"]);
+    expect(ids(visibleTickets([one, two], { query: "dark", found: null }))).toEqual(["t13"]);
   });
 
   it("adds server results, without showing a ticket twice", () => {
     const found = { query: "stack", tickets: [one, two, elsewhere] };
-    expect(ids(visibleTickets([one, two], { type: null, query: "stack", found }))).toEqual(["t12", "t13", "t20"]);
-    expect(ids(visibleTickets([one, two], { type: "BUG", query: "stack", found }))).toEqual(["t12", "t20"]);
+    expect(ids(visibleTickets([one, two], { query: "stack", found }))).toEqual(["t12", "t13", "t20"]);
   });
 
   it("keeps the board's copy of a ticket the server found", () => {
     const found = { query: "zz", tickets: [{ ...two, status: "DONE" as const }] };
-    expect(visibleTickets([two], { type: null, query: "zz", found })).toEqual([two]);
+    expect(visibleTickets([two], { query: "zz", found })).toEqual([two]);
   });
 
   it("ignores results for another query, and searches locally without any", () => {
     const found = { query: "und", tickets: [elsewhere] };
-    expect(ids(visibleTickets([one, two], { type: null, query: "undo", found }))).toEqual(["t12"]);
-    expect(ids(visibleTickets([one, two], { type: null, query: "undo", found: null }))).toEqual(["t12"]);
+    expect(ids(visibleTickets([one, two], { query: "undo", found }))).toEqual(["t12"]);
+    expect(ids(visibleTickets([one, two], { query: "undo", found: null }))).toEqual(["t12"]);
   });
 });
 

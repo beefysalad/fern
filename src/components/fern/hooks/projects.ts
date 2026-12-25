@@ -70,6 +70,7 @@ export function useProjects() {
     loading: query.isPending,
     // A failed background read must not hide projects that are already showing.
     error: query.isError && query.data === undefined,
+    retry: () => void query.refetch(),
     ...actions,
   };
 }

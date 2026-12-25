@@ -50,7 +50,7 @@ describe("the draft of a new ticket", () => {
     const without = (name: string) => JSON.stringify({ ...draft(), [name]: undefined });
     for (const bad of [
       "{nope", "null", "7", "[]", ...Object.keys(draft()).map(without),
-      JSON.stringify({ ...draft(), type: "EPIC" }), JSON.stringify({ ...draft(), status: "toString" }), JSON.stringify({ ...draft(), fields: [] }),
+      JSON.stringify({ ...draft(), type: "STORY" }), JSON.stringify({ ...draft(), status: "toString" }), JSON.stringify({ ...draft(), fields: [] }),
     ]) {
       store.setItem(key, bad);
       expect(d.readNewDraft(store, "u1", NOW), bad).toBeNull();
@@ -61,13 +61,22 @@ describe("the draft of a new ticket", () => {
     expect(store.keys()).toEqual([]); // not kept on a shared device either
   });
 
+  it("reads the one blocking ticket of a draft from before there could be several", () => {
+    d.writeNewDraft(store, "u1", draft({ fields: { blockedBy: 12 } as never }));
+    expect(d.readNewDraft(store, "u1", NOW)?.fields).toEqual({ blockedBy: [12] });
+    d.writeNewDraft(store, "u1", draft({ fields: { blockedBy: null, branch: "b" } as never }));
+    expect(d.readNewDraft(store, "u1", NOW)?.fields).toEqual({ branch: "b" });
+  });
+
   it("loses only the damaged fields, so it cannot break the form", () => {
-    const good = { labels: ["ui"], priority: "HIGH", size: null, blockedBy: 3, branch: "b", dueDate: "2026-12-31", prUrl: null, shipsIn: "1.2", environment: "Mac", pageId: "p", linkUrl: "https://x.test" };
+    const good = { labels: ["ui"], priority: "HIGH", size: null, blockedBy: [3], relatesTo: [4, 5], parent: 6, startDate: "2026-12-30", issueUrl: "https://github.com/a/b/issues/1", branch: "b", dueDate: "2026-12-31", prUrl: null, shipsIn: "1.2", environment: "Mac", pageId: "p", linkUrl: "https://x.test" };
     d.writeNewDraft(store, "u1", draft({ fields: good as NewTicketDraft["fields"] }));
     expect(d.readNewDraft(store, "u1", NOW)?.fields).toEqual(good);
-    const bad = { labels: "x", priority: "URGENT", size: 1, blockedBy: "3", branch: {}, dueDate: 5, extra: true, environment: "Mac" };
+    const bad = { labels: "x", priority: "SOON", size: 1, blockedBy: "3", relatesTo: [1, "2"], parent: "6", branch: {}, dueDate: 5, extra: true, environment: "Mac" };
     d.writeNewDraft(store, "u1", draft({ fields: bad as never }));
     expect(d.readNewDraft(store, "u1", NOW)).toEqual(draft({ fields: { environment: "Mac" } }));
+    d.writeNewDraft(store, "u1", draft({ type: "EPIC", fields: { priority: "URGENT" } }));
+    expect(d.readNewDraft(store, "u1", NOW)).toEqual(draft({ type: "EPIC", fields: { priority: "URGENT" } }));
     d.writeNewDraft(store, "u1", draft({ fields: { labels: ["a", 1] } as never }));
     expect(d.readNewDraft(store, "u1", NOW)?.fields).toEqual({});
   });

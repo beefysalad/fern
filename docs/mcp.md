@@ -121,9 +121,9 @@ Read tools:
 - `search_pages` (Pages): search pages by title or text, up to 20 hits.
 - `get_page` (Pages): one page as Markdown.
 - `list_trash` (Pages): trashed pages (the top page of each trashed branch) with how many pages each holds. Pass the id to `restore_page`.
-- `list_projects` (Projects): projects with their short codes and ticket counts. Parked projects come last.
+- `list_projects` (Projects): projects with their short codes, ticket counts, how many tickets are overdue or blocked, and the next one due. Parked projects come last.
 - `list_tickets` (Projects): tickets, optionally by `project` (its short code), `status` (`BACKLOG`, `NEXT`, `DOING`, `DONE`) or `query` (text, or a code like `FERN-12`). Doing comes first, then Next, Backlog and Done. With a `query`, the ticket whose code it is comes first, then the latest changed, at most 50.
-- `get_ticket` (Projects): one ticket in full, by its code: description, fields, `steps` (each with its exact `text` and `done`), `revision` and activity.
+- `get_ticket` (Projects): one ticket in full, by its code: description, fields, `steps` (each with its exact `text` and `done`), `revision`, `subTickets`, `blocks` (the tickets that wait on it), `notes` and `history`.
 
 Write tools (read and write access only). The task, habit and ticket tools, `pause_flow`, `resume_flow`, `skip_break`, `append_to_page`, `rename_page` and the `update_*` tools return the new state (the saved task, event, habit day, ticket, page or flow state). The others (`add_event`, the `add_*` money tools, `move_page`, `trash_page`, `restore_page`, `start_flow`, `finish_flow`) return little more than an id or a confirmation.
 
@@ -154,16 +154,16 @@ Write tools (read and write access only). The task, habit and ticket tools, `pau
 - `log_night` (Sleep): log a night of sleep.
 - `update_night` (Sleep): replace the times of a night already logged for that wake day, saved as an edit the way the app does. Refused if none is logged (use `log_night`).
 - `going_to_bed` (Sleep): records the same tap as the app's Going to bed button, which Fern uses to guess last night's sleep the next morning. It does not log a night.
-- `add_ticket` (Projects): add a ticket to a project, with any of its fields. Refused if the project is parked. Without a `status` it goes to the Backlog.
-- `update_ticket` (Projects): change a ticket, named by its code and its `id` from `get_ticket` or `list_tickets`. Only the fields you give change; `null` clears an optional field. Changing `title`, `leftOff` or `description` also needs what the assistant read: `previousTitle`, `previousLeftOff` or `revision`. If any of these is out of date, or any part is refused, nothing changes at all. `blockedBy` is the number of another ticket in the same project (12 for `FERN-12`).
+- `add_ticket` (Projects): add a ticket to a project, with any of its fields. `type: "EPIC"` makes an epic, and `parent` puts a ticket in an epic or under another ticket. Refused if the project is parked. Without a `status` it goes to the Backlog.
+- `update_ticket` (Projects): change a ticket, named by its code and its `id` from `get_ticket` or `list_tickets`. Only the fields you give change; `null` clears an optional field. `labels`, `blockedBy` and `relatesTo` replace the whole list. `wontDo: true` with `status: "DONE"` closes a ticket that will not be done. Changing `title`, `leftOff` or `description` also needs what the assistant read: `previousTitle`, `previousLeftOff` or `revision`. If any of these is out of date, or any part is refused, nothing changes at all. `blockedBy` and `relatesTo` are lists of numbers of tickets in the same project (`[12]` for `FERN-12`).
 - `set_ticket_step` (Projects): tick or untick one step, by its text from `get_ticket`. Needs the ticket's code and `id`. Refused if no step or more than one has that text.
-- `add_ticket_note` (Projects): add a note to a ticket's activity. Needs the ticket's code and `id`.
+- `add_ticket_note` (Projects): add a note to a ticket. Needs the ticket's code and `id`.
 
 The `id` is there because a deleted project's code, and with it `FERN-1`, can be used again. A change meant for the old ticket is then refused with "Ticket not found".
 
 A ticket can link to one of your pages. An app or token with Projects but not Pages does not see that link or the page's title, and can only clear the link, not set it.
 
-No tool deletes a ticket, or creates, changes, parks or deletes a project. A ticket's activity shows who added it, moved it or left a note: the name of the token or app, or "Assistant" when Fern does not know it.
+No tool deletes a ticket, or creates, changes, parks or deletes a project. A ticket's history and notes show who added it, changed it or left a note: the name of the token or app, or "Assistant" when Fern does not know it.
 
 ## Briefings
 

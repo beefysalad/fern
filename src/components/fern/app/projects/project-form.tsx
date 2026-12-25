@@ -7,10 +7,8 @@ import { firstProblem, problemField, shownKey, type ProjectField } from "@/lib/f
 import { PROJECT_COLORS, projectInputSchema, TICKET_LIMITS, type ProjectView } from "@/lib/fern/tickets";
 import { useProjects } from "../../hooks/projects";
 import { useFern } from "../../store";
+import { Hues } from "./hues";
 import "./projects.css";
-
-/** In the order of PROJECT_COLORS. */
-const COLOR_NAMES = ["Purple", "Blue", "Teal", "Orange", "Pink", "Gold"];
 
 /** Only what was changed by hand, so everything else follows the saved project. */
 type Draft = Partial<Record<ProjectField, string>>;
@@ -167,11 +165,7 @@ export function ProjectForm({ project, onLeaving }: { project?: ProjectView; onL
 
         <fieldset className="vault-field pj-colors">
           <legend>Color</legend>
-          <div className="pj-hues">
-            {PROJECT_COLORS.map((c, i) => (
-              <button key={c} type="button" name="color" className="pj-hue" style={{ background: c }} aria-label={COLOR_NAMES[i]} title={COLOR_NAMES[i]} aria-pressed={c === color} onClick={() => change("color", c)} />
-            ))}
-          </div>
+          <Hues name="color" value={color} onPick={(c) => change("color", c)} />
           {said("color")}
         </fieldset>
 

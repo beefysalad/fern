@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { authClient } from "@/lib/auth-client";
 import { clearAllDrafts, draftsFingerprint, type DraftStore } from "@/lib/fern/page-drafts";
 import { announceLock } from "@/lib/fern/passwords/session";
+import { clearSetups } from "@/lib/fern/board-view";
 import { clearTicketDrafts, ticketDraftsFingerprint } from "@/lib/fern/ticket-drafts";
 
 /** Every key is [domain, userId, ...] so one person's cached data can never answer for another's. */
@@ -19,6 +20,9 @@ export const qk = {
   tickets: (userId: string, key: string) => ["tickets", userId, "list", key] as const,
   ticket: (userId: string, key: string, number: number) => ["tickets", userId, "one", key, number] as const,
   ticketsToday: (userId: string) => ["tickets", userId, "today"] as const,
+  github: (userId: string) => ["github", userId] as const,
+  /** What was read from GitHub: repositories and issues. */
+  githubRead: (userId: string) => ["github", userId, "read"] as const,
   vault: (userId: string) => ["vault", userId] as const,
   preferences: (userId: string) => ["preferences", userId] as const,
   tokens: (userId: string) => ["tokens", userId] as const,
@@ -44,6 +48,7 @@ export async function signOutAndClear(queryClient: QueryClient): Promise<void> {
     if (typeof localStorage !== "undefined") {
       clearAllDrafts(localStorage);
       clearTicketDrafts(localStorage);
+      clearSetups(localStorage);
     }
   } finally {
     queryClient.clear();

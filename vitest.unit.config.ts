@@ -37,7 +37,8 @@ export default defineConfig({
     exclude: [
       ...configDefaults.exclude,
       ".claude/**",
-      // Imports nav-data, which transitively pulls in src/lib/db via server hooks.
+      // Both import nav-data, which transitively pulls in src/lib/db via server hooks.
+      "src/components/fern/app/sign-out.test.ts",
       "src/components/fern/app/sign-out-print.test.ts",
       ...dbTests,
     ],

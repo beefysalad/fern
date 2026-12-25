@@ -177,6 +177,7 @@ or `BETTER_AUTH_URL` is missing.
 | `BETTER_AUTH_SECRET` | Random secret, `openssl rand -base64 32`. Required. |
 | `BETTER_AUTH_URL` | The app's public origin, for example `http://localhost:3000`. Required. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in and Calendar sync. Set both or neither. |
+| `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_SLUG` | Importing GitHub issues into Projects. Set all three or none. |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Optional Cloudflare Turnstile on email sign-in. Set both or neither. |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Optional. Sends confirmation and password reset emails through Resend. Without them (local development), emails aren't sent. |
 | `NEXT_PUBLIC_CONTACT_EMAIL` | Optional. The contact address shown on the Privacy and Terms pages. |

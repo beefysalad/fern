@@ -12,7 +12,8 @@ beforeEach(resetDb);
 const READS = ["get_ticket", "list_projects", "list_tickets"];
 const WRITES = ["add_ticket", "add_ticket_note", "set_ticket_step", "update_ticket"];
 
-type Got = Record<string, unknown> & { ticket: string; activity: { actor: string; actorName: string | null; text: string }[] };
+type Got = Record<string, unknown> & { ticket: string; notes: Line[]; history: Line[] };
+type Line = { actor: string; actorName: string | null; text: string };
 
 /** Sends the stored ticket's id along with its code, as an assistant that has read it does, unless the test gives one. */
 async function call(auth: McpAuth, name: string, args: object = {}) {
@@ -85,7 +86,7 @@ describe("reading tickets", () => {
     await createTicket(userId, "FERN", { title: "a", description });
     expect(await run("get_ticket", { ticket: " fern-1 " })).toMatchObject({
       ticket: "FERN-1", title: "a", description, revision: 1,
-      steps: [{ text: "one", done: true }, { text: "two lines", done: false }], activity: [{ text: "Created" }],
+      steps: [{ text: "one", done: true }, { text: "two lines", done: false }], history: [{ text: "Created" }], notes: [], blocks: [], subTickets: [], waitsOn: [],
     });
     expect(await run("set_ticket_step", { ticket: "FERN-1", step: "two lines", done: true }))
       .toMatchObject({ steps: [{ done: true }, { text: "two lines", done: true }] });
@@ -97,7 +98,7 @@ describe("changing tickets", () => {
   it("adds a ticket with any field, and refuses a parked or unknown project", async () => {
     const { userId, run } = await setup("blocker");
     const fields = {
-      title: "b", description: " as typed ", type: "BUG", status: "NEXT", priority: "HIGH", labels: ["ui"], blockedBy: 1, dueDate: "2026-12-31",
+      title: "b", description: " as typed ", type: "BUG", status: "NEXT", priority: "HIGH", labels: ["ui"], blockedBy: [1], dueDate: "2026-12-31",
       showOnToday: true,
     };
     expect(await run("add_ticket", { project: "FERN", ...fields })).toMatchObject({ ...fields, ticket: "FERN-2" });
@@ -118,6 +119,24 @@ describe("changing tickets", () => {
     expect(await stored()).toMatchObject(after);
     expect(await run("update_ticket", { ticket: "FERN-1", branch: null, description: "", revision: 2, leftOff: "", previousLeftOff: "half" }))
       .toMatchObject({ branch: null, description: "", leftOff: "", title: "b", prUrl: "https://github.com/a/b/pull/7" });
+  });
+
+  it("sets up an epic with its tickets, and reads them from both ends", async () => {
+    const { run } = await setup("other");
+    expect(await run("add_ticket", { project: "FERN", title: "Epic", type: "EPIC" })).toMatchObject({ ticket: "FERN-2", color: expect.any(String) });
+    const fields = { parent: 2, startDate: "2026-12-26", issueUrl: "https://github.com/a/b/issues/7", relatesTo: [1], priority: "URGENT" };
+    expect(await run("add_ticket", { project: "FERN", title: "Part", ...fields })).toMatchObject(fields);
+    expect(await run("get_ticket", { ticket: "FERN-2" })).toMatchObject({ subTickets: [{ number: 3, title: "Part", status: "BACKLOG", wontDo: false }] });
+    expect(await run("get_ticket", { ticket: "FERN-1" })).toMatchObject({ relatesTo: [3] });
+  });
+
+  it("closes a ticket as Won't do, and only a Done one", async () => {
+    const { run, stored } = await setup("a");
+    const before = await stored();
+    await expect(run("update_ticket", { ticket: "FERN-1", wontDo: true, branch: "x" })).rejects.toThrow(/Only a ticket in Done can be Won't do/);
+    expect(await stored()).toEqual(before);
+    expect(await run("update_ticket", { ticket: "FERN-1", wontDo: true, status: "DONE" })).toMatchObject({ status: "DONE", wontDo: true });
+    expect(await run("update_ticket", { ticket: "FERN-1", wontDo: false })).toMatchObject({ status: "DONE", wontDo: false });
   });
 
   it("changes nothing when one value is stale", async () => {
@@ -144,10 +163,10 @@ describe("changing tickets", () => {
   it("names the connection in the activity, but only the person's own", async () => {
     const { auth, run } = await setup("a");
     await run("update_ticket", { ticket: "FERN-1", status: "DOING" });
-    expect((await run("get_ticket", { ticket: "FERN-1" })).activity.at(-1)).toMatchObject({ actor: "ASSISTANT", actorName: "Laptop", text: "Moved to Doing" });
+    expect((await run("get_ticket", { ticket: "FERN-1" })).history.at(-1)).toMatchObject({ actor: "ASSISTANT", actorName: "Laptop", text: "Moved to Doing" });
 
     const noteAs = async (key: McpAuth["key"]) =>
-      ((await call({ ...auth, key }, "add_ticket_note", { ticket: "FERN-1", note: "Hi" })) as Got).activity.at(-1);
+      ((await call({ ...auth, key }, "add_ticket_note", { ticket: "FERN-1", note: "Hi" })) as Got).notes.at(-1);
     const other = await setup();
     const now = new Date();
     await testDb.oauthClient.create({ data: { id: "c", clientId: "c", name: " Codex ", redirectUris: [] } });

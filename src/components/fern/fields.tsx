@@ -117,6 +117,9 @@ export function TimeChoice({ value, onChange, id, ariaLabel, disabled, className
   );
 }
 
+/** Where focus goes when a calendar opens: the day, not the arrow to another month, which comes first. */
+export const onDay = () => document.querySelector<HTMLElement>('[data-slot="popover-content"] td button[tabindex="0"]') ?? true;
+
 /** A day (YYYY-MM-DD) picked on a shadcn calendar in a popover. */
 export function DateChoice({ value, onChange, min, max, id, ariaLabel, disabled, className, placeholder = "Pick a date", clearable }: {
   clearable?: boolean; value: string; onChange: (ymd: string) => void; min?: string; max?: string; id?: string; ariaLabel?: string; disabled?: boolean; className?: string; placeholder?: string;
@@ -139,7 +142,7 @@ export function DateChoice({ value, onChange, min, max, id, ariaLabel, disabled,
         <CalendarIcon className="size-4 text-muted-foreground" />
         {label ?? placeholder}
       </PopoverTrigger>
-      <PopoverContent className="w-auto p-0" align="start">
+      <PopoverContent className="w-auto p-0" align="start" initialFocus={onDay}>
         <Calendar
           mode="single"
           selected={selected}

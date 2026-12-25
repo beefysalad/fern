@@ -11,7 +11,7 @@ export class ProjectNotFoundError extends Error {
 /** The order of a column. The later keys only settle equal positions. */
 export const TICKET_ORDER = [{ position: "asc" }, { createdAt: "desc" }, { id: "asc" }] satisfies Prisma.TicketOrderByWithRelationInput[];
 
-const STEP = 1024;
+export const STEP = 1024;
 const MIN_POSITION = -2147483648;
 const MAX_POSITION = 2147483647;
 

@@ -557,8 +557,9 @@ describe("/api/mcp: tickets", () => {
     expect(got).toMatchObject({
       ticket: "FERN-1", title: "Fix undo", type: "BUG", labels: ["ui"], status: "DOING", steps: [{ text: "one", done: false }, { text: "two", done: true }],
     });
-    expect(got.activity.map((a: { actorName: string; text: string }) => [a.actorName, a.text]))
-      .toEqual([["Claude", "Created"], ["Claude", "Moved to Doing"], ["Claude", "Half done"]]);
+    const lines = (list: { actorName: string; text: string }[]) => list.map((a) => [a.actorName, a.text]);
+    expect(lines(got.history)).toEqual([["Claude", "Created"], ["Claude", "Moved to Doing"]]);
+    expect(lines(got.notes)).toEqual([["Claude", "Half done"]]);
     expect(await testDb.mcpCall.count({ where: { ok: true } })).toBe(5);
   });
 
@@ -567,7 +568,7 @@ describe("/api/mcp: tickets", () => {
     const g = await obtainOAuthGrant({ scope: "mcp:read mcp:write area:projects offline_access", clientName: "Codex" });
     await project(g.userId);
     const added = await call(g.accessToken, "add_ticket", { project: "FERN", title: "a" });
-    expect(JSON.parse(added.content[0].text).activity).toMatchObject([{ actor: "ASSISTANT", actorName: "Codex", text: "Created" }]);
+    expect(JSON.parse(added.content[0].text).history).toMatchObject([{ actor: "ASSISTANT", actorName: "Codex", text: "Created" }]);
   });
 
   it("answers bad arguments and refusals with one plain sentence", async () => {
@@ -584,7 +585,8 @@ describe("/api/mcp: tickets", () => {
       ["list_tickets", { status: "LATER" }, "Status must be Backlog, Next, Doing or Done"],
       ["add_ticket", { project: "FERN", title: "", labels: "ui" }, "A title is needed"],
       ["add_ticket", { project: "SIDE", title: "a" }, "Project not found"],
-      ["update_ticket", { ticket: "FERN-1", id, blockedBy: "FERN-2" }, "Blocked by must be a ticket number"],
+      ["update_ticket", { ticket: "FERN-1", id, blockedBy: "FERN-2" }, "Blocked by must be a list of ticket numbers"],
+      ["update_ticket", { ticket: "FERN-1", id, wontDo: true }, "Only a ticket in Done can be Won't do"],
       ["update_ticket", { ticket: "FERN-1", id, title: "x".repeat(201), previousTitle: "a" }, "A title is at most 200 characters"],
       ["update_ticket", { ticket: "FERN-1", id, title: "b", previousTitle: "old" }, "This ticket changed since you read it. Read it again with get_ticket."],
       ["update_ticket", { ticket: "FERN-1", id, status: "DONE", doneAt: "2026-12-01T00:00:00Z" }, "Unknown field: doneAt"],

@@ -19,6 +19,8 @@ import { Icon, type IconName } from "../icon";
 import { FeedbackForm } from "../feedback-form";
 import { useFern, setTheme, originOf } from "../store";
 import { CalendarSettings } from "../calendar-sync";
+import { useGithub, useGithubReturn } from "../hooks/github";
+import { GithubConnection } from "./github-connection";
 import { McpTokens } from "./mcp-tokens";
 import { McpApps } from "./mcp-apps";
 import { useAccountDay } from "../hooks/account";
@@ -70,6 +72,18 @@ function Section({ title, hint, children }: { title: string; hint: string; child
   );
 }
 
+
+/** Left out when this copy of Fern has no GitHub App. */
+function GithubSettings() {
+  useGithubReturn();
+  const github = useGithub();
+  if (!github.status || github.status.state === "off") return null;
+  return (
+    <Section title="GitHub" hint="Import issues as tickets in Projects. Fern can only read, and only the repositories you pick.">
+      <GithubConnection github={github} from="settings" />
+    </Section>
+  );
+}
 
 function FeedbackCard() {
   const [mine, setMine] = useState<MyFeedback | null | undefined>(undefined);
@@ -407,6 +421,8 @@ export function SettingsView() {
           <Section title="Calendars" hint="Two-way sync with your Google Calendar: events show up here, and events you make here show up there.">
             <CalendarSettings />
           </Section>
+
+          <GithubSettings />
 
           <Section title="Connect an assistant" hint="Let Claude Code, Codex or another MCP assistant read, and optionally change, parts of your Fern. You approve it on a Fern page and can disconnect it here any time.">
             <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>

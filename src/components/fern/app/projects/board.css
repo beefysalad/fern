@@ -1,76 +1,138 @@
+/* A project: its header, the filters, the board and the list. */
+.page.pj-page{max-width:1600px}
 .pj-page .mn-top h1{display:flex;align-items:center;gap:10px;overflow-wrap:anywhere}
-.pj-page .date{overflow-wrap:anywhere}
-.pj-dot{flex:none;width:12px;height:12px;border-radius:50%}
-.pj-repo{color:var(--accent);text-decoration:underline}
+.pj-page .mn-top>div:first-child{flex:1;min-width:0}
+.pj-page .date{margin-bottom:12px}
+.pj-sub-line{display:flex;flex-wrap:wrap;gap:2px 12px;overflow-wrap:anywhere}
+.pj-about{flex:1 1 240px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pj-repo:hover{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
 .pj-first{border:1px dashed var(--line);border-radius:14px;background:var(--bg-soft);padding:40px 24px;text-align:center}
 .pj-first h2{font-size:18px}
 .pj-first p{margin:6px auto 16px;max-width:46ch;color:var(--text-2);font-size:14px}
 
-.pj-add{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:12px;background:var(--bg-soft);padding:5px 6px 5px 14px}
-.pj-add:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
-.pj-add input{flex:1;min-width:0;height:36px;border:0;background:none;outline:0;font-size:16px}
-.pj-add .btn[aria-disabled="true"]{opacity:.5;cursor:default}
-.pj-hint{min-height:20px;margin:6px 2px 12px;font-size:13px;color:var(--text-3)}
-.pj-hint.bad{color:var(--bad)}
-.pj-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px}
-.pj-bar .seg{max-width:100%;overflow-x:auto}
-.pj-bar .seg button{flex:none}
-.pj-search{display:flex;align-items:center;gap:8px;margin-left:auto;width:220px;height:34px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--text-3)}
-.pj-search:focus-within{border-color:var(--accent)}
-.pj-search input{flex:1;min-width:0;border:0;background:none;outline:0;color:var(--text);font-size:14px}
-.pj-nudge{margin-bottom:12px;padding:9px 14px;border-radius:9px;background:var(--warn-soft);color:var(--warn);font-size:14px}
+.pj-tabs{display:flex;gap:18px;border-bottom:1px solid var(--line);margin-bottom:10px}
+.pj-tabs button{display:flex;align-items:center;gap:7px;height:36px;padding:0 2px;border-bottom:2px solid transparent;margin-bottom:-1px;font-size:14px;font-weight:500;color:var(--text-2)}
+.pj-tabs button:hover{color:var(--text)}
+.pj-tabs button[aria-pressed=true]{color:var(--text);border-color:var(--accent)}
+.pj-tabs .i{width:15px;height:15px}
+.pj-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:10px}
+.pj-bar-r{display:flex;align-items:center;gap:6px;margin-left:auto}
+.pj-keys-list{width:250px}
+.pj-keys-list dl>div{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:28px;font-size:13.5px}
+.pj-keys-list kbd{padding:1px 6px;border:1px solid var(--line);border-radius:5px;font:12px var(--mono);color:var(--text-2)}
 
-/* Four columns where there is room; on a phone the shared board rule scrolls them sideways. */
-@media (min-width:761px){
-  .board.pj-board{grid-template-columns:repeat(4,minmax(190px,1fr));overflow-x:auto;padding:4px;margin:-4px}
-}
-/* Every column is as tall as the tallest, and reaches down a short page, so a card can be dropped anywhere in it. */
-.pj-page:has(.pj-board){display:flex;flex-direction:column;min-height:100%}
-.board.pj-board{flex:1 0 auto;align-items:stretch}
-/* Into the page's bottom padding, which on a phone is needed for the New ticket button. */
-@media (min-width:641px){
-  .board.pj-board{margin-bottom:-60px}
-}
-.pj-st-next .bdot{background:var(--accent)}
-.pj-st-doing .bdot{background:var(--warn)}
-.pj-st-done .bdot{background:var(--good)}
-.pj-ticket{position:relative;display:flex;flex-wrap:wrap;align-items:center;column-gap:4px;border-radius:10px;overflow-wrap:anywhere}
-.pj-ticket .ttitle,.pj-ticket .tmeta{flex:0 0 100%;min-width:0;order:1}
-.pj-ticket .ttitle{margin:2px 0 6px}
-.pj-ticket .tmeta{margin:0}
-.pj-ticket .tg,.pj-row .tg{border:0}
-.pj-ticket.done .ttitle,.pj-row.done .ttitle{color:var(--text-3);text-decoration:line-through}
-/* The title link covers the whole card; the move buttons sit above it. */
-.pj-link::after{content:"";position:absolute;inset:0;border-radius:10px}
-.pj-link:focus-visible{outline:0}
-.pj-link:focus-visible::after{outline:2px solid var(--accent)}
-/* Beside the number, ahead of the title by `order` only. Always there, only unseen, so showing them moves nothing. */
-.pj-move{position:relative;z-index:1;gap:0;margin:-3px -4px -3px auto}
-.bc-move.pj-move button{width:22px}
-.pj-move button[aria-disabled="true"]{opacity:.35;cursor:default}
-.pj-board .bcard-wrap{position:relative}
-.bcard-wrap.pj-before::before,.bcard-wrap.pj-after::after{content:"";position:absolute;left:0;right:0;height:2px;border-radius:2px;background:var(--accent);z-index:2;pointer-events:none}
-.bcard-wrap.pj-before::before{top:-5px}
-.bcard-wrap.pj-after::after{bottom:-5px}
+.pj-work{position:relative;display:flex;gap:14px;min-height:0}
+.pj-board{flex:1;min-width:0;display:flex;flex-direction:column}
+.pb{min-height:0;overflow-x:auto}
+.bcols{display:grid;grid-template-columns:repeat(4,minmax(240px,1fr));gap:10px;min-width:min-content}
+.bcell{display:flex;flex-direction:column;min-width:0;min-height:0;border:1px solid transparent;border-radius:11px;background:var(--bg-soft);transition:border-color .12s,background .12s}
+.bcell.over{border-color:var(--accent);background:var(--accent-soft)}
+.bh{display:flex;align-items:center;gap:7px;flex:none;height:40px;padding:0 6px 0 12px}
+.bh h2{font-size:13px;font-weight:600;letter-spacing:0}
+.bh .dm-dots{margin-left:auto}
+.bh-n{padding:0 6px;border-radius:9px;background:var(--bg-hover);font:500 12px/18px var(--mono);color:var(--text-2)}
+.bh-n.warn{background:var(--warn-soft);color:var(--warn)}
+.bl{display:flex;flex-direction:column;gap:8px;flex:1;min-height:52px;padding:2px 7px 7px}
+.badd.bl-add{flex:none;width:calc(100% - 14px);margin:0 7px 7px}
+.bnone{padding:16px 8px;text-align:center;font-size:13px;color:var(--text-3)}
+.bjump{display:none}
+
+.lanes .bheads>div{border-radius:9px;background:var(--bg-soft)}
+.lanes .bheads{position:sticky;top:0;z-index:4;padding-bottom:8px;background:var(--bg)}
+.blane{min-width:min-content;margin-bottom:12px}
+.blane-h{position:sticky;left:0;display:flex;align-items:center;gap:8px;width:max-content;max-width:min(100%,86vw);height:36px}
+.blane-h>button{display:flex;align-items:center;gap:8px;min-width:0;height:32px;padding:0 8px 0 4px;border-radius:7px;font-size:13.5px;font-weight:600}
+.blane-h>button:hover{background:var(--bg-hover)}
+.blane-h>button>.i{flex:none;width:14px;height:14px;transition:transform .15s}
+.blane-h>button[aria-expanded=true]>.i{transform:rotate(90deg)}
+.lanes .bl{padding-top:7px}
+.lanes .bl-add{opacity:0}
+.lanes .bcell:hover .bl-add,.lanes .bl-add:focus-visible{opacity:1}
+
+.bcw{position:relative;flex:none;cursor:grab;transition:opacity .15s}
+.bcw:active{cursor:grabbing}
+.bcw.dragging{opacity:.35}
+.bcw.pj-before::before,.bcw.pj-after::after{content:"";position:absolute;left:0;right:0;height:2px;border-radius:2px;background:var(--accent);z-index:2;pointer-events:none}
+.bcw.pj-before::before{top:-5px}
+.bcw.pj-after::after{bottom:-5px}
+.bc{position:relative;padding:9px 11px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);box-shadow:0 1px 2px rgba(20,10,35,.05);transition:border-color .12s,box-shadow .12s}
+.bc:hover{border-color:var(--text-3);box-shadow:0 2px 8px rgba(20,10,35,.1)}
+.bc.peeked{border-color:var(--accent)}
+.bc-h{display:flex;align-items:center;gap:7px;height:20px}
+.bc-part{display:inline-flex;align-items:center;gap:3px;min-width:0;font:12px var(--mono);color:var(--text-3);white-space:nowrap;overflow:hidden}
+.bc-part .i{flex:none;width:11px;height:11px}
+.bc-end{display:flex;align-items:center;gap:6px;margin-left:auto}
+.bc-sun{display:inline-flex;color:var(--accent)}
+.bc-sun .i{width:14px;height:14px}
+.bc-link{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin-top:4px;font-size:14px;font-weight:500;line-height:1.4;overflow-wrap:anywhere}
+/* The title link covers the whole card; its buttons sit above it. */
+.bc-link::after{content:"";position:absolute;inset:-1px;border-radius:9px}
+.bc-link:focus-visible{outline:0}
+.bc-link:focus-visible::after{outline:2px solid var(--accent);outline-offset:-1px}
+.bc-acts{position:absolute;top:5px;right:6px;z-index:1;display:flex;padding-left:4px;border-radius:7px;background:var(--bg);opacity:0;pointer-events:none}
+.bc:hover .bc-acts,.bc:focus-within .bc-acts,.bc-acts:has([aria-expanded=true]){opacity:1;pointer-events:auto}
+.bc-left{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin-top:5px;font-size:12.5px;line-height:1.45;color:var(--text-2);overflow-wrap:anywhere}
+.bc-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.bc-block{display:flex;align-items:center;gap:5px;margin-top:8px;font-size:12.5px;font-weight:500;color:var(--bad)}
+.bc-block .i{flex:none;width:13px;height:13px}
+.bc-f{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-top:8px;font-size:12px;color:var(--text-2)}
+.bc-f>span{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.bc-f .i{width:13px;height:13px}
+.bc.done .bc-link{color:var(--text-2)}
+.bc.wont .bc-link{text-decoration:line-through}
+
+.bcomp{flex:none;padding:9px;border:1px solid var(--accent);border-radius:9px;background:var(--bg);box-shadow:0 0 0 3px var(--accent-soft)}
+.bcomp textarea{width:100%;min-height:42px;border:0;outline:0;resize:none;background:none;color:var(--text);font:inherit;font-size:14px;line-height:1.4;field-sizing:content}
+.bcomp>div{display:flex;align-items:center;gap:4px}
+.bcomp .bcomp-type{width:auto;height:28px;margin-right:auto;padding:0 6px;border-color:transparent;background:none;font-size:13px}
+.bcomp .btn{height:28px;padding:0 10px;font-size:13px}
+.bcomp .btn[aria-disabled=true]{opacity:.5;cursor:default}
+.bcomp-no:hover{background:var(--bg-hover)}
+.bcomp-err{margin-bottom:6px;font-size:13px;color:var(--bad)}
+
+.qv{flex:none;display:flex;flex-direction:column;width:380px;min-height:0;border:1px solid var(--line);border-radius:12px;background:var(--bg);overflow:hidden}
+.qv-h{display:flex;align-items:center;gap:7px;flex:none;padding:8px 8px 8px 14px;border-bottom:1px solid var(--line)}
+.qv-h .btn{margin-left:auto}
+.qv-b{flex:1;min-height:0;overflow-y:auto;padding:14px 14px 24px}
+.qv-b>h2{margin-bottom:10px;font-size:17px;line-height:1.35;outline:0;overflow-wrap:anywhere}
+.qv .tk-left{margin:12px 0;font-size:14px;overflow-wrap:anywhere}
+.qv-lab{display:flex;align-items:center;gap:6px;margin-bottom:2px;font-size:12.5px;font-weight:600;color:var(--accent)}
+.qv .tk-md{margin-top:14px;font-size:14px}
 .pj-sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
-.pj-list{display:flex;flex-direction:column;gap:14px}
-.pj-list ul{list-style:none;margin:0;padding:0}
-.pj-row{display:flex;align-items:center;gap:12px;padding:10px 8px;border-bottom:1px solid var(--line)}
-.pj-row:hover{background:var(--bg-soft)}
-.pj-row .ttitle{flex:1;min-width:0}
-.pj-row .tmeta{margin:0;justify-content:flex-end}
+/* The board fills the window and its columns scroll by themselves. The page's bottom padding is taken back but for a margin. */
+@media (min-width:761px) and (min-height:560px){
+  .page.pj-page.fit{display:flex;flex-direction:column;height:calc(100% + 60px);margin-bottom:-60px}
+  .fit .pj-work{flex:1}
+  .fit .pb{flex:1}
+  .fit .pb.flat>.bcols{height:100%;grid-template-rows:minmax(0,1fr)}
+  .fit .pb.flat .bl{overflow-y:auto;overscroll-behavior-y:contain}
+  .fit .pb.lanes{overflow:auto}
+}
+@media (max-width:1180px){.qv{position:absolute;inset:0 0 0 auto;z-index:10;max-width:100%;box-shadow:var(--shadow-lg)}}
 
+/* Without a mouse there is no hover and no dragging: the card's menu moves it. */
 @media (hover:none){
-  .pj-move{margin-block:0}
-  .bc-move.pj-move button{width:36px;height:36px}
+  .bc-acts{opacity:1;pointer-events:auto;top:0;right:0}
+  .bc-acts .bc-eye{display:none}
+  .bc-acts .dm-dots{width:40px;height:36px}
+  .bc-end{margin-right:30px}
+  .lanes .bl-add{opacity:1}
+}
+@media (max-width:760px){
+  .bcols{grid-template-columns:repeat(4,min(300px,82vw))}
+  .pb.flat{scroll-snap-type:x mandatory}
+  .pb.flat .bcell{scroll-snap-align:start}
+  .bjump{display:flex;gap:6px;margin-bottom:10px;overflow-x:auto;scrollbar-width:none}
+  .bjump button{display:flex;align-items:center;gap:6px;flex:none;height:36px;padding:0 10px;border-radius:8px;background:var(--bg-soft);font-size:13px}
+  .pj-bar{flex-wrap:nowrap;margin-inline:-16px;padding-inline:16px;overflow-x:auto;scrollbar-width:none}
+  .pj-bar-r{margin-left:0}
+  .pj-keys,.bc-eye,.bm-eye,.qv{display:none!important}
+  .badd.bl-add{height:40px}
+  .bcomp textarea{font-size:16px}
+  .bcomp .btn,.bcomp .bcomp-type{height:36px}
 }
 @media (max-width:640px){
-  .pj-search{margin-left:0;width:100%;height:40px}
-  .pj-search input{font-size:16px}
-  .pj-row{flex-wrap:wrap;gap:4px 10px}
-  .pj-row .ttitle{flex:1 0 70%}
+  .pj-about{white-space:normal}
 }
-@media (prefers-reduced-motion:reduce){
-  .pj-board .bcard,.pj-board .bc-move{transition:none}
-}
+@media (prefers-reduced-motion:reduce){.bc,.bcw,.bcell,.blane-h>button>.i{transition:none}}

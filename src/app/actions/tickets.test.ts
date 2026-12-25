@@ -7,7 +7,7 @@ vi.mock("@/server/session", () => ({ requireUser: async () => ({ id: session.id 
 
 import { addProject, editProject, fetchProjects, removeProject } from "./projects";
 import {
-  addTicket, bringBackTicket, editTicket, fetchTicket, fetchTickets, relocateTicket, removeTicket, saveTicketDescription, saveTicketShortText,
+  addNote, addTicket, bringBackTicket, editNote, editTicket, fetchTicket, fetchTickets, relocateTicket, removeNote, removeTicket, saveTicketDescription, saveTicketShortText, undoTickets,
   searchTickets,
 } from "./tickets";
 
@@ -41,12 +41,14 @@ it("each action gives back what it did", async () => {
   expect(await bringBackTicket(one)).toMatchObject({ ok: true, ticket: { number: 1, branch: "fix/undo" } });
 });
 
-it("a move can carry the finish time an undo restores, and only a real one", async () => {
-  const doneAt = "2026-12-01T08:30:00.000Z";
-  expect(await relocateTicket(one, { status: "DONE", doneAt })).toMatchObject({ ok: true, ticket: { status: "DONE", doneAt } });
-  expect(await relocateTicket(one, { status: "NEXT", doneAt })).toEqual(invalid("Only a ticket moved to Done has a finish time"));
-  expect(await relocateTicket(one, { status: "DONE", doneAt: "yesterday" })).toEqual(invalid("That is not a finish time"));
-  expect(await relocateTicket(one, { status: "DONE", doneAt: new Date(Date.now() + 3_600_000).toISOString() })).toEqual(invalid("A finish time cannot be in the future"));
+it("a move says what it did, and Undo takes only that", async () => {
+  const moved = await relocateTicket(one, { status: "DONE" });
+  if (!moved.ok) throw new Error("not moved");
+  expect(await undoTickets("FERN", [moved.was])).toMatchObject({ ok: true, tickets: [{ status: "BACKLOG", doneAt: null }] });
+  expect(await undoTickets("FERN", [{ ...moved.was, before: { ...moved.was.before, wontDo: true } }])).toEqual(invalid("That is not a ticket's state"));
+  for (const bad of [null, [], "x", [{}], [{ ...moved.was, above: 1 }]] as never[]) expect(await undoTickets("FERN", bad)).toEqual(invalid());
+  await relocateTicket(one, { status: "NEXT" });
+  expect(await undoTickets("FERN", [moved.was])).toEqual(invalid("FERN-1: It was changed since, so nothing was put back"));
 });
 
 it("a text save says whether it was stored, and gives the newer ticket when it was not", async () => {
@@ -63,6 +65,16 @@ it("deleting a project needs its code typed, and takes it with its tickets", asy
   expect(await testDb.ticket.count()).toBe(0);
 });
 
+it("notes are added, changed and deleted", async () => {
+  const added = await addNote(one, " first ");
+  expect(added).toMatchObject({ ok: true, ticket: { notes: [{ text: "first", actor: "OWNER" }] } });
+  const id = added.ok ? added.ticket.notes[0].id : "";
+  expect(await editNote(one, id, { text: "second", previous: "first" })).toMatchObject({ ok: true, ticket: { notes: [{ text: "second" }] } });
+  expect(await editNote(one, id, { text: "third", previous: "first" })).toEqual(invalid("That note changed since you opened it"));
+  expect(await removeNote(one, id, "second")).toMatchObject({ ok: true, ticket: { notes: [] } });
+  expect(await removeNote(one, id, "second")).toEqual(invalid("That note cannot be changed"));
+});
+
 describe("someone else's project", () => {
   it("is missing from every action, and stays as it was", async () => {
     const before = [await testDb.project.findMany(), await testDb.ticket.findMany()];
@@ -73,7 +85,7 @@ describe("someone else's project", () => {
       await editProject(project, { name: "x" }), await removeProject(project, "FERN"), await fetchTickets("FERN"), await fetchTicket(one),
       await addTicket(project, { title: "x" }), await relocateTicket(one, { status: "DONE" }), await editTicket(one, { type: "BUG" }),
       await saveTicketDescription(one, { text: "x", baseRevision: 1 }), await saveTicketShortText(one, { field: "title", text: "x", previous: "First" }),
-      await removeTicket(one), await bringBackTicket(one),
+      await removeTicket(one), await bringBackTicket(one), await addNote(one, "x"), await editNote(one, "n", { text: "x", previous: "" }), await removeNote(one, "n", ""),
     ]) expect(result).toEqual(missing);
     expect([await testDb.project.findMany(), await testDb.ticket.findMany()]).toEqual(before);
   });
@@ -86,7 +98,7 @@ describe("bad input", () => {
     expect(await editProject(project, { name: " " })).toEqual(invalid("A name is needed"));
     expect(await addTicket(project, { title: "" })).toEqual(invalid("A title is needed"));
     expect(await editTicket(one, { pageId: "nope" })).toEqual(invalid("Page not found"));
-    expect(await editTicket(one, { blockedBy: 1 })).toEqual(invalid("That would make the tickets block each other"));
+    expect(await editTicket(one, { blockedBy: [1] })).toEqual(invalid("That would make the tickets block each other"));
     expect(await editTicket(one, { prUrl: "https://example.com" })).toEqual(invalid("A pull request link looks like https://github.com/owner/repo/pull/1"));
     expect(await saveTicketDescription(one, { text: "x".repeat(20_001), baseRevision: 1 })).toEqual(invalid("A description is at most 20000 characters"));
     expect(await saveTicketShortText(one, { field: "title", text: " ", previous: "First" })).toEqual(invalid());
@@ -103,6 +115,7 @@ describe("bad input", () => {
       for (const result of [
         await fetchTicket(ref), await relocateTicket(ref, { status: "DONE" }), await editTicket(ref, {}), await removeTicket(ref), await bringBackTicket(ref),
         await saveTicketDescription(ref, { text: "x", baseRevision: 1 }), await saveTicketShortText(ref, { field: "title", text: "x", previous: "" }),
+        await addNote(ref, "x"), await editNote(ref, "n", { text: "x", previous: "" }), await removeNote(ref, "n", ""),
       ]) expect(result, JSON.stringify(ref)).toEqual(invalid());
     }
     for (const key of [null, undefined, 1, { not: "" }, "FERN\u0000", "toolong"] as never[]) {
@@ -114,6 +127,7 @@ describe("bad input", () => {
       for (const result of [
         await addProject(bad), await editProject(project, bad), await addTicket(project, bad), await relocateTicket(one, bad), await editTicket(one, bad),
         await saveTicketDescription(one, bad), await saveTicketShortText(one, bad),
+        await editNote(one, "n", bad), ...(typeof bad === "string" ? [] : [await addNote(one, bad), await removeNote(one, bad, "")]),
       ]) expect(result, JSON.stringify(bad)).toEqual(invalid());
     }
     expect(await relocateTicket(one, { status: "DONE", place: { before: 1 } } as never)).toEqual(invalid());

@@ -48,6 +48,7 @@ const IC = {
   dumbbell: <path d="M6 8v8M9 6v12M15 6v12M18 8v8M9 12h6" />,
   pen: <path d="M4 20l4-1 11-11-3-3L5 16z" />,
   doc: <><path d="M6 3h8l5 5v12a1 1 0 01-1 1H6a1 1 0 01-1-1V4a1 1 0 011-1z" /><path d="M14 3v5h5M8.5 13h7M8.5 17h5" /></>,
+  copy: <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15H4a1 1 0 01-1-1V4a1 1 0 011-1h10a1 1 0 011 1v1" /></>,
   dots: <><circle cx="6" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle cx="18" cy="12" r="1.2" /></>,
   trash: <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" />,
   pin: <path d="M9 3h6l-1 6 3 3H7l3-3zM12 12v9" />,
@@ -60,6 +61,15 @@ const IC = {
   out: <path d="M7 17L17 7M9 7h8v8" />,
   heart: <path d="M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z" />,
   shuffle: <path d="M3 7h3.5a4 4 0 013.2 1.6l4.6 6.8a4 4 0 003.2 1.6H21M17 4l4 3-4 3M3 17h3.5a4 4 0 003.2-1.6M14.3 8.6A4 4 0 0117.5 7H21M17 14l4 3-4 3" />,
+  board: <><rect x="3" y="4" width="5" height="16" rx="1.5" /><rect x="10" y="4" width="5" height="10" rx="1.5" /><rect x="17" y="4" width="4" height="13" rx="1.5" /></>,
+  timeline: <path d="M3 6h9M7 12h10M12 18h9" />,
+  list: <path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" />,
+  pull: <><circle cx="6" cy="5" r="2.2" /><circle cx="6" cy="19" r="2.2" /><circle cx="18" cy="19" r="2.2" /><path d="M6 7.2v9.6M18 16.8V9a3 3 0 00-3-3h-4M13.5 3.5L11 6l2.5 2.5" /></>,
+  note: <path d="M5 5h14a1 1 0 011 1v9a1 1 0 01-1 1h-7l-4 4v-4H5a1 1 0 01-1-1V6a1 1 0 011-1z" />,
+  stop: <><circle cx="12" cy="12" r="8.5" /><path d="M6 6l12 12" /></>,
+  eye: <><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="2.8" /></>,
+  sub: <path d="M6 4v9a3 3 0 003 3h10M15 12l4 4-4 4" />,
+  keys: <><rect x="2.5" y="6" width="19" height="12" rx="2" /><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8" /></>,
   help: <><circle cx="12" cy="12" r="9" /><path d="M9.6 9.4a2.5 2.5 0 014.8.9c0 1.7-2.4 2.1-2.4 3.5M12 17h.01" /></>,
 } satisfies Record<string, ReactNode>;
 

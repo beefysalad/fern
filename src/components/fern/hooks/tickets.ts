@@ -3,15 +3,16 @@
 import { useMemo } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
-  addTicket, bringBackTicket, editTicket, fetchTicket, fetchTickets, relocateTicket, removeTicket, saveTicketDescription, saveTicketShortText,
+  addNote, addTicket, bringBackTicket, bringBackTickets, editNote, editTicket, editTickets, fetchTicket, fetchTickets, relocateTicket, removeNote, removeTicket, removeTickets, saveTicketDescription, saveTicketShortText, undoTickets,
 } from "@/app/actions/tickets";
 import { qk } from "@/components/query-keys";
+import { markNoteDrafts } from "@/lib/fern/note-drafts";
 import { authClient } from "@/lib/auth-client";
 import { markCopies } from "@/lib/fern/ticket-drafts";
 import type { TextSaver, TextSaveReply, TextStatus } from "@/lib/fern/text-saver";
 import {
-  placeCard, refOf, STATUSES, ticketPatchSchema,
-  type ExactProject, type ExactTicket, type Place, type TicketCard, type TicketDetail, type TicketInput, type TicketPatch, type TicketRef, type TicketStatus,
+  fieldsToUndo, placeBack, placeCard, refOf, STATUSES, ticketPatchSchema, withLabel,
+  type BulkChange, type ExactProject, type ExactTicket, type LaneFields, type Place, type TicketCard, type TicketDetail, type TicketInput, type TicketPatch, type TicketRef, type TicketStatus, type WasChanged,
 } from "@/lib/fern/tickets";
 import type { Rejected } from "@/server/action-reply";
 import type { TextReply } from "@/server/tickets";
@@ -22,6 +23,9 @@ import { forgetTicket, inBrowser, keepUnsent, takeOver, type TextField } from ".
 type OnText = { onStatus: (status: TextStatus) => void; onText: (text: string) => void };
 type OnDescription = OnText & { merge: (base: string, latest: string, mine: string) => string | null };
 type Toast = (message: string, undo?: () => void) => void;
+
+/** `fields` changes with the column in one save, for a card dropped in another lane. */
+type To = { status: TicketStatus; place?: Place; wontDo?: boolean; fields?: LaneFields };
 
 export const GONE = "That ticket is no longer there";
 
@@ -41,15 +45,9 @@ export function offerUndo(toast: Toast, message: string, undo: () => Promise<Und
   });
 }
 
-export const notUndone = (failed: { message: string }): Undone => ({ message: failed.message, again: failed.message !== GONE });
 export const UNDO_FAILED = { missing: GONE, failed: "Could not undo that. Please try again." };
-
-/** Finish times this browser made up while a move was unsaved. They are never sent back, as its clock may be ahead. */
-const guessed = new Set<string>();
-const noteGuess = <T extends TicketCard>(was: T, moved: T): T => {
-  if (moved.doneAt && moved.doneAt !== was.doneAt) guessed.add(moved.doneAt);
-  return moved;
-};
+/** What the server refused, it would refuse again. */
+export const notUndone = ({ message }: { message: string }): Undone => (message === UNDO_FAILED.failed ? { message, again: true } : { message });
 
 /** Null when there is no such project. Always read again on opening, because an assistant may have changed it. */
 export const ticketsQuery = (userId: string, key: string) => ({
@@ -79,7 +77,10 @@ function cardOf(ticket: TicketDetail): TicketCard {
   delete card.description;
   delete card.revision;
   delete card.page;
-  delete card.activity;
+  delete card.notes;
+  delete card.history;
+  delete card.blocks;
+  delete card.subTickets;
   return card;
 }
 
@@ -116,23 +117,43 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
     ticket: (ticket, reply) => (ticket?.id === ref.id ? show(ticket, reply) : ticket),
   });
 
-  const relocate = (ref: ExactTicket, status: TicketStatus, place?: Place, doneAt?: string) => {
+  const relocate = (ref: ExactTicket, { status, place, wontDo, fields }: To) => {
     const shown = place ?? "top";
-    const at = <T extends TicketCard>(ticket: T): T => (doneAt === undefined ? ticket : { ...ticket, doneAt });
-    return writeInOrder(client, userId, () => relocateTicket(ref, { status, ...(place === undefined ? {} : { place }), ...(doneAt === undefined ? {} : { doneAt }) }), {
+    return writeInOrder(client, userId, () => relocateTicket(ref, { status, ...(place === undefined ? {} : { place }), ...(wontDo === undefined ? {} : { wontDo }), ...(fields ? { fields } : {}) }), {
       ref,
       card: (cards, reply) => {
         if (reply && !reply.ok) return cards;
         const card = cards.find((c) => c.id === ref.id);
-        const moved = card ? placeCard(cards, card.id, status, shown) : cards;
-        return moved.map((c) => (c.id === ref.id ? (reply ? keepUnsent(reply.ticket) : at(noteGuess(card ?? c, c))) : c));
+        // Without a place, a card that stays in its column stays where it is.
+        const moved = card && (place !== undefined || card.status !== status || wontDo !== undefined) ? placeCard(cards, card.id, status, shown, wontDo) : cards;
+        return moved.map((c) => (c.id === ref.id ? (reply ? keepUnsent(reply.ticket) : { ...c, ...fields }) : c));
       },
       ticket: (ticket, reply) => {
         if (ticket?.id !== ref.id || (reply && !reply.ok)) return ticket;
-        return { ...ticket, ...(reply ? keepUnsent(reply.ticket) : at(noteGuess<TicketCard>(ticket, placeCard([ticket], ticket.id, status, "top")[0]))) };
+        return { ...ticket, ...(reply ? keepUnsent(reply.ticket) : { ...placeCard([ticket], ticket.id, status, "top", wontDo)[0], ...fields }) };
       },
     });
   };
+
+  /** Puts back what a change did, all of it or none. The server refuses it when something else changed the same since. */
+  const putBack = (key: string, was: WasChanged[]) => orMessage(writeInOrder(client, userId, () => undoTickets(key, was), {
+    ref: { key, number: was.length === 1 ? was[0].number : 0 },
+    card: (cards, reply) => {
+      if (reply && !reply.ok) return cards;
+      const saved = new Map(reply?.tickets.map((t) => [t.id, keepUnsent(t)]));
+      return was.reduce((now, one) => {
+        const { id, before, moved } = one;
+        const placed = moved ? placeCard(now, id, before.status, placeBack(one, columnIds(now, before.status))) : now;
+        return placed.map((c) => (c.id === id ? saved.get(id) ?? { ...c, ...fieldsToUndo(one) } : c));
+      }, cards);
+    },
+    ticket: (ticket, reply) => {
+      const one = was.find((t) => t.id === ticket?.id);
+      if (!ticket || !one || (reply && !reply.ok)) return ticket;
+      const saved = reply?.tickets.find((t) => t.id === ticket.id);
+      return { ...ticket, ...(saved ? keepUnsent(saved) : fieldsToUndo(one)) };
+    },
+  }), UNDO_FAILED);
 
   const change = (ref: ExactTicket, patch: TicketPatch) => {
     const { pageId, ...fields } = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined)) as Partial<TicketCard>;
@@ -142,43 +163,38 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
         const server = keepUnsent(reply.ticket);
         return { ...ticket, ...("description" in ticket ? server : cardOf(server)) };
       }
+      const isEpic = (fields.type ?? ticket.type) === "EPIC";
+      const open = (number: number) => cardsOf(ref.key).find((c) => c.number === number)?.status !== "DONE";
       return {
         ...ticket, ...fields,
-        showOnToday: ticket.status !== "DONE" && (fields.showOnToday ?? ticket.showOnToday),
-        waitsOn: fields.blockedBy === undefined ? ticket.waitsOn : fields.blockedBy,
+        showOnToday: ticket.status !== "DONE" && !isEpic && (fields.showOnToday ?? ticket.showOnToday),
+        color: isEpic ? fields.color ?? ticket.color : null,
+        waitsOn: fields.blockedBy === undefined ? ticket.waitsOn : fields.blockedBy.filter(open),
         ...(pageId === undefined ? {} : { pageId, ...("page" in ticket ? { page: null } : {}) }),
       };
     }));
   };
 
   /** Without a place, a ticket changing column goes on top. Resolves true once it is saved (or there was nothing to do). */
-  const move = async (ticket: ExactTicket, to: { status: TicketStatus; place?: Place }): Promise<boolean> => {
+  const move = async (ticket: ExactTicket, to: To): Promise<boolean> => {
     const ref = refFor(ticket);
-    const { status, place } = to;
+    const { status, place, wontDo, fields } = to;
     const cards = cardsOf(ref.key);
     const before = find(ref);
-    if (before?.status === status) {
+    if (before?.status === status && !fields && (wontDo === undefined || wontDo === before.wontDo)) {
       // Done is sorted by finish time, so a place in it means nothing.
       if (place === undefined || status === "DONE") return true;
       const loaded = cards.some((c) => c.id === before.id);
       if (loaded && columnIds(placeCard(cards, before.id, status, place), status).join() === columnIds(cards, status).join()) return true;
     }
-    const saving = orMessage(relocate(ref, status, place), { missing: GONE, failed: "Could not move the ticket. Please try again." });
+    const saving = orMessage(relocate(ref, { status, place, wontDo, fields }), { missing: GONE, failed: "Could not move the ticket. Please try again." });
     if (before) {
-      const placeAgain = rememberPlace(cards, before);
-      const message = before.status === status ? "Moved" : `Moved to ${STATUSES.find((s) => s.value === status)!.label}`;
+      const message = wontDo ? "Closed as Won't do" : before.status === status && before.wontDo === (wontDo ?? before.wontDo) ? "Moved" : `Moved to ${STATUSES.find((s) => s.value === status)!.label}`;
       offerUndo(toast, message, async () => {
-        if (!(await saving).ok) return null;
-        const finished = before.doneAt && !guessed.has(before.doneAt) ? before.doneAt : undefined;
-        const moveBack = (doneAt?: string) => relocate(ref, before.status, placeAgain(cardsOf(ref.key)), doneAt);
-        // A finish time the server will not take must not stop the undo.
-        const back = await orMessage(moveBack(finished).then((r) => (finished && !r.ok && r.rejected === "invalid" ? moveBack() : r)), UNDO_FAILED);
-        if (!back.ok) return notUndone(back);
-        if (before.showOnToday && status === "DONE") {
-          const onToday = await orMessage(change(ref, { showOnToday: true }), UNDO_FAILED);
-          if (!onToday.ok) return notUndone(onToday);
-        }
-        return { message: "Moved back" };
+        const saved = await saving;
+        if (!saved.ok) return null;
+        const back = await putBack(ref.key, [saved.was]);
+        return back.ok ? { message: "Moved back" } : notUndone(back);
       });
     }
     const result = await saving;
@@ -196,6 +212,7 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
       if (result.ok) {
         forgetTicket(ref.id);
         inBrowser((store) => markCopies(store, userId, ref.id, { gone: true }));
+        markNoteDrafts(ref.id, true);
       }
       return result;
     }, {
@@ -216,9 +233,84 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
       }), UNDO_FAILED);
       if (!back.ok) return notUndone(back);
       inBrowser((store) => markCopies(store, userId, ref.id, { gone: false }));
+      markNoteDrafts(ref.id, false);
       // The open page was set to missing by the delete.
       client.setQueryData<TicketDetail | null>(qk.ticket(userId, ref.key, ref.number), (old) => (old === null ? keepUnsent(back.ticket) : old));
       return { message: `${refOf(ref)} is back` };
+    });
+    const result = await saving;
+    if (!result.ok) toast(result.message);
+    return result.ok;
+  };
+
+  /** The cards as they will be after a change to many, in the order the server makes it. */
+  const withChanges = (cards: TicketCard[], changes: BulkChange[]) => changes.reduce((now, { id, move, patch, label }) => {
+    const card = now.find((c) => c.id === id);
+    if (!card) return now;
+    const moves = move && (move.place !== undefined || move.status !== card.status || move.wontDo !== undefined);
+    const next = moves ? placeCard(now, id, move.status, move.place ?? "top", move.wontDo) : now;
+    const fields = Object.fromEntries(Object.entries(patch ?? {}).filter(([, value]) => value !== undefined)) as Partial<TicketCard>;
+    return next.map((c) => (c.id === id ? { ...c, ...fields, ...(label && { labels: withLabel(card.labels, label) }) } : c));
+  }, cards);
+
+  const sendChanges = (key: string, changes: BulkChange[]) => writeInOrder(client, userId, () => editTickets(key, changes), {
+    ref: { key, number: 0 },
+    card: (cards, reply) => {
+      if (!reply) return withChanges(cards, changes);
+      if (!reply.ok) return cards;
+      const saved = new Map(reply.tickets.map((t) => [t.id, keepUnsent(t)]));
+      return withChanges(cards, changes).map((c) => saved.get(c.id) ?? c);
+    },
+  });
+
+  /** Many tickets of one project in one save, all or none, with one Undo. Resolves true once it is saved. */
+  const changeMany = async (key: string, changes: BulkChange[], message: string): Promise<boolean> => {
+    if (!changes.length) return true;
+    const saving = orMessage(sendChanges(key, changes), { missing: "One of those tickets is no longer there", failed: "Could not save that change. Please try again." });
+    offerUndo(toast, message, async () => {
+      const saved = await saving;
+      if (!saved.ok) return null;
+      const back = await putBack(key, saved.was);
+      return back.ok ? { message: "Changed back" } : notUndone(back);
+    });
+    const result = await saving;
+    if (!result.ok) toast(result.message);
+    return result.ok;
+  };
+
+  const removeMany = async (tickets: ExactTicket[]): Promise<boolean> => {
+    if (!tickets.length) return true;
+    const { key } = tickets[0];
+    const names = tickets.map(({ id, number }) => ({ id, number }));
+    const ids = new Set(names.map((t) => t.id));
+    const before = cardsOf(key);
+    const saving = orMessage(writeInOrder(client, userId, async () => {
+      const result = await removeTickets(key, names);
+      if (result.ok) {
+        ids.forEach((id) => {
+          forgetTicket(id);
+          inBrowser((store) => markCopies(store, userId, id, { gone: true }));
+          markNoteDrafts(id, true);
+        });
+      }
+      return result;
+    }, { ref: { key, number: 0 }, card: (cards, reply) => (reply && !reply.ok ? cards : cards.filter((c) => !ids.has(c.id))) }),
+    { missing: "One of those tickets is no longer there", failed: "Could not delete the tickets. Please try again." });
+    const count = tickets.length === 1 ? refOf(tickets[0]) : `${tickets.length} tickets`;
+    offerUndo(toast, `${count} deleted`, async () => {
+      if (!(await saving).ok) return null;
+      const gone = before.filter((c) => ids.has(c.id));
+      const back = await orMessage(writeInOrder(client, userId, () => bringBackTickets(key, names), {
+        ref: { key, number: 0 },
+        card: (cards, reply) => (reply && !reply.ok ? [] : reply?.ok ? reply.tickets.map(keepUnsent) : gone)
+          .reduce((now, card) => putCard(now, card, rememberPlace(before, before.find((c) => c.id === card.id) ?? card)(now)), cards),
+      }), UNDO_FAILED);
+      if (!back.ok) return notUndone(back);
+      ids.forEach((id) => {
+        inBrowser((store) => markCopies(store, userId, id, { gone: false }));
+        markNoteDrafts(id, false);
+      });
+      return { message: tickets.length === 1 ? `${count} is back` : `${count} are back` };
     });
     const result = await saving;
     if (!result.ok) toast(result.message);
@@ -244,6 +336,21 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
       : { ok: false as const, message: parsed.error.issues[0].message };
     if (!result.ok) toast(result.message);
     return result.ok;
+  };
+
+  /** A note is on screen once it is saved. Resolves with the sentence to show next to it when it is not. */
+  const onNotes = (ticket: ExactTicket, send: (ref: ExactTicket) => ReturnType<typeof addNote>) => {
+    const ref = refFor(ticket);
+    return orMessage(writeInOrder(client, userId, () => send(ref), {
+      ref,
+      card: (cards, reply) => (reply?.ok ? cards.map((c) => (c.id === ref.id ? { ...c, noteCount: reply.ticket.noteCount } : c)) : cards),
+      ticket: (current, reply) => (reply?.ok && current?.id === ref.id ? { ...current, notes: reply.ticket.notes, noteCount: reply.ticket.noteCount, history: reply.ticket.history } : current),
+    }), { missing: GONE, failed: "Could not save the note. Please try again." });
+  };
+  const notes = {
+    addNote: (ticket: ExactTicket, text: string) => onNotes(ticket, (ref) => addNote(ref, text)),
+    editNote: (ticket: ExactTicket, noteId: string, input: { text: string; previous: string }) => onNotes(ticket, (ref) => editNote(ref, noteId, input)),
+    removeNote: (ticket: ExactTicket, noteId: string, previous: string) => onNotes(ticket, (ref) => removeNote(ref, noteId, previous)),
   };
 
   /**
@@ -300,7 +407,7 @@ export function createTicketActions(client: QueryClient, userId: string, toast: 
     return takeOver<string>(userId, ticket, field, { ...on, base: ticket[field], text: ticket[field], save: (text, base) => saveShortText(ref, field, text, base) });
   }
 
-  return { add, move, remove, patch, saveDescription, saveShortText, editText };
+  return { add, move, remove, patch, changeMany, removeMany, ...notes, saveDescription, saveShortText, editText };
 }
 
 function useTicketActions() {
@@ -323,7 +430,11 @@ export function useTickets(key: string) {
     missing: query.data === null,
     add: actions.add,
     move: actions.move,
+    patch: actions.patch,
     remove: actions.remove,
+    changeMany: actions.changeMany,
+    removeMany: actions.removeMany,
+    saveShortText: actions.saveShortText,
   };
 }
 
@@ -337,6 +448,9 @@ export function useTicket({ key, number }: TicketRef) {
     error: query.isError && query.data === undefined,
     missing: query.data === null,
     editText: actions.editText,
+    addNote: actions.addNote,
+    editNote: actions.editNote,
+    removeNote: actions.removeNote,
     patch: actions.patch,
     move: actions.move,
     remove: actions.remove,
