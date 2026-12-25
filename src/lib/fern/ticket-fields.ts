@@ -3,12 +3,12 @@ import { refOf, ticketPatchSchema, type TicketCard, type TicketFields } from "./
 
 export type FieldKey = Exclude<keyof TicketFields, "priority">;
 /** The fields that are typed rather than picked. */
-export type TypedKey = "prUrl" | "branch" | "labels" | "shipsIn" | "environment" | "linkUrl" | "issueUrl";
+export type TypedKey = "prUrl" | "branch" | "shipsIn" | "environment" | "linkUrl" | "issueUrl";
 
 export const FIELDS: { key: FieldKey; label: string; placeholder?: string }[] = [
   { key: "size", label: "Size" },
   { key: "parent", label: "Epic or parent" },
-  { key: "labels", label: "Labels", placeholder: "mobile, sync" },
+  { key: "labels", label: "Labels" },
   { key: "startDate", label: "Start date" },
   { key: "dueDate", label: "Due date" },
   { key: "shipsIn", label: "Version", placeholder: "v1.4.0" },
@@ -27,20 +27,13 @@ export function isSet(fields: Partial<TicketFields>, key: FieldKey): boolean {
   return Array.isArray(value) ? value.length > 0 : value !== null && value !== undefined && value !== "";
 }
 
-export const cleared = (key: FieldKey): Partial<TicketFields> => ({ [key]: key === "labels" || key === "blockedBy" || key === "relatesTo" ? [] : null });
-
-export function typedField(fields: Partial<TicketFields>, key: TypedKey): string {
-  const value = fields[key];
-  return Array.isArray(value) ? value.join(", ") : value ?? "";
-}
-
-const splitLabels = (text: string) => text.split(",").map((label) => label.trim()).filter(Boolean);
+export const typedField = (fields: Partial<TicketFields>, key: TypedKey): string => fields[key] ?? "";
 
 /** What was typed, unchecked: for a draft, which is checked when the ticket is created. */
-export const draftField = (key: TypedKey, text: string): Partial<TicketFields> => ({ [key]: key === "labels" ? splitLabels(text) : text || null });
+export const draftField = (key: TypedKey, text: string): Partial<TicketFields> => ({ [key]: text || null });
 
-export function readField(key: TypedKey, text: string): { ok: true; value: string | string[] | null } | { ok: false; message: string } {
-  const parsed = ticketPatchSchema.safeParse({ [key]: key === "labels" ? splitLabels(text) : text });
+export function readField(key: TypedKey, text: string): { ok: true; value: string | null } | { ok: false; message: string } {
+  const parsed = ticketPatchSchema.safeParse({ [key]: text });
   return parsed.success ? { ok: true, value: parsed.data[key] ?? null } : { ok: false, message: parsed.error.issues[0].message };
 }
 

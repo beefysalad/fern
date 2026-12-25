@@ -1,0 +1,4 @@
+.pj-hues{display:flex;flex-wrap:wrap;gap:12px;padding:4px}
+.pj-hue{width:36px;height:36px;border-radius:50%}
+.pj-hue[aria-pressed=true]{box-shadow:0 0 0 3px var(--bg),0 0 0 5px var(--text)}
+.pj-hue:focus-visible{border-radius:50%;outline-offset:6px}

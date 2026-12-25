@@ -11,7 +11,7 @@ import type { TextStatus } from "@/lib/fern/text-saver";
 import { hasSignedOut } from "@/lib/fern/ticket-drafts";
 import { isSet, type FieldKey } from "@/lib/fern/ticket-fields";
 import { openTicketEditor, type Offer, type TextView } from "@/lib/fern/ticket-editor";
-import { refOf, type ProjectView, type TicketActivityView, type TicketDetail, type TicketFields as Fields, type TicketRef, type TicketType } from "@/lib/fern/tickets";
+import { refOf, type ProjectView, type TicketHistoryView, type TicketDetail, type TicketFields as Fields, type TicketRef, type TicketType } from "@/lib/fern/tickets";
 import { Choice } from "../../fields";
 import { usePageTree } from "../../hooks/pages";
 import { useProjects } from "../../hooks/projects";
@@ -21,7 +21,6 @@ import { useFern } from "../../store";
 import { MarkdownField } from "./markdown-field";
 import { PriorityMark, TicketId, TypeMark } from "./ticket-bits";
 import { TicketFields } from "./ticket-fields";
-import { ShowOnToday } from "./today-tickets";
 import "./ticket.css";
 
 const STATUS: Record<TextStatus, string> = {
@@ -264,7 +263,7 @@ function OpenTicket({ ticket, userId, actions, gone, onLeft }: { ticket: TicketD
             {problem(view.leftOff, "leftOff")}
           </div>
 
-          <Activity items={ticket.activity} />
+          <Activity items={[...ticket.notes, ...ticket.history]} />
         </section>
 
         <aside className="tk-side" aria-label="Ticket details">
@@ -276,11 +275,14 @@ function OpenTicket({ ticket, userId, actions, gone, onLeft }: { ticket: TicketD
             page={ticket.page}
             tickets={tickets}
             pages={pages}
-            onStatus={(next) => void saving(actions.move(ticket, { status: next }))}
+            wontDo={ticket.wontDo}
+            color={ticket.color}
+            showOnToday={ticket.showOnToday}
+            onStatus={(to) => void saving(actions.move(ticket, to))}
+            onToday={(showOnToday) => void saving(actions.patch(ticket, { showOnToday }))}
             onPatch={(patch) => saving(actions.patch(ticket, patch))}
             deleted={deleted}
           />
-          <ShowOnToday status={ticket.status} on={ticket.showOnToday} onChange={(showOnToday) => void saving(actions.patch(ticket, { showOnToday }))} />
           <div className="tk-hand">
             <b>Hand it to Claude or Codex</b>
             <p>It can read this ticket, tick off steps and add the PR link.</p>
@@ -310,7 +312,7 @@ function Conflict({ name, latest, onChoose }: { name: string; latest: string | n
   );
 }
 
-function Activity({ items }: { items: TicketActivityView[] }) {
+function Activity({ items }: { items: TicketHistoryView[] }) {
   return (
     <section className="tk-field" aria-label="Activity">
       <span className="tk-label">Activity</span>
@@ -430,8 +432,7 @@ function NewTicket({ page, userId, projects }: { page: ProjectView; userId: stri
                 }}
               />
             </div>
-            <TicketFields drafting self={{ key: draft.key }} status={draft.status} type={draft.type} values={draft.fields} tickets={project ? tickets : []} pages={pages} onStatus={(status) => form.update({ status })} onPatch={patch} />
-            <ShowOnToday status={draft.status} on={draft.showOnToday} onChange={(showOnToday) => form.update({ showOnToday })} />
+            <TicketFields drafting self={{ key: draft.key }} status={draft.status} type={draft.type} values={draft.fields} tickets={project ? tickets : []} pages={pages} showOnToday={draft.showOnToday} onStatus={({ status }) => form.update({ status })} onToday={(showOnToday) => form.update({ showOnToday })} onPatch={patch} />
           </fieldset>
         </aside>
       </div>

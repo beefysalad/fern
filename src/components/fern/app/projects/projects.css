@@ -26,10 +26,6 @@
 .pj-narrow .pj-area{height:auto;min-height:84px;padding:10px 14px;line-height:1.5;resize:vertical}
 .pj-colors{border:0;min-width:0}
 .pj-colors legend{font-size:13px;font-weight:500;color:var(--text-2);margin-bottom:8px}
-.pj-hues{display:flex;flex-wrap:wrap;gap:12px;padding:4px}
-.pj-hue{width:36px;height:36px;border-radius:50%}
-.pj-hue[aria-pressed=true]{box-shadow:0 0 0 3px var(--bg),0 0 0 5px var(--text)}
-.pj-hue:focus-visible{border-radius:50%;outline-offset:6px}
 .pj-form-err{margin-top:14px}
 .pj-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
 .pj-end{margin-left:auto}

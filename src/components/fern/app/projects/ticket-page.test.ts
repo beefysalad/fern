@@ -16,6 +16,7 @@ vi.mock("@/components/fern/fields", async () => {
   const { createElement: draw } = await import("react");
   return { Choice: (props: object) => draw("b", { ...props, className: "choice" }), DateChoice: () => null };
 });
+vi.mock("./pick-list", async () => { const { createElement: draw } = await import("react"); return { PickList: (props: object) => draw("b", { ...props, className: "pick" }) }; });
 vi.mock("next/navigation", () => ({ useRouter: () => shared.router }));
 vi.mock("next/link", () => ({ default: () => null }));
 vi.mock("./today-tickets", async () => { const { createElement: draw } = await import("react"); return { ShowOnToday: () => draw("i", { className: "today" }) }; });
@@ -42,8 +43,8 @@ let numbers = 0;
 async function openPage(over: Record<string, unknown> = {}) {
   const number = ++numbers;
   const ticket: any = {
-    id: `page${number}`, key: "FERN", number, title: "Old title", status: "NEXT", type: "BUG", leftOff: "", description: "", revision: 1, page: null, activity: [],
-    labels: [], showOnToday: false, steps: null, waitsOn: [], wontDo: false, color: null, createdAt: "2026-12-24T00:00:00.000Z", ...over,
+    id: `page${number}`, key: "FERN", number, title: "Old title", status: "NEXT", type: "BUG", leftOff: "", description: "", revision: 1, page: null, notes: [], history: [], blocks: [], subTickets: [],
+    labels: [], blockedBy: [], relatesTo: [], parent: null, showOnToday: false, steps: null, waitsOn: [], wontDo: false, color: null, createdAt: "2026-12-24T00:00:00.000Z", ...over,
   };
   const delay = { fetch: 20, save: 60 };
   server.fetchTicket.mockImplementation(async () => { await new Promise((r) => setTimeout(r, delay.fetch)); return { ok: true, ticket: { ...ticket } }; });
@@ -159,11 +160,51 @@ describe("a ticket whose code now belongs to a new one", () => {
   });
 });
 
-describe("the side column", () => {
-  it("has Show on Today below the fields and Add a field", async () => {
+describe("the details panel", () => {
+  const rows = () => drawn(page.box).filter(({ tag, props }) => tag === "LABEL" && /-l$/.test(props.id ?? "")).map(({ props }) => props.children);
+  const row = (label: string) => page.find((_tag, p) => p.label === label);
+  const ALL = ["Status", "Type", "Priority", "Size", "Epic or parent", "Labels", "Start date", "Due date", "Version", "Environment", "Branch", "Pull request", "GitHub issue", "Fern page"];
+
+  it("shows every field, also the empty ones, and Other link only when it is set", async () => {
     page = await openPage();
-    const order = drawn(page.box).map(({ props }) => props.className).filter((name) => ["today", "tk-more", "tk-hand"].includes(name));
-    expect(order).toEqual(["tk-more", "today", "tk-hand"]);
+    expect(rows()).toEqual(ALL);
+    expect(drawn(page.box).filter(({ props }) => props.className === "today")).toHaveLength(1);
+    page.close();
+    page = await openPage({ linkUrl: "https://fern.test" });
+    expect(rows()).toEqual([...ALL, "Other link"]);
+  });
+
+  it("leaves out what an epic does not have, and shows its color", async () => {
+    page = await openPage({ type: "EPIC", color: "#0f7b6c" });
+    expect(rows()).toEqual(ALL.filter((label) => label !== "Size" && label !== "Epic or parent"));
+    expect(drawn(page.box).filter(({ props }) => props.className === "today")).toHaveLength(0);
+    server.editTicket.mockResolvedValue({ ok: true, ticket: page.ticket });
+    page.find((_tag, p) => p["aria-label"] === "Blue").onClick();
+    await wait(20);
+    expect(server.editTicket).toHaveBeenCalledWith(expect.anything(), { color: "#2383e2" });
+  });
+
+  it("closes a ticket as Won't do from its status", async () => {
+    page = await openPage();
+    server.relocateTicket.mockResolvedValue({ ok: true, ticket: { ...page.ticket, status: "DONE", wontDo: true } });
+    const status = page.find((_tag, p) => /-status$/.test(p.id ?? "") && "options" in p);
+    expect(status.options.map((o: any) => o.label)).toEqual(["Backlog", "Next", "Doing", "Done", "Won't do"]);
+    status.onChange("WONT_DO");
+    await wait(20);
+    expect(server.relocateTicket).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ status: "DONE", wontDo: true }));
+  });
+
+  it("offers the project's labels, and only the parents a ticket can have", async () => {
+    const other = (number: number, over: object) => ({ ...page.ticket, id: `o${number}`, number, title: `Other ${number}`, ...over });
+    page = await openPage({ labels: ["mine"] });
+    server.fetchTickets.mockResolvedValue({ ok: true, tickets: [
+      other(901, { type: "EPIC" }), other(902, { labels: ["sync"] }), other(903, { parent: 902 }), other(904, { status: "DONE" }), other(905, { parent: 901 }),
+    ] });
+    void page.client.refetchQueries();
+    await wait(50);
+    expect(row("Labels").options.map((o: any) => o.value)).toEqual(["mine", "sync"]);
+    expect(row("Epic or parent").options.map((o: any) => o.value)).toEqual([901, 902, 905]);
+    server.fetchTickets.mockImplementation(async () => ({ ok: true, tickets: [] }));
   });
 });
 

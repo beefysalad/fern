@@ -24,7 +24,6 @@ describe("optional fields", () => {
   });
 
   it("are read from what was typed, or say what is wrong", () => {
-    expect(readField("labels", "mobile, sync,, mobile ")).toEqual({ ok: true, value: ["mobile", "sync"] });
     expect(readField("branch", "  fix/undo ")).toEqual({ ok: true, value: "fix/undo" });
     expect(readField("branch", " ")).toEqual({ ok: true, value: null });
     expect(readField("linkUrl", "fern.test")).toEqual({ ok: false, message: "A link must start with http:// or https://" });
@@ -32,7 +31,6 @@ describe("optional fields", () => {
   });
 
   it("show as text", () => {
-    expect(typedField({ labels: ["mobile", "sync"] }, "labels")).toBe("mobile, sync");
     expect(typedField({ branch: null }, "branch")).toBe("");
   });
 });

@@ -1,0 +1,15 @@
+/* A list to search and pick from. It is drawn outside the page it belongs to. */
+.pl-chip{display:inline-block;max-width:100%;padding:0 7px;border:1px solid var(--line);border-radius:6px;font-size:12.5px;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-one{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-none{color:var(--text-3)}
+.pl-in{width:100%;height:40px;padding:0 12px;border:0;border-bottom:1px solid var(--line);outline:0;background:none;color:var(--text);font-size:14px}
+.pl-in::placeholder{color:var(--text-3)}
+.pl-list{max-height:264px;overflow-y:auto;padding:4px}
+.pl-list:empty{padding:0}
+.pl-row{display:flex;align-items:center;gap:8px;min-height:34px;padding:5px 8px;border-radius:7px;font-size:13.5px;cursor:pointer}
+.pl-row.at{background:var(--bg-hover)}
+.pl-row .i{margin-left:auto;color:var(--accent)}
+.pl-label{min-width:0;overflow-wrap:anywhere}
+.pl-label.done{color:var(--text-3);text-decoration:line-through}
+.pl-empty{padding:12px;font-size:13.5px;color:var(--text-2)}
+@media (max-width:720px){.pl-in{height:46px;font-size:16px}.pl-row{min-height:44px}}
