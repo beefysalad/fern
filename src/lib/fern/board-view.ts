@@ -81,15 +81,28 @@ export function laneMove(ticket: TicketCard, lane: string, group: Group, all: Ti
   return { fields: laneFields(group, lane) };
 }
 
-export type BoardSetup = { view: "board" | "list"; group: Group; /** Card fields that are off. */ hidden: CardField[]; /** Folded lanes, as "group:lane". */ shut: string[]; filters: Filters };
-export const BLANK_SETUP: BoardSetup = { view: "board", group: "", hidden: [], shut: [], filters: NO_FILTERS };
+export type View = "board" | "list" | "timeline";
+export type ListGroup = Group | "status";
+export const LIST_GROUPS: { value: ListGroup; label: string }[] = [GROUPS[0], { value: "status", label: "By status" }, ...GROUPS.slice(1)];
+
+export type SortKey = "type" | "number" | "title" | "status" | "priority" | "size" | "parent" | "labels" | "due" | "updated";
+export type Sort = { by: SortKey; down: boolean };
+const SORT_KEYS = ["type", "number", "title", "status", "priority", "size", "parent", "labels", "due", "updated"] as const satisfies SortKey[];
+
+export type BoardSetup = {
+  view: View; group: Group; /** Card fields that are off. */ hidden: CardField[]; /** Folded lanes, as "group:lane". */ shut: string[]; filters: Filters;
+  listGroup: ListGroup; /** Null is the order of the board. */ sort: Sort | null;
+};
+export const BLANK_SETUP: BoardSetup = { view: "board", group: "", hidden: [], shut: [], filters: NO_FILTERS, listGroup: "status", sort: null };
 
 const some = <T extends string>(options: { value: T }[]) => z.array(z.enum(options.map((o) => o.value) as [T, ...T[]]));
 const setupSchema = z.object({
-  view: z.enum(["board", "list"]),
+  view: z.enum(["board", "list", "timeline"]),
   group: z.enum(["", "epic", "priority", "type"]).catch(""),
   hidden: some(CARD_FIELDS).catch([]),
   shut: z.array(z.string()).catch([]),
+  listGroup: z.enum(["", "status", "epic", "priority", "type"]).catch("status"),
+  sort: z.object({ by: z.enum(SORT_KEYS), down: z.boolean() }).nullable().catch(null),
   filters: z.object({ types: some(WORK_TYPES), priorities: some(PRIORITY_CHOICES), labels: z.array(z.string()), epics: z.array(z.number()) }).catch(NO_FILTERS),
 });
 

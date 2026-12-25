@@ -111,19 +111,6 @@
 }
 @media (max-width:1180px){.qv{position:absolute;inset:0 0 0 auto;z-index:10;max-width:100%;box-shadow:var(--shadow-lg)}}
 
-.pj-list{display:flex;flex-direction:column;gap:14px}
-.pj-list ul{list-style:none;margin:0;padding:0}
-.pj-row{display:flex;align-items:center;gap:12px;padding:10px 8px;border-bottom:1px solid var(--line)}
-.pj-row:hover{background:var(--bg-soft)}
-.pj-row .ttitle{flex:1;min-width:0}
-.pj-row .tmeta{margin:0;justify-content:flex-end}
-
-.pj-row .tg{border:0}
-.pj-row.done .ttitle{color:var(--text-3);text-decoration:line-through}
-.pj-st-next .bdot{background:var(--accent)}
-.pj-st-doing .bdot{background:var(--warn)}
-.pj-st-done .bdot{background:var(--good)}
-
 /* Without a mouse there is no hover and no dragging: the card's menu moves it. */
 @media (hover:none){
   .bc-acts{opacity:1;pointer-events:auto;top:0;right:0}
@@ -147,7 +134,5 @@
 }
 @media (max-width:640px){
   .pj-about{white-space:normal}
-  .pj-row{flex-wrap:wrap;gap:4px 10px}
-  .pj-row .ttitle{flex:1 0 70%}
 }
 @media (prefers-reduced-motion:reduce){.bc,.bcw,.bcell,.blane-h>button>.i{transition:none}}

@@ -11,7 +11,7 @@ import { BLANK_SETUP, filterCount, lanesOf, NO_FILTERS, passes, readSetup, usabl
 import { todayIn } from "@/lib/fern/dates";
 import { repoName } from "@/lib/fern/project-view";
 import { boardTickets, draftKeyIn, hasUnknown, matchesTicket, visibleTickets, type Found } from "@/lib/fern/ticket-view";
-import { refOf, type TicketInput, type TicketStatus } from "@/lib/fern/tickets";
+import { refOf, type BulkChange, type TicketCard, type TicketInput, type TicketStatus } from "@/lib/fern/tickets";
 import { useKept } from "../../hooks/kept";
 import { useProjects } from "../../hooks/projects";
 import { useTickets } from "../../hooks/tickets";
@@ -22,6 +22,7 @@ import { QuickView } from "./quick-view";
 import { TicketBoard } from "./ticket-board";
 import { TicketList } from "./ticket-list";
 import { ProjectBadge } from "./ticket-marks";
+import { Timeline } from "./timeline";
 import "./board.css";
 
 const noSubscribe = () => () => {};
@@ -79,7 +80,7 @@ export function ProjectPage({ projectKey }: { projectKey: string }) {
   const { toast } = useFern();
   const userId = authClient.useSession().data?.user.id ?? "";
   const { projects, loading: projectsLoading } = useProjects();
-  const { tickets, loading, error, missing, add, move, patch } = useTickets(projectKey);
+  const { tickets, loading, error, missing, add, move, patch, changeMany, removeMany, saveShortText } = useTickets(projectKey);
   const project = projects.find((p) => p.key === projectKey);
   const draftKey = useDraftKey(userId);
   const projectId = project?.id ?? "";
@@ -149,8 +150,15 @@ export function ProjectPage({ projectKey }: { projectKey: string }) {
 
   const ready = !loading && !projectsLoading && !error && tickets.length > 0;
   const isBoard = setup.view === "board";
+  const today = project?.today ?? todayIn(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const editMany = (changes: BulkChange[], message: string) => void changeMany(projectKey, changes, message);
+  const rename = async (ticket: TicketCard, title: string): Promise<boolean> => {
+    const saved = await saveShortText(ticket, "title", title, ticket.title).catch(() => null);
+    if (!saved?.ok) toast(saved && "latest" in saved ? "That title was changed somewhere else, so yours was not saved." : "Could not save the title. Please try again.");
+    return !!saved?.ok;
+  };
   return (
-    <div className={"page pj-page" + (ready && isBoard ? " fit" : "")}>
+    <div className={"page pj-page" + (ready && setup.view !== "list" ? " fit" : "")}>
       <PageHeader
         title={<>{project && <ProjectBadge name={project.name} color={project.color} />}{project?.name ?? projectKey}</>}
         sub={
@@ -191,7 +199,7 @@ export function ProjectPage({ projectKey }: { projectKey: string }) {
               <div className="pj-board">
                 <TicketBoard
                   tickets={onBoard} all={tickets} group={setup.group} hidden={setup.hidden} shut={setup.shut} narrowed={narrowed}
-                  today={project?.today ?? todayIn(Intl.DateTimeFormat().resolvedOptions().timeZone)}
+                  today={today}
                   peek={peeked?.id ?? null} composing={composing} onCompose={setComposing}
                   onPeek={(t) => (t ? setPeek(t.id) : closePeek())} onShut={(shut) => change({ shut })}
                   onMove={move} onPatch={(t, fields) => void patch(t, fields)} onAdd={addHere}
@@ -199,7 +207,11 @@ export function ProjectPage({ projectKey }: { projectKey: string }) {
               </div>
               {peeked && <QuickView key={peeked.id} card={peeked} tickets={tickets} projects={projects} onClose={closePeek} />}
             </div>
-          ) : <TicketList tickets={visible} />}
+          ) : setup.view === "timeline" ? (
+            <Timeline tickets={visible} all={tickets} shut={setup.shut} narrowed={narrowed} today={today} onShut={(shut) => change({ shut })} onEdit={editMany} />
+          ) : (
+            <TicketList tickets={visible} all={tickets} setup={setup} narrowed={narrowed} today={today} onChange={change} onEdit={editMany} onDelete={removeMany} onTitle={rename} />
+          )}
         </>
       )}
     </div>

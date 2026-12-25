@@ -62,6 +62,7 @@ const IC = {
   heart: <path d="M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z" />,
   shuffle: <path d="M3 7h3.5a4 4 0 013.2 1.6l4.6 6.8a4 4 0 003.2 1.6H21M17 4l4 3-4 3M3 17h3.5a4 4 0 003.2-1.6M14.3 8.6A4 4 0 0117.5 7H21M17 14l4 3-4 3" />,
   board: <><rect x="3" y="4" width="5" height="16" rx="1.5" /><rect x="10" y="4" width="5" height="10" rx="1.5" /><rect x="17" y="4" width="4" height="13" rx="1.5" /></>,
+  timeline: <path d="M3 6h9M7 12h10M12 18h9" />,
   list: <path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" />,
   pull: <><circle cx="6" cy="5" r="2.2" /><circle cx="6" cy="19" r="2.2" /><circle cx="18" cy="19" r="2.2" /><path d="M6 7.2v9.6M18 16.8V9a3 3 0 00-3-3h-4M13.5 3.5L11 6l2.5 2.5" /></>,
   note: <path d="M5 5h14a1 1 0 011 1v9a1 1 0 01-1 1h-7l-4 4v-4H5a1 1 0 01-1-1V6a1 1 0 011-1z" />,

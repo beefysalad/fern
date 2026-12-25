@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { epicOf, laneFields, laneMove, lanesOf, type CardField, type Group, type Lane } from "@/lib/fern/board-view";
 import {
@@ -9,9 +8,10 @@ import {
 import { refOf, STATUSES, TICKET_LIMITS, type LaneFields, type Place, type TicketCard, type TicketInput, type TicketPatch, type TicketStatus } from "@/lib/fern/tickets";
 import { Icon } from "../../icon";
 import { useFern } from "../../store";
-import { CardMenu, LaneMark } from "./card-menu";
+import { CardMenu } from "./card-menu";
 import { Compose } from "./compose";
-import { BoardCard, ticketHref, type Around } from "./ticket-card";
+import { LaneHead, partsOf } from "./lane-head";
+import { BoardCard, type Around } from "./ticket-card";
 import { StatusIcon } from "./ticket-marks";
 import "./board.css";
 
@@ -268,16 +268,9 @@ export function TicketBoard({ tickets, all, group, hidden, shut, today, narrowed
             {lanes.map((lane) => {
               const name = `${group}:${lane.id}`;
               const open = !shut.includes(name);
-              const parts = lane.epic && partsOf(lane.epic, all);
               return (
                 <section key={lane.id} className="blane" aria-label={lane.name}>
-                  <div className="blane-h">
-                    <button type="button" aria-expanded={open} onClick={() => onShut(open ? [...shut, name] : shut.filter((s) => s !== name))}>
-                      <Icon n="chevr" /><LaneMark group={group} lane={lane} /><span className="dm-cut">{lane.name}</span><span className="bh-n">{lane.tickets.length}</span>
-                    </button>
-                    {parts && parts.total > 0 && <span className="tk-prog"><span className="tk-meter" aria-hidden="true"><i style={{ width: `${(100 * parts.done) / parts.total}%` }} /></span>{parts.done}/{parts.total} done</span>}
-                    {lane.epic && <Link className="dm-dots" href={ticketHref(lane.epic)} aria-label={`Open ${refOf(lane.epic)} ${lane.name}`} title="Open epic"><Icon n="out" /></Link>}
-                  </div>
+                  <LaneHead group={group} lane={lane} all={all} open={open} onToggle={() => onShut(open ? [...shut, name] : shut.filter((s) => s !== name))} />
                   {open && (
                     <div className="bcols">
                       {STATUSES.map(({ value: status, label }) => {
@@ -296,10 +289,4 @@ export function TicketBoard({ tickets, all, group, hidden, shut, today, narrowed
       <p className="pj-sr" role="status">{said}</p>
     </>
   );
-}
-
-/** How many of the tickets under it are done, leaving out those that will not be. */
-function partsOf(ticket: TicketCard, all: TicketCard[]): Around["parts"] {
-  const under = all.filter((t) => t.parent === ticket.number && !t.wontDo);
-  return { done: under.filter((t) => t.status === "DONE").length, total: under.length };
 }

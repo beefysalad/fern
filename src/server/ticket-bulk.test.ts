@@ -58,7 +58,7 @@ describe("changing many tickets", () => {
       { ...a, move: { status: "BACKLOG", place: { after: id } }, patch: { showOnToday: true } },
       { ...b, move: { status: "DONE", wontDo: true, doneAt: before.find((t) => t.number === 2)!.doneAt! } },
     ]);
-    const plain = (cards: typeof before) => cards.map(({ updatedAt: _, ...card }) => card).sort((x, y) => x.number - y.number);
+    const plain = (cards: typeof before) => cards.map((card) => ({ ...card, updatedAt: "" })).sort((x, y) => x.number - y.number);
     expect(plain(await listTickets(userId, "FERN"))).toEqual(plain(before));
     expect(await column(userId, "BACKLOG")).toEqual([3, 1]);
   });

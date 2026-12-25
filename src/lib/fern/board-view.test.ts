@@ -81,7 +81,7 @@ describe("lanes", () => {
 });
 
 describe("what a project's board remembers", () => {
-  const setup: BoardSetup = { view: "list", group: "epic", hidden: ["labels"], shut: ["epic:1"], filters: { types: ["BUG"], priorities: ["NONE"], labels: ["ux"], epics: [0] } };
+  const setup: BoardSetup = { view: "list", group: "epic", hidden: ["labels"], shut: ["epic:1"], listGroup: "status" as const, sort: null, filters: { types: ["BUG"], priorities: ["NONE"], labels: ["ux"], epics: [0] } };
   it("is kept per person and project", () => {
     const s = store();
     writeSetup(s, "u1", "p1", setup);

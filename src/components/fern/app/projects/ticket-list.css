@@ -1,0 +1,69 @@
+/* The list: a table whose cells are buttons. Columns go as it gets narrower. */
+.tl{container:tickets/inline-size}
+.tl table{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:13.5px}
+.tl thead th{position:sticky;top:0;z-index:3;height:36px;padding:0;border-bottom:1px solid var(--line);background:var(--bg);text-align:left;font-weight:500}
+.tl thead button{display:flex;align-items:center;gap:4px;width:100%;height:28px;padding:0 8px;border-radius:6px;font-size:12.5px;font-weight:500;color:var(--text-2);white-space:nowrap}
+.tl thead button:hover{background:var(--bg-hover);color:var(--text)}
+.tl thead [aria-sort] button{color:var(--text);font-weight:600}
+.tl thead .i{flex:none;width:12px;height:12px}
+.tl td{height:38px;padding:0;border-bottom:1px solid var(--line)}
+.tl tbody tr:hover td{background:var(--bg-soft)}
+.tl tr.on td,.tl tbody tr.on:hover td{background:var(--accent-soft)}
+.tl .tl-head th{padding:10px 0 2px;border-bottom:1px solid var(--line);text-align:left}
+.tl .tl-head .bh-n{font-weight:500}
+.tl-pick{width:34px}
+.tl-pick label{display:grid;place-items:center;height:36px;cursor:pointer}
+.tl-pick input{width:16px;height:16px;margin:0;accent-color:var(--accent);cursor:pointer}
+.tl .tl-type{width:52px}
+.tl .tl-number{width:88px}
+.tl .tl-status{width:112px}
+.tl .tl-priority{width:104px}
+.tl .tl-size{width:56px}
+.tl .tl-parent{width:176px}
+.tl .tl-labels{width:150px}
+.tl .tl-due{width:104px}
+.tl .tl-updated{width:86px}
+.tl td.tl-number,.tl td.tl-updated{padding:0 8px;white-space:nowrap;color:var(--text-2)}
+.tl-title>div{display:flex;align-items:center;gap:8px;min-width:0;padding-left:8px}
+.tl-title a{min-width:0;padding:6px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.tl-title a:hover{text-decoration:underline;text-underline-offset:2px}
+.wont .tl-title a{text-decoration:line-through;color:var(--text-2)}
+.tl-ref{display:none}
+.tl-blocked{flex:none;padding:0 6px;border-radius:5px;background:var(--bad-soft);color:var(--bad);font-size:12px;font-weight:500;line-height:20px}
+.tl-pen{flex:none;width:26px;height:26px;opacity:0}
+.tl-pen .i{width:14px;height:14px}
+.tl tr:hover .tl-pen,.tl-pen:focus-visible{opacity:1}
+.tl-in{width:100%;height:32px;padding:0 7px;border:1px solid var(--accent);border-radius:7px;outline:0;background:var(--bg);color:var(--text);font:inherit;font-weight:500;box-shadow:0 0 0 3px var(--accent-soft)}
+.tl-cell{display:flex;align-items:center;gap:7px;width:100%;height:32px;padding:0 8px;border-radius:7px;overflow:hidden;white-space:nowrap;text-align:left}
+.tl-cell:hover,.tl-cell[aria-expanded=true]{background:var(--bg-hover)}
+.tl-cell:focus-visible{outline-offset:-2px}
+.tl-cell .mk-label .i{flex:none;width:11px;height:11px}
+.tl-none,.tl-more{color:var(--text-3)}
+.tl-more{flex:none;font-size:12.5px}
+.tl>.badd{margin-top:8px}
+.tl-dock{position:sticky;bottom:16px;z-index:5;display:flex;justify-content:center;height:0;align-items:flex-end;pointer-events:none}
+.tl-bulk{display:flex;align-items:center;gap:2px;max-width:100%;padding:6px 6px 6px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);box-shadow:var(--shadow-lg);font-size:13.5px;overflow-x:auto;scrollbar-width:none;pointer-events:auto}
+.tl-bulk b{margin-right:8px;padding-right:12px;border-right:1px solid var(--line);font-weight:600;white-space:nowrap}
+.tl-bulk button{flex:none;height:32px;padding:0 10px;border-radius:7px}
+.tl-bulk button:hover{background:var(--bg-hover)}
+.tl-bulk .bad{color:var(--bad)}
+.tl-bulk .dm-dots{padding:0}
+.tl-many{padding:0 10px;color:var(--text-2)}
+.tl:has(.tl-bulk){padding-bottom:70px}
+.fm-clear{height:38px;border-top:1px solid var(--line);font-size:13.5px;color:var(--text-2)}
+.fm-clear:hover{color:var(--text);background:var(--bg-hover)}
+@container tickets (max-width:1080px){.tl .tl-updated{display:none}}
+@container tickets (max-width:980px){.tl .tl-labels{display:none}}
+@container tickets (max-width:840px){.tl .tl-size,.tl .tl-parent{display:none}}
+@container tickets (max-width:600px){
+  .tl .tl-number,.tl .tl-priority,.tl thead .tl-type button{display:none}
+  .tl .tl-type{width:32px}
+  .tl .tl-status{width:44px}
+  .tl .tl-due{width:92px}
+  .tl-word{display:none}
+  .tl thead .tl-status button{font-size:0}
+  .tl-title a{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+  .tl-ref{display:block;font:12px var(--mono);color:var(--text-3)}
+}
+@media (hover:none){.tl-pen{display:none}.tl td{height:46px}.tl-cell,.tl-pick label{height:44px}.tl-bulk button{height:40px}}
+@media (max-width:760px){.tl-in{height:40px;font-size:16px}.tl-dock{bottom:calc(76px + env(safe-area-inset-bottom))}.tl-cell{padding:0 6px}}

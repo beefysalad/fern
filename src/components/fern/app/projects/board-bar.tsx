@@ -2,18 +2,20 @@
 
 import type { ReactNode, RefObject } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { CARD_FIELDS, GROUPS, PRIORITY_CHOICES, type BoardSetup, type CardField, type Filters, type Group } from "@/lib/fern/board-view";
+import { CARD_FIELDS, GROUPS, LIST_GROUPS, PRIORITY_CHOICES, type BoardSetup, type CardField, type Filters, type Group, type ListGroup, type View } from "@/lib/fern/board-view";
 import { TICKET_LIMITS, WORK_TYPES, type TicketCard } from "@/lib/fern/tickets";
 import { Choice } from "../../fields";
 import { Icon } from "../../icon";
 import { PickList } from "./pick-list";
 import { LabelDot, PriorityIcon, TypeIcon } from "./ticket-marks";
 
+const VIEWS: { value: View; label: string }[] = [{ value: "board", label: "Board" }, { value: "list", label: "List" }, { value: "timeline", label: "Timeline" }];
+
 export function ViewTabs({ view, onView }: { view: BoardSetup["view"]; onView: (view: BoardSetup["view"]) => void }) {
   return (
     <div className="pj-tabs" role="group" aria-label="View">
-      {(["board", "list"] as const).map((v) => (
-        <button key={v} type="button" aria-pressed={view === v} onClick={() => onView(v)}><Icon n={v} />{v === "board" ? "Board" : "List"}</button>
+      {VIEWS.map(({ value, label }) => (
+        <button key={value} type="button" aria-pressed={view === value} onClick={() => onView(value)}><Icon n={value} />{label}</button>
       ))}
     </div>
   );
@@ -52,6 +54,11 @@ export function BoardBar({ setup, tickets, search, searchBox, onSearch, onChange
       <Filter name="Label" value={filters.labels} options={labels.map((label) => ({ value: label, label, mark: <LabelDot label={label} /> }))} empty="No labels yet" onChange={(next) => set({ labels: next })} />
       <Filter name="Epic" value={filters.epics} options={epics.length ? [...epics.map((e) => ({ value: e.number, label: e.title, mark: <TypeIcon type="EPIC" color={e.color} /> })), { value: 0, label: "No epic" }] : []} empty="No epics yet" onChange={(next) => set({ epics: next })} />
       {onClear && <button type="button" className="pj-fbtn plain" onClick={onClear}>Clear</button>}
+      {view === "list" && (
+        <div className="pj-bar-r">
+          <Choice<ListGroup> className={"pj-fbtn" + (setup.listGroup ? " on" : "")} ariaLabel="Group" size="sm" value={setup.listGroup} options={LIST_GROUPS} onChange={(listGroup) => onChange({ listGroup })} />
+        </div>
+      )}
       {view === "board" && (
         <div className="pj-bar-r">
           <Choice<Group> className={"pj-fbtn" + (group ? " on" : "")} ariaLabel="Group" size="sm" value={group} options={GROUPS} onChange={(next) => onChange({ group: next })} />
