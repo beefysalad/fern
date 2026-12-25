@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { PLAIN_DAY } from "./day";
 import { bodyOf } from "./draw";
 import { startGame, type Frame, type Place } from "./game";
 import { ROOMS, USES } from "./map";
@@ -362,4 +363,35 @@ it("keeps the pet still when there should be less motion", () => {
   vi.advanceTimersByTime(300_000);
   run(5);
   expect([pet().x, pet().y, queue]).toEqual([x, y, null]);
+});
+
+it("shows your day at once, and stays still after", () => {
+  const game = start();
+  expect(frames.at(-1)!.day).toEqual(PLAIN_DAY);
+  game.setDay({ ...PLAIN_DAY, light: "night", mail: true });
+  run(1);
+  expect(frames.at(-1)!.day).toMatchObject({ light: "night", mail: true });
+  expect(queue).toBeNull();
+});
+it("opens the plants from where you are when you press any of them", () => {
+  start();
+  onWalk.mockClear();
+  press(26, 140);
+  run(0.2);
+  expect(onUse.mock.calls).toEqual([["plants"]]);
+  expect(onWalk).not.toHaveBeenCalled();
+});
+
+it("draws the home in the right place when something changed while the page was hidden", () => {
+  Object.assign(canvas, { clientWidth: 0, clientHeight: 0 });
+  const game = start({ x: 296, y: 126, facing: "down", wholeMap: true, rest: null });
+  game.setDay({ ...PLAIN_DAY, light: "night" });
+  run(1);
+  expect(frames).toEqual([]);
+  Object.assign(canvas, { clientWidth: 1000, clientHeight: 500 });
+  resize();
+  run(1);
+  const { zoom, x, y } = frames.at(-1)!.camera;
+  expect([zoom, x, y].every(Number.isFinite)).toBe(true);
+  expect(frames.at(-1)!.day.light).toBe("night");
 });

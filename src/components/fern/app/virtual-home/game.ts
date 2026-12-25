@@ -5,7 +5,8 @@ const STROLL = 9000;
 
 /** Runs the home on a canvas: keys and clicks in, frames out. React only starts it, stops it and shows what it reports. */
 import type { PetKind } from "@/lib/fern/home-look";
-import { roomAt, ROOMS, thingAt, nearestThing, USES, type Room, type UseId } from "./map";
+import { PLAIN_DAY, type Day } from "./day";
+import { plantAt, roomAt, ROOMS, thingAt, nearestThing, USES, type Room, type UseId } from "./map";
 import { bodyOf } from "./draw";
 import { isTyping, mateAt, matesNow, stepMates, stroll, type Mate, type MateState } from "./mates";
 import { atBedside, cuddle, newPet, nextWhim, petAt, stepPet, toBedside, type Pet } from "./pet";
@@ -13,7 +14,7 @@ import { cameraFor, findPath, step, type Camera, type Facing, type Point, type W
 
 const KEYS: Record<string, Way> = { w: "up", arrowup: "up", s: "down", arrowdown: "down", a: "left", arrowleft: "left", d: "right", arrowright: "right" };
 
-export type Frame = { me: Walker; camera: Camera; time: number; calm: boolean; wholeMap: boolean; near: UseId | null; resting: UseId | null; beat: number; mates: readonly Mate[]; pet: Pet | null; /** Music plays: a note floats over the character. */ playing: boolean };
+export type Frame = { me: Walker; camera: Camera; time: number; calm: boolean; wholeMap: boolean; near: UseId | null; resting: UseId | null; beat: number; mates: readonly Mate[]; pet: Pet | null; day: Day; /** Music plays: a note floats over the character. */ playing: boolean };
 /** Where a game was left, so the next one can carry on from there. */
 export type Place = { x: number; y: number; facing: Facing; wholeMap: boolean; rest: UseId | null };
 export type Game = {
@@ -30,6 +31,8 @@ export type Game = {
   setMates: (states: readonly MateState[]) => void;
   /** Which pet there is, if any. */
   setPet: (kind: PetKind | null) => void;
+  /** What the home shows about your day. */
+  setDay: (day: Day) => void;
   /** Whether music plays. The character stays where it is. */
   setPlaying: (on: boolean) => void;
   /** Where the character is now. */
@@ -65,7 +68,7 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
   // What the person asked for, while on the way there.
   let asked: UseId | null = null;
   let near: UseId | null = null, rest = from?.rest ?? null, beat = 0, nextBeat: ReturnType<typeof setTimeout> | undefined;
-  let playing = false, mates: Mate[] = [], nextStroll: ReturnType<typeof setTimeout> | undefined;
+  let day = PLAIN_DAY, playing = false, mates: Mate[] = [], nextStroll: ReturnType<typeof setTimeout> | undefined;
   let pet: Pet | null = null, nextPet: ReturnType<typeof setTimeout> | undefined, whim = 6;
   let camera: Camera = { zoom: 1, x: 0, y: 0 };
 
@@ -74,6 +77,11 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
   const frame = (now: number) => {
     pending = 0;
     clearTimeout(nextBeat);
+    // Fern hides a page you leave, and then the canvas has no size. There is no camera for that. `fit` draws once it is back.
+    if (!canvas.width || !canvas.height) {
+      last = 0;
+      return;
+    }
     // A long gap, such as after a hidden tab, counts as one short step.
     const dt = last ? Math.max(0, Math.min(0.05, (now - last) / 1000)) : 0;
     last = now;
@@ -97,7 +105,7 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
     const ease = snap || calm() || wholeMap ? 1 : Math.min(1, dt * 8);
     camera = { zoom: aim.zoom, x: camera.x + (aim.x - camera.x) * ease, y: camera.y + (aim.y - camera.y) * ease };
     snap = false;
-    draw({ me, camera, time, calm: calm(), wholeMap, near, resting, beat, mates, pet, playing });
+    draw({ me, camera, time, calm: calm(), wholeMap, near, resting, beat, mates, pet, day, playing });
     // Once everything is still, drawing stops until the next key, click or resize. Someone resting moves now and then.
     if (held.size || me.path.length || me.moving || strolling || petting || pet?.path.length || Math.abs(aim.x - camera.x) + Math.abs(aim.y - camera.y) > 0.1) wake();
     else {
@@ -181,6 +189,7 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
     } else if (restingOn() !== "bed" && Math.abs(to[0] - body.x) <= 8 && to[1] <= body.y && to[1] >= body.y - 27) onYou();
     else if (mate) onUse(mate.desk);
     else if (thing) visit(thing.id);
+    else if (plantAt(...to)) onUse("plants");
     else goTo(to);
   };
   const fit = () => {
@@ -227,6 +236,10 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
       if (kind === (pet?.kind ?? null)) return;
       // Another kind takes the place of the one before.
       pet = kind && (pet ? { ...pet, kind } : newPet(kind, me));
+      wake();
+    },
+    setDay(now) {
+      day = now;
       wake();
     },
     setPlaying(on) {

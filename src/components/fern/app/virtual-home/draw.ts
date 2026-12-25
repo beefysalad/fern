@@ -1,11 +1,12 @@
 /** Draws the home: puts the pieces, the rooms and the character together. */
 import { DOORWAY, fill, INK, LOOKS, PIECES, WOOD, type Pen, type State } from "./art";
+import { PLAIN_DAY } from "./day";
 import type { Frame } from "./game";
-import { DOORS, ROOMS, SIZE, THINGS, TILE, USES, type Thing, type ThingKind, type UseId } from "./map";
+import { capital, doing, DOORS, ROOMS, SIZE, THINGS, TILE, USES, type Thing, type ThingKind, type UseId } from "./map";
 import { isTyping, type Mate } from "./mates";
 import { drawPet } from "./pet";
 import type { Facing, Walker } from "./walk";
-import { EDGE, GRASS, paintFront, paintYard, YARD } from "./yard";
+import { EDGE, GRASS, lightRooms, lightYard, paintFront, paintYard, YARD } from "./yard";
 
 function piece(c: Pen, { kind, x, y }: Thing, state: State) {
   c.save();
@@ -13,7 +14,9 @@ function piece(c: Pen, { kind, x, y }: Thing, state: State) {
   PIECES[kind](c, state);
   c.restore();
 }
-const STILL: State = { on: false, asleep: null, beat: 0 };
+const STILL: State = { on: false, asleep: null, beat: 0, day: PLAIN_DAY };
+/** On the wall, but they change with your day, so they are drawn in every frame. */
+const LIVE = THINGS.filter((t) => t.kind === "window" || t.kind === "whiteboard");
 
 /** Everything that never changes: the yard, walls, floors and what lies flat on them. Drawn once, then copied into every frame. */
 export function paintHome(): HTMLCanvasElement {
@@ -49,7 +52,7 @@ export function paintHome(): HTMLCanvasElement {
     fill(c, "#b98593", x + 5, y + 20, 22, 9);
     fill(c, "#f0cdb8", x + 6, y + 21, 20, 1, x + 6, y + 27, 20, 1);
   }
-  for (const t of THINGS) if (t.base === undefined) piece(c, t, STILL);
+  for (const t of THINGS) if (t.base === undefined && !LIVE.includes(t)) piece(c, t, STILL);
   return home;
 }
 
@@ -58,15 +61,18 @@ const BED = first("bed"), WINDOW = first("window"), TV = first("tv"), SOFA = fir
 const PC = THINGS.find((t) => t.kind === "desk" && t.x === USES.find((u) => u.id === "pc")!.solid[0])!;
 
 /** Night in the bedroom, with a Z that rises from the bed. */
-function night(c: Pen, state: State, { beat, calm }: Frame) {
+function night(c: Pen, state: State, { beat, calm, day }: Frame) {
   piece(c, WINDOW, state);
   for (const n of calm ? [1] : [beat % 4, (beat + 2) % 4]) {
     const x = BED.x + 27 + n * 2, y = BED.y + 2 - n * 5;
     fill(c, "#ffffff", x, y, 4, 1, x + 2, y + 1, 1, 1, x + 1, y + 2, 1, 1, x, y + 3, 4, 1);
   }
   const [x, y, w, h] = ROOMS[0].floor.map((n) => n * TILE);
-  fill(c, "#0b0a2a70", x, y - 32, w, h + 32);
+  fill(c, day.light === "night" ? "#0b0a2a40" : "#0b0a2a70", x, y - 32, w, h + 32);
 }
+
+/** What gives light after dark. */
+const LAMPS = THINGS.filter((t) => t.kind === "lamp" || t.kind === "nightstand").map(({ kind, x, y }) => ({ kind, x: x + 8, y: y + 6, reach: 30 }));
 
 const DESK = { left: THINGS.find((t) => t.kind === "desk" && t.x === 216)!, right: THINGS.find((t) => t.kind === "desk" && t.x === 328)! };
 /** Where each look starts in the sheet of assistants. */
@@ -142,11 +148,14 @@ export function drawFrame(c: Pen, home: CanvasImageSource, sheet: CanvasImageSou
   c.imageSmoothingEnabled = false;
   c.setTransform(zoom, 0, 0, zoom, Math.round(-x * zoom), Math.round(-y * zoom));
   c.drawImage(home, -YARD.x, -YARD.y);
+  const { day } = frame;
+  lightYard(c, day.light);
+  for (const t of LIVE) piece(c, t, { ...STILL, day });
   // From the back of the room to the front, so the character passes behind and in front of furniture.
   const { resting } = frame, beat = frame.calm ? 0 : frame.beat, asleep = resting === "bed" ? sheet : null;
   const mates = helpers ? frame.mates : [];
   const on = [resting && RUNS[resting], ...mates.filter(isTyping).map((m) => DESK[m.desk])];
-  const layers = THINGS.filter((t) => t.base !== undefined).map((t) => ({ base: t.base!, put: () => piece(c, t, { asleep, on: on.includes(t), beat }) }));
+  const layers = THINGS.filter((t) => t.base !== undefined).map((t) => ({ base: t.base!, put: () => piece(c, t, { asleep, on: on.includes(t), beat, day }) }));
   const pose = resting && POSES[resting]?.(beat);
   if (sheet && pose) layers.push({ base: pose.base, put: () => c.drawImage(sheet, pose.column * 16, pose.row * 32, 16, 32, pose.x - 8, pose.y - 31, 16, 32) });
   else if (sheet && !asleep) layers.push({ base: frame.me.y, put: () => character(c, sheet, frame.me, frame) });
@@ -154,12 +163,14 @@ export function drawFrame(c: Pen, home: CanvasImageSource, sheet: CanvasImageSou
   if (pet) layers.push({ base: pet.y - 0.5, put: () => drawPet(c, pet, frame) });
   if (helpers) for (const mate of mates) layers.push(mateLayer(c, helpers, mate, frame, beat));
   for (const { put } of layers.sort((a, b) => a.base - b.base)) put();
-  if (asleep) night(c, { ...STILL, asleep }, frame);
+  lightRooms(c, day.light, LAMPS.filter((l) => !asleep || l.kind !== "nightstand"));
+  if (asleep) night(c, { ...STILL, day, asleep }, frame);
   if (resting === "deck") notes(c, beat);
   if (frame.playing && sheet) note(c, frame);
   if (frame.wholeMap) for (const { id, name, floor } of ROOMS) if (id !== "hall") pill(c, frame, name, (floor[0] + floor[2] / 2) * TILE, (floor[1] + floor[3]) * TILE - 12);
+  // Over the thing itself, but under the whiteboard, so you can still see what is on it.
   const use = !frame.resting && USES.find((u) => u.id === frame.near);
-  if (use) pill(c, frame, `E  Use the ${use.name}`, use.area[0] + use.area[2] / 2, use.area[1] - 10);
+  if (use) pill(c, frame, `E  ${capital(doing(use))}`, use.area[0] + use.area[2] / 2, use.id === "board" ? use.area[1] + use.area[3] + 8 : use.area[1] - 10);
 }
 
 /** A label at a point in the home. Drawn at screen size so it stays sharp, and kept inside the canvas. */

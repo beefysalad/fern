@@ -16,7 +16,7 @@ export type Room = {
 export type ThingKind =
   | "bed" | "nightstand" | "wardrobe" | "window" | "picture" | "landscape" | "plant" | "palm" | "cactus" | "desk" | "chair" | "whiteboard" | "clock" | "table"
   | "poster" | "speaker" | "deck" | "guitar" | "tv" | "sofa" | "lamp" | "coralChair" | "tealChair" | "violetChair" | "shelf" | "otherShelf" | "lastShelf"
-  | "mirror" | "treadmill" | "weights" | "mat" | "ball" | "coats" | "rug" | "blueRug" | "pinkRug" | "loungeRug" | "redRug" | "runner";
+  | "mirror" | "treadmill" | "weights" | "mat" | "ball" | "coats" | "console" | "rug" | "blueRug" | "pinkRug" | "loungeRug" | "redRug" | "runner";
 export type Thing = {
   kind: ThingKind;
   x: number;
@@ -105,16 +105,19 @@ export const THINGS: readonly Thing[] = [
   { kind: "picture", x: 150, y: 182 },
   { kind: "landscape", x: 210, y: 178 },
   { kind: "landscape", x: 400, y: 178 },
+  { kind: "console", x: 440, y: 194, solid: [440, 208, 36, 6], base: 217 },
   { kind: "coats", x: 30, y: 196, solid: [31, 232, 14, 6], base: 238 },
   { kind: "cactus", x: 330, y: 186, solid: [332, 208, 11, 6], base: 214 },
   { kind: "plant", x: 548, y: 184, solid: [550, 208, 12, 5], base: 213 },
 ];
 
-export type UseId = "bed" | "pc" | "tv" | "chair" | "deck" | "treadmill" | "left" | "right";
+export type UseId = "bed" | "pc" | "tv" | "chair" | "deck" | "treadmill" | "left" | "right" | "board" | "table" | "plants";
 /** Furniture that does something. */
 export type Use = {
   id: UseId;
   name: string;
+  /** What you do with it, when that is not using it. */
+  does?: string;
   /** Where a click on it counts. */
   area: Box;
   /** The part you have to be next to. */
@@ -137,6 +140,11 @@ export const USES: readonly Use[] = [
   // The desks on either side are for assistants. You stand behind the chair.
   { id: "left", name: "left desk", area: [216, 43, 48, 61], solid: [216, 60, 48, 22], seat: [230, 84, 20, 20], spot: [240, 114] },
   { id: "right", name: "right desk", area: [328, 43, 48, 61], solid: [328, 60, 48, 22], seat: [342, 84, 20, 20], spot: [352, 114] },
+  // The desks stand in front of it, so you read it from behind your chair.
+  { id: "board", name: "whiteboard", does: "read the whiteboard", area: [268, 16, 54, 27], solid: [284, 106, 16, 2], spot: [292, 108] },
+  { id: "table", name: "hallway table", does: "check the hallway table", area: [440, 182, 36, 36], solid: [440, 208, 36, 6], spot: [458, 224] },
+  // One of them stands for all. A click on any other opens the same card from where you are.
+  { id: "plants", name: "plants", does: "look at the plants", area: [548, 184, 16, 29], solid: [550, 208, 12, 5], spot: [556, 222] },
 ];
 
 const inside = ([x, y, w, h]: Box, px: number, py: number) => px >= x && px < x + w && py >= y && py < y + h;
@@ -155,6 +163,13 @@ export const roomAt = (x: number, y: number): Room | null => ROOMS.find((r) => i
 
 /** What a click at this point uses. */
 export const thingAt = (x: number, y: number): Use | null => USES.find((u) => inside(u.area, x, y) || (u.seat && inside(u.seat, x, y))) ?? null;
+
+const PLANTS = THINGS.filter((t) => t.kind === "plant" || t.kind === "palm" || t.kind === "cactus");
+export const plantAt = (x: number, y: number): boolean => PLANTS.some((t) => inside(t.kind === "palm" ? [t.x, t.y, 24, 48] : [t.x, t.y, 16, 29], x, y));
+
+/** What pressing E or its button does, such as "use the PC". */
+export const doing = (use: Use): string => use.does ?? `use the ${use.name}`;
+export const capital = (words: string): string => words[0].toUpperCase() + words.slice(1);
 
 /** How close feet have to be to use something. */
 const REACH = 14;

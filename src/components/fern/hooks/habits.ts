@@ -13,12 +13,13 @@ import { useAccountDay } from "./account";
 
 const ledger = createLedger<HabitFields>();
 
-export function useHabits() {
+/** `on` is false while the page is switched off: then nothing is read. */
+export function useHabits(on = true) {
   const { userId, today } = useAccountDay();
   const { toast } = useFern();
   const client = useQueryClient();
   const key = [...qk.habits(userId), today];
-  const query = useQuery({ queryKey: key, queryFn: () => fetchHabits(today!), enabled: !!userId && !!today });
+  const query = useQuery({ queryKey: key, queryFn: () => fetchHabits(today!), enabled: on && !!userId && !!today });
   const refresh = () => client.invalidateQueries({ queryKey: qk.habits(userId) });
   const onError = () => toast("Could not save the habit. Please try again.");
   const log = useMutation({

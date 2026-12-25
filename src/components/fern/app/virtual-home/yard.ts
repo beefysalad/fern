@@ -1,5 +1,6 @@
 /** What is around the home: grass, trees, a path and the front of the house. Fern's own art, like the furniture. */
-import { fill, type Pen } from "./art";
+import { fill, glow, type Pen } from "./art";
+import type { Light } from "./day";
 import { FRONT, SIZE } from "./map";
 
 /** How far the grass goes past the house on each side, enough for a wide screen with the whole map on it. */
@@ -97,16 +98,40 @@ export function paintYard(c: Pen) {
   for (const [x, y, size, green] of [...NEAR, ...far()].sort((a, b) => a[1] - b[1])) if (green === null) pine(c, x, y, size); else tree(c, x, y, size, GREENS[green]);
 }
 
+const LIGHTS: Record<Light, readonly [outside: string, inside: string] | null> = { morning: ["#ffc98a2e", "#ffc98a12"], day: null, sunset: ["#ff7a4a45", "#ff8a5a1c"], night: ["#14164f96", "#1a184a52"] };
+/** Further than any screen reaches. */
+const FAR = 5000;
+/** The light over the yard and the front of the house, at this time of day. */
+export function lightYard(c: Pen, light: Light) {
+  const colors = LIGHTS[light];
+  if (!colors) return;
+  c.fillStyle = colors[0];
+  c.beginPath();
+  c.rect(-FAR, -FAR, FAR * 2, FAR * 2);
+  c.rect(0, 0, SIZE.w, SIZE.h);
+  c.fill("evenodd");
+  // Someone is home.
+  if (light !== "morning") for (const x of WINDOWS) for (const pane of PANES) fill(c, "#ffe3a0", x + pane, SIZE.h + 6, 14, 12);
+}
+/** The light in the rooms, with the lamps on after dark. */
+export function lightRooms(c: Pen, light: Light, lamps: readonly { x: number; y: number; reach: number }[]) {
+  const colors = LIGHTS[light];
+  if (!colors) return;
+  fill(c, colors[1], 0, 0, SIZE.w, SIZE.h);
+  if (light !== "morning") for (const { x, y, reach } of lamps) for (let i = 0; i < 2; i++) glow(c, x, y, reach);
+}
+
+const WINDOWS = [38, 118, 208, 340, 420, 500], PANES = [2, 17, 32];
 /** The outside wall under the rooms, with its windows and the door. */
 export function paintFront(c: Pen) {
   const y = SIZE.h, w = SIZE.w;
   fill(c, EDGE, 0, y, w, FRONT);
   fill(c, "#f4ede4", 1, y, w - 2, FRONT - 1);
   fill(c, "#ddd2c6", 1, y, w - 2, 2, 1, y + FRONT - 5, w - 2, 4);
-  for (const x of [38, 118, 208, 340, 420, 500]) {
+  for (const x of WINDOWS) {
     fill(c, EDGE, x, y + 4, 48, 16);
     fill(c, "#ffffff", x + 1, y + 5, 46, 14);
-    for (const pane of [2, 17, 32]) {
+    for (const pane of PANES) {
       fill(c, "#9ed8f0", x + pane, y + 6, 14, 12);
       fill(c, "#d3f0fb", x + pane + 2, y + 6, 3, 12);
     }

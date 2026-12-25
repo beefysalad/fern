@@ -1,7 +1,7 @@
 .mk-proj{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:8px;font-size:15px;font-weight:600;color:color-mix(in srgb,var(--c) 75%,var(--text));background:color-mix(in srgb,var(--c) 15%,var(--bg))}
-/* White in both themes, because many logos are dark on nothing. The whole logo shows, never a part of it. */
-.mk-proj.img,.mk-nav{overflow:hidden;background:#fff;box-shadow:0 0 0 1px var(--line)}
-.mk-proj.img img,.mk-nav img{display:block;width:100%;height:100%;object-fit:contain}
+/* The solid mask groups the logo with its white backing before the rounded corners clip them together. */
+.mk-proj.img,.mk-nav{overflow:hidden;background:none;box-shadow:0 0 0 1px var(--line)}
+.mk-proj.img img,.mk-nav img{display:block;width:100%;height:100%;object-fit:contain;background:#fff;mask-image:linear-gradient(black,black)}
 .mk-nav{flex:none;width:18px;height:18px;border-radius:5px}
 /* As wide as the icons above it. */
 .sbtn>.dot{margin:0 4px}

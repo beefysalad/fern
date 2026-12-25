@@ -7,9 +7,11 @@
 .vh-canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:13px;image-rendering:pixelated;cursor:pointer}
 .vh-canvas:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 /* These sit on the drawn rooms, which look the same in light and dark, so their colors do too. */
-.vh-room-name,.vh-tip{position:absolute;left:12px;background:#14111bd9;color:#fff;border-radius:8px;padding:6px 11px;font-size:13px;pointer-events:none}
-.vh-room-name{top:12px;font-weight:600}
-.vh-tip{bottom:12px;max-width:calc(100% - 24px)}
+.vh-corner{position:absolute;top:12px;left:12px;display:flex;gap:6px;pointer-events:none}
+.vh-time,.vh-room-name,.vh-tip{background:#14111bd9;color:#fff;border-radius:8px;padding:6px 11px;font-size:13px;pointer-events:none}
+.vh-time,.vh-room-name{font-weight:600}
+.vh-time{font-variant-numeric:tabular-nums}
+.vh-tip{position:absolute;bottom:12px;left:12px;max-width:calc(100% - 24px)}
 .vh-tip kbd{margin-right:4px;padding:1px 6px;border:0;border-radius:5px;background:#ffffff2b;color:#fff;font-size:12px}
 .vh-card{position:absolute;top:12px;right:12px;display:flex;flex-direction:column;align-items:flex-start;gap:10px;width:300px;max-width:calc(100% - 24px);max-height:calc(100% - 24px);overflow-y:auto;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--text-2);font-size:13px;line-height:1.5;box-shadow:0 8px 24px #0000002e}
 .vh-card:focus{outline:none}
@@ -33,6 +35,8 @@
 .vh-list button:not(.btn){width:100%;padding:7px 8px;border-radius:8px;text-align:left;color:var(--text);overflow-wrap:anywhere}
 .vh-list button:not(.btn):hover:not(:disabled){background:var(--bg-soft)}
 .vh-list button:not(.btn) span{margin-right:7px;color:var(--text-3)}
+.vh-tasks li{padding:5px 8px;overflow-wrap:anywhere}
+.vh-tasks .done{color:var(--text-3);text-decoration:line-through}
 .vh-list small{display:block;color:var(--text-3);font-size:12px}
 .vh-habit{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 0;color:var(--text)}
 .vh-habit>span{min-width:0;overflow-wrap:anywhere}
