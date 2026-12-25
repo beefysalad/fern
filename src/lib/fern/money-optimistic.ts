@@ -3,10 +3,15 @@ import type { ExpenseInput } from "./money-input";
 
 const txId = (tempId: string) => "tmp-" + tempId;
 
+/** When a bill was paid and how much for. Both are null while it is unpaid. */
+export type Payment = { paidAt: string | null; paidCents: number | null };
+export const setPayment = (data: MoneyOverview, billId: string, { paidAt, paidCents }: Payment): MoneyOverview =>
+  ({ ...data, bills: data.bills.map((b) => (b.id === billId ? { ...b, paidAt, paidCents: paidAt ? paidCents ?? b.amountCents : null } : b)) });
+
 /** Marks one bill paid. Other bills are untouched. */
-export function markPaid(data: MoneyOverview, billId: string, at: Date): MoneyOverview {
-  return { ...data, bills: data.bills.map((b) => (b.id === billId ? { ...b, paidAt: at.toISOString() } : b)) };
-}
+export const markPaid = (data: MoneyOverview, billId: string, at: Date, paidCents: number | null = null): MoneyOverview =>
+  setPayment(data, billId, { paidAt: at.toISOString(), paidCents });
+export const markUnpaid = (data: MoneyOverview, billId: string): MoneyOverview => setPayment(data, billId, { paidAt: null, paidCents: null });
 
 /** Adds a pending expense to the month it falls in. Safe to apply twice for the same tempId. */
 export function addExpenseTx(data: MoneyOverview, input: ExpenseInput, tempId: string): MoneyOverview {

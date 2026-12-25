@@ -7,6 +7,8 @@ const m = vi.hoisted(() => ({
   pending: [] as Promise<unknown>[],
   markBillPaid: vi.fn(),
   recordExpense: vi.fn(),
+  undoBillPaid: vi.fn(), deleteBill: vi.fn(), undoDeleteBill: vi.fn(), skipBillOnce: vi.fn(), editBill: vi.fn(),
+  toast: vi.fn(),
 }));
 vi.mock("@tanstack/react-query", async (orig) => {
   const real = await orig<typeof import("@tanstack/react-query")>();
@@ -28,10 +30,11 @@ vi.mock("@tanstack/react-query", async (orig) => {
   };
 });
 vi.mock("@/app/actions/money", () => ({
-  createBill: vi.fn(), createSubscription: vi.fn(), deleteBill: vi.fn(), deleteSubscription: vi.fn(), fetchMoney: vi.fn(),
+  createBill: vi.fn(), createSubscription: vi.fn(), deleteBill: m.deleteBill, deleteSubscription: vi.fn(), fetchMoney: vi.fn(),
+  undoBillPaid: m.undoBillPaid, undoDeleteBill: m.undoDeleteBill, undoDeleteSubscription: vi.fn(), skipBillOnce: m.skipBillOnce, editBill: m.editBill, editSubscription: vi.fn(),
   markBillPaid: m.markBillPaid, recordExpense: m.recordExpense,
 }));
-vi.mock("../store", () => ({ useFern: () => ({ toast: vi.fn(), requestRefresh: vi.fn() }) }));
+vi.mock("../store", () => ({ useFern: () => ({ toast: m.toast, requestRefresh: vi.fn() }) }));
 vi.mock("./account", () => ({ useAccountDay: () => ({ userId: "u", today: "2026-12-16" }) }));
 
 import { qk } from "@/components/query-keys";
@@ -41,7 +44,7 @@ const base: MoneyOverview = {
   month: "2026-12", today: "2026-12-16", spentCents: 0,
   byCategory: { HOUSING: 0, FOOD: 0, TRANSPORT: 0, FUN: 0, HEALTH: 0, OTHER: 0 },
   monthlySubscriptionCents: 0, transactions: [],
-  bills: [{ id: "b1", name: "Rent", category: "HOUSING", amountCents: 50000, dueDate: "2026-12-20", paidAt: null }],
+  bills: [{ id: "b1", name: "Rent", category: "HOUSING", amountCents: 50000, dueDate: "2026-12-20", paidAt: null, paidCents: null, repeat: "NONE", anchorDay: null, amountVaries: false }],
   subscriptions: [],
 };
 const key = [...qk.money("u", "2026-12"), "2026-12-16"];
@@ -119,5 +122,53 @@ describe("useMoney optimistic paths", () => {
     await Promise.all(m.pending);
     expect(spy).toHaveBeenCalledTimes(1);
     expect(spy.mock.calls[0][0]).toEqual({ queryKey: ["money", "u"] });
+  });
+
+  const settle = async () => { while (m.pending.length) await Promise.all(m.pending.splice(0)); };
+  const undoOf = () => { const [text, undo] = m.toast.mock.calls.at(-1)!; return { text, undo: undo as () => void }; };
+
+  it("says when the next bill is due, and Undo marks the bill unpaid", async () => {
+    const { data } = setup();
+    m.markBillPaid.mockResolvedValue({ status: "paid", nextId: "b2", nextDue: "2027-01-20" });
+    m.undoBillPaid.mockResolvedValue({ status: "unpaid" });
+    useMoney().pay("b1", 51000);
+    await settle();
+    expect(m.markBillPaid).toHaveBeenCalledWith("b1", 51000);
+    expect(data().bills[0]).toMatchObject({ paidCents: 51000 });
+    expect(undoOf().text).toBe("Rent paid. Next one is due Jan 20.");
+    undoOf().undo();
+    await settle();
+    expect(m.undoBillPaid).toHaveBeenCalledWith("b1");
+    expect(data().bills[0]).toMatchObject({ paidAt: null, paidCents: null });
+  });
+
+  it("keeps a bill paid when marking it unpaid is refused or fails", async () => {
+    const { data, client } = setup();
+    client.setQueryData(key, { ...base, bills: [{ ...base.bills[0], paidAt: "2026-12-10T00:00:00.000Z", paidCents: 50000 }] });
+    m.undoBillPaid.mockResolvedValue({ status: "newer_paid" });
+    useMoney().unpay("b1");
+    await settle();
+    expect(data().bills[0].paidAt).not.toBeNull();
+    expect(m.toast).toHaveBeenLastCalledWith("Mark the newer payment unpaid first.");
+    m.undoBillPaid.mockRejectedValue(new Error("offline"));
+    useMoney().unpay("b1");
+    await settle();
+    expect(data().bills[0].paidAt).not.toBeNull();
+  });
+
+  it("offers Undo after removing and skipping", async () => {
+    setup();
+    m.deleteBill.mockResolvedValue(true); m.undoDeleteBill.mockResolvedValue(true);
+    expect(await useMoney().remove({ kind: "bill", id: "b1", name: "Rent" })).toBe(true);
+    expect(undoOf().text).toBe("Rent removed");
+    undoOf().undo(); await settle();
+    expect(m.undoDeleteBill).toHaveBeenCalledWith("b1");
+
+    m.skipBillOnce.mockResolvedValue({ dueDate: "2027-01-31" }); m.editBill.mockResolvedValue(undefined);
+    const old = { name: "Rent", category: "HOUSING" as const, amountCents: 50000, dueDate: "2026-12-31", repeat: "MONTHLY" as const, amountVaries: false };
+    await useMoney().skip("b1", old, 31);
+    expect(undoOf().text).toBe("Rent skipped. Next one is due Jan 31.");
+    undoOf().undo(); await settle();
+    expect(m.editBill).toHaveBeenCalledWith("b1", old, 31);
   });
 });

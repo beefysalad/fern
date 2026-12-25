@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { addMonths, dayParts, nextRenewal, summarize, whenLabel, type Commitment, nextDue } from "./money-ui";
+import { addMonths, dayParts, nextRenewal, summarize, whenLabel, type Commitment, nextDue, moneyForView } from "./money-ui";
 
 const item = (name: string, days: number, amt: number, kind: Commitment["kind"] = "bill"): Commitment =>
-  ({ key: name, kind, id: name, name, note: "", amt, days, ymd: "2026-12-07" });
+  ({ key: name, kind, id: name, name, note: "", amt, days, ymd: "2026-12-07", repeat: "NONE", varies: false });
 
 describe("addMonths", () => {
   it("clamps to the end of a shorter month", () => {
@@ -73,5 +73,22 @@ describe("nextDue", () => {
     expect(nextDue("2026-12-28", "MONTHLY", 28)).toBe("2027-01-28");
     expect(nextDue("2028-02-29", "YEARLY", 29)).toBe("2029-02-28");
     expect(nextDue("2031-02-28", "YEARLY", 29)).toBe("2032-02-29");
+  });
+});
+
+describe("moneyForView", () => {
+  const bill = { category: "OTHER" as const, amountCents: 100, repeat: "NONE" as const, anchorDay: null, amountVaries: false, paidAt: null, paidCents: null };
+  it("lists what is due however far away it is, and paid bills newest first", () => {
+    const view = moneyForView({
+      month: "2026-12", today: "2026-12-07", spentCents: 0, byCategory: { HOUSING: 0, FOOD: 0, TRANSPORT: 0, FUN: 0, HEALTH: 0, OTHER: 0 }, monthlySubscriptionCents: 0, transactions: [], subscriptions: [],
+      bills: [
+        { ...bill, id: "far", name: "Insurance", dueDate: "2027-11-30", repeat: "YEARLY", anchorDay: 30 },
+        { ...bill, id: "old", name: "Old", dueDate: "2026-11-01", paidAt: "2026-11-01T00:00:00.000Z", paidCents: 100 },
+        { ...bill, id: "new", name: "New", dueDate: "2026-10-01", paidAt: "2026-12-01T00:00:00.000Z", paidCents: 250 },
+      ],
+    }, "2026-12-07");
+    expect(view.groups.map((g) => [g.key, g.items.map((c) => c.id)])).toEqual([["later", ["far"]]]);
+    expect(view.monthTotal).toBe(0);
+    expect(view.paid.map((b) => [b.id, b.paidAmt])).toEqual([["new", 2.5], ["old", 1]]);
   });
 });

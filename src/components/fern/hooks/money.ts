@@ -1,24 +1,26 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createBill, createSubscription, deleteBill, deleteSubscription, fetchMoney, markBillPaid, recordExpense } from "@/app/actions/money";
+import { createBill, createSubscription, deleteBill, deleteSubscription, editBill, editSubscription, fetchMoney, markBillPaid, recordExpense, skipBillOnce, undoBillPaid, undoDeleteBill, undoDeleteSubscription } from "@/app/actions/money";
 import { createPendingGroup, invalidateWhenIdle, runOptimistic } from "@/components/optimistic";
 import { qk } from "@/components/query-keys";
-import { parseExpenseInput } from "@/lib/fern/money-input";
-import { addExpenseTx, dropTx, markPaid } from "@/lib/fern/money-optimistic";
+import { parseExpenseInput, type BillInput, type SubscriptionInput } from "@/lib/fern/money-input";
+import { addExpenseTx, dropTx, setPayment, type Payment } from "@/lib/fern/money-optimistic";
 import { createLedger } from "@/lib/fern/optimistic-ledger";
 import type { MoneyOverview } from "@/server/money";
-import { moneyForView, summarize } from "@/lib/fern/money-ui";
+import { dayParts, moneyForView, summarize } from "@/lib/fern/money-ui";
 import { usd } from "@/lib/fern/utils";
 import { useFern } from "../store";
 import { useAccountDay } from "./account";
 
-const paidLedger = createLedger<string | null>();
+const paidLedger = createLedger<Payment>();
 const txLedger = createLedger<boolean>();
 /** Pay and expense patch one cache, so a refetch waits for both. */
 const moneyGroup = createPendingGroup();
 
-const empty = { spent: 0, subscriptionTotal: 0, tx: [], bills: [], subs: [], commitments: [], ...summarize([], [], "1970-01-01") } as ReturnType<typeof moneyForView>;
+const empty = { spent: 0, subscriptionTotal: 0, tx: [], bills: [], subs: [], paid: [], commitments: [], ...summarize([], [], "1970-01-01") } as ReturnType<typeof moneyForView>;
+
+class NewerPaid extends Error {}
 
 /** `on` is false while the page is switched off: then nothing is read. */
 export function useMoney(on = true) {
@@ -44,18 +46,32 @@ export function useMoney(on = true) {
     onSuccess: (_, input) => { toast("Added " + usd(input.amountCents / 100) + " to " + input.category[0] + input.category.slice(1).toLowerCase()); },
     onError: () => toast("Could not save the expense. Please try again."),
   });
+  /** Paying and taking it back write the same fields of one bill, so they share a ledger. */
+  const setPaid = <R,>(billId: string, to: () => Payment, send: () => Promise<R>) =>
+    runOptimistic<MoneyOverview, Payment, R>({
+      client, ledger: paidLedger, group: moneyGroup, invalidate: moneyKey, queryKey: key, itemKey: `${userId}:${billId}`,
+      read: (d) => { const b = d.bills.find((x) => x.id === billId); return b && { paidAt: b.paidAt, paidCents: b.paidCents }; },
+      write: (d, v) => setPayment(d, billId, v),
+      apply: to,
+      send,
+    });
+  const unpayment = useMutation({
+    mutationFn: (billId: string) => setPaid(billId, () => ({ paidAt: null, paidCents: null }), async () => {
+      if ((await undoBillPaid(billId)).status === "newer_paid") throw new NewerPaid();
+    }),
+    onSuccess: () => { requestRefresh(); toast("Marked unpaid"); },
+    onError: (e) => toast(e instanceof NewerPaid ? "Mark the newer payment unpaid first." : "Could not mark it unpaid. Please try again."),
+  });
   const payment = useMutation({
-    mutationFn: (billId: string) =>
-      runOptimistic<MoneyOverview, string | null, Awaited<ReturnType<typeof markBillPaid>>>({
-        client, ledger: paidLedger, group: moneyGroup, invalidate: moneyKey, queryKey: key, itemKey: `${userId}:${billId}`,
-        read: (d) => { const b = d.bills.find((x) => x.id === billId); return b ? b.paidAt : undefined; },
-        write: (d, paidAt) => (paidAt ? markPaid(d, billId, new Date(paidAt)) : { ...d, bills: d.bills.map((b) => (b.id === billId ? { ...b, paidAt } : b)) }),
-        apply: (v) => v ?? new Date().toISOString(),
-        send: () => markBillPaid(billId),
-      }),
-    onSuccess: (result) => {
+    mutationFn: async ({ billId, amountCents }: { billId: string; amountCents?: number }) => {
+      const name = client.getQueryData<MoneyOverview>(key)?.bills.find((b) => b.id === billId)?.name ?? "Bill";
+      const paidAt = new Date().toISOString();
+      return { name, ...(await setPaid(billId, () => ({ paidAt, paidCents: amountCents ?? null }), () => markBillPaid(billId, amountCents))) };
+    },
+    onSuccess: ({ status, name, nextDue }, { billId }) => {
       requestRefresh(); // the bill may have completed a linked task, which the page state reloads from the server
-      toast(result.status === "paid" ? "Bill marked as paid" : "Bill already paid");
+      if (status !== "paid") return toast("Bill already paid");
+      toast(`${name} paid.${nextDue ? ` Next one is due ${dayParts(nextDue).date}.` : ""}`, () => unpayment.mutate(billId));
     },
     onError: () => toast("Could not pay the bill. Please try again."),
   });
@@ -69,11 +85,37 @@ export function useMoney(on = true) {
     onSuccess: async (_, input) => { await refresh(); toast("Added " + input.name + " to your subscriptions"); },
     onError: () => toast("Could not save the subscription. Please try again."),
   });
+  type Item = { kind: "bill" | "renewal"; id: string; name: string };
+  const restore = useMutation({
+    mutationFn: async ({ kind, id }: Item) => { if (!(await (kind === "bill" ? undoDeleteBill(id) : undoDeleteSubscription(id)))) throw new Error("Not found"); },
+    onSuccess: async (_, { name }) => { await refresh(); toast(name + " is back"); },
+    onError: () => toast("Could not bring it back. Please try again."),
+  });
   const removal = useMutation({
-    mutationFn: ({ kind, id }: { kind: "bill" | "renewal"; id: string }) => (kind === "bill" ? deleteBill(id) : deleteSubscription(id)),
-    onSuccess: async () => { await refresh(); toast("Removed"); },
+    mutationFn: ({ kind, id }: Item) => (kind === "bill" ? deleteBill(id) : deleteSubscription(id)),
+    onSuccess: async (_, item) => { await refresh(); toast(item.name + " removed", () => restore.mutate(item)); },
     onError: () => toast("Could not remove it. Please try again."),
   });
+  /** Saves quietly: the caller says what happened, because it may still have reminders to save. */
+  const billEdit = useMutation({
+    mutationFn: ({ id, input, anchorDay }: { id: string; input: BillInput; anchorDay?: number }) => editBill(id, input, anchorDay),
+    onSuccess: refresh,
+    onError: () => toast("Could not save the bill. Please try again."),
+  });
+  const subscriptionEdit = useMutation({
+    mutationFn: ({ id, input }: { id: string; input: SubscriptionInput }) => editSubscription(id, input),
+    onSuccess: refresh,
+    onError: () => toast("Could not save the subscription. Please try again."),
+  });
+  const skipping = useMutation({
+    mutationFn: ({ id }: { id: string; was: BillInput; anchorDay?: number }) => skipBillOnce(id),
+    onSuccess: async ({ dueDate }, { id, was, anchorDay }) => {
+      await refresh();
+      toast(`${was.name} skipped. Next one is due ${dayParts(dueDate).date}.`, () => billEdit.mutate({ id, input: was, anchorDay }));
+    },
+    onError: () => toast("Could not skip it. Please try again."),
+  });
+  const worked = (done: Promise<unknown>) => done.then(() => true, () => false);
   const money = query.data && today ? moneyForView(query.data, today) : empty;
   return {
     ...query, money, today,
@@ -83,9 +125,15 @@ export function useMoney(on = true) {
       if (!input) { toast('Add an amount, for example "coffee 4.50"'); return false; }
       try { await expense.mutateAsync(input); return true; } catch { return false; }
     },
-    pay: payment.mutate,
+    /** `amountCents` is what was really paid, for a bill whose amount changes. */
+    pay: (billId: string, amountCents?: number) => payment.mutate({ billId, amountCents }),
+    unpay: (billId: string) => unpayment.mutate(billId),
     addBill: async (input: Parameters<typeof createBill>[0]) => { try { return (await bill.mutateAsync(input)).id; } catch { return null; } },
     addSubscription: async (input: Parameters<typeof createSubscription>[0]) => { try { return (await subscription.mutateAsync(input)).id; } catch { return null; } },
-    remove: removal.mutate,
+    editBill: (id: string, input: BillInput, anchorDay?: number) => worked(billEdit.mutateAsync({ id, input, anchorDay })),
+    editSubscription: (id: string, input: SubscriptionInput) => worked(subscriptionEdit.mutateAsync({ id, input })),
+    /** `was` is the bill as it is now, so Undo can put the date back. */
+    skip: (id: string, was: BillInput, anchorDay?: number) => worked(skipping.mutateAsync({ id, was, anchorDay })),
+    remove: (item: Item) => worked(removal.mutateAsync(item)),
   };
 }

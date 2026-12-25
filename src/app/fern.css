@@ -421,6 +421,22 @@ button.ws{width:100%;flex:none;text-align:left}
 .mn-row:hover .mn-x,.mn-x:focus-visible{opacity:1}
 .mn-x:hover{background:var(--bad-soft);color:var(--bad)}
 @media (hover:none){.mn-x{opacity:1}}
+.mn-open{text-align:left;font-weight:500;overflow-wrap:anywhere}
+.mn-open:hover{text-decoration:underline;text-underline-offset:3px}
+.mn-nm small svg{width:12px;height:12px;vertical-align:-1.5px;margin-right:3px}
+/* A question under the row it is about. The card is a size container, so it wraps by the room it has. */
+.mn-ask{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 18px;background:var(--accent-soft);font-size:14px;animation:rise .3s cubic-bezier(.2,.7,.2,1) both}
+.mn-ask p{flex:1 1 200px}
+.mn-ask small{display:block;color:var(--text-2);font-size:12.5px}
+.mn-ask small.bad,.mn-ask .del{color:var(--bad)}
+.mn-in{display:flex;align-items:center;height:32px;padding-left:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text-2)}
+.mn-in:focus-within{border-color:var(--accent);outline:2px solid var(--accent)}
+.mn-in input{width:104px;height:30px;border:0;outline:0;background:none;padding:0 8px 0 4px;font-size:14px;color:var(--text);font-variant-numeric:tabular-nums}
+.mn-paid{display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:0 12px;padding:10px 20px;border-top:1px solid var(--line)}
+.mn-paid .link{display:block;margin-left:auto;font:500 12.5px/1.8 var(--font);color:var(--accent)}
+.mn-paid .link:hover{text-decoration:underline}
+.mn-more{min-height:40px;border-top:1px solid var(--line);color:var(--text-2);font-size:13.5px}
+.mn-more:hover{background:var(--bg-soft);color:var(--text)}
 .brand-mark{display:inline-grid;place-items:center;flex:none;border-radius:22%;font-weight:600;letter-spacing:-.02em;line-height:1;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);user-select:none}
 .brand-mark.brand-mark-logo{background:none;box-shadow:none;border-radius:0}
 .brand-mark-logo img{display:block;object-fit:contain}
@@ -2073,6 +2089,11 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
   .mn-row .mn-dt b{display:inline;font-size:12.5px;font-weight:500;color:var(--text)}
   .mn-row .mn-pill{display:none}
   .mn-row .mn-act{grid-column:3;grid-row:2}
+  .mn-ask p{flex-basis:100%}
+}
+@media (max-width:520px){
+  .mn-ask .btn,.mn-paid .link,.mn-more{min-height:44px}
+  .mn-in{height:44px}.mn-in input{height:42px;font-size:16px}
 }
 
 /* Habit row: icon, name, streak, week, action, edit on one line. An amount habit adds its progress line underneath.

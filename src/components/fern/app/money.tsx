@@ -1,11 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties } from "react";
+import { todayIn } from "@/lib/fern/dates";
 import { usd } from "@/lib/fern/utils";
-import { dayParts, whenLabel, type Commitment } from "@/lib/fern/money-ui";
+import { dayParts, nextDue, REPEAT_LABEL, whenLabel, type Commitment } from "@/lib/fern/money-ui";
 import { Icon } from "../icon";
 import { BrandMark } from "../brand-mark";
+import { InlineAsk, PayAmount } from "./inline-ask";
 import { MoneyDialog } from "./money-dialog";
+import { useAccountDay } from "../hooks/account";
 import { useMoney } from "../hooks/money";
 import { PageHeader } from "./shared";
 import { PageIntro } from "../intro/page-intro";
@@ -46,7 +49,7 @@ function Stat({ label, value, note, tone }: { label: string; value: number; note
   );
 }
 
-function Row({ c, i, leaving, onPay, onRemove }: { c: Commitment; i: number; leaving: boolean; onPay: (id: string) => void; onRemove: (c: Commitment) => void }) {
+function Row({ c, i, leaving, onOpen, onPay, onRemove }: { c: Commitment; i: number; leaving: boolean; onOpen: () => void; onPay: () => void; onRemove: () => void }) {
   const { date, weekday } = dayParts(c.ymd);
   const late = c.days < 0;
   const when = whenLabel(c.days, c.kind === "bill" ? "Due" : "Renews");
@@ -54,44 +57,67 @@ function Row({ c, i, leaving, onPay, onRemove }: { c: Commitment; i: number; lea
     <div className={"mn-row" + (leaving ? " out" : "")} style={stagger(i)}>
       <div className="mn-dt">
         <b className={late ? "late" : undefined}>{date}</b>
-        <span>{weekday}</span>
+        {/* Far enough away that the same date this year could be meant. */}
+        <span>{c.days > 180 ? c.ymd.slice(0, 4) : weekday}</span>
       </div>
       <BrandMark name={c.name} />
       <div className="mn-nm">
-        {c.name}
-        <small>{c.note}{c.days >= 0 && c.days < 2 ? " · " + when.toLowerCase() : ""}</small>
+        <button type="button" className="mn-open" onClick={onOpen} aria-label={`Edit ${c.name}`}>{c.name}</button>
+        <small>{c.note}{c.repeat !== "NONE" && <> · <Icon n="repeat" />{REPEAT_LABEL[c.repeat]}</>}{c.days >= 0 && c.days < 2 ? " · " + when.toLowerCase() : ""}</small>
       </div>
       <span className={"mn-pill " + (late ? "late" : c.kind)}>{late ? when : c.kind === "bill" ? "Bill" : "Renewal"}</span>
-      <span className="mn-amt">{usd(c.amt)}</span>
+      <span className="mn-amt">{usd(c.amt)}{c.varies && <small>last amount</small>}</span>
       <div className="mn-act">
-        {c.kind === "bill" && <button className="mn-pay" onClick={() => onPay(c.id)} aria-label={`Mark ${c.name} as paid`}>Mark paid</button>}
-        <button className="mn-x" onClick={() => onRemove(c)} aria-label={`Remove ${c.name}`}><Icon n="x" /></button>
+        {c.kind === "bill" && <button className="mn-pay" onClick={onPay} aria-label={`Mark ${c.name} as paid`}>Mark paid</button>}
+        <button className="mn-x" onClick={onRemove} aria-label={`Remove ${c.name}`}><Icon n="x" /></button>
       </div>
     </div>
   );
 }
 
+const PAID_SHOWN = 5;
+/** The day something was paid, on the person's own clock: "today" or "Dec 9". */
+const paidDay = (iso: string, today: string, timeZone: string) => {
+  const ymd = todayIn(timeZone, new Date(iso));
+  return ymd === today ? "today" : dayParts(ymd).date;
+};
+
 export function MoneyView() {
-  const { money, today, pay, remove } = useMoney();
-  const [adding, setAdding] = useState(false);
+  const { money, today, pay, unpay, skip, remove } = useMoney();
+  const timeZone = useAccountDay().preferences.data?.timeZone ?? "UTC";
+  /** What the pop-up is for: nothing, a new item, or the commitment being edited. */
+  const [dialog, setDialog] = useState<"new" | Commitment | null>(null);
+  const [asking, setAsking] = useState<{ key: string; what: "pay" | "remove" } | null>(null);
   const [leaving, setLeaving] = useState<Set<string>>(new Set());
+  const [allPaid, setAllPaid] = useState(false);
   const subs = [...money.subs].sort((a, b) => b.yearly - a.yearly);
   const peak = Math.max(...money.weeks.map((w) => w.total), 1);
+  const paid = allPaid ? money.paid : money.paid.slice(0, PAID_SHOWN);
 
-  const onPay = (id: string) => {
-    setLeaving((s) => new Set(s).add(id));
-    pay(id, { onError: () => setLeaving((s) => { const next = new Set(s); next.delete(id); return next; }) });
+  const onPay = (c: Commitment) => (c.varies ? setAsking({ key: c.key, what: "pay" }) : pay(c.id));
+  const removeNow = async (c: Commitment) => {
+    setAsking(null);
+    setLeaving((s) => new Set(s).add(c.key));
+    await remove({ kind: c.kind, id: c.id, name: c.name });
+    // Gone from the list by now, or still there because it failed. Undo brings the same one back, so it must not stay hidden.
+    setLeaving((s) => { const next = new Set(s); next.delete(c.key); return next; });
   };
-  const onRemove = (c: Commitment) => {
-    setLeaving((s) => new Set(s).add(c.id));
-    remove({ kind: c.kind, id: c.id }, { onError: () => setLeaving((s) => { const next = new Set(s); next.delete(c.id); return next; }) });
+  const onRemove = (c: Commitment) => (c.kind === "bill" && c.repeat !== "NONE" ? setAsking({ key: c.key, what: "remove" }) : void removeNow(c));
+  const skipNow = (id: string) => {
+    const b = money.bills.find((x) => x.id === id);
+    setAsking(null);
+    if (b) void skip(id, { name: b.name, category: b.category, amountCents: b.amountCents, dueDate: b.ymd, repeat: b.repeat, amountVaries: b.varies }, b.anchorDay ?? undefined);
+  };
+  const skipsTo = (id: string) => {
+    const b = money.bills.find((x) => x.id === id);
+    return b && b.repeat !== "NONE" && b.anchorDay ? dayParts(nextDue(b.ymd, b.repeat, b.anchorDay)).date : "";
   };
 
   let row = 0;
   return (
     <div className="page mn">
       <PageIntro page="money" />
-      <PageHeader title="Money" sub="What you owe and what renews, in the order it hits." action={{ label: "New bill", onClick: () => setAdding(true), disabled: !today, tour: "money-add" }} />
+      <PageHeader title="Money" sub="What you owe and what renews, in the order it hits." action={{ label: "New bill", onClick: () => setDialog("new"), disabled: !today, tour: "money-add" }} />
       <div className="stats mn-stats">
         <Stat label="Overdue" value={money.overdueTotal} note={money.overdueCount ? plural(money.overdueCount, "bill") + " past due" : "Nothing late"} tone={money.overdueCount ? "bad" : undefined} />
         <Stat label="Due this week" value={money.weekTotal} note={plural(money.weekCount, "item")} />
@@ -109,8 +135,8 @@ export function MoneyView() {
               <div className="mn-empty">
                 <Icon n="check" />
                 <b>You are clear.</b>
-                <span>No bills or renewals in the next two months.</span>
-                <button className="btn btn-s btn-sm" type="button" onClick={() => setAdding(true)} disabled={!today}><Icon n="plus" />Add a bill or subscription</button>
+                <span>No bills or renewals coming up.</span>
+                <button className="btn btn-s btn-sm" type="button" onClick={() => setDialog("new")} disabled={!today}><Icon n="plus" />Add a bill or subscription</button>
               </div>
             )}
             {money.groups.map((g) => (
@@ -119,7 +145,24 @@ export function MoneyView() {
                   <b>{g.label}</b>
                   <span>{usd(g.total)}</span>
                 </div>
-                {g.items.map((c) => <Row key={c.key} c={c} i={row++} leaving={leaving.has(c.id)} onPay={onPay} onRemove={onRemove} />)}
+                {g.items.map((c) => (
+                  <Fragment key={c.key}>
+                    <Row c={c} i={row++} leaving={leaving.has(c.key)} onOpen={() => setDialog(c)} onPay={() => onPay(c)} onRemove={() => onRemove(c)} />
+                    {asking?.key === c.key && asking.what === "pay" && <PayAmount name={c.name} amount={c.amt} onPay={(cents) => { setAsking(null); pay(c.id, cents); }} onCancel={() => setAsking(null)} />}
+                    {asking?.key === c.key && asking.what === "remove" && (
+                      <InlineAsk label={`Remove ${c.name}?`} onCancel={() => setAsking(null)}>
+                        {(cancel) => (
+                          <>
+                            <p>Remove {c.name}?<small>Skipping moves it to {skipsTo(c.id)}.</small></p>
+                            <button type="button" autoFocus className="btn btn-s btn-sm" onClick={() => skipNow(c.id)}>Skip this one</button>
+                            <button type="button" className="btn btn-s btn-sm del" onClick={() => void removeNow(c)}>Stop repeating</button>
+                            <button type="button" className="btn btn-s btn-sm" onClick={cancel}>Cancel</button>
+                          </>
+                        )}
+                      </InlineAsk>
+                    )}
+                  </Fragment>
+                ))}
               </section>
             ))}
           </div>
@@ -142,6 +185,21 @@ export function MoneyView() {
               ))}
             </div>
           </div>
+          <div className="mn-card">
+            <div className="mn-head">
+              <h3>Paid</h3>
+              <p>Paid by mistake? Mark it unpaid here.</p>
+            </div>
+            {paid.length === 0 && <div className="mn-none">Bills you pay show up here.</div>}
+            {today && paid.map((b) => (
+              <div className="mn-paid" key={b.id}>
+                <BrandMark name={b.name} />
+                <div className="mn-nm">{b.name}<small>Due {dayParts(b.ymd).date} · paid {paidDay(b.paidAt!, today, timeZone)}</small></div>
+                <span className="mn-amt">{usd(b.paidAmt)}<button type="button" className="link" onClick={() => unpay(b.id)} aria-label={`Mark ${b.name} unpaid`}>Mark unpaid</button></span>
+              </div>
+            ))}
+            {money.paid.length > PAID_SHOWN && <button type="button" className="mn-more" aria-expanded={allPaid} onClick={() => setAllPaid((v) => !v)}>{allPaid ? "Show fewer" : `Show all ${money.paid.length}`}</button>}
+          </div>
           <div className="mn-card" data-tour="money-subs">
             <div className="mn-head">
               <h3>Subscription review</h3>
@@ -163,7 +221,7 @@ export function MoneyView() {
           </div>
         </div>
       </div>
-      <MoneyDialog open={adding} today={today} onClose={() => setAdding(false)} />
+      <MoneyDialog open={dialog !== null} item={dialog === "new" ? null : dialog} today={today} onClose={() => setDialog(null)} onRemove={onRemove} />
     </div>
   );
 }
