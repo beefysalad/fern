@@ -1,5 +1,5 @@
 /** Draws the home: puts the pieces, the rooms and the character together. */
-import { boards, DOORWAY, fill, INK, LOOKS, PIECES, WOOD, type Pen, type State } from "./art";
+import { DOORWAY, fill, INK, LOOKS, PIECES, WOOD, type Pen, type State } from "./art";
 import type { Frame } from "./game";
 import { DOORS, ROOMS, SIZE, THINGS, TILE, USES, type Thing } from "./map";
 import type { Facing } from "./walk";
@@ -29,20 +29,18 @@ export function paintHome(): HTMLCanvasElement {
     fill(c, "#f0e6da", x, y - 5, w, 5);
     fill(c, "#fffaf2", x, y - 5, w, 1);
     fill(c, "#b8a99c", x, y - 1, w, 1);
-    boards(c, x, y, w, h, look.floor);
+    look.floor(c, x, y, w, h);
     fill(c, "#1a10242e", x, y, w, 4, x, y, 2, h);
   }
   for (const [x, y, w, h] of DOORS.map((d) => d.map((n) => n * TILE))) {
-    // Seen from the side: the wall above the opening, a beam, then the floor.
-    fill(c, INK, x - 1, y - 28, w + 2, h + 30);
-    fill(c, "#54466b", x, y - 27, w, 20);
-    fill(c, "#6a5a84", x, y - 27, w, 1);
-    fill(c, WOOD.mid, x, y - 6, w, 6);
-    fill(c, WOOD.bright, x, y - 6, w, 1);
-    fill(c, WOOD.dark, x, y - 1, w, 1);
-    boards(c, x - 1, y, w + 2, h, DOORWAY);
-    fill(c, "#1a102433", x - 1, y, w + 2, 4);
-    fill(c, WOOD.light, x - 1, y + h, w + 2, 1);
+    DOORWAY(c, x, y, w, h);
+    fill(c, INK, x - 4, y - 1, 4, h + 2, x + w, y - 1, 4, h + 2);
+    fill(c, WOOD.light, x - 3, y, 2, h, x + w + 1, y, 2, h);
+    fill(c, WOOD.bright, x - 3, y, 1, h, x + w + 1, y, 1, h);
+    fill(c, "#1a102433", x, y, w, 3);
+    // A doormat.
+    fill(c, "#7b4a55", x + 5, y + 20, 22, 9);
+    fill(c, "#e2b39a", x + 6, y + 21, 20, 1, x + 6, y + 27, 20, 1);
   }
   for (const t of THINGS) if (t.base === undefined) piece(c, t, STILL);
   return home;

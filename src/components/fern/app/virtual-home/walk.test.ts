@@ -23,9 +23,9 @@ describe("walking", () => {
     for (let i = 0; i < 400; i++) walk(me, 0.4, ways[next(4)], ways[next(4)]);
   });
   it("slides along a wall when walking into it at an angle", () => {
-    const me = at([108, 170]);
+    const me = at([140, 155]);
     walk(me, 0.5, "down", "right");
-    expect(me.x).toBeGreaterThan(130);
+    expect(me.x).toBeGreaterThan(160);
   });
   it("is no faster at an angle", () => {
     const straight = at(bedroom.spot), angled = at(bedroom.spot);
@@ -56,7 +56,7 @@ describe("finding the way", () => {
     }
   });
   it("keeps every stretch clear from anywhere, even when the click is on furniture or outside", () => {
-    const targets: Point[] = [...THINGS.map((t): Point => [t.x + 8, t.y + 8]), [-50, -50], [SIZE.w + 50, SIZE.h + 50], [200, 20]];
+    const targets: Point[] = [...THINGS.map((t): Point => [t.x + 8, t.y + 8]), [-50, -50], [SIZE.w + 50, SIZE.h + 50], [200, 100]];
     for (const to of targets) {
       let from: Point = bedroom.spot;
       const path = findPath(from, to);
@@ -70,6 +70,16 @@ describe("finding the way", () => {
 });
 
 describe("the map", () => {
+  it("lets you walk right up to every piece of furniture", () => {
+    const hall = ROOMS.find((r) => r.id === "hall")!;
+    for (const { kind, solid } of THINGS) if (solid) {
+      const [x, y, w, h] = solid, me = at(hall.spot);
+      me.path = findPath(hall.spot, [x + w / 2, y + h / 2]);
+      walk(me, 12);
+      const far = Math.hypot(Math.max(x - me.x, 0, me.x - x - w), Math.max(y - me.y, 0, me.y - y - h));
+      expect(far, `${kind} at ${x}, ${y}`).toBeLessThan(14);
+    }
+  });
   it("has room to stand at every room's spot, and all furniture inside a room", () => {
     for (const r of ROOMS) expect(canStand(...r.spot)).toBe(true);
     for (const { solid: s } of THINGS) if (s) {
@@ -77,7 +87,7 @@ describe("the map", () => {
       expect(roomAt(s[0] + s[2] - 1, s[1] + s[3] - 1)).toBe(roomAt(s[0], s[1]));
     }
   });
-  it("knows a doorway is not a room", () => expect(roomAt(12.5 * TILE, 6.5 * TILE)).toBeNull());
+  it("knows a doorway is not a room", () => expect(roomAt(7 * TILE, 11.5 * TILE)).toBeNull());
 });
 
 describe("the camera", () => {

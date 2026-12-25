@@ -110,8 +110,9 @@ export default function Scene() {
       </div>
       <div className="vh-bar">
         <div className="vh-go" role="group" aria-label="Go to a room, or use something">
+          <span>Go to</span>
           {ROOMS.map((r) => (
-            <button key={r.id} type="button" className="btn btn-s btn-sm" disabled={!ready} onClick={() => game.current?.goTo(r.spot)}>Go to {r.name}</button>
+            <button key={r.id} type="button" className="btn btn-s btn-sm" aria-label={`Go to ${r.name}`} disabled={!ready} onClick={() => game.current?.goTo(r.spot)}>{r.name}</button>
           ))}
           {USES.map((u) => (
             <button key={u.id} type="button" className="btn btn-s btn-sm" disabled={!ready} onClick={() => game.current?.visit(u.id)}>Use the {u.name}</button>

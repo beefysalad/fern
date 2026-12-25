@@ -8,11 +8,14 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 const LOG: Entry[] = [
   {
     date: "December 25, 2026",
-    title: "Virtual Home has its own look",
+    title: "Virtual Home has six rooms and a new look",
     points: [
+      "There is a music room, a lounge, a library and a gym to walk around now, and a hallway that joins all the rooms.",
       "The bedroom and the dev room are redrawn, with new furniture, wooden floors, wallpaper and rugs.",
+      "Every room has its own button under the picture, so you can walk there without the keys.",
       "Go to bed and the lamp goes out, and it turns to night outside the window.",
       "Your PC is now the middle desk. Its screen lights up while you work.",
+      "Only the bed and the PC do something so far. The other rooms are just for walking around.",
     ],
   },
   {

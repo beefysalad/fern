@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { startGame, type Frame, type Place } from "./game";
 import { ROOMS, USES } from "./map";
 
+const HALL = ROOMS.find((r) => r.id === "hall")!;
 type Listen = Record<string, (e: object) => void>;
 const events = () => {
   const on: Listen = {};
@@ -79,7 +80,7 @@ it("goes to a room when asked, and says so once on arrival", () => {
   const game = start();
   game.goTo(ROOMS[1].spot);
   run(12);
-  expect(onRoom.mock.calls).toEqual([[ROOMS[1]]]);
+  expect(onRoom.mock.calls).toEqual([[HALL], [ROOMS[1]]]);
   expect(me().path).toEqual([]);
 });
 
@@ -103,7 +104,7 @@ it("does not draw while the page is hidden, and carries on afterwards", () => {
   page.hidden = false;
   page.on.visibilitychange({});
   run(12);
-  expect(onRoom).toHaveBeenCalledTimes(1);
+  expect(onRoom).toHaveBeenCalledTimes(2);
 });
 
 it("leaves nothing running or listening once stopped, and can start again", () => {

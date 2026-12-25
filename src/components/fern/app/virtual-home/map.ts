@@ -4,7 +4,7 @@
 export const TILE = 16;
 
 export type Box = readonly [x: number, y: number, w: number, h: number];
-export type RoomId = "bedroom" | "dev";
+export type RoomId = "bedroom" | "dev" | "music" | "lounge" | "library" | "gym" | "hall";
 export type Room = {
   id: RoomId;
   name: string;
@@ -13,7 +13,10 @@ export type Room = {
   /** Where the "Go to" button walks to. */
   spot: readonly [x: number, y: number];
 };
-export type ThingKind = "bed" | "nightstand" | "wardrobe" | "window" | "picture" | "plant" | "palm" | "desk" | "chair" | "whiteboard" | "clock" | "table" | "rug" | "blueRug";
+export type ThingKind =
+  | "bed" | "nightstand" | "wardrobe" | "window" | "picture" | "landscape" | "plant" | "palm" | "cactus" | "desk" | "chair" | "whiteboard" | "clock" | "table"
+  | "poster" | "speaker" | "deck" | "guitar" | "tv" | "sofa" | "lamp" | "coralChair" | "tealChair" | "violetChair" | "shelf" | "otherShelf" | "lastShelf"
+  | "mirror" | "treadmill" | "weights" | "mat" | "ball" | "coats" | "rug" | "blueRug" | "pinkRug" | "loungeRug" | "redRug" | "runner";
 export type Thing = {
   kind: ThingKind;
   x: number;
@@ -25,12 +28,17 @@ export type Thing = {
 };
 
 export const ROOMS: readonly Room[] = [
-  { id: "bedroom", name: "Bedroom", floor: [1, 3, 11, 8], spot: [108, 126] },
-  { id: "dev", name: "Dev room", floor: [13, 3, 11, 8], spot: [296, 126] },
+  { id: "bedroom", name: "Bedroom", floor: [1, 3, 11, 7], spot: [108, 126] },
+  { id: "dev", name: "Dev room", floor: [13, 3, 11, 7], spot: [296, 126] },
+  { id: "music", name: "Music room", floor: [25, 3, 11, 7], spot: [488, 124] },
+  { id: "lounge", name: "Lounge", floor: [1, 19, 11, 7], spot: [116, 348] },
+  { id: "library", name: "Library", floor: [13, 19, 11, 7], spot: [300, 396] },
+  { id: "gym", name: "Gym", floor: [25, 19, 11, 7], spot: [484, 356] },
+  { id: "hall", name: "Hallway", floor: [1, 13, 35, 3], spot: [296, 236] },
 ];
 
-/** Openings in the walls, in tiles. */
-export const DOORS: readonly Box[] = [[12, 6, 1, 2]];
+/** Openings in the walls, in tiles. Every room opens onto the hallway. */
+export const DOORS: readonly Box[] = [6, 18, 30].flatMap((x): Box[] => [[x, 10, 2, 3], [x, 16, 2, 3]]);
 
 const desk = (x: number): Thing[] => [
   { kind: "desk", x, y: 48, solid: [x, 60, 48, 22], base: 82 },
@@ -38,21 +46,68 @@ const desk = (x: number): Thing[] => [
 ];
 
 export const THINGS: readonly Thing[] = [
-  { kind: "rug", x: 84, y: 106 },
+  // Bedroom
+  { kind: "rug", x: 84, y: 100 },
   { kind: "window", x: 108, y: 18 },
   { kind: "picture", x: 82, y: 20 },
   { kind: "bed", x: 30, y: 46, solid: [30, 56, 32, 39], base: 95 },
   { kind: "nightstand", x: 66, y: 42, solid: [66, 54, 16, 12], base: 66 },
   { kind: "wardrobe", x: 154, y: 26, solid: [154, 52, 32, 16], base: 68 },
-  { kind: "plant", x: 20, y: 143, solid: [22, 162, 12, 10], base: 172 },
-  { kind: "blueRug", x: 256, y: 116 },
+  { kind: "plant", x: 20, y: 129, solid: [22, 148, 12, 10], base: 158 },
+  // Dev room
+  { kind: "blueRug", x: 256, y: 112 },
   { kind: "clock", x: 244, y: 20 },
   { kind: "whiteboard", x: 268, y: 16 },
   ...desk(216),
   ...desk(272),
   ...desk(328),
-  { kind: "table", x: 212, y: 138, solid: [212, 145, 36, 16], base: 162 },
-  { kind: "palm", x: 356, y: 120, solid: [361, 158, 14, 11], base: 169 },
+  { kind: "table", x: 212, y: 122, solid: [212, 129, 36, 16], base: 146 },
+  { kind: "palm", x: 356, y: 108, solid: [361, 146, 14, 11], base: 157 },
+  // Music room
+  { kind: "pinkRug", x: 444, y: 96 },
+  { kind: "poster", x: 416, y: 20 },
+  { kind: "poster", x: 556, y: 20 },
+  { kind: "speaker", x: 428, y: 38, solid: [428, 56, 20, 14], base: 70 },
+  { kind: "deck", x: 460, y: 42, solid: [460, 52, 58, 22], base: 74 },
+  { kind: "speaker", x: 530, y: 38, solid: [530, 56, 20, 14], base: 70 },
+  { kind: "guitar", x: 408, y: 58, solid: [409, 84, 13, 11], base: 95 },
+  { kind: "violetChair", x: 548, y: 112, solid: [548, 121, 24, 17], base: 138 },
+  { kind: "plant", x: 408, y: 129, solid: [410, 148, 12, 10], base: 158 },
+  // Lounge
+  { kind: "loungeRug", x: 24, y: 322 },
+  { kind: "window", x: 132, y: 274 },
+  { kind: "tv", x: 36, y: 268, solid: [36, 304, 56, 5], base: 309 },
+  { kind: "table", x: 48, y: 326, solid: [48, 333, 36, 16], base: 350 },
+  { kind: "sofa", x: 39, y: 362, solid: [39, 370, 54, 20], base: 390 },
+  { kind: "lamp", x: 95, y: 346, solid: [97, 386, 9, 5], base: 391 },
+  { kind: "palm", x: 166, y: 300, solid: [171, 338, 14, 11], base: 349 },
+  { kind: "coralChair", x: 140, y: 364, solid: [140, 373, 24, 17], base: 390 },
+  // Library
+  { kind: "redRug", x: 258, y: 336 },
+  { kind: "shelf", x: 209, y: 266, solid: [209, 304, 32, 8], base: 312 },
+  { kind: "otherShelf", x: 242, y: 266, solid: [242, 304, 32, 8], base: 312 },
+  { kind: "lastShelf", x: 327, y: 266, solid: [327, 304, 32, 8], base: 312 },
+  { kind: "plant", x: 364, y: 284, solid: [366, 304, 12, 9], base: 313 },
+  { kind: "tealChair", x: 284, y: 338, solid: [284, 347, 24, 17], base: 364 },
+  { kind: "lamp", x: 266, y: 328, solid: [268, 368, 9, 5], base: 373 },
+  { kind: "table", x: 316, y: 344, solid: [316, 351, 36, 16], base: 368 },
+  { kind: "cactus", x: 368, y: 382, solid: [370, 400, 11, 9], base: 409 },
+  // Gym
+  { kind: "clock", x: 452, y: 276 },
+  { kind: "mirror", x: 520, y: 273 },
+  { kind: "treadmill", x: 424, y: 296, solid: [424, 306, 32, 39], base: 345 },
+  { kind: "weights", x: 508, y: 300, solid: [508, 308, 50, 20], base: 328 },
+  { kind: "mat", x: 508, y: 352 },
+  { kind: "ball", x: 553, y: 376, solid: [554, 384, 16, 10], base: 394 },
+  { kind: "plant", x: 404, y: 382, solid: [406, 401, 12, 10], base: 411 },
+  // Hallway
+  { kind: "runner", x: 150, y: 217 },
+  { kind: "picture", x: 150, y: 182 },
+  { kind: "landscape", x: 210, y: 178 },
+  { kind: "landscape", x: 400, y: 178 },
+  { kind: "coats", x: 30, y: 196, solid: [31, 232, 14, 6], base: 238 },
+  { kind: "cactus", x: 330, y: 186, solid: [332, 208, 11, 6], base: 214 },
+  { kind: "plant", x: 548, y: 184, solid: [550, 208, 12, 5], base: 213 },
 ];
 
 export type UseId = "bed" | "pc";
