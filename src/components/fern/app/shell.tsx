@@ -7,12 +7,14 @@ import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStor
 import { NAVMETA } from "@/lib/fern/data";
 import { isIntroPage } from "@/lib/fern/intros";
 import { openProjectKey } from "@/lib/fern/project-view";
+import { COMPUTER_ONLY } from "@/lib/fern/sidebar";
 import type { ViewKey } from "@/lib/fern/types";
 import { Icon, type IconName } from "../icon";
 import { ThemeToggle } from "../theme";
 import { ReminderBell } from "../reminder-bell";
 import { FlowPill } from "./flow-status";
 import { useFern, useHydrated } from "../store";
+import { useWide } from "../hooks/wide";
 import { MobileNav } from "./mobile-nav";
 import { useNavData, useSignOut } from "./nav-data";
 import { DotsMenu } from "./projects/dots-menu";
@@ -112,6 +114,7 @@ export function AppShell({ children, userSlot }: { children: ReactNode; userSlot
   const view = pathname.split("/")[1] || "today";
   const openKey = openProjectKey(pathname);
   const hydrated = useHydrated();
+  const wide = useWide();
   const { s, openPal } = useFern();
   const [collapsed, setCollapsed] = useSidebarCollapsed();
   // Animate the width only after the person toggles it, so a remembered collapsed state does not slide in on page load.
@@ -182,7 +185,7 @@ export function AppShell({ children, userSlot }: { children: ReactNode; userSlot
           <div className="crumb" id="crumb">
             <Icon n={nm[1]} />
             <b>{view === "tasks" && s.list !== "all" ? s.list : nm[0]}</b>
-            {isIntroPage(view) && pathname === "/" + view && <TourButton page={view} />}
+            {isIntroPage(view) && (wide || !COMPUTER_ONLY.includes(view)) && pathname === "/" + view && <TourButton page={view} />}
           </div>
           <div className="r">
             <button className="tb-search" id="openPal" onClick={openPal} data-tour="quick-add">

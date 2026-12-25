@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** The pages that have a first-visit intro, in sidebar order. Also the allowlist for `Preference.introsSeen`. */
-export const INTRO_PAGES = ["today", "tasks", "projects", "calendar", "pages", "briefings", "vault", "passwords", "flow", "habits", "sleep", "money"] as const;
+export const INTRO_PAGES = ["today", "virtual-home", "tasks", "projects", "calendar", "pages", "briefings", "vault", "passwords", "flow", "habits", "sleep", "money"] as const;
 export type IntroPage = (typeof INTRO_PAGES)[number];
 
 /** One spotlight stop. `target` matches a `data-tour` attribute on the page; `optional` stops need data a new account lacks. */
@@ -32,6 +32,14 @@ export const INTROS: Record<IntroPage, Intro> = {
       { target: "quick-add", title: "Add from anywhere", body: "Press Ctrl K and type something like \"call mom tomorrow 6pm\". Fern picks out the day and time." },
       { target: "today-chips", title: "Your day in numbers", body: "Events left, tasks due and habits to go." },
       { target: "sidebar", title: "Every page lives here", body: "Go to any page from here. The number beside Today is what's due." },
+    ],
+  },
+  "virtual-home": {
+    summary: "A small home you walk around in, on a computer.",
+    title: "This is your Virtual Home",
+    body: "A small home inside Fern, with a character of your own to walk around in it. It needs a computer, so you won't see it on your phone.",
+    stops: [
+      { target: "virtual-home", title: "Walk around", body: "Use W, A, S and D or the arrow keys, or click where you want to go." },
     ],
   },
   pages: {

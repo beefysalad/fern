@@ -390,10 +390,10 @@ export function SettingsView() {
 
           <Section title="Sidebar" hint="Switch off pages you don't use. They still open from Quick add and links. Today always stays.">
             <div className="set-side" role="group" aria-label="Pages in the sidebar">
-              {sidebarSections([]).filter((s) => s.title).map(({ title, pages }) => (
-                <div key={title} className="set-side-grp">
-                  <div className="sh">{title}</div>
-                  {pages.map(([k, label, icon]) => {
+              {sidebarSections([]).map(({ title, pages }) => (
+                <div key={title ?? "top"} className="set-side-grp">
+                  <div className="sh">{title ?? "Under Today"}</div>
+                  {pages.filter(([k]) => k !== "today").map(([k, label, icon]) => {
                     const on = !prefs?.hiddenPages.includes(k);
                     return (
                       <div key={k} className="set-side-row">

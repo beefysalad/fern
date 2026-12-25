@@ -20,6 +20,7 @@ import { createSnapshotGate } from "@/lib/fern/snapshot-gate";
 import { baseDayOf, eventWindowFor, reinsertAt, savedDuration } from "@/lib/fern/task-reconcile";
 import { createInitialState, DEFAULT_ORDER } from "@/lib/fern/data";
 import { addDays, diffDays, utcToZoned } from "@/lib/fern/dates";
+import { COMPUTER_ONLY } from "@/lib/fern/sidebar";
 import type { CalEvent, EventDraft, FernState, ListName, RepeatKind, Task, TaskStatus, TabKey, ViewKey, WidgetKey } from "@/lib/fern/types";
 import { fmt, nextSlot } from "@/lib/fern/utils";
 import { DEFAULT_EVENT_MINUTES, parseQuickAdd, quickDay, quickTimes, type QuickAdd, type QuickNow } from "@/lib/fern/quick-add";
@@ -77,7 +78,7 @@ function quickItems(text: string, now: QuickNow, list: ListName): PalItem[] {
 }
 
 /** Active projects only, and the tickets a search of `q` found. */
-type PalExtra = { projects: { key: string; id: string; name: string }[]; found: TicketCard[] };
+type PalExtra = { projects: { key: string; id: string; name: string }[]; found: TicketCard[]; phone?: boolean };
 
 /** The project and ticket rows: those that lead the list, and those that follow everything else. */
 function projectItems(q: string, { projects, found }: PalExtra): { first: PalItem[]; last: PalItem[] } {
@@ -112,6 +113,7 @@ export function palItems(q: string, now: QuickNow | null = null, list: ListName 
   (
     [
       ["Go to Today", "today"],
+      ["Go to Virtual Home", "virtual-home"],
       ["Go to Pages", "pages"],
       ["Go to Briefings", "briefings"],
       ["Open Vault", "vault"],
@@ -125,6 +127,7 @@ export function palItems(q: string, now: QuickNow | null = null, list: ListName 
       ["Go to Money", "money"],
     ] as [string, ViewKey][]
   ).forEach(([l, v]) => {
+    if (extra.phone && (COMPUTER_ONLY as readonly string[]).includes(v)) return;
     if (l.toLowerCase().includes(typed)) items.push({ k: "nav", label: l, v });
   });
   if ("start a flow session focus timer pomodoro".includes(typed)) items.push({ k: "flow", label: "Start a Flow session" });
@@ -133,7 +136,7 @@ export function palItems(q: string, now: QuickNow | null = null, list: ListName 
   const { first, last } = projectItems(q, extra);
   if (!now) return [...first, ...items, ...last];
   // Enter saves at once, so typing the name of a page or command has to lead there, not to a task called "calendar".
-  const names = (it: PalItem) => (it.k === "nav" ? [it.v!] : it.k === "flow" ? ["flow", "timer", "pomodoro"] : ["theme", "dark", "light", "toggle theme"]);
+  const names = (it: PalItem) => (it.k === "nav" ? [it.v!.replace("-", " ")] : it.k === "flow" ? ["flow", "timer", "pomodoro"] : ["theme", "dark", "light", "toggle theme"]);
   // Short beginnings only count for the name itself: "go to" is also how a task starts, "go to cal" is not.
   const named = (it: PalItem) => (typed.length > 1 && names(it).some((w) => w.startsWith(typed))) || (typed.length > 6 && it.label.toLowerCase().startsWith(typed));
   return [...first, ...items.filter(named), ...quickItems(q.trim(), now, list), ...items.filter((it) => !named(it)), ...last];

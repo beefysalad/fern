@@ -100,3 +100,15 @@ describe("project and ticket rows", () => {
     expect(rows("fern watering tomorrow").some((it) => it.k === "ticket")).toBe(false);
   });
 });
+
+describe("Virtual Home in Quick add", () => {
+  const now = { ymd: "2026-12-25", minutes: 600 };
+  const home = { k: "nav", label: "Go to Virtual Home", v: "virtual-home" };
+  it("opens the page when its name is typed with a space, instead of adding a task", () => {
+    for (const q of ["virtual home", "virtual", "go to virtual home"]) expect(palItems(q, now)[0]).toMatchObject(home);
+  });
+  it("is left out of the phone layout", () => {
+    expect(palItems("")).toContainEqual(home);
+    expect(palItems("", null, "Personal", { projects: [], found: [], phone: true })).not.toContainEqual(home);
+  });
+});

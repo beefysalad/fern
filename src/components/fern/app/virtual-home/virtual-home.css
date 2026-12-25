@@ -1,0 +1,8 @@
+/* Fills what is left of the screen: 48px top bar, 40px and 80px page padding. The intro card takes its part of it. */
+.vh{display:flex;flex-direction:column;max-width:1200px;min-height:calc(100dvh - 168px);margin:0 auto}
+.vh-room{flex:1;display:grid}
+.vh-stage{display:grid;place-items:center;min-height:360px;border:1px solid var(--line);border-radius:14px;background:var(--bg-soft);color:var(--text-2);font-size:14px}
+.vh-small{display:flex;flex-direction:column;align-items:center;gap:10px;max-width:36ch;margin:12vh auto 0;text-align:center}
+.vh-small>svg{width:28px;height:28px;color:var(--text-3)}
+.vh-small h1{font-size:20px;letter-spacing:-.02em}
+.vh-small p{font-size:14px;color:var(--text-2);margin-bottom:6px}

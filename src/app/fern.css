@@ -267,7 +267,7 @@ button.ws{width:100%;flex:none;text-align:left}
 .main{display:flex;flex-direction:column;min-width:0;min-height:0;height:100%}
 .topbar{height:48px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line);flex:none}
 .topbar .crumb{font-size:14px;color:var(--text-2);display:flex;align-items:center;gap:8px}
-.topbar .crumb b{color:var(--text);font-weight:500}
+.topbar .crumb b{color:var(--text);font-weight:500;white-space:nowrap}
 .topbar .r{margin-left:auto;display:flex;gap:4px;align-items:center}
 #view{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:40px clamp(16px,5vw,64px) 80px}
 .page{max-width:1040px;margin:0 auto;animation:pg .45s cubic-bezier(.2,.7,.2,1) both}
@@ -1879,7 +1879,9 @@ a.pg-sub:hover,.pg-sub.add:hover:not(:disabled){background:var(--bg-soft)}
 @media (max-width:640px){.sl-row{flex-wrap:wrap}.sl-row .btn{margin-left:30px}}
 
 /* Settings: pages in the sidebar */
-.set-side{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:4px 24px}
+.set-side{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));grid-template-rows:auto 1fr;gap:4px 24px}
+/* Plan is the long one: with two columns, the short groups stack beside it. */
+.set-side-grp:nth-child(2){grid-row:span 2}
 .set-side-grp .sh{padding:6px 0 4px}
 .set-side-row{display:flex;align-items:center;gap:10px;padding:7px 0;font-size:14px}
 .set-side-row svg{width:16px;height:16px;color:var(--text-2);flex:none}
