@@ -99,6 +99,7 @@ function armchair(c: Pen, shades: readonly [string, string, string]) {
   fill(c, INK, 2, 25, 3, 2, 19, 25, 3, 2);
   block(c, 8, 6, 8, 7, ["#ffd990", "#ffecc0", "#dcab5e"]);
 }
+const CUPS = [[8, 6, "#f2b63c", "#ffe08a"], [1, 9, "#b9c3d3", "#eef3fa"], [15, 9, "#d08a56", "#f0b88a"]] as const;
 const BOOKS = ["#d06a66", "#e5af59", "#5c92c0", "#73ae80", "#9c7acd", "#ebe4d6", "#df8b65", "#58779d"];
 /** Three rows of books. The same number always gives the same books. */
 function bookshelf(c: Pen, start: number) {
@@ -472,7 +473,56 @@ export const PIECES: Record<ThingKind, (c: Pen, state: State) => void> = {
   },
   shelf: (c) => bookshelf(c, 3),
   otherShelf: (c) => bookshelf(c, 11),
-  lastShelf: (c) => bookshelf(c, 20),
+  /** Your finished shelf fills from the bottom, one book for each thing you finished. It holds 27. */
+  lastShelf(c, { day: { books } }) {
+    if (books === null) return bookshelf(c, 20);
+    shadow(c, 1, 45, 32);
+    wood(c, 0, 0, 32, 46);
+    fill(c, "#7a5a4c", 2, 3, 28, 40);
+    for (const y of [15, 29, 43]) {
+      fill(c, INK, 2, y, 28, 1);
+      if (y < 43) fill(c, WOOD.bright, 2, y + 1, 28, 1);
+    }
+    for (let i = 0; i < Math.min(27, books); i++) {
+      const floor = 43 - Math.floor(i / 9) * 14, x = 3 + (i % 9) * 3, h = 8 + ((i * 5) % 4);
+      fill(c, BOOKS[(i * 3) % 8], x, floor - h, 3, h);
+      fill(c, "#ffffff55", x, floor - h, 1, h);
+      fill(c, "#ffe08a", x + 1, floor + 2 - h, 1, 2);
+    }
+    fill(c, INK, 2, 46, 4, 1, 26, 46, 4, 1);
+  },
+  /** Room for three cups: gold in the middle for the longest streak, then silver and bronze. */
+  cups(c, { day: { cups } }) {
+    fill(c, INK, 0, 17, 22, 4);
+    fill(c, WOOD.bright, 1, 18, 20, 1);
+    fill(c, WOOD.mid, 1, 19, 20, 1);
+    CUPS.slice(0, cups).forEach(([x, y, mid, light]) => {
+      fill(c, INK, x - 1, y - 1, 8, 6, x + 1, y + 5, 4, 2, x, 15, 6, 2);
+      fill(c, mid, x, y, 6, 4, x + 1, y + 4, 4, 1, x + 2, y + 5, 2, 10 - y, x + 1, 15, 4, 2);
+      fill(c, light, x, y, 2, 4);
+    });
+  },
+  /** The newest two finished epics: a house and flowers. */
+  epics(c, { day: { epics } }) {
+    for (let i = 0; i < Math.min(2, epics); i++) {
+      const x = i * 25;
+      fill(c, INK, x, 0, 22, 18);
+      fill(c, "#f2b63c", x + 1, 1, 20, 16);
+      fill(c, "#ffe08a", x + 1, 1, 20, 1, x + 1, 1, 1, 16);
+      if (i) {
+        fill(c, "#ffe3ee", x + 3, 3, 16, 12);
+        fill(c, "#6cba72", x + 7, 11, 1, 4, x + 13, 11, 1, 4);
+        fill(c, "#e8708f", x + 5, 6, 5, 5, x + 11, 5, 5, 6);
+        fill(c, "#ffe08a", x + 7, 8, 1, 1, x + 13, 7, 1, 2);
+      } else {
+        fill(c, "#bfe6f5", x + 3, 3, 16, 12);
+        fill(c, "#8fd08a", x + 3, 11, 16, 4);
+        fill(c, "#8c5bc0", x + 7, 6, 8, 1, x + 6, 7, 10, 1);
+        fill(c, "#fff6e8", x + 7, 8, 8, 5);
+        fill(c, "#8c5bc0", x + 10, 10, 2, 3);
+      }
+    }
+  },
   mirror(c) {
     fill(c, INK, 0, 0, 40, 26);
     fill(c, "#dbd6e5", 1, 1, 38, 24);
