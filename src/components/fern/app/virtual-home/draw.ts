@@ -3,7 +3,9 @@ import { DOORWAY, fill, INK, LOOKS, PIECES, WOOD, type Pen, type State } from ".
 import type { Frame } from "./game";
 import { DOORS, ROOMS, SIZE, THINGS, TILE, USES, type Thing, type ThingKind, type UseId } from "./map";
 import { isTyping, type Mate } from "./mates";
+import { drawPet } from "./pet";
 import type { Facing, Walker } from "./walk";
+import { EDGE, GRASS, paintFront, paintYard, YARD } from "./yard";
 
 function piece(c: Pen, { kind, x, y }: Thing, state: State) {
   c.save();
@@ -13,16 +15,20 @@ function piece(c: Pen, { kind, x, y }: Thing, state: State) {
 }
 const STILL: State = { on: false, asleep: null, beat: 0 };
 
-/** Everything that never changes: walls, floors and what lies flat on them. Drawn once, then copied into every frame. */
+/** Everything that never changes: the yard, walls, floors and what lies flat on them. Drawn once, then copied into every frame. */
 export function paintHome(): HTMLCanvasElement {
   const home = document.createElement("canvas");
-  [home.width, home.height] = [SIZE.w, SIZE.h];
+  [home.width, home.height] = [SIZE.w + YARD.x * 2, SIZE.h + YARD.y * 2];
   const c = home.getContext("2d")!;
-  fill(c, INK, 0, 0, SIZE.w, SIZE.h);
-  fill(c, "#372c48", 1, 1, SIZE.w - 2, SIZE.h - 2);
+  c.translate(YARD.x, YARD.y);
+  paintYard(c);
+  paintFront(c);
+  fill(c, EDGE, 0, 0, SIZE.w, SIZE.h);
+  fill(c, "#7c86a3", 1, 1, SIZE.w - 2, SIZE.h - 2);
+  fill(c, "#98a2bd", 1, 1, SIZE.w - 2, 2, 1, 1, 2, SIZE.h - 2);
   for (const { id, floor } of ROOMS) {
     const [x, y, w, h] = floor.map((n) => n * TILE), look = LOOKS[id];
-    fill(c, INK, x - 1, y - 33, w + 2, h + 34);
+    fill(c, EDGE, x - 1, y - 33, w + 2, h + 34);
     fill(c, look.wall, x, y - 32, w, 32);
     look.paper(c, x, y - 32, w);
     fill(c, look.cap, x, y - 32, w, 2);
@@ -31,17 +37,17 @@ export function paintHome(): HTMLCanvasElement {
     fill(c, "#fffaf2", x, y - 5, w, 1);
     fill(c, "#b8a99c", x, y - 1, w, 1);
     look.floor(c, x, y, w, h);
-    fill(c, "#1a10242e", x, y, w, 4, x, y, 2, h);
+    fill(c, "#4a3f6018", x, y, w, 4, x, y, 2, h);
   }
   for (const [x, y, w, h] of DOORS.map((d) => d.map((n) => n * TILE))) {
     DOORWAY(c, x, y, w, h);
-    fill(c, INK, x - 4, y - 1, 4, h + 2, x + w, y - 1, 4, h + 2);
+    fill(c, EDGE, x - 4, y - 1, 4, h + 2, x + w, y - 1, 4, h + 2);
     fill(c, WOOD.light, x - 3, y, 2, h, x + w + 1, y, 2, h);
     fill(c, WOOD.bright, x - 3, y, 1, h, x + w + 1, y, 1, h);
-    fill(c, "#1a102433", x, y, w, 3);
+    fill(c, "#1a102422", x, y, w, 3);
     // A doormat.
-    fill(c, "#7b4a55", x + 5, y + 20, 22, 9);
-    fill(c, "#e2b39a", x + 6, y + 21, 20, 1, x + 6, y + 27, 20, 1);
+    fill(c, "#b98593", x + 5, y + 20, 22, 9);
+    fill(c, "#f0cdb8", x + 6, y + 21, 20, 1, x + 6, y + 27, 20, 1);
   }
   for (const t of THINGS) if (t.base === undefined) piece(c, t, STILL);
   return home;
@@ -110,7 +116,7 @@ const STEPS = [0, 1, 2, 1];
 function character(c: Pen, sheet: CanvasImageSource, me: Walker, { time, calm }: Frame, top = 0) {
   const x = Math.round(me.x) - 8, y = Math.round(me.y) - 31;
   const column = me.moving && !calm ? STEPS[Math.floor(time * 8) % 4] : 1;
-  fill(c, "#00000033", x + 3, y + 29, 10, 3);
+  fill(c, "#4a3f6040", x + 3, y + 29, 10, 3);
   c.save();
   if (me.facing === "left") {
     c.translate(x * 2 + 16, 0);
@@ -132,10 +138,10 @@ const mateLayer = (c: Pen, sheet: CanvasImageSource, mate: Mate, frame: Frame, b
 export function drawFrame(c: Pen, home: CanvasImageSource, sheet: CanvasImageSource | null, helpers: CanvasImageSource | null, frame: Frame) {
   const { zoom, x, y } = frame.camera;
   c.setTransform(1, 0, 0, 1, 0, 0);
-  c.clearRect(0, 0, c.canvas.width, c.canvas.height);
+  fill(c, GRASS, 0, 0, c.canvas.width, c.canvas.height);
   c.imageSmoothingEnabled = false;
   c.setTransform(zoom, 0, 0, zoom, Math.round(-x * zoom), Math.round(-y * zoom));
-  c.drawImage(home, 0, 0);
+  c.drawImage(home, -YARD.x, -YARD.y);
   // From the back of the room to the front, so the character passes behind and in front of furniture.
   const { resting } = frame, beat = frame.calm ? 0 : frame.beat, asleep = resting === "bed" ? sheet : null;
   const mates = helpers ? frame.mates : [];
@@ -144,6 +150,8 @@ export function drawFrame(c: Pen, home: CanvasImageSource, sheet: CanvasImageSou
   const pose = resting && POSES[resting]?.(beat);
   if (sheet && pose) layers.push({ base: pose.base, put: () => c.drawImage(sheet, pose.column * 16, pose.row * 32, 16, 32, pose.x - 8, pose.y - 31, 16, 32) });
   else if (sheet && !asleep) layers.push({ base: frame.me.y, put: () => character(c, sheet, frame.me, frame) });
+  const { pet } = frame;
+  if (pet) layers.push({ base: pet.y - 0.5, put: () => drawPet(c, pet, frame) });
   if (helpers) for (const mate of mates) layers.push(mateLayer(c, helpers, mate, frame, beat));
   for (const { put } of layers.sort((a, b) => a.base - b.base)) put();
   if (asleep) night(c, { ...STILL, asleep }, frame);

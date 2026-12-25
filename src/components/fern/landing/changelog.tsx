@@ -8,6 +8,16 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 const LOG: Entry[] = [
   {
     date: "December 25, 2026",
+    title: "A brighter Virtual Home, with a pet",
+    points: [
+      "Your home has lighter floors, softer colors, and grass and trees outside.",
+      "A cat lives there now. It wanders between the rooms, naps on the rugs, and comes to see you now and then.",
+      "Prefer a dog, or no pet? Press Your character, then Change how you look, and pick one under Pet.",
+      "Press your pet for a heart. When you go to bed, it sleeps next to you.",
+    ],
+  },
+  {
+    date: "December 25, 2026",
     title: "See what you are listening to in Virtual Home",
     points: [
       "Connect Spotify at the music deck. When you play something, a small note floats over your character in any room.",

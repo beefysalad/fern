@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canStand, nearestThing, roomAt, ROOMS, SIZE, thingAt, THINGS, TILE, USES } from "./map";
+import { canStand, FRONT, nearestThing, roomAt, ROOMS, SIZE, thingAt, THINGS, TILE, USES } from "./map";
 import { cameraFor, clearLine, findPath, step, type Point, type Walker, type Way } from "./walk";
 
 const [bedroom, dev] = ROOMS;
@@ -92,18 +92,18 @@ describe("the map", () => {
 
 describe("the camera", () => {
   const view = { w: 1000, h: 500, density: 1 };
-  it("stays inside the home at its edges and follows in between", () => {
-    const left = cameraFor(view, { x: 20, y: 60 }, false), right = cameraFor(view, { x: SIZE.w - 20, y: SIZE.h - 20 }, false);
-    expect(left).toMatchObject({ x: 0, y: 0 });
-    expect(right.x + view.w / right.zoom).toBeCloseTo(SIZE.w);
-    expect(right.y + view.h / right.zoom).toBeCloseTo(SIZE.h);
+  it("shows a little of the yard at its edges, no more, and follows in between", () => {
+    const left = cameraFor(view, { x: 20, y: 20 }, false), right = cameraFor(view, { x: SIZE.w - 20, y: SIZE.h + 20 }, false);
+    expect(left).toMatchObject({ x: -40, y: -40 });
+    expect(right.x + view.w / right.zoom).toBeCloseTo(SIZE.w + 40);
+    expect(right.y + view.h / right.zoom).toBeCloseTo(SIZE.h + FRONT + 40);
     expect(cameraFor(view, { x: 200, y: 100 }, false).x).toBeGreaterThan(0);
   });
   it("fits all of the home on the whole map, wherever the character is", () => {
     for (const size of [view, { w: 400, h: 900, density: 2 }]) {
       const cam = cameraFor(size, { x: 20, y: 60 }, true);
       expect(SIZE.w * cam.zoom).toBeLessThanOrEqual(size.w);
-      expect(SIZE.h * cam.zoom).toBeLessThanOrEqual(size.h);
+      expect((SIZE.h + FRONT) * cam.zoom).toBeLessThanOrEqual(size.h);
       expect(cam).toEqual(cameraFor(size, { x: 350, y: 150 }, true));
     }
   });

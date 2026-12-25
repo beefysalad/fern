@@ -48,7 +48,7 @@ export default function HomeWindow() {
       if (el.width !== w || el.height !== h) [el.width, el.height] = [w, h];
       drawFrame(pen, rooms, sheet, null, {
         me: { x, y, facing, moving: false, path: [] }, camera: cameraFor({ w, h, density }, { x: lookX, y: lookY }, false),
-        time: 0, calm: lessMotion.matches, wholeMap: false, near: null, resting: rest, beat, mates: [], playing: false,
+        time: 0, calm: lessMotion.matches, wholeMap: false, near: null, resting: rest, beat, mates: [], pet: null, playing: false,
       });
     };
     const sizes = new ResizeObserver(draw);

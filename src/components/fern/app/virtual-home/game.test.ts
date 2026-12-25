@@ -308,3 +308,58 @@ it("keeps a slow beat while music plays, without moving, and is still again afte
   vi.advanceTimersByTime(5000);
   expect([queue, frames.at(-1)!.playing]).toEqual([null, false]);
 });
+
+const pet = () => frames.at(-1)!.pet!;
+it("lets the pet go its own way, now and then, and never because you walk", () => {
+  const game = start();
+  game.setPet("cat");
+  run(1);
+  const { x, y } = pet();
+  canvas.on.keydown(key("d"));
+  run(1);
+  canvas.on.keyup(key("d"));
+  run(2);
+  expect([pet().x, pet().y, pet().napping, queue]).toEqual([x, y, true, null]);
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
+  vi.advanceTimersByTime(7000);
+  run(12);
+  expect([pet().x, pet().y]).not.toEqual([x, y]);
+  expect([pet().napping, queue]).toEqual([false, null]);
+  vi.restoreAllMocks();
+  game.setPet(null);
+  run(1);
+  expect(pet()).toBeNull();
+});
+it("sends the pet to the bed when you sleep, and keeps it there", () => {
+  const game = start();
+  game.setPet("dog");
+  game.rest("bed");
+  run(12);
+  const at = { x: pet().x, y: pet().y };
+  expect(at.x).toBeLessThan(95);
+  expect(pet().napping).toBe(true);
+  for (let i = 0; i < 200; i++) { vi.advanceTimersByTime(500); run(0.1); }
+  expect(pet()).toMatchObject(at);
+});
+it("shows a heart when you press the pet, and you stay where you are", () => {
+  const game = start();
+  game.setPet("cat");
+  run(1);
+  onWalk.mockClear();
+  press(pet().x, pet().y - 4);
+  run(0.2);
+  expect(pet().heart).toBeGreaterThan(1);
+  expect([onWalk, onUse, onYou].map((f) => f.mock.calls.length)).toEqual([0, 0, 0]);
+  run(4);
+  expect([pet().heart, queue]).toEqual([0, null]);
+});
+it("keeps the pet still when there should be less motion", () => {
+  calm = true;
+  const game = start();
+  game.setPet("cat");
+  run(1);
+  const { x, y } = pet();
+  vi.advanceTimersByTime(300_000);
+  run(5);
+  expect([pet().x, pet().y, queue]).toEqual([x, y, null]);
+});

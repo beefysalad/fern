@@ -147,6 +147,9 @@ export const SIZE = {
   h: (Math.max(...ROOMS.map((r) => r.floor[1] + r.floor[3])) + 1) * TILE,
 };
 
+/** How high the outside wall is, under the lowest rooms. */
+export const FRONT = 26;
+
 /** The room a point is in, or null in a doorway. */
 export const roomAt = (x: number, y: number): Room | null => ROOMS.find((r) => inside(r.floor, x / TILE, y / TILE)) ?? null;
 
