@@ -2,8 +2,10 @@
 
 import { z } from "zod";
 import { requireUser } from "@/server/session";
-import { addBill, addExpense, addSubscription, listMoney, payBill, removeBill, removeSubscription } from "@/server/money";
-import { billSchema, expenseSchema, subscriptionSchema, type BillInput, type ExpenseInput, type SubscriptionInput } from "@/lib/fern/money-input";
+import { addBill, addExpense, addSubscription, listMoney, markBillUnpaid, payBill, removeBill, removeSubscription, restoreBill, restoreSubscription, skipBill, updateBill, updateSubscription } from "@/server/money";
+import { anchorDaySchema, billSchema, expenseSchema, paidAmountSchema, subscriptionSchema, type BillInput, type ExpenseInput, type SubscriptionInput } from "@/lib/fern/money-input";
+
+const idSchema = z.string().min(1).max(128);
 
 export async function fetchMoney(month: string) {
   const user = await requireUser();
@@ -14,9 +16,9 @@ export async function recordExpense(input: ExpenseInput) {
   const valid = expenseSchema.parse(input);
   return addExpense(user.id, { name: valid.name, category: valid.category, amountCents: valid.amountCents, occurredOn: valid.occurredOn });
 }
-export async function markBillPaid(billId: string) {
+export async function markBillPaid(billId: string, amountCents?: number) {
   const user = await requireUser();
-  return payBill(user.id, z.string().min(1).max(128).parse(billId));
+  return payBill(user.id, idSchema.parse(billId), paidAmountSchema.parse(amountCents));
 }
 export async function createBill(input: BillInput) {
   const user = await requireUser();
@@ -28,9 +30,33 @@ export async function createSubscription(input: SubscriptionInput) {
 }
 export async function deleteBill(billId: string) {
   const user = await requireUser();
-  return removeBill(user.id, z.string().min(1).max(128).parse(billId));
+  return removeBill(user.id, idSchema.parse(billId));
 }
 export async function deleteSubscription(subscriptionId: string) {
   const user = await requireUser();
-  return removeSubscription(user.id, z.string().min(1).max(128).parse(subscriptionId));
+  return removeSubscription(user.id, idSchema.parse(subscriptionId));
+}
+export async function undoBillPaid(billId: string) {
+  const user = await requireUser();
+  return markBillUnpaid(user.id, idSchema.parse(billId));
+}
+export async function editBill(billId: string, input: BillInput, anchorDay?: number) {
+  const user = await requireUser();
+  await updateBill(user.id, idSchema.parse(billId), billSchema.parse(input), anchorDaySchema.parse(anchorDay));
+}
+export async function editSubscription(subscriptionId: string, input: SubscriptionInput) {
+  const user = await requireUser();
+  await updateSubscription(user.id, idSchema.parse(subscriptionId), subscriptionSchema.parse(input));
+}
+export async function skipBillOnce(billId: string) {
+  const user = await requireUser();
+  return skipBill(user.id, idSchema.parse(billId));
+}
+export async function undoDeleteBill(billId: string) {
+  const user = await requireUser();
+  return restoreBill(user.id, idSchema.parse(billId));
+}
+export async function undoDeleteSubscription(subscriptionId: string) {
+  const user = await requireUser();
+  return restoreSubscription(user.id, idSchema.parse(subscriptionId));
 }

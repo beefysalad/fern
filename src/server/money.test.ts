@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeUser, resetDb, testDb } from "@/test/db";
 import { fromDbDate, toDbDate } from "@/lib/fern/dates";
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
-import { addBill, addExpense, addSubscription, listMoney, payBill, removeBill, removeSubscription } from "./money";
+import { addBill, addExpense, addSubscription, listMoney, markBillUnpaid, payBill, removeBill, removeSubscription, restoreBill, restoreSubscription, skipBill, updateBill, updateSubscription } from "./money";
+import { setReminders } from "./reminders";
 
 async function person() {
   const user = await makeUser();
@@ -28,15 +29,15 @@ describe("money", () => {
     expect(overview.transactions).toEqual([]);
     expect(overview.bills).toEqual([]);
     expect(overview.subscriptions).toEqual([]);
-    expect(await payBill(a, privateBill.id)).toEqual({ status: "already_paid" });
+    expect(await payBill(a, privateBill.id)).toMatchObject({ status: "already_paid" });
     expect((await testDb.bill.findUniqueOrThrow({ where: { id: privateBill.id } })).paidAt).toBeNull();
     expect(await testDb.transaction.count()).toBe(1);
   });
 
   it("payBill twice sequentially returns already_paid and creates one transaction", async () => {
     const userId = await person(), due = await bill(userId);
-    expect(await payBill(userId, due.id)).toEqual({ status: "paid" });
-    expect(await payBill(userId, due.id)).toEqual({ status: "already_paid" });
+    expect(await payBill(userId, due.id)).toMatchObject({ status: "paid" });
+    expect(await payBill(userId, due.id)).toMatchObject({ status: "already_paid" });
     expect(await testDb.transaction.count({ where: { userId, billId: due.id } })).toBe(1);
   });
 
@@ -139,6 +140,147 @@ describe("money", () => {
     expect(await testDb.bill.count()).toBe(1);
     const mine = await addSubscription(a, { name: "Mine", amountCents: 100, renewsOn: "2026-03-20", interval: "YEARLY" });
     expect(await removeSubscription(a, mine.id)).toBe(true);
+    expect((await listMoney(a, "2026-03")).subscriptions).toEqual([]);
+    expect((await listMoney(b, "2026-03")).subscriptions).toHaveLength(1);
+  });
+});
+
+describe("repeating bills", () => {
+  const card = { name: "Card", category: "OTHER" as const, amountCents: 845000, dueDate: "2026-01-31", repeat: "MONTHLY" as const, amountVaries: true };
+  const rent = { name: "Rent", category: "HOUSING" as const, amountCents: 900000, dueDate: "2026-03-05", repeat: "MONTHLY" as const };
+  const bills = async (userId: string) => (await listMoney(userId, "2026-03")).bills;
+  const unpaid = async (userId: string) => (await bills(userId)).filter((b) => !b.paidAt);
+
+  it("paying creates the next bill from the due date, and the 31st comes back after February", async () => {
+    const userId = await person(), { id } = await addBill(userId, card);
+    const first = await payBill(userId, id, 910050);
+    expect(first).toMatchObject({ status: "paid", nextDue: "2026-02-28" });
+    expect(await unpaid(userId)).toMatchObject([{ id: first.nextId, amountCents: 910050, repeat: "MONTHLY", amountVaries: true, anchorDay: 31 }]);
+    expect((await bills(userId)).find((b) => b.id === id)).toMatchObject({ amountCents: 845000, paidCents: 910050 });
+    expect(await payBill(userId, first.nextId!)).toMatchObject({ nextDue: "2026-03-31" });
+  });
+
+  it("a bill with the same amount each time keeps it, even if a different amount was paid once", async () => {
+    const userId = await person(), { id } = await addBill(userId, rent);
+    await payBill(userId, id, 950000);
+    expect(await unpaid(userId)).toMatchObject([{ amountCents: 900000, dueDate: "2026-04-05" }]);
+    expect((await testDb.transaction.findUniqueOrThrow({ where: { billId: id } })).amountCents).toBe(950000);
+  });
+
+  it("a one-time bill creates nothing, and a bad amount changes nothing", async () => {
+    const userId = await person(), due = await bill(userId);
+    for (const amount of [0, -5, 1.5, 2147483648]) await expect(payBill(userId, due.id, amount)).rejects.toThrow();
+    expect(await unpaid(userId)).toHaveLength(1);
+    expect(await payBill(userId, due.id)).toEqual({ status: "paid", nextId: null, nextDue: null });
+    expect(await testDb.bill.count()).toBe(1);
+  });
+
+  it("ten payments at once make one expense and one next bill, with the reminders copied", async () => {
+    const userId = await person(), { id } = await addBill(userId, rent);
+    await setReminders(userId, { target: { type: "BILL", id }, setting: { leads: [0, 1440], atMinutes: 600 }, dated: true });
+    const results = await Promise.all(Array.from({ length: 10 }, () => payBill(userId, id)));
+    expect(results.filter((r) => r.status === "paid")).toHaveLength(1);
+    expect(await testDb.transaction.count()).toBe(1);
+    const next = await unpaid(userId);
+    expect(next).toHaveLength(1);
+    const rules = await testDb.reminder.findMany({ where: { billId: next[0].id }, orderBy: { leadMinutes: "asc" } });
+    expect(rules.map((r) => [r.userId, r.leadMinutes, r.atMinutes])).toEqual([[userId, 0, 600], [userId, 1440, 600]]);
+  });
+
+  it("marking unpaid takes back the expense and the next bill, and reopens only the task this payment finished", async () => {
+    const userId = await person();
+    const task = await testDb.task.create({ data: { userId, title: "Pay rent" } });
+    const { id } = await addBill(userId, rent);
+    await testDb.bill.update({ where: { id }, data: { taskId: task.id } });
+    await payBill(userId, id);
+    expect(await markBillUnpaid(userId, id)).toEqual({ status: "unpaid" });
+    expect(await bills(userId)).toMatchObject([{ id, paidAt: null, paidCents: null }]);
+    expect(await testDb.transaction.count()).toBe(0);
+    expect(await testDb.task.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({ doneAt: null, status: "NOT_STARTED" });
+    expect(await markBillUnpaid(userId, id)).toEqual({ status: "not_paid" });
+
+    await payBill(userId, id);
+    const other = new Date("2026-03-01T00:00:00Z");
+    await testDb.task.update({ where: { id: task.id }, data: { doneAt: other } });
+    await markBillUnpaid(userId, id);
+    expect((await testDb.task.findUniqueOrThrow({ where: { id: task.id } })).doneAt).toEqual(other);
+  });
+
+  it("refuses to mark an old payment unpaid once the next one is paid", async () => {
+    const userId = await person(), { id } = await addBill(userId, rent);
+    const { nextId } = await payBill(userId, id);
+    await payBill(userId, nextId!);
+    const before = await bills(userId);
+    expect(await markBillUnpaid(userId, id)).toEqual({ status: "newer_paid" });
+    expect(await bills(userId)).toEqual(before);
+    expect(await testDb.transaction.count()).toBe(2);
+  });
+
+  it("stop repeating, mark the earlier payment unpaid, then pay again: one next bill", async () => {
+    const userId = await person(), { id } = await addBill(userId, rent);
+    const { nextId } = await payBill(userId, id);
+    expect(await removeBill(userId, nextId!)).toBe(true);
+    expect(await unpaid(userId)).toEqual([]);
+    expect(await markBillUnpaid(userId, id)).toEqual({ status: "unpaid" });
+    expect(await payBill(userId, id)).toMatchObject({ status: "paid", nextDue: "2026-04-05" });
+    expect(await unpaid(userId)).toHaveLength(1);
+  });
+
+  it("skipping moves to the next date, and undoing a skip or an edit keeps the 31st", async () => {
+    const userId = await person(), { id } = await addBill(userId, card);
+    expect(await skipBill(userId, id)).toEqual({ dueDate: "2026-02-28" });
+    await updateBill(userId, id, { ...card, dueDate: "2026-02-28" });
+    expect(await unpaid(userId)).toMatchObject([{ dueDate: "2026-02-28", anchorDay: 31 }]);
+    await updateBill(userId, id, { ...card, dueDate: "2026-02-15" });
+    expect(await unpaid(userId)).toMatchObject([{ anchorDay: 15 }]);
+    await updateBill(userId, id, { ...card, dueDate: "2026-02-28" }, 31);
+    expect(await skipBill(userId, id)).toEqual({ dueDate: "2026-03-31" });
+    expect(await testDb.transaction.count()).toBe(0);
+    await updateBill(userId, id, { ...card, repeat: "NONE", amountVaries: true });
+    expect(await unpaid(userId)).toMatchObject([{ repeat: "NONE", anchorDay: null, amountVaries: false }]);
+    await expect(skipBill(userId, id)).rejects.toThrow();
+  });
+
+  it("a removed bill or subscription comes back with its reminders, and is gone for good a day later", async () => {
+    const userId = await person(), { id } = await addBill(userId, rent);
+    const sub = await addSubscription(userId, { name: "Gym", amountCents: 100, renewsOn: "2026-03-20", interval: "MONTHLY" });
+    await setReminders(userId, { target: { type: "BILL", id }, setting: { leads: [0], atMinutes: 540 }, dated: true });
+    await removeBill(userId, id); await removeSubscription(userId, sub.id);
+    expect(await listMoney(userId, "2026-03")).toMatchObject({ bills: [], subscriptions: [], monthlySubscriptionCents: 0 });
+    expect(await payBill(userId, id)).toMatchObject({ status: "already_paid" });
+    await expect(updateBill(userId, id, rent)).rejects.toThrow();
+    await expect(setReminders(userId, { target: { type: "BILL", id }, setting: { leads: [], atMinutes: null }, dated: true })).rejects.toThrow();
+    expect(await restoreBill(userId, id)).toBe(true);
+    expect(await restoreSubscription(userId, sub.id)).toBe(true);
+    expect(await unpaid(userId)).toHaveLength(1);
+    expect(await testDb.reminder.count({ where: { billId: id } })).toBe(1);
+
+    await removeBill(userId, id);
+    vi.setSystemTime(new Date("2026-03-11T06:30:00Z"));
+    await removeSubscription(userId, sub.id);
+    expect(await testDb.bill.count()).toBe(0);
     expect(await testDb.subscription.count()).toBe(1);
+  });
+
+  it("edits a subscription", async () => {
+    const userId = await person();
+    const { id } = await addSubscription(userId, { name: "Gym", amountCents: 100, renewsOn: "2026-03-20", interval: "MONTHLY" });
+    await updateSubscription(userId, id, { name: "Gym plus", amountCents: 250, renewsOn: "2026-03-21", interval: "YEARLY" });
+    expect((await listMoney(userId, "2026-03")).subscriptions).toMatchObject([{ id, name: "Gym plus", amountCents: 250, renewsOn: "2026-03-21", interval: "YEARLY" }]);
+  });
+
+  it("nobody can change another person's bills or subscriptions", async () => {
+    const a = await person(), b = await person(), { id } = await addBill(b, rent);
+    const sub = await addSubscription(b, { name: "Gym", amountCents: 100, renewsOn: "2026-03-20", interval: "MONTHLY" });
+    await expect(updateBill(a, id, { ...rent, name: "Mine" })).rejects.toThrow();
+    await expect(updateSubscription(a, sub.id, { name: "Mine", amountCents: 1, renewsOn: "2026-03-20", interval: "MONTHLY" })).rejects.toThrow();
+    await expect(skipBill(a, id)).rejects.toThrow();
+    expect(await removeBill(a, id)).toBe(false);
+    await removeBill(b, id); await removeSubscription(b, sub.id);
+    expect(await restoreBill(a, id)).toBe(false);
+    expect(await restoreSubscription(a, sub.id)).toBe(false);
+    await restoreBill(b, id); await payBill(b, id);
+    expect(await markBillUnpaid(a, id)).toEqual({ status: "not_paid" });
+    expect(await testDb.transaction.count({ where: { userId: b } })).toBe(1);
   });
 });

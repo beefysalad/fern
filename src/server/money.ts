@@ -1,7 +1,8 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { fromDbDate, monthRange, toDbDate, todayIn } from "@/lib/fern/dates";
-import { billSchema, expenseCategories, expenseSchema, subscriptionSchema, type BillInput, type ExpenseInput, type ExpenseCategory, type SubscriptionInput } from "@/lib/fern/money-input";
+import { anchorDaySchema, billSchema, expenseCategories, expenseSchema, paidAmountSchema, subscriptionSchema, type BillInput, type ExpenseInput, type ExpenseCategory, type SubscriptionInput } from "@/lib/fern/money-input";
+import { nextDue } from "@/lib/fern/money-ui";
 import { getPreferences } from "./preferences";
 
 export async function listMoney(userId: string, month: string) {
@@ -10,8 +11,8 @@ export async function listMoney(userId: string, month: string) {
   const preferences = await getPreferences(userId);
   const [transactions, bills, subscriptions] = await Promise.all([
     db.transaction.findMany({ where: { userId, occurredOn: { gte: toDbDate(start), lt: toDbDate(end) } }, orderBy: [{ occurredOn: "desc" }, { createdAt: "desc" }, { id: "asc" }] }),
-    db.bill.findMany({ where: { userId }, orderBy: [{ dueDate: "asc" }, { id: "asc" }] }),
-    db.subscription.findMany({ where: { userId }, orderBy: [{ renewsOn: "asc" }, { id: "asc" }] }),
+    db.bill.findMany({ where: { userId, removedAt: null }, include: { transaction: { select: { amountCents: true } } }, orderBy: [{ dueDate: "asc" }, { id: "asc" }] }),
+    db.subscription.findMany({ where: { userId, removedAt: null }, orderBy: [{ renewsOn: "asc" }, { id: "asc" }] }),
   ]);
   const byCategory = Object.fromEntries(expenseCategories.map((category) => [category, 0])) as Record<ExpenseCategory, number>;
   for (const transaction of transactions) byCategory[transaction.category] += transaction.amountCents;
@@ -20,7 +21,7 @@ export async function listMoney(userId: string, month: string) {
     spentCents: transactions.reduce((sum, t) => sum + t.amountCents, 0), byCategory,
     monthlySubscriptionCents: Math.round(subscriptions.reduce((sum, s) => sum + s.amountCents / (s.interval === "YEARLY" ? 12 : 1), 0)),
     transactions: transactions.map((t) => ({ id: t.id, name: t.name, category: t.category, amountCents: t.amountCents, occurredOn: fromDbDate(t.occurredOn), billId: t.billId })),
-    bills: bills.map((b) => ({ id: b.id, name: b.name, category: b.category, amountCents: b.amountCents, dueDate: fromDbDate(b.dueDate), paidAt: b.paidAt?.toISOString() ?? null })),
+    bills: bills.map((b) => ({ id: b.id, name: b.name, category: b.category, amountCents: b.amountCents, dueDate: fromDbDate(b.dueDate), paidAt: b.paidAt?.toISOString() ?? null, paidCents: b.paidAt ? b.transaction?.amountCents ?? b.amountCents : null, repeat: b.repeat, anchorDay: b.anchorDay, amountVaries: b.amountVaries })),
     subscriptions: subscriptions.map((s) => ({ id: s.id, name: s.name, amountCents: s.amountCents, renewsOn: fromDbDate(s.renewsOn), interval: s.interval })),
   };
 }
@@ -34,31 +35,101 @@ export async function addExpense(userId: string, input: ExpenseInput): Promise<{
   });
 }
 
-export async function payBill(userId: string, billId: string): Promise<{ status: "paid" | "already_paid" }> {
+export type PayResult = { status: "paid" | "already_paid"; nextId: string | null; nextDue: string | null };
+
+/**
+ * Pays a bill once, however many times it is asked. A repeating bill gets its next one in the same step, with the same
+ * reminders. `amountCents` is what was really paid, when that differs from the bill.
+ */
+export async function payBill(userId: string, billId: string, amountCents?: number): Promise<PayResult> {
+  const paid = paidAmountSchema.parse(amountCents);
   return db.$transaction(async (tx) => {
     const now = new Date();
-    const claim = await tx.bill.updateMany({ where: { id: billId, userId, paidAt: null }, data: { paidAt: now } });
-    if (claim.count !== 1) return { status: "already_paid" };
-    const bill = await tx.bill.findFirstOrThrow({ where: { id: billId, userId } });
+    const claim = await tx.bill.updateMany({ where: { id: billId, userId, paidAt: null, removedAt: null }, data: { paidAt: now } });
+    if (claim.count !== 1) return { status: "already_paid", nextId: null, nextDue: null };
+    const bill = await tx.bill.findFirstOrThrow({ where: { id: billId, userId }, include: { reminders: true } });
     const preference = await tx.preference.findUniqueOrThrow({ where: { userId } });
     await tx.transaction.create({
       data: {
         userId, billId: bill.id, name: `${bill.name} bill`, category: bill.category,
-        amountCents: bill.amountCents, occurredOn: toDbDate(todayIn(preference.timeZone, now)),
+        amountCents: paid ?? bill.amountCents, occurredOn: toDbDate(todayIn(preference.timeZone, now)),
       },
     });
     if (bill.taskId) {
       await tx.task.updateMany({ where: { id: bill.taskId, userId }, data: { doneAt: now, status: "DONE" } });
     }
-    return { status: "paid" };
+    if (bill.repeat === "NONE") return { status: "paid", nextId: null, nextDue: null };
+    // A next bill that was removed still points here, and only one may.
+    await tx.bill.deleteMany({ where: { previousId: bill.id, userId, removedAt: { not: null } } });
+    const due = nextDue(fromDbDate(bill.dueDate), bill.repeat, bill.anchorDay!);
+    const next = await tx.bill.create({
+      data: {
+        userId, previousId: bill.id, name: bill.name, category: bill.category, dueDate: toDbDate(due),
+        amountCents: bill.amountVaries ? paid ?? bill.amountCents : bill.amountCents,
+        repeat: bill.repeat, anchorDay: bill.anchorDay, amountVaries: bill.amountVaries,
+        reminders: { create: bill.reminders.map((r) => ({ userId, leadMinutes: r.leadMinutes, atMinutes: r.atMinutes })) },
+      },
+      select: { id: true },
+    });
+    return { status: "paid", nextId: next.id, nextDue: due };
   });
 }
 
+/** Takes a payment back: its expense, the next bill it created, and the task it finished. Refused once that next bill is paid too. */
+export async function markBillUnpaid(userId: string, billId: string): Promise<{ status: "unpaid" | "newer_paid" | "not_paid" }> {
+  return db.$transaction(async (tx) => {
+    // Lock the bill, then the one after it, so a payment at the same moment waits or is seen.
+    await tx.$queryRaw`SELECT "id" FROM "Bill" WHERE "id" = ${billId} AND "userId" = ${userId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "Bill" WHERE "previousId" = ${billId} AND "userId" = ${userId} FOR UPDATE`;
+    const bill = await tx.bill.findFirst({ where: { id: billId, userId, paidAt: { not: null } }, include: { next: true } });
+    if (!bill) return { status: "not_paid" };
+    if (bill.next?.paidAt) return { status: "newer_paid" };
+    if (bill.next) await tx.bill.deleteMany({ where: { id: bill.next.id, userId } });
+    await tx.transaction.deleteMany({ where: { billId, userId } });
+    if (bill.taskId) {
+      // Paying stamps both with the same moment. Any other time means the task was finished some other way.
+      await tx.task.updateMany({ where: { id: bill.taskId, userId, doneAt: bill.paidAt }, data: { doneAt: null, status: "NOT_STARTED" } });
+    }
+    await tx.bill.updateMany({ where: { id: billId, userId }, data: { paidAt: null } });
+    return { status: "unpaid" };
+  });
+}
+
+const dayOf = (ymd: string) => Number(ymd.slice(8, 10));
+
 export async function addBill(userId: string, input: BillInput): Promise<{ id: string }> {
-  const valid = billSchema.parse(input);
+  const { dueDate, ...bill } = billSchema.parse(input);
   return db.bill.create({
-    data: { userId, name: valid.name, category: valid.category, amountCents: valid.amountCents, dueDate: toDbDate(valid.dueDate) },
+    data: { userId, ...bill, dueDate: toDbDate(dueDate), anchorDay: bill.repeat === "NONE" ? null : dayOf(dueDate) },
     select: { id: true },
+  });
+}
+
+/** Changes an unpaid bill. A new due date starts a new day of the month, unless Undo says which day it was. */
+export async function updateBill(userId: string, id: string, input: BillInput, anchorDay?: number): Promise<void> {
+  const { dueDate, ...bill } = billSchema.parse(input);
+  const given = anchorDaySchema.parse(anchorDay);
+  await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Bill" WHERE "id" = ${id} AND "userId" = ${userId} FOR UPDATE`;
+    const old = await tx.bill.findFirst({ where: { id, userId, paidAt: null, removedAt: null } });
+    if (!old) throw new Error("Bill not found");
+    const kept = fromDbDate(old.dueDate) === dueDate ? old.anchorDay : null;
+    await tx.bill.updateMany({
+      where: { id, userId },
+      data: { ...bill, dueDate: toDbDate(dueDate), anchorDay: bill.repeat === "NONE" ? null : given ?? kept ?? dayOf(dueDate) },
+    });
+  });
+}
+
+/** Moves a repeating bill to its next date without paying it. */
+export async function skipBill(userId: string, id: string): Promise<{ dueDate: string }> {
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Bill" WHERE "id" = ${id} AND "userId" = ${userId} FOR UPDATE`;
+    const bill = await tx.bill.findFirst({ where: { id, userId, paidAt: null, removedAt: null } });
+    if (!bill || bill.repeat === "NONE") throw new Error("Bill not found");
+    const dueDate = nextDue(fromDbDate(bill.dueDate), bill.repeat, bill.anchorDay!);
+    await tx.bill.updateMany({ where: { id, userId }, data: { dueDate: toDbDate(dueDate) } });
+    return { dueDate };
   });
 }
 
@@ -70,11 +141,32 @@ export async function addSubscription(userId: string, input: SubscriptionInput):
   });
 }
 
-/** Deletes only the caller's own bill. Returns whether anything was removed. */
+export async function updateSubscription(userId: string, id: string, input: SubscriptionInput): Promise<void> {
+  const { renewsOn, ...subscription } = subscriptionSchema.parse(input);
+  const result = await db.subscription.updateMany({ where: { id, userId, removedAt: null }, data: { ...subscription, renewsOn: toDbDate(renewsOn) } });
+  if (result.count !== 1) throw new Error("Subscription not found");
+}
+
+/** Undo is only offered for seconds, so a day is plenty. */
+const REMOVED_FOR_GOOD_MS = 86_400_000;
+async function purgeRemoved(userId: string): Promise<void> {
+  const where = { userId, removedAt: { lt: new Date(Date.now() - REMOVED_FOR_GOOD_MS) } };
+  await Promise.all([db.bill.deleteMany({ where }), db.subscription.deleteMany({ where })]);
+}
+
+/** Hides the caller's own unpaid bill, so Undo can bring back the same one. Returns whether anything was removed. */
 export async function removeBill(userId: string, billId: string): Promise<boolean> {
-  return (await db.bill.deleteMany({ where: { id: billId, userId } })).count === 1;
+  await purgeRemoved(userId);
+  return (await db.bill.updateMany({ where: { id: billId, userId, paidAt: null, removedAt: null }, data: { removedAt: new Date() } })).count === 1;
+}
+export async function restoreBill(userId: string, billId: string): Promise<boolean> {
+  return (await db.bill.updateMany({ where: { id: billId, userId, removedAt: { not: null } }, data: { removedAt: null } })).count === 1;
 }
 
 export async function removeSubscription(userId: string, subscriptionId: string): Promise<boolean> {
-  return (await db.subscription.deleteMany({ where: { id: subscriptionId, userId } })).count === 1;
+  await purgeRemoved(userId);
+  return (await db.subscription.updateMany({ where: { id: subscriptionId, userId, removedAt: null }, data: { removedAt: new Date() } })).count === 1;
+}
+export async function restoreSubscription(userId: string, subscriptionId: string): Promise<boolean> {
+  return (await db.subscription.updateMany({ where: { id: subscriptionId, userId, removedAt: { not: null } }, data: { removedAt: null } })).count === 1;
 }

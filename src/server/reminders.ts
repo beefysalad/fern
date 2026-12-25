@@ -21,8 +21,8 @@ async function ownsTarget(userId: string, type: RemindType, id: string): Promise
   switch (type) {
     case "TASK": return !!(await db.task.findFirst({ where, select: { id: true } }));
     case "EVENT": return !!(await db.event.findFirst({ where, select: { id: true } }));
-    case "BILL": return !!(await db.bill.findFirst({ where, select: { id: true } }));
-    case "SUBSCRIPTION": return !!(await db.subscription.findFirst({ where, select: { id: true } }));
+    case "BILL": return !!(await db.bill.findFirst({ where: { ...where, removedAt: null }, select: { id: true } }));
+    case "SUBSCRIPTION": return !!(await db.subscription.findFirst({ where: { ...where, removedAt: null }, select: { id: true } }));
     case "HABIT": return !!(await db.habit.findFirst({ where: { ...where, archivedAt: null }, select: { id: true } }));
   }
 }
