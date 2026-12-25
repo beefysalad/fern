@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { readHome, type SavedHome } from "@/lib/fern/virtual-home-store";
+import { homeStore, readHome, type SavedHome } from "@/lib/fern/virtual-home-store";
 import { useAccountDay } from "../../hooks/account";
 import { useCoarseNow, useFlow } from "../../hooks/flow";
 import { useDressed, useHomeLook } from "../../hooks/home-look";
@@ -24,7 +24,7 @@ const onChange = (changed: () => void) => {
 export default function HomeWindow() {
   const { userId } = useAccountDay();
   const canvas = useRef<HTMLCanvasElement>(null);
-  const saved = JSON.parse(useSyncExternalStore(onChange, () => JSON.stringify(readHome(localStorage, userId)))) as SavedHome;
+  const saved = JSON.parse(useSyncExternalStore(onChange, () => JSON.stringify(readHome(homeStore(), userId)))) as SavedHome;
   const { summary: flow, offsetMs } = useFlow();
   const { summary: sleep } = useSleep();
   const now = useCoarseNow(offsetMs);

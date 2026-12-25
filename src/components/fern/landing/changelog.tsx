@@ -8,6 +8,17 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 const LOG: Entry[] = [
   {
     date: "December 25, 2026",
+    title: "A bigger Virtual Home, and fixes",
+    points: [
+      "The room fills the page now, so you see more of your home.",
+      "On Today, Due soon and Pages moved under Focus, so there is no empty space on the left.",
+      "Using the bed again late at night never replaces the bedtime you already noted.",
+      "Ending or discarding a Flow session never touches a newer one you started on another device.",
+      "Today and Virtual Home still work when your browser blocks storage. They only forget where your character stood.",
+    ],
+  },
+  {
+    date: "December 25, 2026",
     title: "Fewer buttons in Virtual Home",
     points: [
       "The rooms are one row now, with the room you are in marked. Next to it are only the things you can use in that room.",

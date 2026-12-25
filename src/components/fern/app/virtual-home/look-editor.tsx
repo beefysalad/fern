@@ -49,13 +49,13 @@ function Colors({ label, field, options, look, onChange }: { label: string; fiel
 
 /** Next to the room, so you see every change on your character at once. Nothing is kept until you save. */
 export function LookEditor({ look, sheet, saving, onChange, onSave, onCancel }: {
-  look: HomeLook; sheet: Sheet; saving: boolean; onChange: (change: Partial<HomeLook>) => void; onSave: () => void; onCancel: () => void;
+  look: HomeLook; sheet: Sheet; saving: boolean; onChange: (change: Partial<HomeLook>) => void; onSave: (byMouse: boolean) => void; onCancel: (byMouse: boolean) => void;
 }) {
   const box = useRef<HTMLElement>(null);
   useEffect(() => box.current?.focus({ preventScroll: true }), []);
   const own = { look, onChange };
   return (
-    <section ref={box} className="vh-look" tabIndex={-1} aria-label="Your character" onKeyDown={(e) => { if (e.key === "Escape") onCancel(); }}>
+    <section ref={box} className="vh-look" tabIndex={-1} aria-label="Your character" onKeyDown={(e) => { if (e.key === "Escape") onCancel(false); }}>
       <h2>Your character</h2>
       <Preview sheet={sheet} />
       <Style label="Body" field="body" {...own} />
@@ -73,8 +73,8 @@ export function LookEditor({ look, sheet, saving, onChange, onSave, onCancel }: 
         Characters by <a href="https://github.com/pixel-agents-hq/pixel-agents" target="_blank" rel="noopener noreferrer">Pixel Agents</a> (MIT), based on <a href="https://jik-a-4.itch.io/metrocity-free-topdown-character-pack" target="_blank" rel="noopener noreferrer">MetroCity</a>
       </p>
       <div className="vh-acts">
-        <button type="button" className="btn btn-a btn-sm" disabled={saving} onClick={onSave}>Save</button>
-        <button type="button" className="btn btn-s btn-sm" disabled={saving} onClick={onCancel}>Cancel</button>
+        <button type="button" className="btn btn-a btn-sm" disabled={saving} onClick={(e) => onSave(e.detail > 0)}>Save</button>
+        <button type="button" className="btn btn-s btn-sm" disabled={saving} onClick={(e) => onCancel(e.detail > 0)}>Cancel</button>
         {!sameLook(look, USUAL_LOOK) && <button type="button" className="btn btn-s btn-sm" disabled={saving} onClick={() => onChange(USUAL_LOOK)}>Reset</button>}
       </div>
     </section>

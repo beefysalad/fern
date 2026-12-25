@@ -134,8 +134,8 @@ export async function runFlowAction(o: {
         // fails. If a newer response already replaced it (even with idle), that response wins.
         if (saved?.id) patch((s) => (s.active?.id === PROVISIONAL_ID ? { ...s, active: saved } : s));
       }
-      else if (kind === "finish") await finishFlowAction();
-      else await discardFlowAction();
+      else if (kind === "finish") await finishFlowAction(before?.active?.id);
+      else await discardFlowAction(before?.active?.id);
     } catch {
       failed = true;
       // Only undo the optimistic removal if nothing newer has replaced it since.

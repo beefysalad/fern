@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { desksFor, isAtWork, type Helper } from "@/lib/fern/helpers";
-import { openHome, readHome, writeHome, type Doing } from "@/lib/fern/virtual-home-store";
+import { homeStore, openHome, readHome, writeHome, type Doing } from "@/lib/fern/virtual-home-store";
 import { useAccountDay } from "../../hooks/account";
 import { useCoarseNow, useFlow } from "../../hooks/flow";
 import { sameLook, type HomeLook } from "@/lib/fern/home-look";
@@ -13,7 +13,7 @@ import { useSleep } from "../../hooks/sleep";
 import { vaultQueryOptions } from "../../hooks/vault";
 import { BedCard, PcCard } from "./cards";
 import { drawFrame, paintHome } from "./draw";
-import { finish, follow, goOn, walk, type Home } from "./follow";
+import { done, follow, goOn, walk, type Home } from "./follow";
 import { startGame, type Game, type Place } from "./game";
 import { HelperCard } from "./helper-card";
 import { canStand, roomAt, ROOMS, USES, type UseId } from "./map";
@@ -41,7 +41,8 @@ export default function Scene() {
 function Rooms({ userId }: { userId: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const game = useRef<Game | null>(null);
-  const [saved] = useState(() => readHome(localStorage, userId));
+  const lookButton = useRef<HTMLButtonElement>(null);
+  const [saved] = useState(() => readHome(homeStore(), userId));
   const [home, setHome] = useState<Home>({ ...saved, stand: false });
   const { doing } = home;
   // How you look, or what you are trying on.
@@ -72,8 +73,10 @@ function Rooms({ userId }: { userId: string }) {
   if (next !== home) setHome(next);
 
   // For what happens outside a render: keys, clicks and leaving the page.
-  const latest = useRef({ home, offsetMs, running: false });
-  useEffect(() => { latest.current = { home, offsetMs, running: !!flow?.active && !flow.active.pausedAt }; });
+  const latest = useRef({ home, offsetMs, running: false, open, trying });
+  useEffect(() => { latest.current = { home, offsetMs, running: !!flow?.active && !flow.active.pausedAt, open, trying }; });
+  // Fern sends the character somewhere, not the person.
+  const sent = useRef(false);
 
   useEffect(() => {
     if (!ready) return;
@@ -90,11 +93,11 @@ function Rooms({ userId }: { userId: string }) {
     const save = () => {
       if (!game.current) return;
       const { settled, rest, night, doing, pause } = latest.current.home, { x, y, facing } = game.current.place();
-      writeHome(localStorage, userId, { settled, rest, night, doing, pause, place: { x, y, facing } });
+      writeHome(homeStore(), userId, { settled, rest, night, doing, pause, place: { x, y, facing } });
     };
     const hidden = () => { if (document.hidden) save(); };
     const rooms = paintHome(), from = left.current;
-    openHome(localStorage, userId);
+    openHome(homeStore(), userId);
     game.current = startGame({
       canvas: el,
       draw: (frame) => drawFrame(pen, rooms, drawnYou.current, drawn, frame),
@@ -107,7 +110,9 @@ function Rooms({ userId }: { userId: string }) {
       },
       onWalk: () => {
         const at = serverTime(latest.current.offsetMs);
-        setHome((h) => walk(h, at));
+        // Only the person's own steps are news. Otherwise a session resumed a moment earlier elsewhere would be missed.
+        const bySelf = !sent.current;
+        setHome((h) => (bySelf ? walk(h, at) : { ...h, stand: false }));
         // Going somewhere else closes a card, but a step or two next to the thing does not.
         setOpen((id) => (id === inReach.current ? id : null));
       },
@@ -141,7 +146,11 @@ function Rooms({ userId }: { userId: string }) {
   const { rest, stand } = home;
   useEffect(() => {
     if (rest) game.current?.rest(rest);
-    else if (stand) game.current?.goTo(OFFICE.spot);
+    else if (stand) {
+      sent.current = true;
+      game.current?.goTo(OFFICE.spot);
+      sent.current = false;
+    }
     else game.current?.rise();
   }, [rest, stand, ready]);
 
@@ -154,22 +163,40 @@ function Rooms({ userId }: { userId: string }) {
     const at = serverTime(latest.current.offsetMs);
     setHome((h) => ({ ...h, settled: at, rest: what, stand: false, night: false, doing: { use: what, item, since: at } }));
   };
-  const done = () => setHome(finish);
+  const stop = () => {
+    const at = serverTime(latest.current.offsetMs);
+    setHome((h) => done(h, at));
+  };
   const sleepNow = () => {
     const at = serverTime(latest.current.offsetMs);
     setHome((h) => ({ ...h, settled: at, rest: "bed", stand: false, night: false, doing: null }));
   };
   const wakeUp = () => setHome((h) => (h.rest === "bed" ? { ...h, rest: null, night: false } : h));
 
-  const keepLook = async () => {
-    if (!trying || !look || sameLook(trying, look) || (await saveLook(trying))) setTrying(null);
-  };
   const toRoom = () => canvas.current?.focus({ preventScroll: true });
   // After a mouse click the keys walk on at once. Someone on the keyboard stays at the button.
   const walkOn = (e: MouseEvent) => { if (e.detail) toRoom(); };
   const close = () => {
     setOpen(null);
     toRoom();
+  };
+  // The keyboard goes on from the button that opened the picker. After a mouse click the keys walk again.
+  const closeLook = (byMouse: boolean) => {
+    setTrying(null);
+    if (byMouse) toRoom();
+    else lookButton.current?.focus({ preventScroll: true });
+  };
+  const keepLook = async (byMouse: boolean) => {
+    if (!trying || !look) return;
+    if (!sameLook(trying, look) && !(await saveLook(trying))) return;
+    // Changed again while it was saving: that is still open to save.
+    if (latest.current.trying && sameLook(latest.current.trying, trying)) closeLook(byMouse);
+  };
+  // Saving the bedtime can take a moment. By then the person may be doing something else.
+  const lieDown = () => {
+    if (latest.current.open !== "bed") return;
+    sleepNow();
+    close();
   };
   const toggleMap = () => {
     game.current?.setWholeMap(!wholeMap);
@@ -192,17 +219,17 @@ function Rooms({ userId }: { userId: string }) {
           <>
             <div className={room === HALL ? "sr-only" : "vh-room-name"} role="status">{room}</div>
             <p className="sr-only" role="status">{near && `Press E to use the ${USES.find((u) => u.id === near)!.name}`}</p>
-            {open === "bed" && <BedCard onClose={close} onStep={toRoom} onSleep={() => { sleepNow(); close(); }} onWake={wakeUp} />}
+            {open === "bed" && <BedCard onClose={close} onStep={toRoom} onSleep={lieDown} onWake={wakeUp} />}
             {open === "pc" && <PcCard onClose={close} onStep={toRoom} />}
-            {(open === "tv" || open === "chair") && <ShelfCard key={open} use={open} doing={doing} onPick={(item) => pick(open, item)} onDone={done} onClose={close} onStep={toRoom} />}
-            {open === "deck" && <DeckCard doing={doing} onPick={() => pick("deck", null)} onDone={done} onClose={close} onStep={toRoom} />}
+            {(open === "tv" || open === "chair") && <ShelfCard key={open} use={open} doing={doing} onPick={(item) => pick(open, item)} onDone={stop} onClose={close} onStep={toRoom} />}
+            {open === "deck" && <DeckCard doing={doing} onPick={() => pick("deck", null)} onDone={stop} onClose={close} onStep={toRoom} />}
             {(open === "left" || open === "right") && <HelperCard key={open} desk={open} onClose={close} onStep={toRoom} />}
             {open === "treadmill" && <TreadmillCard onClose={close} onStep={toRoom} />}
             <p className="vh-tip"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrow keys to walk, or click where to go</p>
           </>
         )}
       </div>
-      {trying && <LookEditor look={trying} sheet={you} saving={saving} onChange={(change) => setTrying((t) => t && { ...t, ...change })} onSave={() => void keepLook()} onCancel={() => setTrying(null)} />}
+      {trying && <LookEditor look={trying} sheet={you} saving={saving} onChange={(change) => setTrying((t) => t && { ...t, ...change })} onSave={(byMouse) => void keepLook(byMouse)} onCancel={closeLook} />}
       </div>
       <div className="vh-bar">
         <div className="seg" role="group" aria-label="Go to a room">
@@ -217,7 +244,7 @@ function Rooms({ userId }: { userId: string }) {
         </div>
         <div className="vh-go vh-end">
           <button type="button" className="btn btn-s btn-sm" aria-pressed={wholeMap} disabled={!ready} onClick={toggleMap}>Whole map</button>
-          <button type="button" className="btn btn-s btn-sm" aria-expanded={!!trying} disabled={!ready || !look} onClick={() => setTrying(trying ? null : look)}>Your character</button>
+          <button ref={lookButton} type="button" className="btn btn-s btn-sm" aria-expanded={!!trying} disabled={!ready || !look} onClick={() => setTrying(trying ? null : look)}>Your character</button>
         </div>
       </div>
     </div>

@@ -1,5 +1,5 @@
-/* Fills what is left of the screen: 48px top bar, 40px and 80px page padding. The intro card takes its part of it. */
-.vh{display:flex;flex-direction:column;max-width:1200px;min-height:calc(100dvh - 168px);margin:0 auto}
+/* Fills the page: 48px top bar, and 16px left of the 40px and 80px page padding. The intro card takes its part of it. */
+.vh{display:flex;flex-direction:column;min-height:calc(100dvh - 80px);margin:-24px 0 -64px}
 .vh-room{flex:1;display:grid}
 .vh-scene{display:flex;flex-direction:column;gap:12px}
 .vh-row{flex:1;display:flex;gap:12px}
@@ -40,7 +40,7 @@
 .vh-small h1{font-size:20px;letter-spacing:-.02em}
 .vh-small p{font-size:14px;color:var(--text-2);margin-bottom:6px}
 /* The picker beside the room. It scrolls by itself, so the room keeps its height. */
-.vh-look{display:flex;flex-direction:column;gap:8px;width:272px;flex:none;max-height:max(420px,calc(100dvh - 212px));overflow-y:auto;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg);font-size:13px}
+.vh-look{display:flex;flex-direction:column;gap:8px;width:272px;flex:none;max-height:max(420px,calc(100dvh - 124px));overflow-y:auto;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg);font-size:13px}
 .vh-look:focus{outline:none}
 .vh-look h2{font-size:15px}
 .vh-look-you{flex:none;width:256px;max-width:100%;height:auto;align-self:center;image-rendering:pixelated;border-radius:10px;background:var(--bg-soft)}

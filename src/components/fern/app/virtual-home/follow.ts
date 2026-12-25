@@ -91,6 +91,8 @@ export function statusOf(home: Home, { flow, now }: Facts): string | null {
 
 /** Done watching, reading or listening. */
 export const finish = (home: Home): Home => ({ ...home, doing: null, rest: home.rest === home.doing?.use ? null : home.rest });
+/** The person says so. It counts as something new, so a page left open elsewhere cannot bring it back. */
+export const done = (home: Home, now: number): Home => ({ ...finish(home), settled: now });
 /** The person moved the character. What it was watching goes on, and can be sat down to again. */
 export const walk = (home: Home, now: number): Home =>
   // A held key says so many times a second.

@@ -55,7 +55,7 @@ export function BedCard({ onSleep, onWake, ...card }: CardProps & { onSleep: () 
   const { ready, hidden } = useHidden();
   const { summary, isLoading, goToBed, isGoingToBed } = useSleep();
   if (hidden("sleep")) return <Card title="Bed" {...card}><SwitchedOff page="Sleep" /></Card>;
-  const night = !!now && isBedtime(now.minutes), noted = !!summary?.bedTappedTonight;
+  const night = !!now && isBedtime(now.minutes), noted = !!(summary?.bedTappedTonight || summary?.inBedSince);
   const waiting = !ready || !now || isLoading || isGoingToBed;
   const press = async () => {
     if (waiting) return;

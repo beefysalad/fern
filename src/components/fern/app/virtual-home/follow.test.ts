@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { NEW_HOME } from "@/lib/fern/virtual-home-store";
-import { finish, follow, goOn, settle as take, statusOf, walk, whereIs, type Facts, type Home } from "./follow";
+import { NEW_HOME, openHome, readHome, writeHome } from "@/lib/fern/virtual-home-store";
+import { done, finish, follow, goOn, settle as take, statusOf, walk, whereIs, type Facts, type Home } from "./follow";
 
 const T = Date.parse("2026-12-25T12:00:00Z"), MIN = 60_000, HOUR = 60 * MIN;
 const iso = (at: number) => new Date(at).toISOString();
@@ -136,4 +136,15 @@ it("says what the person does in general words only", () => {
   expect([said({ rest: "tv", doing: film }), said({ rest: "chair" }), said({ rest: "deck" }), said({ rest: "bed", night: true }), said({ rest: "bed" })]).toEqual(["Watching", "Reading", "Listening", "Sleeping", "Napping"]);
   expect([said({ rest: "pc" }, { flow: flow(label) }), said({}, { flow: flow(label) }), said({}, { flow: flow(active(T, { pausedAt: T + MIN })) })]).toEqual(["In Flow", "In Flow", "Flow paused"]);
   expect([said({}, { flow: flow(null, { breakEndsAt: iso(T + 2 * HOUR) }) }), said({}, { flow: flow(null, { breakEndsAt: iso(T) }) }), said({ doing: film })]).toEqual(["On a break", null, null]);
+});
+
+it("does not let a page left open bring back something the person finished", () => {
+  const kept = new Map<string, string>();
+  const store = { get length() { return kept.size; }, key: () => null, getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: () => {} };
+  const watching = { ...NEW_HOME, settled: T, rest: "tv" as const, doing: film };
+  openHome(store, "u");
+  writeHome(store, "u", watching);
+  writeHome(store, "u", { ...done({ ...watching, stand: false }, T + MIN), place: null });
+  writeHome(store, "u", watching);
+  expect(readHome(store, "u")).toMatchObject({ rest: null, doing: null });
 });

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeUser, resetDb, testDb } from "@/test/db";
 import { toDbDate } from "@/lib/fern/dates";
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
-import { deleteNight, getSleepSummary, noteBedtime, recordSignal, removeBedtime, saveNight, updateSleepSettings } from "./sleep";
+import { deleteNight, getSleepSummary, noteBedtime, noteFirstBedtime, recordSignal, removeBedtime, saveNight, updateSleepSettings } from "./sleep";
 
 const NOW = new Date("2026-12-08T15:00:00.000Z"); // 7:00 AM on Dec 8 in Los Angeles
 const today = "2026-12-08";
@@ -152,6 +152,18 @@ describe("sleep (server)", () => {
     await removeBedtime(u, left[0].id);
     await removeBedtime(u, left[0].id);
     expect((await getSleepSummary(u)).bedTappedTonight).toBe(false);
+  });
+
+  it("keeps the first bedtime of the night when the bed is used again, also after 4 AM and from two tabs", async () => {
+    const u = await person(), other = await person();
+    const go = (who: string, at: string) => { vi.setSystemTime(new Date(at)); return noteFirstBedtime(who); };
+    const both = await Promise.all([go(u, "2026-12-09T07:00:00Z"), noteFirstBedtime(u)]); // 11 PM on Dec 8
+    expect(both.filter(Boolean)).toHaveLength(1);
+    expect(await go(u, "2026-12-09T13:00:00Z")).toBeNull(); // 5 AM
+    expect(await go(other, "2026-12-09T13:00:00Z")).not.toBeNull();
+    expect(await testDb.sleepSignal.count({ where: { userId: u } })).toBe(1);
+    expect(await go(u, "2026-12-10T07:00:00Z")).not.toBeNull(); // the next night
+    await removeBedtime(u, both.find(Boolean)!);
   });
 
   it("never takes back someone else's bedtime, or a moment Fern was in use", async () => {

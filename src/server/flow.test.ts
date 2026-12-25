@@ -67,6 +67,19 @@ describe("flow (server)", () => {
     expect(await testDb.flowSession.count()).toBe(1);
   });
 
+  it("ends only the session the person saw, not a newer one from another device", async () => {
+    const u = await person();
+    const seen = await startFlow(u, {}, NOW);
+    await finishFlow(u, later(5));
+    const newer = await startFlow(u, {}, later(6));
+    await finishFlow(u, later(6), { only: seen.id });
+    await discardFlow(u, later(7), seen.id);
+    expect((await getFlowSummary(u, later(8))).active?.id).toBe(newer.id);
+    await finishFlow(u, later(16), { only: newer.id });
+    expect((await getFlowSummary(u, later(17))).active).toBeNull();
+    expect(await testDb.flowSession.count()).toBe(2);
+  });
+
   it("discards the open session and skips the break", async () => {
     const u = await person();
     await startFlow(u, {}, NOW);
