@@ -138,13 +138,13 @@ export const readTools: ToolDef[] = [
   }),
   read({
     name: "get_page",
-    description: `One page as Markdown (cut at ${MAX_PAGE_MARKDOWN} characters; truncated says if it was).` + STORED,
+    description: `One page as Markdown (cut at ${MAX_PAGE_MARKDOWN} characters; truncated says if it was), with the revision that replace_page_section needs.` + STORED,
     area: "pages",
     input: { id: z.string().min(1).max(64) },
     run: async (auth, args: { id: string }) => {
       const page = await getPage(auth.userId, args.id);
       const markdown = blocksToMarkdown(page.doc);
-      return { title: page.title, markdown: markdown.slice(0, MAX_PAGE_MARKDOWN), truncated: markdown.length > MAX_PAGE_MARKDOWN };
+      return { title: page.title, markdown: markdown.slice(0, MAX_PAGE_MARKDOWN), truncated: markdown.length > MAX_PAGE_MARKDOWN, revision: page.revision };
     },
   }),
 ];

@@ -2,6 +2,13 @@ import type { PageBlock } from "@/lib/fern/page-doc";
 
 type Inline = { type?: string; text?: string; styles?: Record<string, unknown>; href?: string; content?: unknown };
 
+/** The white space before a text, the text itself, and the white space after it. */
+export function splitEdges(text: string): [string, string, string] {
+  const start = text.length - text.trimStart().length;
+  const middle = text.trim();
+  return [text.slice(0, start), middle, text.slice(start + middle.length)];
+}
+
 function inlineToMarkdown(items: unknown): string {
   if (!Array.isArray(items)) return "";
   return (items as Inline[])
@@ -10,10 +17,14 @@ function inlineToMarkdown(items: unknown): string {
       let text = item.text ?? inlineToMarkdown(item.content);
       if (!text) return "";
       const s = item.styles ?? {};
+      // Markdown reads no emphasis that starts or ends with a space, so those stay outside the marks.
+      const [before, middle, after] = s.code ? ["", text, ""] : splitEdges(text);
+      text = middle;
+      if (!text) return before + after;
       if (s.code) text = "`" + text + "`";
       if (s.italic) text = `*${text}*`;
       if (s.bold) text = `**${text}**`;
-      return text;
+      return before + text + after;
     })
     .join("");
 }

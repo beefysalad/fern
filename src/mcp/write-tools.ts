@@ -14,6 +14,9 @@ import { briefingInputSchema } from "@/lib/fern/briefing";
 import { saveBriefing } from "@/server/briefings";
 import { logHabit } from "@/server/habits";
 import type { HabitAction } from "@/lib/fern/habit-input";
+import { blocksToMarkdown } from "./blocks-to-markdown";
+import { replaceSection, withFreshIds } from "./page-section";
+import { MAX_PAGE_MARKDOWN } from "./read-tools";
 import { habitDayReadback, taskReadback } from "./readbacks";
 import { addBill, addExpense, addSubscription, payBill } from "@/server/money";
 import { createPage, getPage, listPageTree, movePage, restorePage, savePage, trashPage } from "@/server/pages";
@@ -136,6 +139,13 @@ async function nightTimes(userId: string, a: { wakeOn: string; bed: string; wake
     source,
   };
 }
+
+const replaceSectionInput = {
+  id,
+  heading: z.string().trim().min(1).max(1000).describe("The heading's words, without # signs"),
+  markdown: z.string().min(1).max(PAGE_LIMITS.bytes).describe("The section's whole new content, without the heading itself; headings in it must be smaller"),
+  revision: z.number().int().min(1).describe("The revision get_page returned"),
+};
 
 /** Saves against the current revision; on a conflict re-reads once and retries once. */
 async function saveCurrent(userId: string, id: string, change: (page: Awaited<ReturnType<typeof getPage>>) => { title?: string; doc?: PageBlock[] }) {
@@ -313,10 +323,27 @@ export const writeTools: ToolDef[] = [
     input: { id, markdown: z.string().min(1).max(PAGE_LIMITS.bytes) },
     run: async (auth, args) => {
       const a = parse({ id, markdown: z.string().min(1).max(PAGE_LIMITS.bytes) }, args);
-      // The converter numbers blocks from m0, which would clash with the page's own ids.
-      const fresh = (list: PageBlock[]): PageBlock[] => list.map((b) => ({ ...b, id: `a${crypto.randomUUID()}`, ...(b.children ? { children: fresh(b.children) } : {}) }));
-      const blocks = fresh(markdownToBlocks(a.markdown) as PageBlock[]);
+      const blocks = withFreshIds(markdownToBlocks(a.markdown));
       return saveCurrent(auth.userId, a.id, (page) => ({ doc: [...page.doc, ...blocks] }));
+    },
+  }),
+  write({
+    name: "replace_page_section",
+    destructive: true,
+    description: "Replace what is under one heading of a page, up to the next heading of the same or a higher level; the heading and the rest of the page stay as they are. Read the page with get_page first and send its revision. Nothing changes if the page was edited since, or if the section holds something Markdown cannot keep. There is no undo.",
+    area: "pages",
+    input: replaceSectionInput,
+    run: async (auth, args) => {
+      const a = parse(replaceSectionInput, args);
+      const page = await getPage(auth.userId, a.id);
+      const changed = "The page has changed since you read it, so nothing was replaced; read it again with get_page";
+      if (page.revision !== a.revision) throw new Error(changed);
+      // The assistant has only seen the start of a page this long, so it cannot know what it would replace.
+      if (blocksToMarkdown(page.doc).length > MAX_PAGE_MARKDOWN) throw new Error("This page is too long to edit in parts, because get_page does not show all of it");
+      // Never retried: a newer version is someone else's edit.
+      const saved = await savePage(auth.userId, a.id, { doc: replaceSection(page.doc, a.heading, a.markdown), baseRevision: a.revision, saveId: crypto.randomUUID() });
+      if (!saved.ok) throw new Error(changed);
+      return { id: a.id, title: page.title, revision: saved.revision };
     },
   }),
   write({

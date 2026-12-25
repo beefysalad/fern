@@ -57,4 +57,12 @@ describe("blocksToMarkdown", () => {
     ]);
     expect(merged).toBe("| wide |  |\n| --- | --- |\n| 1 | 2 |");
   });
+
+  it("keeps the spaces of a bold or italic run outside the marks, where Markdown reads them", () => {
+    const md = (content: unknown[]) => blocksToMarkdown([{ id: "a", type: "paragraph", content, children: [] }]);
+    expect(md([{ type: "text", text: "bold ", styles: { bold: true } }, { type: "text", text: "rest", styles: {} }])).toBe("**bold** rest");
+    expect(md([{ type: "text", text: "a", styles: {} }, { type: "text", text: " b ", styles: { bold: true, italic: true } }, { type: "text", text: "c", styles: {} }])).toBe("a ***b*** c");
+    expect(md([{ type: "text", text: "a", styles: {} }, { type: "text", text: " ", styles: { bold: true } }, { type: "text", text: "b", styles: {} }])).toBe("a b");
+    expect(md([{ type: "text", text: "a", styles: {} }, { type: "text", text: " b ", styles: { code: true } }])).toBe("a` b `");
+  });
 });

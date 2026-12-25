@@ -10,6 +10,7 @@ vi.mock("@/server/pages", async () => {
   return { ...actual, savePage: vi.fn(actual.savePage) };
 });
 import * as pagesServer from "@/server/pages";
+import { allowedTools, looksInternal } from "./server";
 import { writeTools } from "./write-tools";
 
 const NOW = new Date("2026-12-08T23:30:00.000Z"); // Dec 8 in Los Angeles, Dec 9 in Auckland
@@ -40,14 +41,14 @@ afterEach(() => vi.useRealTimers());
 describe("write tools: shape", () => {
   it("all write, right areas, nothing deletes", () => {
     expect(writeTools.map((t) => t.name).sort()).toEqual(
-      ["add_bill", "add_event", "add_expense", "add_subscription", "add_task", "add_vault_item", "append_to_page", "complete_task", "create_page", "finish_flow", "going_to_bed", "log_habit", "log_night", "move_page", "pause_flow", "pay_bill", "rename_page", "restore_page", "resume_flow", "save_briefing", "set_vault_done", "set_vault_watch_link", "skip_break", "start_flow", "trash_page", "update_event", "update_night", "update_task"],
+      ["add_bill", "add_event", "add_expense", "add_subscription", "add_task", "add_vault_item", "append_to_page", "complete_task", "create_page", "finish_flow", "going_to_bed", "log_habit", "log_night", "move_page", "pause_flow", "pay_bill", "rename_page", "replace_page_section", "restore_page", "resume_flow", "save_briefing", "set_vault_done", "set_vault_watch_link", "skip_break", "start_flow", "trash_page", "update_event", "update_night", "update_task"],
     );
     expect(writeTools.every((t) => t.write)).toBe(true);
     expect(writeTools.some((t) => /delete|remove/i.test(t.name))).toBe(false);
     expect(writeTools.filter((t) => /trash/i.test(t.name)).map((t) => t.name)).toEqual(["trash_page"]);
     const areas = Object.fromEntries(writeTools.map((t) => [t.name, t.area]));
     expect(tool("set_vault_watch_link")).toMatchObject({ destructive: true, write: true, area: "vault" });
-    expect(areas).toMatchObject({ add_bill: "money", add_subscription: "money", add_expense: "money", create_page: "pages", add_vault_item: "vault", log_night: "sleep", update_night: "sleep", going_to_bed: "sleep", pay_bill: "money", set_vault_done: "vault", set_vault_watch_link: "vault", append_to_page: "pages", rename_page: "pages", move_page: "pages", trash_page: "pages", restore_page: "pages", add_task: null, complete_task: null, update_task: null, add_event: null, update_event: null, log_habit: null, start_flow: null, finish_flow: null, save_briefing: null, pause_flow: null, resume_flow: null, skip_break: null });
+    expect(areas).toMatchObject({ add_bill: "money", add_subscription: "money", add_expense: "money", create_page: "pages", add_vault_item: "vault", log_night: "sleep", update_night: "sleep", going_to_bed: "sleep", pay_bill: "money", set_vault_done: "vault", set_vault_watch_link: "vault", append_to_page: "pages", replace_page_section: "pages", rename_page: "pages", move_page: "pages", trash_page: "pages", restore_page: "pages", add_task: null, complete_task: null, update_task: null, add_event: null, update_event: null, log_habit: null, start_flow: null, finish_flow: null, save_briefing: null, pause_flow: null, resume_flow: null, skip_break: null });
   });
 });
 
@@ -874,6 +875,82 @@ describe("page tools", () => {
     const u = await person();
     const id = await mk(u, "Notes");
     await expect(run("append_to_page", u, { id, markdown: "x".repeat(PAGE_LIMITS.bytes + 1) })).rejects.toThrow();
+  });
+
+  describe("replace_page_section", () => {
+    const plan = async (u: string) => {
+      const { id } = (await run("create_page", u, { title: "Ticket", markdown: "# Why\n\nbecause\n\n# Plan\n\nold\n\n# After\n\nkeep" })) as { id: string };
+      return { id, before: await row(id) };
+    };
+
+    it("changes one section, keeps the other blocks, and returns the new revision for the next edit", async () => {
+      const u = await person();
+      const { id, before } = await plan(u);
+      const out = await run("replace_page_section", u, { id, heading: "Plan", markdown: "- [ ] new", revision: before.revision });
+      const after = await row(id);
+      expect(out).toEqual({ id, title: "Ticket", revision: before.revision + 1 });
+      expect(after.revision).toBe(before.revision + 1);
+      expect(after.plainText).toBe("Why because Plan new After keep");
+      const [was, is] = [before.doc as unknown[], after.doc as unknown[]];
+      expect([...is.slice(0, 3), ...is.slice(-2)]).toEqual([...was.slice(0, 3), ...was.slice(-2)]);
+      await run("replace_page_section", u, { id, heading: "After", markdown: "more", revision: after.revision });
+      expect((await row(id)).plainText).toBe("Why because Plan new After more");
+    });
+
+    it("changes nothing when the page was edited after it was read", async () => {
+      const u = await person();
+      const { id, before } = await plan(u);
+      await run("append_to_page", u, { id, markdown: "typed by hand" });
+      const edited = await row(id);
+      await expect(run("replace_page_section", u, { id, heading: "Plan", markdown: "x", revision: before.revision })).rejects.toThrow("The page has changed since you read it");
+      expect(await row(id)).toEqual(edited);
+    });
+
+    it("changes nothing when an edit lands during the save, and does not try again", async () => {
+      const u = await person();
+      const { id, before } = await plan(u);
+      const actual = await vi.importActual<typeof import("@/server/pages")>("@/server/pages");
+      vi.mocked(pagesServer.savePage).mockClear();
+      vi.mocked(pagesServer.savePage).mockImplementationOnce(async (...args) => {
+        await testDb.page.update({ where: { id }, data: { revision: { increment: 1 } } });
+        return actual.savePage(...args);
+      });
+      await expect(run("replace_page_section", u, { id, heading: "Plan", markdown: "x", revision: before.revision })).rejects.toThrow("The page has changed since you read it");
+      expect(pagesServer.savePage).toHaveBeenCalledTimes(1);
+      expect((await row(id)).doc).toEqual(before.doc);
+    });
+
+    it("refuses a page that get_page could not show whole", async () => {
+      const u = await person();
+      const { id } = await plan(u);
+      await run("append_to_page", u, { id, markdown: "x".repeat(50_001) });
+      const { revision } = await row(id);
+      await expect(run("replace_page_section", u, { id, heading: "Plan", markdown: "x", revision })).rejects.toThrow("This page is too long to edit in parts");
+      expect((await row(id)).revision).toBe(revision);
+    });
+
+    it("refuses another person's page and one in the trash", async () => {
+      const u = await person();
+      const { id, before } = await plan(u);
+      const args = { id, heading: "Plan", markdown: "x", revision: before.revision };
+      await expect(run("replace_page_section", await person(), args)).rejects.toThrow("Page not found");
+      await run("trash_page", u, { id });
+      await expect(run("replace_page_section", u, args)).rejects.toThrow("Page not found");
+      expect((await row(id)).doc).toEqual(before.doc);
+    });
+
+    it("needs write access and Pages, says it can overwrite, and passes its refusals on in full", async () => {
+      const auth = authFor("u");
+      const names = (a: McpAuth) => allowedTools(a).map((t) => t.name);
+      expect(names(auth)).toContain("replace_page_section");
+      expect(names({ ...auth, canWrite: false })).not.toContain("replace_page_section");
+      expect(names({ ...auth, areas: ["sleep"] })).not.toContain("replace_page_section");
+      expect(tool("replace_page_section").destructive).toBe(true);
+      const u = await person();
+      const { id, before } = await plan(u);
+      const refused = async (args: object) => ((await run("replace_page_section", u, { id, heading: "Plan", markdown: "x", revision: before.revision, ...args }).catch((e: Error) => e)) as Error).message;
+      for (const args of [{ revision: 99 }, { heading: "Nope" }, { markdown: "# Plan" }, { markdown: " " }]) expect(looksInternal(await refused(args))).toBe(false);
+    });
   });
 
   it("rename_page changes only the title and keeps the doc", async () => {
