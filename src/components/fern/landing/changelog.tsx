@@ -8,6 +8,16 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 const LOG: Entry[] = [
   {
     date: "December 25, 2026",
+    title: "Your Virtual Home on Today",
+    points: [
+      "Today now has a small window into the room your character is in. Press it to go there.",
+      "It says what you are doing in general, such as Watching or In Flow, and never which film, article or ticket.",
+      "Don't want it? Hide it with the X. You can bring it back in Settings, under Workspace.",
+      "Like Virtual Home itself, it is for computers only.",
+    ],
+  },
+  {
+    date: "December 25, 2026",
     title: "Choose your character",
     points: [
       "Press Your character in Virtual Home to change its body, skin, hair, clothes and glasses, and their colors.",

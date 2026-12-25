@@ -7,6 +7,7 @@ import { HIDEABLE_PAGES, sidebarSections, type SidebarKey } from "@/lib/fern/sid
 import { ACCENT_KEYS, ACCENTS, LIST_OF, USE_FOR, type AccentKey, type UseFor } from "@/lib/fern/onboarding";
 import { PALETTE_KEYS, PALETTES, type PaletteKey } from "@/lib/fern/palettes";
 import { applyPalette } from "../palette-live";
+import { useHomeOnToday } from "../hooks/home-on-today";
 import { useIntros } from "../hooks/intros";
 import { useFlow } from "../hooks/flow";
 import { PresetForm } from "./flow-presets";
@@ -186,6 +187,7 @@ export function SettingsView() {
     saveHiddenPagesAction(next).catch(() => rollback("Couldn't save your sidebar. Please try again."));
   };
 
+  const homeOnToday = useHomeOnToday();
   const intros = useIntros();
   const [resetting, setResetting] = useState(false);
   // True only while a token is being made or waits for Done: keeps the Connections tab alive so it is not lost.
@@ -386,6 +388,15 @@ export function SettingsView() {
                 );
               })}
             </div>
+          </Section>
+
+          <Section title="Today" hint="On computers, Today can show the room your character is in.">
+            <div className="ob-chips">
+              <button type="button" className={"ob-chip" + (homeOnToday.on ? " on" : "")} aria-pressed={homeOnToday.on} disabled={!homeOnToday.ready || homeOnToday.off} onClick={() => void homeOnToday.set(!homeOnToday.on)}>
+                Virtual Home
+              </button>
+            </div>
+            {homeOnToday.off && <p className="set-hint">Switch on Virtual Home under Sidebar first.</p>}
           </Section>
 
           <Section title="Sidebar" hint="Switch off pages you don't use. They still open from Quick add and links. Today always stays.">
