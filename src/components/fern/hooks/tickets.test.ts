@@ -411,9 +411,11 @@ describe("Won't do", () => {
 
   it("switches on a Done ticket, and Undo switches it back", async () => {
     const { t, find, undo, messages } = setup([card(1, { status: "DONE", doneAt })]);
-    server.relocateTicket.mockResolvedValue({ ok: true, ticket: card(1, { status: "DONE", doneAt, wontDo: true }) });
+    const answer = deferred<{ ok: true; ticket: TicketCard }>();
+    server.relocateTicket.mockReturnValue(answer.promise);
     const moving = t.move(ref(1), { status: "DONE", wontDo: true });
     await vi.waitFor(() => expect(find(1)).toMatchObject({ wontDo: true, doneAt }));
+    answer.resolve({ ok: true, ticket: card(1, { status: "DONE", doneAt, wontDo: true }) });
     await moving;
     expect(messages()).toEqual(["Closed as Won't do"]);
     undo();
