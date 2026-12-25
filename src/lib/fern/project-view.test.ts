@@ -90,11 +90,11 @@ describe("pinnedProjects", () => {
 
   it("lists only pinned projects, the oldest pin first, without parked ones", () => {
     expect(pinnedProjects([
-      project("AB", { pinnedAt: "2026-12-25T10:00:00.000Z", open: 3 }), project("CD"),
+      project("AB", { pinnedAt: "2026-12-25T10:00:00.000Z", open: 3, logo: "ab.png" }), project("CD"),
       project("EF", { pinnedAt: "2026-12-24T10:00:00.000Z" }), project("GH", { pinnedAt: "2026-12-23T10:00:00.000Z", parked: true }),
     ])).toEqual([
-      { key: "EF", name: "EF app", color: "#7a2fc2" },
-      { key: "AB", name: "AB app", color: "#7a2fc2" },
+      { id: "EF", key: "EF", name: "EF app", color: "#7a2fc2", logo: null },
+      { id: "AB", key: "AB", name: "AB app", color: "#7a2fc2", logo: "ab.png" },
     ]);
     expect(pinnedProjects([])).toEqual([]);
   });

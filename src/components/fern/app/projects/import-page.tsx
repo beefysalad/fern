@@ -16,7 +16,7 @@ import { GithubConnection } from "../github-connection";
 import { PageHeader } from "../shared";
 import { IssuePicker } from "./issue-picker";
 import { PickList } from "./pick-list";
-import { ProjectBadge } from "./ticket-marks";
+import { ProjectBadge } from "./project-badge";
 import "./projects.css";
 import "./import.css";
 
@@ -132,7 +132,7 @@ function Setup({ wanted, onDone }: { wanted: string; onDone: (result: ImportResu
           <label htmlFor={id + "into"}>Project</label>
           <PickList<string>
             id={id + "into"} className="im-pick" label="Project" value={project || isNew ? [into] : []} empty="No project matches"
-            options={[{ value: NEW, label: "New project" }, ...projects.map((p) => ({ value: p.id, label: p.name, done: p.parked, mark: <ProjectBadge name={p.name} color={p.color} /> }))]}
+            options={[{ value: NEW, label: "New project" }, ...projects.map((p) => ({ value: p.id, label: p.name, done: p.parked, mark: <ProjectBadge project={p} /> }))]}
             trigger={<><span className="pc-cut">{project ? project.name : isNew ? "New project" : "Pick a project"}</span><Icon n="chevr" /></>}
             onChange={([next]) => { if (next) { setInto(next); setProblem(""); } }}
           />

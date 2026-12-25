@@ -25,7 +25,7 @@ import { ExportProject } from "./export-project";
 import { QuickView } from "./quick-view";
 import { TicketBoard } from "./ticket-board";
 import { TicketList } from "./ticket-list";
-import { ProjectBadge } from "./ticket-marks";
+import { ProjectBadge } from "./project-badge";
 import type { SaveTitle } from "./title-input";
 import { Timeline } from "./timeline";
 import "./board.css";
@@ -168,7 +168,7 @@ export function ProjectPage({ projectKey }: { projectKey: string }) {
   return (
     <div className={"page pj-page" + (ready && setup.view !== "list" ? " fit" : "")}>
       <PageHeader
-        title={<>{project && <ProjectBadge name={project.name} color={project.color} />}{project?.name ?? projectKey}</>}
+        title={<>{project && <ProjectBadge project={project} />}{project?.name ?? projectKey}</>}
         sub={
           <span className="pj-sub-line">
             <span className="mono">{projectKey}</span>

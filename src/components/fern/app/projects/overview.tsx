@@ -17,7 +17,8 @@ import { DotsMenu } from "./dots-menu";
 import { ExportProject } from "./export-project";
 import { TicketId } from "./ticket-bits";
 import { ticketHref } from "./ticket-card";
-import { DueMark, PriorityIcon, ProjectBadge, TypeIcon } from "./ticket-marks";
+import { ProjectBadge } from "./project-badge";
+import { DueMark, PriorityIcon, TypeIcon } from "./ticket-marks";
 import "./projects.css";
 
 const SORT_KEY = "fern.projects.sort";
@@ -37,7 +38,7 @@ function ProjectCard({ p, onPark, onPin }: { p: ProjectView; onPark: () => void;
   return (
     <li className="pc">
       <div className="pc-h">
-        <ProjectBadge name={p.name} color={p.color} />
+        <ProjectBadge project={p} />
         <div className="pc-name">
           <h2><Link className="pc-link" href={"/projects/" + p.key}>{p.name}</Link></h2>
           <p><span className="mono">{p.key}</span>{p.repoUrl && <span className="pc-cut">{repoName(p.repoUrl)}</span>}</p>
@@ -169,7 +170,7 @@ export function ProjectsOverview() {
               <ul className="pj-rows">
                 {parked.map((p) => (
                   <li key={p.id} className="pj-parked">
-                    <ProjectBadge name={p.name} color={p.color} />
+                    <ProjectBadge project={p} />
                     <Link className="pc-cut" href={"/projects/" + p.key}><b>{p.name}</b> <span className="pj-id">{p.key}</span></Link>
                     <span>{p.open} open</span>
                     <time dateTime={p.lastActivity}>{timeAgo(p.lastActivity)}</time>

@@ -16,6 +16,7 @@ import { useFern, useHydrated } from "../store";
 import { MobileNav } from "./mobile-nav";
 import { useNavData, useSignOut } from "./nav-data";
 import { DotsMenu } from "./projects/dots-menu";
+import { NavMark } from "./projects/project-badge";
 import { Spotlight, TourButton } from "../intro/spotlight";
 
 const COLLAPSE_KEY = "fern.sidebar.collapsed";
@@ -94,9 +95,9 @@ export function Sidebar({ view, openKey, userSlot }: { view: string; openKey?: s
         <>
           <div className="sgap" />
           <div className="sh">Pinned</div>
-          {pinned.map(({ key, name, color }) => (
+          {pinned.map(({ key, name, ...rest }) => (
             <Link key={key} href={"/projects/" + key} className={"sbtn" + (openKey === key ? " on" : "")} aria-current={openKey === key ? "page" : undefined} onClick={leaveForView} title={name}>
-              <span className="dot" style={{ background: color, margin: "0 4px" }} />
+              <NavMark project={{ name, ...rest }} />
               <span className="lbl">{name}</span>
             </Link>
           ))}
