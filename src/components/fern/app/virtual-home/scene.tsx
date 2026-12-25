@@ -77,8 +77,9 @@ function Rooms({ userId }: { userId: string }) {
   useEffect(() => { latest.current = { home, offsetMs, running: !!flow?.active && !flow.active.pausedAt, trying }; });
   // Fern sends the character somewhere, not the person.
   const sent = useRef(false);
-  // Until the character moves here, the position that is stored stays: another tab may have moved it since.
-  const theirs = useRef(true);
+  // What was stored when this page opened, or when another tab went on. Until something newer happens here, the stored position stays.
+  const theirs = useRef<number | null>(saved.settled);
+  const [adopted, setAdopted] = useState(saved.settled);
   const saveNow = useRef(() => {});
 
   useEffect(() => {
@@ -95,14 +96,17 @@ function Rooms({ userId }: { userId: string }) {
     const lessMotion = matchMedia("(prefers-reduced-motion: reduce)");
     const save = () => {
       if (!game.current) return;
-      const { settled, rest, night, doing, pause } = latest.current.home, { x, y, facing } = (theirs.current && readHome(homeStore(), userId).place) || game.current.place();
+      const { settled, rest, night, doing, pause } = latest.current.home, here = game.current.place(), spot = USES.find((u) => u.id === rest)?.spot;
+      const arrived = !!spot && Math.hypot(here.x - spot[0], here.y - spot[1]) < 2;
+      const { x, y, facing } = (theirs.current === settled && !arrived && readHome(homeStore(), userId).place) || here;
       writeHome(homeStore(), userId, { settled, rest, night, doing, pause, place: { x, y, facing } });
     };
     saveNow.current = save;
     const others = () => {
       const kept = readHome(homeStore(), userId);
       if (kept.settled <= latest.current.home.settled) return;
-      theirs.current = true;
+      theirs.current = kept.settled;
+      setAdopted(kept.settled);
       setHome((h) => catchUp(h, kept));
     };
     const hidden = () => (document.hidden ? save() : others());
@@ -122,7 +126,7 @@ function Rooms({ userId }: { userId: string }) {
         const at = serverTime(latest.current.offsetMs);
         // Only the person's own steps are news. Otherwise a session resumed a moment earlier elsewhere would be missed.
         const bySelf = !sent.current;
-        theirs.current = false;
+        theirs.current = null;
         setHome((h) => (bySelf ? walk(h, at) : { ...h, stand: false }));
         // Going somewhere else closes a card, but a step or two next to the thing does not.
         setOpen((id) => (id === inReach.current ? id : null));
@@ -160,17 +164,16 @@ function Rooms({ userId }: { userId: string }) {
   // The game does what the rules say. Walking to the office counts as a walk, which ends `stand`.
   const { rest, stand } = home;
   useEffect(() => {
-    if (rest) {
-      // Back on a page Fern kept, this first runs with what the character did before another tab went on.
-      if (readHome(homeStore(), userId).settled <= latest.current.home.settled) theirs.current = false;
-      game.current?.rest(rest);
-    } else if (stand) {
+    // Back on a page Fern kept, this first runs with what the character did before another tab went on.
+    if (readHome(homeStore(), userId).settled > latest.current.home.settled) return;
+    if (rest) game.current?.rest(rest);
+    else if (stand) {
       sent.current = true;
       game.current?.goTo(OFFICE.spot);
       sent.current = false;
     }
     else game.current?.rise();
-  }, [rest, stand, ready, userId]);
+  }, [rest, stand, ready, userId, adopted]);
 
   // Sitting down, getting up and being done reach the other tabs at once.
   useEffect(() => saveNow.current(), [rest, doing]);
