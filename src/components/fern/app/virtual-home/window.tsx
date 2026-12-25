@@ -68,7 +68,7 @@ export default function HomeWindow() {
   return (
     <Link href="/virtual-home" aria-label={`Open Virtual Home. You are in the ${room.toLowerCase()}${status ? `: ${status}` : ""}`}>
       <canvas ref={canvas} />
-      <span>{room}{status && <b>{status}</b>}</span>
+      {(room !== "Hallway" || status) && <span>{room !== "Hallway" && room}{status && <b>{status}</b>}</span>}
     </Link>
   );
 }

@@ -8,6 +8,15 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 const LOG: Entry[] = [
   {
     date: "December 25, 2026",
+    title: "Fewer buttons in Virtual Home",
+    points: [
+      "The rooms are one row now, with the room you are in marked. Next to it are only the things you can use in that room.",
+      "The tip about W, A, S and D stays on screen.",
+      "The hallway has no label or button any more. You still walk through it.",
+    ],
+  },
+  {
+    date: "December 25, 2026",
     title: "Your Virtual Home on Today",
     points: [
       "Today now has a small window into the room your character is in. Press it to go there.",
