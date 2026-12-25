@@ -127,6 +127,9 @@ export function suggestKey(name: string): string {
 
 export const refOf = (t: TicketRef): string => `${t.key}-${t.number}`;
 
+/** A ticket as the name of a Flow session, which holds 120 characters. Never ends in half an emoji. */
+export const flowLabelOf = (t: TicketRef & { title: string }): string => `${refOf(t)} ${t.title}`.slice(0, 120).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
+
 export function parseRef(text: string): TicketRef | null {
   const match = /^([a-z]{2,5})-([1-9]\d*)$/i.exec(text.trim());
   if (!match) return null;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canStand, roomAt, ROOMS, SIZE, THINGS, TILE } from "./map";
+import { canStand, nearestThing, roomAt, ROOMS, SIZE, thingAt, THINGS, TILE, USES } from "./map";
 import { cameraFor, clearLine, findPath, step, type Point, type Walker, type Way } from "./walk";
 
 const [bedroom, dev] = ROOMS;
@@ -96,5 +96,19 @@ describe("the camera", () => {
       expect(SIZE.h * cam.zoom).toBeLessThanOrEqual(size.h);
       expect(cam).toEqual(cameraFor(size, { x: 350, y: 150 }, true));
     }
+  });
+});
+
+describe("things you can use", () => {
+  it.each(USES)("the $name is within reach once you walk to it, and a click on it finds it", ({ id, spot, area }) => {
+    for (const room of ROOMS) {
+      const me = at(room.spot);
+      expect(nearestThing(me.x, me.y)).toBeNull();
+      me.path = findPath(room.spot, spot);
+      walk(me, 12);
+      expect(nearestThing(me.x, me.y)).toBe(id);
+    }
+    expect(thingAt(area[0] + 1, area[1] + 1)?.id).toBe(id);
+    expect(thingAt(area[0] - 1, area[1])).toBeNull();
   });
 });

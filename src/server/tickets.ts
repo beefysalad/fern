@@ -257,6 +257,16 @@ export async function listTodayTickets(userId: string, now: Date = new Date()): 
   return rows.map(toCard);
 }
 
+/** The tickets being worked on now, not epics, across unparked projects: by project, then as on the board. */
+export async function listDoingTickets(userId: string): Promise<TicketCard[]> {
+  const rows = await db.ticket.findMany({
+    where: { userId, deletedAt: null, status: "DOING", type: { not: "EPIC" }, project: { userId, parkedAt: null } },
+    include: cardInclude,
+    orderBy: [{ project: { createdAt: "asc" } }, { projectId: "asc" }, ...TICKET_ORDER],
+  });
+  return rows.map(toCard);
+}
+
 /** What a ticket was before it was checked off. `after` is the ticket just above it in its column, or null when it was first. */
 export type BeforeDone = { status: TicketStatus; showOnToday: boolean; after: string | null };
 

@@ -54,6 +54,24 @@ export const THINGS: readonly Thing[] = [
   { kind: "plant", x: 364, y: 146, solid: [366, 164, 12, 10], base: 174 },
 ];
 
+export type UseId = "bed" | "pc";
+/** Furniture that does something. */
+export type Use = {
+  id: UseId;
+  name: string;
+  /** Where a click on it counts. */
+  area: Box;
+  /** The part you have to be next to. */
+  solid: Box;
+  /** Where to stand to use it. */
+  spot: readonly [x: number, y: number];
+};
+export const USES: readonly Use[] = [
+  { id: "bed", name: "bed", area: [28, 50, 32, 48], solid: [28, 58, 32, 40], spot: [68, 84] },
+  // The first desk is yours.
+  { id: "pc", name: "PC", area: [222, 44, 48, 53], solid: [222, 60, 48, 20], spot: [244, 92] },
+];
+
 const inside = ([x, y, w, h]: Box, px: number, py: number) => px >= x && px < x + w && py >= y && py < y + h;
 
 /** The whole home, walls included: one tile of wall past the floors. */
@@ -64,6 +82,22 @@ export const SIZE = {
 
 /** The room a point is in, or null in a doorway. */
 export const roomAt = (x: number, y: number): Room | null => ROOMS.find((r) => inside(r.floor, x / TILE, y / TILE)) ?? null;
+
+/** What a click at this point uses. */
+export const thingAt = (x: number, y: number): Use | null => USES.find((u) => inside(u.area, x, y)) ?? null;
+
+/** How close feet have to be to use something. */
+const REACH = 14;
+
+/** What someone standing here can use: the closest thing within reach. */
+export function nearestThing(x: number, y: number): UseId | null {
+  let near: UseId | null = null, least = REACH;
+  for (const { id, solid: [bx, by, w, h] } of USES) {
+    const far = Math.hypot(Math.max(bx - x, 0, x - bx - w), Math.max(by - y, 0, y - by - h));
+    if (far <= least) [near, least] = [id, far];
+  }
+  return near;
+}
 
 const isFloor = (x: number, y: number) => [...ROOMS.map((r) => r.floor), ...DOORS].some((b) => inside(b, Math.floor(x / TILE), Math.floor(y / TILE)));
 

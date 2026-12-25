@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, zonedTimeToUtc } from "./dates";
-import { bedtimeSpread, chartBar, fmtDuration, guessNight, nightFormError, onTimeStreak, targetBand, sleepDebt, todayRow, windDownAt, sleptMinutes, tonightTarget, weekendDrift, type Night, type SleepPrefs } from "./sleep";
+import { bedtimeSpread, chartBar, fmtDuration, guessNight, isBedtime, nightFormError, onTimeStreak, targetBand, sleepDebt, todayRow, windDownAt, sleptMinutes, tonightTarget, weekendDrift, type Night, type SleepPrefs } from "./sleep";
 
 const tz = "America/New_York";
 const prefs: SleepPrefs = { needMinutes: 480, wakeMinutes: 420, timeZone: tz };
@@ -182,4 +182,11 @@ describe("sleep", () => {
     expect(targetBand(23 * 60, 7 * 60)).toEqual({ top: 2 / 14, height: 8 / 14 });
     expect(targetBand(60, 9 * 60)).toEqual({ top: 4 / 14, height: 8 / 14 });
   });
+});
+
+it("counts a bedtime from 6 PM until 6 AM, and calls the rest a nap", () => {
+  expect([18, 19, 23, 0, 2, 5].every((h) => isBedtime(h * 60))).toBe(true);
+  expect(isBedtime(6 * 60 - 1)).toBe(true);
+  expect([6, 9, 14].some((h) => isBedtime(h * 60))).toBe(false);
+  expect(isBedtime(18 * 60 - 1)).toBe(false);
 });

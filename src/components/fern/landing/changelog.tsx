@@ -8,6 +8,16 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 const LOG: Entry[] = [
   {
     date: "December 25, 2026",
+    title: "Use the bed and the PC in Virtual Home",
+    points: [
+      "Walk up to the bed or the PC and press E, click it, or use its button under the rooms. A small card opens, and nothing is saved until you choose something on it.",
+      "On the bed, press Going to bed: Fern notes the time and your character falls asleep. From 6 AM to 6 PM it is only a nap, and nothing is saved.",
+      "On the PC, pick a ticket you have in Doing to start a Flow session, or see the time left and end the one that is running. You can walk around while it runs.",
+      "Pressed Going to bed too early? It now has an Undo, everywhere in Fern.",
+    ],
+  },
+  {
+    date: "December 25, 2026",
     title: "Walk around your Virtual Home",
     points: [
       "Virtual Home is a new page under Today: a small pixel-art home with a bedroom and a dev room, and a character you walk around.",

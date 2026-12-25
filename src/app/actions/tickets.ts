@@ -10,7 +10,7 @@ import { changesSchema, changeTickets, deleteTickets, namesSchema, restoreTicket
 import { addTicketNote, deleteTicketNote, editTicketNote, noteEditSchema } from "@/server/ticket-notes";
 import { requireUser } from "@/server/session";
 import {
-  completeTicket, createTicket, deleteTicket, findTickets, getTicket, listTickets, listTodayTickets, moveSchema, moveTicket, patchTicket, restoreTicket,
+  completeTicket, createTicket, deleteTicket, findTickets, getTicket, listDoingTickets, listTickets, listTodayTickets, moveSchema, moveTicket, patchTicket, restoreTicket,
   saveDescription, saveShortText, undoComplete, type BeforeDone, type TextReply,
 } from "@/server/tickets";
 
@@ -127,6 +127,11 @@ export async function searchTickets(q: string, key?: string): Promise<{ ok: true
 export async function fetchTodayTickets(): Promise<{ ok: true; tickets: TicketCard[] } | Rejected> {
   const u = await requireUser();
   return answer(async () => ({ ok: true, tickets: await listTodayTickets(u.id) }));
+}
+
+export async function fetchDoingTickets(): Promise<{ ok: true; tickets: TicketCard[] } | Rejected> {
+  const u = await requireUser();
+  return answer(async () => ({ ok: true, tickets: await listDoingTickets(u.id) }));
 }
 
 /** `before` is what `undoFinishTicket` needs to put the ticket back. */

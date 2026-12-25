@@ -5,7 +5,7 @@ import { exactProject, exactTicket, makeUser, resetDb, testDb } from "@/test/db"
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 import { createProject, listProjects, updateProject } from "./projects";
 import {
-  completeTicket, createTicket, deleteTicket, findTickets, getTicket, listTickets, listTodayTickets, moveTicket,
+  completeTicket, createTicket, deleteTicket, findTickets, getTicket, listDoingTickets, listTickets, listTodayTickets, moveTicket,
   patchTicket, restoreTicket, saveDescription, saveShortText, setTicketStep, TicketNotFoundError, undoComplete, updateTicketAtOnce,
 } from "./tickets";
 import { addTicketNote } from "./ticket-notes";
@@ -441,6 +441,25 @@ it("keeps every change and search inside the person's own tickets", async () => 
   expect(await findTickets(other, "mine")).toEqual([]);
   expect(await findTickets(other, "FERN-1")).toEqual([]);
   expect(await rows()).toEqual(before);
+});
+
+describe("tickets in Doing", () => {
+  it("lists them from every open project, without epics, deleted tickets, parked projects or other people's", async () => {
+    const userId = await setup("backlog");
+    const other = await setup("not mine");
+    await createProject(userId, { ...fern, key: "SIDE", name: "Side" });
+    await createProject(userId, { ...fern, key: "OLD", name: "Old" });
+    const doing = { status: "DOING" };
+    await createTicket(userId, "FERN", { title: "one", ...doing });
+    await createTicket(userId, "FERN", { title: "epic", type: "EPIC", ...doing });
+    await createTicket(userId, "FERN", { title: "gone", ...doing });
+    await createTicket(userId, "SIDE", { title: "two", ...doing });
+    await createTicket(userId, "OLD", { title: "parked", ...doing });
+    await createTicket(other, "FERN", { title: "theirs", ...doing });
+    await testDb.ticket.updateMany({ where: { title: "gone" }, data: { deletedAt: new Date() } });
+    await testDb.project.updateMany({ where: { key: "OLD" }, data: { parkedAt: new Date() } });
+    expect((await listDoingTickets(userId)).map((t) => `${t.key} ${t.title}`)).toEqual(["FERN one", "SIDE two"]);
+  });
 });
 
 describe("tickets on Today", () => {

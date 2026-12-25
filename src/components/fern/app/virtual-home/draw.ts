@@ -1,6 +1,6 @@
 /** Draws the home. Every shape here is Fern's own; only the character comes from an art pack (see public/art/virtual-home). */
 import type { Frame } from "./game";
-import { DOORS, ROOMS, SIZE, THINGS, TILE, type Thing, type ThingKind } from "./map";
+import { DOORS, ROOMS, SIZE, THINGS, TILE, USES, type Thing, type ThingKind } from "./map";
 import type { Facing } from "./walk";
 
 type Pen = CanvasRenderingContext2D;
@@ -138,6 +138,26 @@ export function paintHome(): HTMLCanvasElement {
 const ROW: Record<Facing, number> = { down: 0, up: 1, right: 2, left: 2 };
 const STEPS = [0, 1, 2, 1];
 
+const BED = THINGS.find((t) => t.kind === "bed")!, DESK = THINGS.find((t) => t.kind === "desk")!;
+
+/** Asleep under the blanket, from the last column of the sheet, with a Z that rises. */
+function asleep(c: Pen, sheet: CanvasImageSource, { beat, calm }: Frame) {
+  c.drawImage(sheet, 128, 0, 16, 20, BED.x + 8, BED.y + 3, 16, 20);
+  for (const n of calm ? [1] : [beat % 4, (beat + 2) % 4]) {
+    const x = BED.x + 27 + n * 2, y = BED.y + 2 - n * 5;
+    fill(c, "#ffffff", x, y, 4, 1, x + 2, y + 1, 1, 1, x + 1, y + 2, 1, 1, x, y + 3, 4, 1);
+  }
+}
+
+/** At the PC, seen from behind: columns four and five of the "up" row are hands on the keyboard. */
+function working(c: Pen, sheet: CanvasImageSource, { beat, calm }: Frame) {
+  const shift = calm ? 0 : beat % 3;
+  fill(c, "#2d2553", DESK.x + 15, DESK.y - 1, 18, 12);
+  fill(c, "#9be3b4", DESK.x + 17, DESK.y + 1, 7 + shift * 2, 1, DESK.x + 17, DESK.y + 6, 12 - shift * 3, 1);
+  fill(c, "#b9a6ee", DESK.x + 19, DESK.y + 3, 10 - shift, 1, DESK.x + 19, DESK.y + 8, 5 + shift * 2, 1);
+  c.drawImage(sheet, (calm ? 3 : 3 + (beat % 2)) * 16, 32, 16, 32, DESK.x + 16, DESK.y + 21, 16, 32);
+}
+
 /** The character sheet has frames of 16 by 32: walking in the first three columns, and one row each for down, up and right. */
 function character(c: Pen, sheet: CanvasImageSource, { me, time, calm }: Frame) {
   const x = Math.round(me.x) - 8, y = Math.round(me.y) - 31;
@@ -162,23 +182,30 @@ export function drawFrame(c: Pen, home: CanvasImageSource, sheet: CanvasImageSou
   // From the back of the room to the front, so the character passes behind and in front of furniture.
   const standing = THINGS.filter((t): t is Thing & { base: number } => t.base !== undefined).sort((a, b) => a.base - b.base);
   for (const t of standing) if (t.base <= frame.me.y) SHAPES[t.kind](c, t.x, t.y);
-  character(c, sheet, frame);
+  if (!frame.resting) character(c, sheet, frame);
   for (const t of standing) if (t.base > frame.me.y) SHAPES[t.kind](c, t.x, t.y);
-  if (frame.wholeMap) names(c, frame);
+  if (frame.resting === "bed") {
+    asleep(c, sheet, frame);
+    const [rx, ry, rw, rh] = ROOMS[0].floor.map((n) => n * TILE);
+    fill(c, "#0b0a2a80", rx, ry - 32, rw, rh + 32);
+  }
+  if (frame.resting === "pc") working(c, sheet, frame);
+  if (frame.wholeMap) for (const { name, floor } of ROOMS) pill(c, frame, name, (floor[0] + floor[2] / 2) * TILE, (floor[1] + floor[3]) * TILE - 12);
+  const use = !frame.resting && USES.find((u) => u.id === frame.near);
+  if (use) pill(c, frame, `E  Use the ${use.name}`, use.area[0] + use.area[2] / 2, use.area[1] - 10);
 }
 
-/** Room names, on the whole map only. Drawn at screen size so they stay sharp. */
-function names(c: Pen, { camera }: Frame) {
+/** A label at a point in the home. Drawn at screen size so it stays sharp, and kept inside the canvas. */
+function pill(c: Pen, { camera }: Frame, text: string, x: number, y: number) {
   const px = window.devicePixelRatio || 1;
   c.setTransform(1, 0, 0, 1, 0, 0);
   c.font = `600 ${14 * px}px ${getComputedStyle(c.canvas).fontFamily}`;
   c.textAlign = "center";
   c.textBaseline = "middle";
-  for (const { name, floor } of ROOMS) {
-    const cx = ((floor[0] + floor[2] / 2) * TILE - camera.x) * camera.zoom, cy = ((floor[1] + floor[3]) * TILE - 12 - camera.y) * camera.zoom;
-    const w = c.measureText(name).width + 18 * px, h = 26 * px;
-    fill(c, "#14111bd9", cx - w / 2, cy - h / 2, w, h);
-    c.fillStyle = "#ffffff";
-    c.fillText(name, cx, cy);
-  }
+  const w = c.measureText(text).width + 18 * px, h = 26 * px, gap = 6 * px;
+  const within = (at: number, half: number, full: number) => Math.max(half + gap, Math.min(full - half - gap, at));
+  const cx = within((x - camera.x) * camera.zoom, w / 2, c.canvas.width), cy = within((y - camera.y) * camera.zoom, h / 2, c.canvas.height);
+  fill(c, "#14111bd9", cx - w / 2, cy - h / 2, w, h);
+  c.fillStyle = "#ffffff";
+  c.fillText(text, cx, cy);
 }

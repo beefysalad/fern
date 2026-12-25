@@ -40,6 +40,9 @@ function median(values: number[]): number | null {
   return sorted[Math.floor((sorted.length - 1) / 2)];
 }
 
+/** Whether a Going to bed tap at this minute of the day can be a bedtime. At other times it would be a nap, which Fern does not track. */
+export const isBedtime = (minutes: number): boolean => minutes >= EVENING || minutes < NIGHT_ENDS;
+
 /**
  * The morning's best guess at last night. Bedtime: a Going to bed tap (plus time to fall asleep), else the last time
  * Fern was in use that evening, else the usual bedtime, else 11 PM. Wake time: the first use after 4 AM, else the usual

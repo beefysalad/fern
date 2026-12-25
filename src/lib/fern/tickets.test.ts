@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   PROJECT_COLORS, STATUSES, TEMPLATES, TICKET_LIMITS, TYPES, WORK_TYPES,
-  issueNumber, parseRef, placeCard, prNumber, projectInputSchema, projectPatchSchema, refOf, sortColumn, suggestKey,
+  flowLabelOf, issueNumber, parseRef, placeCard, prNumber, projectInputSchema, projectPatchSchema, refOf, sortColumn, suggestKey,
   ticketInputSchema, ticketPatchSchema, type TicketCard, type TicketStatus,
 } from "./tickets";
 
@@ -206,4 +206,11 @@ describe("placeCard", () => {
     expect(placeCard(old, "a", "DONE", "top")[0].doneAt).toBe("2026-12-01T00:00:00.000Z");
     expect(placeCard(old, "a", "NEXT", "top")[0]).toMatchObject({ status: "NEXT", doneAt: null });
   });
+});
+
+it("names a Flow session after a ticket within 120 characters, and never cuts an emoji in half", () => {
+  expect(flowLabelOf({ key: "FERN", number: 16, title: "Bed and PC" })).toBe("FERN-16 Bed and PC");
+  expect(flowLabelOf({ key: "A", number: 1, title: "x".repeat(300) })).toHaveLength(120);
+  const cut = flowLabelOf({ key: "A", number: 1, title: "x".repeat(115) + "\u{1F6CF}" });
+  expect(cut).toBe("A-1 " + "x".repeat(115));
 });
