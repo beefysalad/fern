@@ -30,7 +30,7 @@ export const cardInclude = {
   _count: { select: { activity: { where: { kind: "NOTE" } } } },
   activity: { orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } },
 } satisfies Prisma.TicketInclude;
-const detailInclude = {
+export const detailInclude = {
   ...cardInclude,
   page: { select: { id: true, title: true, deletedAt: true } },
   children: { where: { deletedAt: null }, select: { number: true, title: true, status: true, wontDo: true }, orderBy: { number: "asc" } },
@@ -60,7 +60,7 @@ export function toCard(row: Omit<CardRow, "activity"> & { activity: { createdAt:
   };
 }
 
-function toDetail(row: DetailRow): TicketDetail {
+export function toDetail(row: DetailRow): TicketDetail {
   return {
     ...toCard(row),
     description: row.description,

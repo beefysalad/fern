@@ -58,7 +58,7 @@ export type TicketCard = TicketFields & {
   updatedAt: string;
 };
 
-export type TicketHistoryView = { id: string; actor: "OWNER" | "ASSISTANT"; actorName: string | null; text: string; createdAt: string };
+export type TicketHistoryView = { id: string; /** GITHUB wrote a comment that came along with an imported issue. */ actor: "OWNER" | "ASSISTANT" | "GITHUB"; actorName: string | null; text: string; createdAt: string };
 export type TicketNoteView = TicketHistoryView & { editedAt: string | null };
 export type SubTicket = { number: number; title: string; status: TicketStatus; wontDo: boolean };
 

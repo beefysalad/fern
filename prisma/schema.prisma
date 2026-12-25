@@ -108,6 +108,8 @@ enum TicketActivityKind {
 enum TicketActor {
   OWNER
   ASSISTANT
+  /// A comment that came along with an imported issue; `actorName` is who wrote it there.
+  GITHUB
 }
 
 model User {
@@ -150,6 +152,7 @@ model User {
   desktopAuthCodes       DesktopAuthCode[]
   desktopCalendarIntents DesktopCalendarIntent[]
   projects               Project[]
+  githubConnection       GithubConnection?
   tickets                Ticket[]
 
   @@unique([email])
@@ -1092,6 +1095,21 @@ model Ticket {
   @@index([blockedById])
   @@index([parentId])
   @@index([pageId])
+}
+
+/// The GitHub account someone imports issues from. Not a way to sign in. Tokens are encrypted with BETTER_AUTH_SECRET.
+model GithubConnection {
+  userId           String    @id
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  login            String
+  accessToken      String
+  refreshToken     String?
+  accessExpiresAt  DateTime? @db.Timestamptz(3)
+  refreshExpiresAt DateTime? @db.Timestamptz(3)
+  /// GitHub refused the tokens, so only connecting again helps.
+  needsReconnect   Boolean   @default(false)
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @db.Timestamptz(3)
 }
 
 model TicketLink {

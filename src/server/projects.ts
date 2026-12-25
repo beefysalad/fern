@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { addDays, todayIn } from "@/lib/fern/dates";
 import { RefusedError } from "@/lib/fern/refused";
 import { projectInputSchema, projectPatchSchema, type ExactProject, type ProjectView } from "@/lib/fern/tickets";
-import { lockProject, ProjectNotFoundError, TICKET_ORDER } from "./ticket-order";
+import { lockProject, ProjectNotFoundError, TICKET_ORDER, type Tx } from "./ticket-order";
 
 export { ProjectNotFoundError };
 
@@ -63,10 +63,14 @@ export async function listProjects(userId: string, now?: Date): Promise<ProjectV
 }
 
 export async function createProject(userId: string, input: unknown): Promise<ProjectView> {
+  return (await views(userId, await addProject(db, userId, input)))[0];
+}
+
+/** Also inside another change, so that a new project is not left behind when the rest fails. */
+export async function addProject(tx: Tx, userId: string, input: unknown): Promise<string> {
   const data = projectInputSchema.parse(input);
   try {
-    const { id } = await db.project.create({ data: { ...data, userId }, select: { id: true } });
-    return (await views(userId, id))[0];
+    return (await tx.project.create({ data: { ...data, userId }, select: { id: true } })).id;
   } catch (error) {
     // The unique index decides, so two requests at once cannot both get the code.
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") throw new RefusedError("You already use that short code");
