@@ -43,7 +43,7 @@ async function openPage(over: Record<string, unknown> = {}) {
   const number = ++numbers;
   const ticket: any = {
     id: `page${number}`, key: "FERN", number, title: "Old title", status: "NEXT", type: "BUG", leftOff: "", description: "", revision: 1, page: null, activity: [],
-    labels: [], showOnToday: false, steps: null, waitsOn: null, createdAt: "2026-12-24T00:00:00.000Z", ...over,
+    labels: [], showOnToday: false, steps: null, waitsOn: [], wontDo: false, color: null, createdAt: "2026-12-24T00:00:00.000Z", ...over,
   };
   const delay = { fetch: 20, save: 60 };
   server.fetchTicket.mockImplementation(async () => { await new Promise((r) => setTimeout(r, delay.fetch)); return { ok: true, ticket: { ...ticket } }; });

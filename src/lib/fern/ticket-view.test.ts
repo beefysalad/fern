@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { writeNewDraft, type NewTicketDraft } from "./ticket-drafts";
 import {
-  announcement, boardDrop, columnCards, draftKeyIn, followAfterRender, followAfterSettle, hasUnknown, keyboardMove, matchesTicket, quickAdd,
+  announcement, boardDrop, boardTickets, columnCards, draftKeyIn, followAfterRender, followAfterSettle, hasUnknown, keyboardMove, matchesTicket, quickAdd,
   spot, visibleTickets,
 } from "./ticket-view";
 import type { TicketCard, TicketStatus, TicketType } from "./tickets";
@@ -17,6 +17,10 @@ function card(number: number, status: TicketStatus, more: Partial<TicketCard> = 
 const ids = (cards: TicketCard[]) => cards.map((c) => c.id);
 /** Visible cards 100 px tall, one under the other. */
 const laid = (...list: string[]) => list.map((id, i) => ({ id, middle: i * 100 + 50 }));
+
+it("leaves epics off the board", () => {
+  expect(ids(boardTickets([card(1, "DOING", { type: "EPIC" }), card(2, "DOING")]))).toEqual(["t2"]);
+});
 
 describe("quickAdd", () => {
   it.each<[string, TicketType, string]>([

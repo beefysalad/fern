@@ -20,10 +20,11 @@ export function TicketChips({ ticket: t }: { ticket: TicketCard }) {
   return (
     <div className="tmeta">
       <TypeMark type={t.type} />
-      {t.priority === "HIGH" && <PriorityMark priority={t.priority} />}
+      {t.wontDo && <span className="tg">Won&apos;t do</span>}
+      {(t.priority === "URGENT" || t.priority === "HIGH") && <PriorityMark priority={t.priority} />}
       {t.steps && <span className="tg">{t.steps.done}/{t.steps.total} steps</span>}
       {pr !== null && <span className="tg">PR #{pr}</span>}
-      {t.waitsOn !== null && <span className="tg bad">Waits on {refOf({ key: t.key, number: t.waitsOn })}</span>}
+      {t.waitsOn.length > 0 && <span className="tg bad">Waits on {t.waitsOn.map((number) => refOf({ key: t.key, number })).join(", ")}</span>}
       {t.dueDate && <span className="tg">Due {dayLabel(t.dueDate)}</span>}
     </div>
   );

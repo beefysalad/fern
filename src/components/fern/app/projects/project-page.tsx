@@ -7,8 +7,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { searchTickets } from "@/app/actions/tickets";
 import { qk } from "@/components/query-keys";
 import { authClient } from "@/lib/auth-client";
-import { draftKeyIn, hasUnknown, quickAdd, visibleTickets, type Found, type Move } from "@/lib/fern/ticket-view";
-import { TICKET_LIMITS, TYPES, type TicketCard, type TicketType } from "@/lib/fern/tickets";
+import { boardTickets, draftKeyIn, hasUnknown, quickAdd, visibleTickets, type Found, type Move } from "@/lib/fern/ticket-view";
+import { TICKET_LIMITS, WORK_TYPES, type TicketCard, type TicketType } from "@/lib/fern/tickets";
 import { Icon } from "../../icon";
 import { useProjects } from "../../hooks/projects";
 import { useTickets } from "../../hooks/tickets";
@@ -68,7 +68,7 @@ function useServerSearch(key: string, query: string): Found | null {
   return query.length < 2 ? null : found;
 }
 
-const FILTERS: { value: TicketType | null; label: string }[] = [{ value: null, label: "All" }, ...TYPES.map((t) => ({ value: t.value, label: t.label + "s" }))];
+const FILTERS: { value: TicketType | null; label: string }[] = [{ value: null, label: "All" }, ...WORK_TYPES.map((t) => ({ value: t.value, label: t.label + "s" }))];
 
 export function ProjectPage({ projectKey }: { projectKey: string }) {
   const router = useRouter();
@@ -84,6 +84,7 @@ export function ProjectPage({ projectKey }: { projectKey: string }) {
   const [search, setSearch] = useState("");
   const found = useServerSearch(projectKey, search.trim());
   const visible = useMemo(() => visibleTickets(tickets, { type, query: search, found }), [tickets, type, search, found]);
+  const onBoard = useMemo(() => boardTickets(visible), [visible]);
   const hintId = useId();
 
   // A ticket made elsewhere since the board was read: read the board again, once per reply, so it can be moved.
@@ -135,8 +136,8 @@ export function ProjectPage({ projectKey }: { projectKey: string }) {
 
   const onMove = (ticket: TicketCard, to: Move) => move(ticket, to);
 
-  const doing = tickets.filter((t) => t.status === "DOING").length;
-  const hint = problem || (parsed ? `${TYPES.find((t) => t.value === parsed.type)!.label}, goes to Backlog` : added || "Quick add takes one line. Use New ticket for a description and more fields.");
+  const doing = boardTickets(tickets).filter((t) => t.status === "DOING").length;
+  const hint = problem || (parsed ? `${WORK_TYPES.find((t) => t.value === parsed.type)!.label}, goes to Backlog` : added || "Quick add takes one line. Use New ticket for a description and more fields.");
 
   return (
     <div className="page pj-page">
@@ -194,7 +195,7 @@ export function ProjectPage({ projectKey }: { projectKey: string }) {
 
           {doing > TICKET_LIMITS.doingNudge && <p className="pj-nudge">{doing} tickets in Doing. Finish or move one back before starting more.</p>}
 
-          {view === "board" ? <TicketBoard tickets={visible} onMove={onMove} /> : <TicketList tickets={visible} />}
+          {view === "board" ? <TicketBoard tickets={onBoard} onMove={onMove} /> : <TicketList tickets={visible} />}
         </>
       )}
     </div>

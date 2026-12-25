@@ -4,7 +4,7 @@ import type { ProjectView, TicketCard, TicketDetail } from "@/lib/fern/tickets";
 
 vi.mock("@/app/actions/tickets", () => ({
   fetchTickets: vi.fn(), fetchTicket: vi.fn(), addTicket: vi.fn(), relocateTicket: vi.fn(), editTicket: vi.fn(), saveTicketDescription: vi.fn(),
-  saveTicketShortText: vi.fn(), removeTicket: vi.fn(), bringBackTicket: vi.fn(),
+  saveTicketShortText: vi.fn(), removeTicket: vi.fn(), bringBackTicket: vi.fn(), addNote: vi.fn(), editNote: vi.fn(), removeNote: vi.fn(),
 }));
 vi.mock("@/app/actions/projects", () => ({ fetchProjects: vi.fn(), addProject: vi.fn(), editProject: vi.fn(), removeProject: vi.fn() }));
 vi.mock("@/lib/auth-client", () => ({ authClient: { useSession: () => ({ data: null }) } }));
@@ -22,11 +22,11 @@ const projects = vi.mocked(projectActions);
 
 const card = (number: number, over: Partial<TicketCard> = {}): TicketCard => ({
   id: `t${number}`, key: "FERN", number, title: `Ticket ${number}`, status: "BACKLOG", type: "IDEA", leftOff: "", priority: null, prUrl: null, branch: null,
-  dueDate: null, size: null, labels: [], blockedBy: null, shipsIn: null, environment: null, pageId: null, linkUrl: null, showOnToday: false, doneAt: null,
-  createdAt: "2026-12-24T00:00:00.000Z", steps: null, waitsOn: null, ...over,
+  dueDate: null, size: null, labels: [], blockedBy: [], relatesTo: [], parent: null, startDate: null, issueUrl: null, shipsIn: null, environment: null, pageId: null, linkUrl: null, showOnToday: false, doneAt: null,
+  createdAt: "2026-12-24T00:00:00.000Z", steps: null, waitsOn: [], wontDo: false, color: null, ...over,
 });
 const detail = (number: number, over: Partial<TicketDetail> = {}): TicketDetail =>
-  ({ ...card(number), description: "", revision: 1, page: null, activity: [], ...over });
+  ({ ...card(number), description: "", revision: 1, page: null, notes: [], history: [], blocks: [], subTickets: [], ...over });
 const project = (key: string, over: Partial<ProjectView> = {}): ProjectView => ({
   id: key, key, name: key, color: "#7a2fc2", description: null, repoUrl: null, parked: false, open: 0, doing: 0, done: 0, total: 0, current: null, ...over,
 });
@@ -356,16 +356,38 @@ describe("changing fields", () => {
   it("shows the change on the ticket and its card at once, and takes it back when refused", async () => {
     const answer = deferred<{ ok: false; rejected: "invalid"; message: string }>();
     server.editTicket.mockReturnValue(answer.promise);
-    const { t, one, find, messages } = setup([card(1), card(2)], detail(1, { pageId: "p", page: { id: "p", title: "Notes", trashed: false } }));
-    const patched = t.patch(ref(1), { branch: " fix/undo ", blockedBy: 2, pageId: null });
+    const { t, one, find, messages } = setup([card(1), card(2), card(3, { status: "DONE" })], detail(1, { pageId: "p", page: { id: "p", title: "Notes", trashed: false } }));
+    const patched = t.patch(ref(1), { branch: " fix/undo ", blockedBy: [2, 3], pageId: null });
     await tick();
-    expect(one()).toMatchObject({ branch: "fix/undo", blockedBy: 2, waitsOn: 2, page: null });
-    expect(find(1)).toMatchObject({ branch: "fix/undo", waitsOn: 2 });
+    expect(one()).toMatchObject({ branch: "fix/undo", blockedBy: [2, 3], waitsOn: [2], page: null });
+    expect(find(1)).toMatchObject({ branch: "fix/undo", waitsOn: [2] });
     expect(find(1)).not.toHaveProperty("page");
     answer.resolve({ ok: false, rejected: "invalid", message: "That would make the tickets block each other" });
     expect(await patched).toBe(false);
-    expect(one()).toMatchObject({ branch: null, blockedBy: null, waitsOn: null, page: { title: "Notes" } });
+    expect(one()).toMatchObject({ branch: null, blockedBy: [], waitsOn: [], wontDo: false, color: null, page: { title: "Notes" } });
     expect(messages()).toEqual(["That would make the tickets block each other"]);
+  });
+
+  it("reads the other tickets again once a link is saved, as it shows on them too", async () => {
+    const { t, find, stored } = setup([card(1), card(2)]);
+    server.editTicket.mockImplementation(async () => {
+      stored.cards = [card(1, { relatesTo: [2] }), card(2, { relatesTo: [1] })];
+      return { ok: true, ticket: detail(1, { relatesTo: [2] }) };
+    });
+    await t.patch(ref(1), { relatesTo: [2] });
+    await vi.waitFor(() => expect(find(2)!.relatesTo).toEqual([1]));
+  });
+
+  it("shows an epic off Today, and a ticket that is no longer one without its color", async () => {
+    const { t, find } = setup([card(1, { showOnToday: true }), card(2, { type: "EPIC", color: "#0f7b6c" })]);
+    const answer = deferred<{ ok: false; rejected: "missing" }>();
+    server.editTicket.mockReturnValue(answer.promise);
+    const both = [t.patch(ref(1), { type: "EPIC" }), t.patch(ref(2), { type: "CHORE" })];
+    await tick();
+    expect(find(1)).toMatchObject({ type: "EPIC", showOnToday: false });
+    expect(find(2)).toMatchObject({ type: "CHORE", color: null });
+    answer.resolve({ ok: false, rejected: "missing" });
+    await Promise.all(both);
   });
 
   it("refuses a bad value without sending it", async () => {
@@ -373,6 +395,43 @@ describe("changing fields", () => {
     expect(await t.patch(ref(1), { linkUrl: "nope" })).toBe(false);
     expect(messages()).toEqual(["A link must start with http:// or https://"]);
     expect(server.editTicket).not.toHaveBeenCalled();
+  });
+});
+
+describe("Won't do", () => {
+  const doneAt = "2026-12-20T00:00:00.000Z";
+
+  it("comes back with its finish time when a move out of Done is undone", async () => {
+    const { t, undo } = setup([card(1, { status: "DONE", doneAt, wontDo: true })]);
+    server.relocateTicket.mockResolvedValue({ ok: true, ticket: card(1, { status: "NEXT" }) });
+    await t.move(ref(1), { status: "NEXT" });
+    undo();
+    await vi.waitFor(() => expect(server.relocateTicket).toHaveBeenLastCalledWith(ref(1), { status: "DONE", place: "top", doneAt, wontDo: true }));
+  });
+
+  it("switches on a Done ticket, and Undo switches it back", async () => {
+    const { t, find, undo, messages } = setup([card(1, { status: "DONE", doneAt })]);
+    server.relocateTicket.mockResolvedValue({ ok: true, ticket: card(1, { status: "DONE", doneAt, wontDo: true }) });
+    const moving = t.move(ref(1), { status: "DONE", wontDo: true });
+    await vi.waitFor(() => expect(find(1)).toMatchObject({ wontDo: true, doneAt }));
+    await moving;
+    expect(messages()).toEqual(["Closed as Won't do"]);
+    undo();
+    await vi.waitFor(() => expect(server.relocateTicket).toHaveBeenLastCalledWith(ref(1), { status: "DONE", place: "top", doneAt, wontDo: false }));
+  });
+});
+
+describe("notes", () => {
+  it("show once they are saved, and otherwise say why", async () => {
+    const note = { id: "n", actor: "OWNER" as const, actorName: null, text: "x", createdAt: "2026-12-24T00:00:00.000Z", editedAt: null };
+    const { t, one, stored } = setup([card(1)], detail(1));
+    server.addNote.mockImplementation(async () => { stored.open = detail(1, { notes: [note] }); return { ok: true, ticket: stored.open }; });
+    server.editNote.mockResolvedValue({ ok: false, rejected: "invalid", message: "That note changed since you opened it" });
+    server.removeNote.mockRejectedValue(new Error("secret"));
+    expect(await t.addNote(ref(1), "x")).toMatchObject({ ok: true });
+    expect(one()!.notes).toEqual([note]);
+    expect(await t.editNote(ref(1), "n", { text: "y", previous: "z" })).toEqual({ ok: false, message: "That note changed since you opened it" });
+    expect(await t.removeNote(ref(1), "n")).toEqual({ ok: false, message: "Could not save the note. Please try again." });
   });
 });
 

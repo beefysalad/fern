@@ -14,6 +14,9 @@ export function quickAdd(text: string): { type: TicketType; title: string } | nu
   return title ? { type: match ? (match[1].toUpperCase() as TicketType) : "IDEA", title } : null;
 }
 
+/** An epic is not a card: it is the ticket that others belong to. */
+export const boardTickets = (tickets: TicketCard[]): TicketCard[] => tickets.filter((t) => t.type !== "EPIC");
+
 export function matchesTicket(ticket: TicketCard, query: string): boolean {
   const q = query.trim().toLowerCase();
   return !q || [refOf(ticket), ticket.title, ticket.branch ?? "", ...ticket.labels].some((text) => text.toLowerCase().includes(q));
