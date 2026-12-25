@@ -54,12 +54,18 @@ export function BedCard({ onSleep, onWake, ...card }: CardProps & { onSleep: () 
   const { now } = useAccountDay();
   const { ready, hidden } = useHidden();
   const { summary, isLoading, goToBed, isGoingToBed } = useSleep();
+  // Saving can take a moment. Once this card is closed, also when another bed card is open by then, it does nothing more.
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => { here.current = false; };
+  }, []);
   if (hidden("sleep")) return <Card title="Bed" {...card}><SwitchedOff page="Sleep" /></Card>;
-  const night = !!now && isBedtime(now.minutes), noted = !!summary?.bedTappedTonight;
+  const night = !!now && isBedtime(now.minutes), noted = !!(summary?.bedTappedTonight || summary?.inBedSince);
   const waiting = !ready || !now || isLoading || isGoingToBed;
   const press = async () => {
     if (waiting) return;
-    if (!night || noted || (await goToBed(onWake))) onSleep();
+    if ((!night || noted || (await goToBed(onWake))) && here.current) onSleep();
   };
   return (
     <Card title="Bed" {...card}>

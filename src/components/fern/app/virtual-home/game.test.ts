@@ -199,6 +199,14 @@ it("rests only once it is there, moves slowly while resting, and gets up on a st
   expect(frames.at(-1)!.resting).toBeNull();
 });
 
+it.each(["bed", "pc", "tv", "chair", "deck"] as const)("says it rests on the %s only once it is there", (id) => {
+  const game = start();
+  game.rest(id);
+  expect(game.resting()).toBeNull();
+  run(14);
+  expect(game.resting()).toBe(id);
+});
+
 it("gets up where it is, and keeps still with less motion", () => {
   calm = true;
   const game = start();

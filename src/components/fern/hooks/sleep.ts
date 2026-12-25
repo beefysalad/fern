@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchSleep, goingToBed, logNight, removeNight, saveSleepSettings, undoGoingToBed, type NightForm } from "@/app/actions/sleep";
+import { fetchSleep, goingToBed, lieDown, logNight, removeNight, saveSleepSettings, undoGoingToBed, type NightForm } from "@/app/actions/sleep";
 import { qk } from "@/components/query-keys";
 import type { SleepSettingsInput } from "@/server/sleep";
 import { useFern } from "../store";
@@ -19,11 +19,12 @@ export function useSleep() {
   const remove = useMutation({ mutationFn: removeNight, onSuccess: refresh, onError });
   const unbed = useMutation({ mutationFn: ({ id }: { id: string; then?: () => void }) => undoGoingToBed(id), onSuccess: async (_, { then }) => { then?.(); await refresh(); toast("Bedtime removed."); }, onError: () => toast("Could not undo that. Please try again.") });
   // Started with what to run once the bedtime is taken back, if anything.
-  const bed = useMutation<string, Error, (() => void) | undefined>({
-    mutationFn: () => goingToBed(),
+  const bed = useMutation<string | null, Error, (() => void) | undefined>({
+    mutationFn: (onUndo) => (onUndo ? lieDown() : goingToBed()),
     onSuccess: async (id, onUndo) => {
       await refresh();
-      toast("Good night. Fern noted the time.", () => unbed.mutate({ id, then: onUndo }));
+      if (id === null) toast("Good night. Your bedtime stays as it was.");
+      else toast("Good night. Fern noted the time.", () => unbed.mutate({ id, then: onUndo }));
     },
     onError,
   });
@@ -34,7 +35,7 @@ export function useSleep() {
     log: (input: NightForm) => log.mutateAsync(input).then(() => true, () => false),
     remove: (id: string) => remove.mutate(id),
     bed: () => bed.mutate(undefined),
-    /** Like `bed`, and says whether the time was saved. `onUndo` runs once it is taken back. */
+    /** For the bed in Virtual Home: never replaces a bedtime from earlier this night. False when it failed. `onUndo` runs once it is taken back. */
     goToBed: (onUndo: () => void) => bed.mutateAsync(onUndo).then(() => true, () => false),
     isGoingToBed: bed.isPending,
     settings: (input: SleepSettingsInput) => settings.mutate(input),

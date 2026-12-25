@@ -229,11 +229,11 @@ export async function resumeFlow(userId: string, now: Date = new Date(), opts: {
 
 /** Finish before the time is up: keeps the whole minutes spent, or drops a session under a minute. */
 export const UNDER_A_MINUTE = "That session has run for under a minute, so finishing it would discard it. Let it run, or end it in the Fern app.";
-/** `keepOnly` makes a session under a minute throw (nothing changes) instead of being deleted, judged on the locked row. */
-export async function finishFlow(userId: string, now: Date = new Date(), opts: { keepOnly?: boolean } = {}): Promise<void> {
+/** `only` is the session the person saw: when another one is open by now, nothing changes. `keepOnly` makes a session under a minute throw (nothing changes) instead of being deleted, judged on the locked row. */
+export async function finishFlow(userId: string, now: Date = new Date(), opts: { keepOnly?: boolean; only?: string } = {}): Promise<void> {
   await db.$transaction(async (tx) => {
     const open = await settleOpen(tx, userId, now, opts.keepOnly ? UNDER_A_MINUTE : undefined);
-    if (!open) return;
+    if (!open || (opts.only && open.id !== opts.only)) return;
     const end = finishEarly(open, now);
     if (end) await tx.flowSession.update({ where: { id: open.id }, data: end });
     else if (opts.keepOnly) throw new Error(UNDER_A_MINUTE);
@@ -241,10 +241,11 @@ export async function finishFlow(userId: string, now: Date = new Date(), opts: {
   });
 }
 
-export async function discardFlow(userId: string, now: Date = new Date()): Promise<void> {
+/** `only` as in `finishFlow`. */
+export async function discardFlow(userId: string, now: Date = new Date(), only?: string): Promise<void> {
   await db.$transaction(async (tx) => {
     const open = await settleOpen(tx, userId, now); // a session that already ran out stays as finished
-    if (open) await tx.flowSession.delete({ where: { id: open.id } });
+    if (open && (!only || open.id === only)) await tx.flowSession.delete({ where: { id: open.id } });
   });
 }
 

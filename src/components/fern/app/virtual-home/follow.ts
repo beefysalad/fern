@@ -63,6 +63,13 @@ export function follow(home: Home, facts: Facts): Home {
   return next;
 }
 
+/** What another tab saved, when something happened there last. Where the character stands stays this tab's own. */
+export function catchUp(home: Home, kept: SavedHome): Home {
+  if (kept.settled <= home.settled) return home;
+  const { settled, rest, night, doing, pause } = kept;
+  return { settled, rest, night, doing, pause, stand: false };
+}
+
 /** Where things stand once everything known has been taken in. */
 export function settle(home: Home, facts: Facts): Home {
   // Two steps are the most it takes: what is new, then what is over.
@@ -91,6 +98,8 @@ export function statusOf(home: Home, { flow, now }: Facts): string | null {
 
 /** Done watching, reading or listening. */
 export const finish = (home: Home): Home => ({ ...home, doing: null, rest: home.rest === home.doing?.use ? null : home.rest });
+/** The person says so. It counts as something new, so a page left open elsewhere cannot bring it back. */
+export const done = (home: Home, now: number): Home => ({ ...finish(home), settled: now });
 /** The person moved the character. What it was watching goes on, and can be sat down to again. */
 export const walk = (home: Home, now: number): Home =>
   // A held key says so many times a second.

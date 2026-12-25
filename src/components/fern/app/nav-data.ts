@@ -1,5 +1,6 @@
 "use client";
 
+import { homeStore } from "@/lib/fern/virtual-home-store";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { pagesNeedingPerson, saveOpenPages, unstoredPrint } from "@/lib/fern/open-pages";
@@ -62,7 +63,7 @@ export function useSignOut() {
       // Text a conflict or a refused save is holding, and copies left by closed tabs, exist only in this browser, and signing out
       // removes them. Say so; a second press goes ahead only for the same text, so anything unsaved since asks again.
       const held = pagesNeedingPerson();
-      const print = signOutPrint(held, [typeof localStorage !== "undefined" ? unsavedTextPrint(localStorage) : "", unstoredPrint()].filter(Boolean).join("|"));
+      const print = signOutPrint(held, [unsavedTextPrint(homeStore()), unstoredPrint()].filter(Boolean).join("|"));
       if (print && print !== warnedFor) {
         warnedFor = print;
         setSigningOut(false);

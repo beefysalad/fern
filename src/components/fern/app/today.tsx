@@ -417,11 +417,11 @@ export function TodayView({ briefingHello = null }: { briefingHello?: ReactNode 
         <aside className="td-side" aria-label="At a glance">
           <HomeCard />
           <HabitsCard today={today} />
-          <div className="td-pair">
-            <DueSoonCard now={now.wall} rulesFor={rulesFor} />
-            <PinnedPagesCard />
-          </div>
         </aside>
+        <div className="td-pair">
+          <DueSoonCard now={now.wall} rulesFor={rulesFor} />
+          <PinnedPagesCard />
+        </div>
       </div>
     </div>
   );

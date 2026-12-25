@@ -20,6 +20,20 @@ export type Doing = NonNullable<SavedHome["doing"]>;
 
 export const NEW_HOME: SavedHome = { settled: 0, rest: null, night: false, doing: null, pause: null, place: null };
 
+/** Stands in where the browser blocks storage. It forgets when the page closes. */
+const memory = new Map<string, string>();
+const inMemory: DraftStore = {
+  getItem: (key) => memory.get(key) ?? null,
+  setItem: (key, value) => void memory.set(key, value),
+  removeItem: (key) => void memory.delete(key),
+  key: (i) => [...memory.keys()][i] ?? null,
+  get length() { return memory.size; },
+};
+/** This browser's storage. Only reading `localStorage` can already throw when it is blocked. */
+export function homeStore(): DraftStore {
+  try { return typeof localStorage === "undefined" ? inMemory : localStorage; } catch { return inMemory; }
+}
+
 const read = (store: DraftStore, userId: string): SavedHome | null => {
   try { return savedSchema.parse(JSON.parse(store.getItem(PREFIX + userId) ?? "null")); } catch { return null; }
 };

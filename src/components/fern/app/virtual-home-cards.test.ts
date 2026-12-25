@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { drawn } from "./projects/fake-dom";
 
 const s = vi.hoisted(() => ({
-  minutes: 0, hiddenPages: [] as string[], noted: false, phase: "idle", locked: false,
+  minutes: 0, hiddenPages: [] as string[], noted: false, since: null as string | null, phase: "idle", locked: false,
   goToBed: vi.fn(), start: vi.fn(), finish: vi.fn(),
   tickets: [] as object[] | undefined, asked: false,
 }));
@@ -14,7 +14,7 @@ vi.mock("@/app/actions/tickets", () => ({ fetchDoingTickets: vi.fn() }));
 vi.mock("@tanstack/react-query", () => ({ useQuery: ({ enabled }: { enabled: boolean }) => { s.asked = enabled; return { data: enabled ? s.tickets : undefined }; } }));
 vi.mock("../hooks/project-writes", () => ({ readBetweenWrites: (f: unknown) => f }));
 vi.mock("../hooks/account", () => ({ useAccountDay: () => ({ userId: "u1", now: { minutes: s.minutes }, preferences: { data: { hiddenPages: s.hiddenPages } } }) }));
-vi.mock("../hooks/sleep", () => ({ useSleep: () => ({ summary: { bedTappedTonight: s.noted }, isLoading: false, isGoingToBed: false, goToBed: s.goToBed }) }));
+vi.mock("../hooks/sleep", () => ({ useSleep: () => ({ summary: { bedTappedTonight: s.noted, inBedSince: s.since }, isLoading: false, isGoingToBed: false, goToBed: s.goToBed }) }));
 vi.mock("../hooks/flow", () => ({
   useFlowTimer: () => ({
     summary: { prefs: { focusMinutes: 25 }, active: s.phase === "idle" ? null : { label: "FERN-1 <b>Bold</b>" } },
@@ -39,7 +39,7 @@ const buttons = (page: Page) => page.filter(({ tag, props }) => tag === "BUTTON"
 const text = (page: Page) => page.filter(({ tag }) => tag === "P").map(({ props }) => words(props.children)).join(" ");
 
 beforeEach(() => {
-  Object.assign(s, { minutes: 19 * 60, hiddenPages: [], noted: false, phase: "idle", locked: false, asked: false, tickets: [{ id: "t1", key: "FERN", number: 16, title: "<img src=x> bed" }] });
+  Object.assign(s, { minutes: 19 * 60, hiddenPages: [], noted: false, since: null as string | null, phase: "idle", locked: false, asked: false, tickets: [{ id: "t1", key: "FERN", number: 16, title: "<img src=x> bed" }] });
   vi.clearAllMocks();
   s.goToBed.mockResolvedValue(true);
 });
@@ -65,6 +65,25 @@ describe("the bed", () => {
     s.minutes = 14 * 60;
     expect(text(show("bed"))).toContain("Nothing is saved");
     expect(await press()).toBe("Take a nap");
+    expect(s.goToBed).not.toHaveBeenCalled();
+    expect(onSleep).toHaveBeenCalledOnce();
+  });
+  it("does nothing more when it was closed before the bedtime was saved", async () => {
+    let saved!: (ok: boolean) => void;
+    s.goToBed.mockReturnValue(new Promise<boolean>((r) => { saved = r; }));
+    const box = document.createElement("div"), root = createRoot(box);
+    flushSync(() => root.render(createElement(BedCard, { ...close, onSleep, onWake })));
+    await new Promise((r) => setTimeout(r, 0));
+    (buttons(drawn(box as never))[0].props.onClick as () => void)();
+    flushSync(() => root.unmount());
+    saved(true);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(s.goToBed).toHaveBeenCalledOnce();
+    expect(onSleep).not.toHaveBeenCalled();
+  });
+  it("still knows the bedtime at 5 AM", async () => {
+    Object.assign(s, { minutes: 5 * 60, since: "2026-12-09T07:00:00.000Z" });
+    expect(await press()).toBe("Back to bed");
     expect(s.goToBed).not.toHaveBeenCalled();
     expect(onSleep).toHaveBeenCalledOnce();
   });

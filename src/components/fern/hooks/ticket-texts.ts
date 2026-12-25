@@ -31,7 +31,12 @@ export function takeOver<B extends string | number>(
 
 /** Does something with the copies this browser keeps, where there is a browser. */
 export function inBrowser(work: (store: DraftStore) => void): void {
-  if (typeof localStorage !== "undefined") work(localStorage);
+  let store: DraftStore;
+  try {
+    if (typeof localStorage === "undefined") return;
+    store = localStorage;
+  } catch { return; } // The browser blocks it: nothing is kept there.
+  work(store);
 }
 
 /** Stops the savers of a deleted ticket. */

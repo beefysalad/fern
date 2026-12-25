@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import { requireUser } from "@/server/session";
-import { deleteNight, getSleepSummary, noteBedtime, recordSignal, removeBedtime, saveNight, updateSleepSettings, type SleepSettingsInput } from "@/server/sleep";
+import { deleteNight, getSleepSummary, noteBedtime, noteFirstBedtime, recordSignal, removeBedtime, saveNight, updateSleepSettings, type SleepSettingsInput } from "@/server/sleep";
 
 const nightSchema = z.object({
   wakeOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -29,6 +29,11 @@ export async function removeNight(id: string) {
 export async function goingToBed() {
   const user = await requireUser();
   return noteBedtime(user.id);
+}
+/** The bed in Virtual Home: the same, but it never replaces a bedtime this night already has. Null when there was one. */
+export async function lieDown() {
+  const user = await requireUser();
+  return noteFirstBedtime(user.id);
 }
 export async function undoGoingToBed(id: string) {
   const user = await requireUser();

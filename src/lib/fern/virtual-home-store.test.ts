@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { DraftStore } from "./page-drafts";
-import { clearHomes, NEW_HOME, openHome, readHome, writeHome, type SavedHome } from "./virtual-home-store";
+import { clearHomes, homeStore, NEW_HOME, openHome, readHome, writeHome, type SavedHome } from "./virtual-home-store";
 
 const store = (): DraftStore => {
   const kept = new Map<string, string>();
@@ -46,4 +46,19 @@ it("starts new when what is kept cannot be read, or the browser keeps nothing", 
   writeHome(refuses, "u1", at(1));
   clearHomes(refuses);
   expect(readHome(refuses, "u1")).toEqual(NEW_HOME);
+});
+
+it("still works, until the page closes, when the browser blocks storage", () => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, get() { throw new DOMException("denied", "SecurityError"); } });
+  try {
+    openHome(homeStore(), "u1");
+    writeHome(homeStore(), "u1", at(10));
+    expect(readHome(homeStore(), "u1")).toEqual(at(10));
+    clearHomes(homeStore());
+    expect(readHome(homeStore(), "u1")).toEqual(NEW_HOME);
+  } finally {
+    if (before) Object.defineProperty(globalThis, "localStorage", before);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
 });
