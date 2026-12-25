@@ -778,7 +778,7 @@ describe("pay_bill and set_vault_done", () => {
     const u = await person();
     const task = await testDb.task.create({ data: { userId: u, title: "Pay rent" } });
     const bill = await mkBill(u, task.id);
-    expect(await run("pay_bill", u, { id: bill.id })).toEqual({ id: bill.id, status: "paid" });
+    expect(await run("pay_bill", u, { id: bill.id })).toEqual({ id: bill.id, status: "paid", nextId: null, nextDue: null });
     expect((await testDb.bill.findUniqueOrThrow({ where: { id: bill.id } })).paidAt).not.toBeNull();
     const txs = await testDb.transaction.findMany({ where: { userId: u } });
     expect(txs).toHaveLength(1);
@@ -790,8 +790,20 @@ describe("pay_bill and set_vault_done", () => {
     const u = await person();
     const bill = await mkBill(u);
     await run("pay_bill", u, { id: bill.id });
-    expect(await run("pay_bill", u, { id: bill.id })).toEqual({ id: bill.id, status: "already_paid" });
+    expect(await run("pay_bill", u, { id: bill.id })).toEqual({ id: bill.id, status: "already_paid", nextId: null, nextDue: null });
     expect(await testDb.transaction.count()).toBe(1);
+  });
+
+  it("adds a repeating bill, wants the real amount when it changes, and returns the next one", async () => {
+    const u = await person();
+    const { id } = (await run("add_bill", u, { name: "Card", amount: 8450, dueDate: "2026-12-28", repeat: "MONTHLY", amountVaries: true })) as { id: string };
+    await expect(run("pay_bill", u, { id })).rejects.toThrow(/amount/);
+    expect(await testDb.transaction.count()).toBe(0);
+    const paid = (await run("pay_bill", u, { id, amount: 9100.5 })) as { nextId: string };
+    expect(paid).toMatchObject({ status: "paid", nextDue: "2027-01-28" });
+    expect(await testDb.bill.findUniqueOrThrow({ where: { id: paid.nextId } })).toMatchObject({ amountCents: 910050, repeat: "MONTHLY", amountVaries: true });
+    expect((await testDb.transaction.findFirstOrThrow({ where: { billId: id } })).amountCents).toBe(910050);
+    expect(await run("pay_bill", u, { id })).toMatchObject({ status: "already_paid" });
   });
 
   it("pay_bill with a missing id says Bill not found", async () => {

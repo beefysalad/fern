@@ -4,11 +4,12 @@ import { makeUser, resetDb, testDb } from "@/test/db";
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
 
 import { completeOnboarding } from "@/server/onboarding";
+import { USUAL_LOOK } from "@/lib/fern/home-look";
 import type { OnboardingInput } from "@/lib/fern/onboarding";
 
 beforeEach(resetDb);
 
-const input: OnboardingInput = { name: "Patrick", accent: "teal", avatar: "flame", useFor: ["work", "health"], timeZone: "", wakeMinutes: 420, sleepNeedMinutes: 480 };
+const input: OnboardingInput = { name: "Patrick", accent: "teal", useFor: ["work", "health"], timeZone: "", wakeMinutes: 420, sleepNeedMinutes: 480 };
 
 async function userWithPreference() {
   const { id } = await makeUser({ name: "Old Name" });
@@ -23,7 +24,7 @@ describe("completeOnboarding", () => {
     await completeOnboarding(id, input);
     const pref = await prefOf(id);
     expect((await testDb.user.findUniqueOrThrow({ where: { id } })).name).toBe("Patrick");
-    expect(pref).toMatchObject({ accent: "teal", avatar: "flame", comingFrom: null, useFor: ["work", "health"] });
+    expect(pref).toMatchObject({ accent: "teal", comingFrom: null, useFor: ["work", "health"] });
     expect(pref.onboardedAt).toBeInstanceOf(Date);
   });
 
@@ -31,6 +32,14 @@ describe("completeOnboarding", () => {
     const id = await userWithPreference();
     await completeOnboarding(id, { ...input, timeZone: "Asia/Singapore", wakeMinutes: 360, sleepNeedMinutes: 450 });
     expect(await prefOf(id)).toMatchObject({ timeZone: "Asia/Singapore", timeZoneChosen: true, wakeMinutes: 360, sleepNeedMinutes: 450 });
+  });
+
+  it("saves the character someone chose, and leaves it empty when they were not asked", async () => {
+    const chose = await userWithPreference(), phone = await userWithPreference();
+    await completeOnboarding(chose, { ...input, homeLook: { ...USUAL_LOOK, pet: "dog" } });
+    await completeOnboarding(phone, input);
+    expect((await prefOf(chose)).homeLook).toEqual({ ...USUAL_LOOK, pet: "dog" });
+    expect((await prefOf(phone)).homeLook).toEqual({});
   });
 
   it("leaves the zone to the browser when none was picked", async () => {

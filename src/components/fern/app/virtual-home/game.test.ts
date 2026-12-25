@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PLAIN_DAY } from "./day";
 import { bodyOf } from "./draw";
 import { startGame, type Frame, type Place } from "./game";
-import { ROOMS, USES } from "./map";
+import { roomAt, ROOMS, USES } from "./map";
+import type { Camera } from "./walk";
 
 const HALL = ROOMS.find((r) => r.id === "hall")!;
 type Listen = Record<string, (e: object) => void>;
@@ -24,8 +25,8 @@ const run = (seconds: number) => {
   }
 };
 const key = (k: string, more = {}) => ({ key: k, preventDefault: vi.fn(), ...more });
-const start = (from?: Place) => {
-  const game = startGame({ from, canvas: canvas as unknown as HTMLCanvasElement, draw: (f) => frames.push(structuredClone(f)), calm: () => calm, onRoom, onWalk, onNear, onUse, onYou });
+const start = (from?: Place, shown?: () => Camera | null) => {
+  const game = startGame({ from, shown, canvas: canvas as unknown as HTMLCanvasElement, draw: (f) => frames.push(structuredClone(f)), calm: () => calm, onRoom, onWalk, onNear, onUse, onYou });
   resize();
   run(1);
   return game;
@@ -46,6 +47,17 @@ beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { constructor(f: () => void) { resize = f; } observe() { watching = true; } disconnect() { watching = false; } });
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+it("walks to the spot you see, also while the view is still moving", () => {
+  let seen: Camera | null = null;
+  start(undefined, () => seen);
+  const [x, y] = ROOMS[0].spot, to = [x + 16, y];
+  seen = { zoom: 2, x: x - 100, y: y - 100 };
+  canvas.on.pointerdown({ button: 0, clientX: (to[0] - seen.x) * 2, clientY: (to[1] - seen.y) * 2 });
+  run(3);
+  expect(Math.abs(me().x - to[0])).toBeLessThan(9);
+  expect(roomAt(me().x, me().y)?.id).toBe(ROOMS[0].id);
+});
 
 it("walks while a key is held on the canvas, then stops drawing once it is still", () => {
   start();

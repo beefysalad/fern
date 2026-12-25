@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { addMonths, dayParts, nextRenewal, summarize, whenLabel, type Commitment } from "./money-ui";
+import { addMonths, dayParts, nextRenewal, summarize, whenLabel, type Commitment, nextDue, moneyForView, dateLabel, renewalToSave } from "./money-ui";
 
 const item = (name: string, days: number, amt: number, kind: Commitment["kind"] = "bill"): Commitment =>
-  ({ key: name, kind, id: name, name, note: "", amt, days, ymd: "2026-12-07" });
+  ({ key: name, kind, id: name, name, note: "", amt, days, ymd: "2026-12-07", repeat: "NONE", varies: false });
 
 describe("addMonths", () => {
   it("clamps to the end of a shorter month", () => {
@@ -60,5 +60,53 @@ describe("labels", () => {
     expect(whenLabel(0, "Due")).toBe("Due today");
     expect(whenLabel(1, "Renews")).toBe("Renews tomorrow");
     expect(whenLabel(9, "Renews")).toBe("Renews in 9 days");
+  });
+});
+
+describe("nextDue", () => {
+  it("goes back to the original day after a shorter month", () => {
+    expect(nextDue("2027-01-31", "MONTHLY", 31)).toBe("2027-02-28");
+    expect(nextDue("2027-02-28", "MONTHLY", 31)).toBe("2027-03-31");
+    expect(nextDue("2027-04-30", "MONTHLY", 30)).toBe("2027-05-30");
+  });
+  it("crosses the year and handles leap days", () => {
+    expect(nextDue("2026-12-28", "MONTHLY", 28)).toBe("2027-01-28");
+    expect(nextDue("2028-02-29", "YEARLY", 29)).toBe("2029-02-28");
+    expect(nextDue("2031-02-28", "YEARLY", 29)).toBe("2032-02-29");
+  });
+});
+
+describe("moneyForView", () => {
+  const bill = { category: "OTHER" as const, amountCents: 100, repeat: "NONE" as const, anchorDay: null, amountVaries: false, paidAt: null, paidCents: null, paymentId: null };
+  it("lists what is due however far away it is, and paid bills newest first", () => {
+    const view = moneyForView({
+      month: "2026-12", today: "2026-12-07", spentCents: 0, byCategory: { HOUSING: 0, FOOD: 0, TRANSPORT: 0, FUN: 0, HEALTH: 0, OTHER: 0 }, monthlySubscriptionCents: 0, transactions: [], subscriptions: [],
+      bills: [
+        { ...bill, id: "far", name: "Insurance", dueDate: "2027-11-30", repeat: "YEARLY", anchorDay: 30 },
+        { ...bill, id: "old", name: "Old", dueDate: "2026-11-01", paidAt: "2026-11-01T00:00:00.000Z", paidCents: 100, paymentId: "t1" },
+        { ...bill, id: "new", name: "New", dueDate: "2026-10-01", paidAt: "2026-12-01T00:00:00.000Z", paidCents: 250, paymentId: "t2" },
+      ],
+    }, "2026-12-07");
+    expect(view.groups.map((g) => [g.key, g.items.map((c) => c.id)])).toEqual([["later", ["far"]]]);
+    expect(view.monthTotal).toBe(0);
+    expect(view.paid.map((b) => [b.id, b.paidAmt])).toEqual([["new", 2.5], ["old", 1]]);
+  });
+});
+
+describe("dateLabel", () => {
+  it("adds the year only when the same date this year could be meant", () => {
+    expect(dateLabel("2027-01-05", "2026-12-25")).toBe("Jan 5");
+    expect(dateLabel("2027-12-25", "2026-12-25")).toBe("Dec 25, 2027");
+    expect(dateLabel("2025-12-20", "2026-12-25")).toBe("Dec 20, 2025");
+  });
+});
+
+describe("renewalToSave", () => {
+  const old = { ymd: "2027-02-28", renewsOn: "2026-01-31", interval: "MONTHLY" as const };
+  it("keeps the stored day when neither the date nor the interval changed", () => expect(renewalToSave(old, "2027-02-28", "MONTHLY")).toBe("2026-01-31"));
+  it("saves the date on screen when the interval changed", () => expect(renewalToSave(old, "2027-02-28", "YEARLY")).toBe("2027-02-28"));
+  it("saves a new date", () => {
+    expect(renewalToSave(old, "2027-03-05", "MONTHLY")).toBe("2027-03-05");
+    expect(renewalToSave(undefined, "2027-03-05", "MONTHLY")).toBe("2027-03-05");
   });
 });

@@ -94,7 +94,8 @@ function scheduleEventPush(userId: string, eventId: string): void {
     void push(); // no request scope to hang the push on
   }
 }
-const billInput = { name: title(200), amount: amount.describe("In currency units, e.g. 15.49"), dueDate: ymd, category: category.optional() };
+const billInput = { name: title(200), amount: amount.describe("In currency units, e.g. 15.49"), dueDate: ymd, category: category.optional(), repeat: z.enum(["NONE", "MONTHLY", "YEARLY"]).optional().describe("Default NONE, a one-time bill"), amountVaries: z.boolean().optional().describe("true when a repeating bill has a different amount each time, like a credit card") };
+const payBillInput = { id, amount: amount.optional().describe("What was really paid, in currency units") };
 const subInput = { name: title(200), amount: amount.describe("In currency units, e.g. 9.99"), renewsOn: ymd, interval: z.enum(["MONTHLY", "YEARLY"]) };
 const expenseInput = { name: title(200), amount: amount.describe("In currency units, e.g. 15.49"), date: ymd, category: category.optional() };
 const pageInput = { title: title(PAGE_LIMITS.title), markdown: z.string().max(PAGE_LIMITS.bytes), parentId: id.optional() };
@@ -267,12 +268,12 @@ export const writeTools: ToolDef[] = [
   }),
   write({
     name: "add_bill",
-    description: "Add an unpaid bill. Amount is in currency units.",
+    description: "Add an unpaid bill, one-time or repeating. Paying a repeating bill adds the next one, so add it only once. Amount is in currency units.",
     area: "money",
     input: billInput,
     run: async (auth, args) => {
       const a = parse(billInput, args);
-      return addBill(auth.userId, { name: a.name, amountCents: toCents(a.amount), dueDate: a.dueDate, category: a.category ?? "OTHER" });
+      return addBill(auth.userId, { name: a.name, amountCents: toCents(a.amount), dueDate: a.dueDate, category: a.category ?? "OTHER", repeat: a.repeat, amountVaries: a.amountVaries });
     },
   }),
   write({
@@ -534,15 +535,16 @@ export const writeTools: ToolDef[] = [
   write({
     name: "pay_bill",
     destructive: true,
-    description: "Mark a bill paid. This records an expense for the bill and completes the task linked to it, if any. Says already_paid if it was paid before. Get ids from get_money.",
+    description: "Mark a bill paid. This records an expense for the bill and completes the task linked to it, if any. A repeating bill gets its next one, whose id and due date are returned. Give amount (in currency units) when what was paid differs from the bill. It is required when amountVaries is true: ask the user. Says already_paid if it was paid before. Get ids from get_money.",
     area: "money",
-    input: { id },
+    input: payBillInput,
     run: async (auth, args) => {
-      const a = parse({ id }, args);
-      const bill = await db.bill.findFirst({ where: { id: a.id, userId: auth.userId }, select: { id: true } });
+      const a = parse(payBillInput, args);
+      const bill = await db.bill.findFirst({ where: { id: a.id, userId: auth.userId, removedAt: null }, select: { id: true } });
       if (!bill) throw new Error("Bill not found");
-      const { status } = await payBill(auth.userId, bill.id);
-      return { id: bill.id, status };
+      const { status, nextId, nextDue } = await payBill(auth.userId, bill.id, a.amount === undefined ? undefined : toCents(a.amount));
+      if (status === "needs_amount") throw new Error("This bill's amount changes each time. Ask the user what they paid and give it as amount.");
+      return { id: bill.id, status, nextId, nextDue };
     },
   }),
   write({

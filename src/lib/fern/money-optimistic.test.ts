@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MoneyOverview } from "@/server/money";
-import { addExpenseTx, dropTx, markPaid } from "./money-optimistic";
+import { addExpenseTx, dropTx, markPaid, markUnpaid } from "./money-optimistic";
 import { moneyForView } from "./money-ui";
 
 const base: MoneyOverview = {
@@ -9,8 +9,8 @@ const base: MoneyOverview = {
   monthlySubscriptionCents: 0,
   transactions: [{ id: "x1", name: "Lunch", category: "FOOD", amountCents: 1000, occurredOn: "2026-12-15", billId: null }],
   bills: [
-    { id: "b1", name: "Rent", category: "HOUSING", amountCents: 50000, dueDate: "2026-12-20", paidAt: null },
-    { id: "b2", name: "Power", category: "OTHER", amountCents: 8000, dueDate: "2026-12-22", paidAt: null },
+    { id: "b1", name: "Rent", category: "HOUSING", amountCents: 50000, dueDate: "2026-12-20", paidAt: null, paidCents: null, paymentId: null, repeat: "NONE", anchorDay: null, amountVaries: false },
+    { id: "b2", name: "Power", category: "OTHER", amountCents: 8000, dueDate: "2026-12-22", paidAt: null, paidCents: null, paymentId: null, repeat: "NONE", anchorDay: null, amountVaries: false },
   ],
   subscriptions: [],
 };
@@ -18,6 +18,12 @@ const today = "2026-12-16";
 const input = { name: "Coffee", category: "FOOD" as const, amountCents: 450, occurredOn: today };
 
 describe("markPaid", () => {
+  it("remembers what was really paid, and forgets it when marked unpaid", () => {
+    const paid = markPaid(base, "b1", new Date("2026-12-16T01:00:00Z"), 51000);
+    expect(moneyForView(paid, today).paid).toMatchObject([{ id: "b1", paidAmt: 510 }]);
+    expect(markUnpaid(paid, "b1").bills).toEqual(base.bills);
+  });
+
   it("pays only that bill", () => {
     const view = moneyForView(markPaid(base, "b1", new Date("2026-12-16T01:00:00Z")), today);
     expect(view.bills.find((b) => b.id === "b1")!.paid).toBe(true);

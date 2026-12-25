@@ -17,6 +17,7 @@ import { Icon, type IconName } from "../icon";
 import { useFern } from "../store";
 import { TaskRow } from "./shared";
 import { useAccountDay } from "../hooks/account";
+import { PayAmount } from "./inline-ask";
 import { useHabits } from "../hooks/habits";
 import { useMoney } from "../hooks/money";
 import { usePageTree } from "../hooks/pages";
@@ -326,6 +327,8 @@ export function TodayView({ briefingHello = null }: { briefingHello?: ReactNode 
   const { today, now } = useAccountDay();
   const { habits, due, doneCount, toggle, add } = useHabits();
   const { money, pay } = useMoney();
+  /** The bill due today whose amount is being asked. */
+  const [paying, setPaying] = useState<string | null>(null);
   const sleep = useSleep();
   const flow = useFlow();
   const { tickets, complete } = useTodayTickets();
@@ -396,8 +399,11 @@ export function TodayView({ briefingHello = null }: { briefingHello?: ReactNode 
                   {billsToday.map((c) => (
                     <span className="td-chip sm" key={c.key}>
                       {c.name} {usd(c.amt, false)}
-                      <button type="button" className="link" onClick={() => pay(c.id)} aria-label={`Mark ${c.name} as paid`}>Mark paid</button>
+                      <button type="button" className="link" onClick={() => (c.varies ? setPaying(c.id) : pay(c.id))} aria-label={`Mark ${c.name} as paid`}>Mark paid</button>
                     </span>
+                  ))}
+                  {billsToday.filter((c) => c.id === paying).map((c) => (
+                    <PayAmount key={c.key} name={c.name} amount={c.amt} onPay={(cents) => { setPaying(null); pay(c.id, cents); }} onCancel={() => setPaying(null)} />
                   ))}
                 </div>
               )}

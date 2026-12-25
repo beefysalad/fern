@@ -41,6 +41,16 @@ describe("application database constraints", () => {
     await expect(testDb.bill.create({ data: { userId, name: "Bill", category: "OTHER", amountCents: 0, dueDate: day } })).rejects.toThrow(/constraint/i);
   });
 
+  it("rejects a repeating bill without a day of the month, a day out of range, and two bills after the same one", async () => {
+    const { id: userId } = await makeUser();
+    const data = { userId, name: "Card", category: "OTHER" as const, amountCents: 100, dueDate: day };
+    await expect(testDb.bill.create({ data: { ...data, repeat: "MONTHLY" } })).rejects.toThrow(/constraint/i);
+    await expect(testDb.bill.create({ data: { ...data, repeat: "MONTHLY", anchorDay: 32 } })).rejects.toThrow(/constraint/i);
+    const first = await testDb.bill.create({ data: { ...data, repeat: "MONTHLY", anchorDay: 7 } });
+    await testDb.bill.create({ data: { ...data, repeat: "MONTHLY", anchorDay: 7, previousId: first.id } });
+    await expect(testDb.bill.create({ data: { ...data, repeat: "MONTHLY", anchorDay: 7, previousId: first.id } })).rejects.toMatchObject({ code: "P2002" });
+  });
+
   it("rejects Subscription with amountCents 0", async () => {
     const { id: userId } = await makeUser();
     await expect(testDb.subscription.create({ data: { userId, name: "Subscription", amountCents: 0, renewsOn: day, interval: "MONTHLY" } })).rejects.toThrow(/constraint/i);
@@ -279,5 +289,13 @@ describe("api token constraints", () => {
     expect((await testDb.mcpCall.findFirstOrThrow()).ok).toBe(false);
     await testDb.apiToken.delete({ where: { id: ok.id } });
     expect(await testDb.mcpCall.count()).toBe(0);
+  });
+
+  it("refuses to pay a repeating bill without its next one, as a server from before repeating bills would", async () => {
+    const user = await makeUser();
+    const bill = await testDb.bill.create({ data: { userId: user.id, name: "Rent", category: "HOUSING", amountCents: 100, dueDate: new Date("2026-01-31"), repeat: "MONTHLY", anchorDay: 31 } });
+    await expect(testDb.bill.updateMany({ where: { id: bill.id, paidAt: null }, data: { paidAt: new Date() } })).rejects.toThrow();
+    expect((await testDb.bill.findUniqueOrThrow({ where: { id: bill.id } })).paidAt).toBeNull();
+    await testDb.bill.update({ where: { id: bill.id }, data: { repeat: "NONE", paidAt: new Date() } });
   });
 });

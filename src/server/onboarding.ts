@@ -20,10 +20,11 @@ export async function completeOnboarding(userId: string, input: OnboardingInput)
       where: { userId },
       data: {
         accent: input.accent,
-        avatar: input.avatar,
         useFor: input.useFor,
         wakeMinutes: input.wakeMinutes,
         sleepNeedMinutes: input.sleepNeedMinutes,
+        // Left empty for someone who was not asked, so Virtual Home still asks them.
+        ...(input.homeLook ? { homeLook: input.homeLook } : {}),
         // A zone the person picked sticks; left empty, the browser's zone is saved when the app first opens.
         ...(input.timeZone ? { timeZone: input.timeZone, timeZoneChosen: true } : {}),
         onboardedAt: pref.onboardedAt ?? new Date(),

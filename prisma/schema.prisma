@@ -51,6 +51,12 @@ enum SubscriptionInterval {
   YEARLY
 }
 
+enum BillRepeat {
+  NONE
+  MONTHLY
+  YEARLY
+}
+
 enum ThemePreference {
   SYSTEM
   LIGHT
@@ -433,20 +439,32 @@ model Transaction {
 }
 
 model Bill {
-  id          String       @id @default(uuid())
-  userId      String
-  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name        String
-  category    Category
-  amountCents Int
-  dueDate     DateTime     @db.Date
-  paidAt      DateTime?    @db.Timestamptz(3)
-  taskId      String?
-  task        Task?        @relation(fields: [taskId], references: [id], onDelete: SetNull)
-  transaction Transaction?
-  reminders   Reminder[]
-  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime     @updatedAt @db.Timestamptz(3)
+  id           String       @id @default(uuid())
+  userId       String
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  category     Category
+  amountCents  Int
+  dueDate      DateTime     @db.Date
+  paidAt       DateTime?    @db.Timestamptz(3)
+  /// Paying a repeating bill creates the next one. Only the newest bill of a series is unpaid.
+  repeat       BillRepeat   @default(NONE)
+  /// The day of the month it was made for, so the 31st comes back after a shorter month. Set when it repeats.
+  anchorDay    Int?
+  /// The amount is different each time (a credit card), so paying asks for it.
+  amountVaries Boolean      @default(false)
+  /// The bill whose payment created this one. Unique, so a payment can never create two.
+  previousId   String?      @unique
+  previous     Bill?        @relation("BillSeries", fields: [previousId], references: [id], onDelete: SetNull)
+  next         Bill?        @relation("BillSeries")
+  /// Hidden, but kept for a day so Undo can bring it back.
+  removedAt    DateTime?    @db.Timestamptz(3)
+  taskId       String?
+  task         Task?        @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  transaction  Transaction?
+  reminders    Reminder[]
+  createdAt    DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @db.Timestamptz(3)
 
   @@index([userId, paidAt, dueDate])
   @@index([taskId])
@@ -461,6 +479,8 @@ model Subscription {
   renewsOn    DateTime             @db.Date
   interval    SubscriptionInterval
   reminders   Reminder[]
+  /// Hidden, but kept for a day so Undo can bring it back.
+  removedAt   DateTime?            @db.Timestamptz(3)
   createdAt   DateTime             @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime             @updatedAt @db.Timestamptz(3)
 

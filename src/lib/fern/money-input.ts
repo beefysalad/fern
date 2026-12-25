@@ -31,8 +31,13 @@ export const billSchema = z.object({
   category: z.enum(expenseCategories),
   amountCents: amountField,
   dueDate: dateField,
-}).strict();
-export type BillInput = z.infer<typeof billSchema>;
+  repeat: z.enum(["NONE", "MONTHLY", "YEARLY"]).default("NONE"),
+  /** The amount is different each time, so paying asks for it. Only means something on a repeating bill. */
+  amountVaries: z.boolean().default(false),
+}).strict().transform((bill) => ({ ...bill, amountVaries: bill.repeat !== "NONE" && bill.amountVaries }));
+export type BillInput = z.input<typeof billSchema>;
+export const paidAmountSchema = amountField.optional();
+export const anchorDaySchema = z.number().int().min(1).max(31).optional();
 export const subscriptionSchema = z.object({
   name: z.string().trim().min(1).max(200),
   amountCents: amountField,

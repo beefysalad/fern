@@ -17,6 +17,9 @@ export const HIDEABLE_PAGES = SIDEBAR_NAV.map(([k]) => k).filter((k) => k !== "t
 /** Pages that need a computer's width and keys. The phone layout leaves them out of its menus. */
 export const COMPUTER_ONLY: readonly SidebarKey[] = ["virtual-home"];
 
+/** The pages that get a tab at the bottom of a phone, in order. Everything else is under More. */
+export const PHONE_TABS: readonly SidebarKey[] = ["today", "tasks", "calendar", "pages"];
+
 /** The sidebar's sections, without hidden pages, and without a group that has nothing left in it. */
 export function sidebarSections(hidden: readonly string[]): SidebarSection[] {
   const byKey = new Map(SIDEBAR_NAV.map((p) => [p[0], p] as const));

@@ -44,12 +44,14 @@ export type Game = {
   stop: () => Place;
 };
 
-export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, onUse, onYou }: {
+export function startGame({ canvas, draw, calm, from, shown, onRoom, onWalk, onNear, onUse, onYou }: {
   canvas: HTMLCanvasElement;
   draw: (frame: Frame) => void;
   /** Whether the person asked for less motion. Asked every frame, so a change applies at once. */
   calm: () => boolean;
   from?: Place | null;
+  /** The view on screen, when whoever draws is still moving it to the game's own. Clicks follow what you see. */
+  shown?: () => Camera | null;
   /** Called when the character enters a room, not on every step. */
   onRoom: (room: Room) => void;
   /** Called when the person sends the character somewhere, by key, click or button. */
@@ -178,8 +180,8 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, on
   };
   const press = (e: PointerEvent) => {
     if (e.button) return;
-    const box = canvas.getBoundingClientRect(), scale = canvas.width / box.width / camera.zoom;
-    const to: Point = [(e.clientX - box.left) * scale + camera.x, (e.clientY - box.top) * scale + camera.y];
+    const view = shown?.() ?? camera, box = canvas.getBoundingClientRect(), scale = canvas.width / box.width / view.zoom;
+    const to: Point = [(e.clientX - box.left) * scale + view.x, (e.clientY - box.top) * scale + view.y];
     const mate = mateAt(mates, ...to), thing = thingAt(...to);
     const body = bodyOf(me, restingOn());
     // The pet comes first: it is small, and can be right in front of you. In bed there is only the bed to press.

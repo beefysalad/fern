@@ -5,7 +5,7 @@ import type { HomeLook } from "@/lib/fern/home-look";
 import { PALETTE_KEYS } from "@/lib/fern/palettes";
 import { ACCENT_KEYS, USE_FOR } from "@/lib/fern/onboarding";
 import { HIDEABLE_PAGES } from "@/lib/fern/sidebar";
-import { saveAccent, saveHiddenPages, saveHomeLook, saveHomeOnToday, savePalette, savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
+import { keepHomeLook, saveAccent, saveHiddenPages, saveHomeLook, saveHomeOnToday, savePalette, savePreferences, saveUseFor, syncTimeZoneIfDefault, updateTimeZone } from "@/server/preferences";
 import { requireUser } from "@/server/session";
 
 const zoneSchema = z.string().min(1).max(64);
@@ -72,6 +72,11 @@ export async function saveHiddenPagesAction(pages: string[]): Promise<void> {
 export async function saveHomeLookAction(look: HomeLook): Promise<void> {
   const user = await requireUser();
   await saveHomeLook(user.id, look);
+}
+
+/** Keeps the usual character for someone who chose none, and returns the one that is stored. */
+export async function keepHomeLookAction(): Promise<HomeLook> {
+  return keepHomeLook((await requireUser()).id);
 }
 
 /** Shows or hides the window into Virtual Home on Today. Refused when someone else has signed in since the person chose. */

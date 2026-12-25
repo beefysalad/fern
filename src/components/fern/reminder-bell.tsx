@@ -6,6 +6,7 @@ import { fmt } from "@/lib/fern/utils";
 import { Icon, type IconName } from "./icon";
 import { useFern } from "./store";
 import { useHabits } from "./hooks/habits";
+import { PayAmount } from "./app/inline-ask";
 import { useMoney } from "./hooks/money";
 import { useReminders } from "./hooks/reminders";
 
@@ -72,10 +73,12 @@ function useReminderAlerts(items: ReminderItem[], wall: number | null, notify: b
 function Row({ item, today, close }: { item: ReminderItem; today: string; close: () => void }) {
   const { dismiss, snooze, markRead } = useReminders();
   const { toggleTask } = useFern();
-  const { pay } = useMoney();
+  const { pay, money } = useMoney();
+  const [asking, setAsking] = useState(false);
   const { toggle } = useHabits();
   const t = item.target;
   const fired = item.state === "now";
+  const bill = t.type === "BILL" ? money.bills.find((b) => b.id === t.id) : undefined;
   const sub = t.detail ?? leadLabel(item.rule, t);
   return (
     <div className={"rm-row" + (item.unread && fired ? " un" : "")}>
@@ -86,12 +89,13 @@ function Row({ item, today, close }: { item: ReminderItem; today: string; close:
         <span>{sub}{!fired ? " · " + whenLabel(item.fireAt, today) : ""}</span>
         <div className="rm-ac">
           {fired && t.type === "EVENT" && t.url && <a className="btn btn-a btn-sm" href={t.url} target="_blank" rel="noopener noreferrer" onClick={() => { markRead(item); close(); }}>Join</a>}
-          {fired && t.type === "BILL" && <button className="btn btn-a btn-sm" onClick={() => pay(t.id)}>Mark paid</button>}
+          {fired && t.type === "BILL" && <button className="btn btn-a btn-sm" onClick={() => (bill?.varies ? setAsking(true) : pay(t.id))}>Mark paid</button>}
           {fired && t.type === "TASK" && <button className="btn btn-a btn-sm" onClick={() => toggleTask(t.id)}>Done</button>}
           {fired && t.type === "HABIT" && <button className="btn btn-a btn-sm" onClick={() => toggle(t.id, today)}>Mark done</button>}
           <button className="btn btn-s btn-sm" onClick={() => snooze(item)}>{fired ? "Snooze 1 hour" : "Snooze"}</button>
           {fired && <button className="btn btn-s btn-sm" onClick={() => dismiss(item)}>Dismiss</button>}
         </div>
+        {asking && bill && <PayAmount name={t.title} amount={bill.amt} onPay={(cents) => { setAsking(false); pay(t.id, cents); }} onCancel={() => setAsking(false)} />}
       </div>
     </div>
   );
