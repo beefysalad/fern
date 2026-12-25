@@ -3,12 +3,15 @@
 import dynamic from "next/dynamic";
 import { useId, useLayoutEffect, useRef } from "react";
 import { applyFormat, type Format } from "@/lib/fern/markdown-edit";
-import { setStepAt } from "@/lib/fern/ticket-markdown";
+import { countSteps, setStepAt } from "@/lib/fern/ticket-markdown";
 import { addTemplate } from "@/lib/fern/ticket-editor";
+import type { Refs } from "@/lib/fern/ticket-refs";
 import { TYPES, type TicketType } from "@/lib/fern/tickets";
 
+import { Progress } from "./progress";
+
 // The Markdown reader is large, and writing does not need it.
-const MarkdownPreview = dynamic(() => import("./markdown-preview").then((m) => m.MarkdownPreview), {
+export const MarkdownPreview = dynamic(() => import("./markdown-preview").then((m) => m.MarkdownPreview), {
   loading: () => <div className="pg-skel tk-skel-md" role="status" aria-label="Loading preview" />,
 });
 
@@ -23,10 +26,11 @@ const TOOLS: { format: Format; label: string; show: React.ReactNode }[] = [
 ];
 
 /** A ticket's description: written as plain Markdown, or shown as it reads, where steps can be ticked. */
-export function MarkdownField({ value, onChange, writing, onWriting, type, describedBy, disabled }: {
+export function MarkdownField({ value, onChange, writing, onWriting, type, describedBy, disabled, refs }: {
   value: string; onChange: (text: string, how: "typed" | "ticked") => void; writing: boolean; onWriting: (writing: boolean) => void;
-  type: TicketType; describedBy?: string; disabled?: boolean;
+  type: TicketType; describedBy?: string; disabled?: boolean; refs?: Refs;
 }) {
+  const steps = countSteps(value);
   const id = useId();
   const area = useRef<HTMLTextAreaElement>(null);
   const selection = useRef<{ from: number; to: number } | null>(null);
@@ -62,6 +66,7 @@ export function MarkdownField({ value, onChange, writing, onWriting, type, descr
     <div className="tk-desc">
       <div className="tk-desc-h">
         {writing ? <label htmlFor={id}>Description</label> : <span className="tk-label">Description</span>}
+        {steps && <Progress done={steps.done} total={steps.total} unit="steps" />}
         <div className="seg" role="group" aria-label="Description view">
           <button type="button" className={writing ? "on" : ""} aria-pressed={writing} onClick={() => onWriting(true)}>Write</button>
           <button type="button" className={writing ? "" : "on"} aria-pressed={!writing} onClick={() => onWriting(false)}>Preview</button>
@@ -91,9 +96,9 @@ export function MarkdownField({ value, onChange, writing, onWriting, type, descr
           />
         </div>
       ) : value.trim() ? (
-        <MarkdownPreview source={value} onTick={disabled ? undefined : (line, done) => onChange(setStepAt(value, line, done), "ticked")} />
+        <MarkdownPreview source={value} refs={refs} onTick={disabled ? undefined : (line, done) => onChange(setStepAt(value, line, done), "ticked")} />
       ) : (
-        <p className="tk-none">No description yet.</p>
+        <button type="button" className="tk-none" disabled={disabled} onClick={() => onWriting(true)}>No description yet. Add one.</button>
       )}
     </div>
   );

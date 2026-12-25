@@ -6,7 +6,7 @@ import { drawn } from "./fake-dom";
 const shared = vi.hoisted(() => ({ session: { data: { user: { id: "u1" } } }, projects: [] as unknown[], toast: vi.fn(), router: { push: vi.fn(), replace: vi.fn() } }));
 vi.mock("@/app/actions/tickets", () => ({
   fetchTickets: vi.fn(async () => ({ ok: true, tickets: [] })), fetchTicket: vi.fn(), addTicket: vi.fn(), relocateTicket: vi.fn(), editTicket: vi.fn(),
-  saveTicketDescription: vi.fn(), saveTicketShortText: vi.fn(), removeTicket: vi.fn(), bringBackTicket: vi.fn(),
+  saveTicketDescription: vi.fn(), saveTicketShortText: vi.fn(), removeTicket: vi.fn(), bringBackTicket: vi.fn(), addNote: vi.fn(), editNote: vi.fn(), removeNote: vi.fn(),
 }));
 vi.mock("@/lib/auth-client", () => ({ authClient: { useSession: () => shared.session } }));
 vi.mock("@/components/fern/store", () => { const context = { toast: shared.toast }; return { useFern: () => context }; });
@@ -17,6 +17,10 @@ vi.mock("@/components/fern/fields", async () => {
   return { Choice: (props: object) => draw("b", { ...props, className: "choice" }), DateChoice: () => null };
 });
 vi.mock("./pick-list", async () => { const { createElement: draw } = await import("react"); return { PickList: (props: object) => draw("b", { ...props, className: "pick" }) }; });
+vi.mock("@/components/ui/popover", async () => {
+  const { createElement: draw } = await import("react");
+  return { Popover: ({ children }: any) => children, PopoverTrigger: (props: object) => draw("button", props), PopoverContent: ({ children }: any) => draw("div", null, children) };
+});
 vi.mock("next/navigation", () => ({ useRouter: () => shared.router }));
 vi.mock("next/link", () => ({ default: () => null }));
 vi.mock("./today-tickets", async () => { const { createElement: draw } = await import("react"); return { ShowOnToday: () => draw("i", { className: "today" }) }; });
@@ -208,6 +212,141 @@ describe("the details panel", () => {
   });
 });
 
+const words = (props: any): string => [props.children].flat(9).filter((child) => typeof child === "string" || typeof child === "number").join("");
+const button = (name: string) => page.find((tag, p) => tag === "BUTTON" && (p["aria-label"] === name || words(p) === name));
+const headings = () => drawn(page.box).filter(({ tag }) => tag === "H2").map(({ props }) => words(props));
+
+describe("the tickets around a ticket", () => {
+  const other = (number: number, over: object = {}) => ({ ...page.ticket, id: `o${number}`, number, title: `Other ${number}`, parent: null, blockedBy: [], relatesTo: [], ...over });
+  /** Opens a ticket and then gives its project these tickets. */
+  const openAmong = async (over: Record<string, unknown>, others: () => object[]) => {
+    shared.projects = [{ key: "FERN", id: "p1", name: "Fern", parked: false, repoUrl: null }];
+    page = await openPage(over);
+    server.fetchTickets.mockImplementation(async () => ({ ok: true, tickets: [{ ...page.ticket }, ...others()] }));
+    void page.client.refetchQueries();
+    await wait(60);
+  };
+  beforeEach(() => { server.addTicket.mockReset(); });
+  afterEach(() => { shared.projects = []; server.fetchTickets.mockImplementation(async () => ({ ok: true, tickets: [] })); });
+
+  const addOne = async () => {
+    server.addTicket.mockResolvedValue({ ok: false, rejected: "invalid", message: "Refused" });
+    button("Add").onClick();
+    await wait(10);
+    page.find((_tag, p) => /^Title of the new/.test(p["aria-label"] ?? "")).onChange({ target: { value: "Part" } });
+    await wait(10);
+    page.find((tag, p) => tag === "FORM" && p.className === "tk-inline").onSubmit({ preventDefault() {} });
+    await wait(30);
+    return server.addTicket.mock.lastCall;
+  };
+
+  it("adds a sub-ticket of the same type, and keeps its title when that fails", async () => {
+    await openAmong({ type: "CHORE" }, () => []);
+    expect(await addOne()).toEqual([{ key: "FERN", id: "p1" }, { title: "Part", parent: page.ticket.number, type: "CHORE" }]);
+    expect(page.find((_tag, p) => p["aria-label"] === "Title of the new sub-ticket").value).toBe("Part");
+    expect(drawn(page.box).filter(({ props }) => props.role === "alert").map(({ props }) => props.children)).toEqual(["Refused"]);
+  });
+
+  it("adds a feature to an epic", async () => {
+    await openAmong({ type: "EPIC" }, () => []);
+    expect((await addOne())[1]).toMatchObject({ type: "FEATURE" });
+  });
+
+  it("offers no sub-tickets on a sub-ticket, but does on a ticket of an epic", async () => {
+    await openAmong({ parent: 801 }, () => [other(801)]);
+    expect(headings()).toEqual(["Linked tickets", "Activity"]);
+    page.close();
+    await openAmong({ parent: 802 }, () => [other(802, { type: "EPIC" })]);
+    expect(headings()).toEqual(["Sub-tickets", "Linked tickets", "Activity"]);
+  });
+
+  it("leaves Won't do out of the progress", async () => {
+    await openAmong({}, () => [
+      other(801, { parent: page.ticket.number, status: "DONE" }), other(802, { parent: page.ticket.number }), other(803, { parent: page.ticket.number, status: "DONE", wontDo: true }),
+    ]);
+    expect(words(page.find((_tag, p) => p.className === "tk-prog"))).toBe("1 of 2 done");
+  });
+
+  it("groups its links, and removes what it blocks from the other ticket", async () => {
+    await openAmong({ blockedBy: [801], relatesTo: [802] }, () => [other(801), other(802), other(803, { blockedBy: [page.ticket.number, 801] })]);
+    const groups = drawn(page.box).filter(({ props }) => props.className === "tk-rel").map(({ props }) => props.children);
+    expect(groups).toEqual(["Blocked by", "Blocks", "Relates to"]);
+    server.editTicket.mockResolvedValue({ ok: true, ticket: page.ticket });
+    button("Remove link to FERN-803").onClick();
+    await wait(20);
+    expect(server.editTicket).toHaveBeenLastCalledWith({ key: "FERN", number: 803, id: "o803" }, { blockedBy: [801] });
+    button("Remove link to FERN-802").onClick();
+    await wait(20);
+    expect(server.editTicket).toHaveBeenLastCalledWith(expect.objectContaining({ id: page.ticket.id }), { relatesTo: [] });
+  });
+});
+
+describe("where I left off", () => {
+  const boxes = () => drawn(page.box).filter(({ props }) => ["tk-left", "tk-desc"].includes(props.className)).map(({ props }) => props.className);
+  it("comes before the description, and is not on an epic", async () => {
+    page = await openPage();
+    expect(boxes()).toEqual(["tk-left", "tk-desc"]);
+    page.close();
+    page = await openPage({ type: "EPIC" });
+    expect(boxes()).toEqual(["tk-desc"]);
+  });
+});
+
+describe("activity", () => {
+  const line = (id: string, day: number, over: object = {}) => ({ id, actor: "OWNER", actorName: null, text: id, createdAt: `2026-12-0${day}T00:00:00.000Z`, editedAt: null, ...over });
+  const withNotes = () => openPage({
+    notes: [line("mine", 1), line("theirs", 3, { actor: "ASSISTANT", actorName: "Claude" })], history: [line("Created", 2)],
+  });
+  const kinds = () => drawn(page.box).filter(({ tag, props }) => tag === "LI" && /^tk-(item|hist)$/.test(props.className)).map(({ props }) => props.className);
+  const typeNote = (value: string) => page.find((_tag, p) => p["aria-label"] === "Add a note").onChange({ target: { value } });
+  const send = () => page.find((tag, p) => tag === "FORM" && p.className === "tk-note-form").onSubmit({ preventDefault() {} });
+
+  it("shows the newest first, and can be narrowed to notes or history", async () => {
+    page = await withNotes();
+    expect(kinds()).toEqual(["tk-item", "tk-hist", "tk-item"]);
+    button("Notes 2").onClick();
+    await wait(10);
+    expect(kinds()).toEqual(["tk-item", "tk-item"]);
+    button("History").onClick();
+    await wait(10);
+    expect(kinds()).toEqual(["tk-hist"]);
+  });
+
+  it("lets only your own notes be changed, and asks before deleting one", async () => {
+    page = await withNotes();
+    server.removeNote.mockResolvedValue({ ok: true, ticket: page.ticket });
+    const named = (name: string) => drawn(page.box).filter(({ tag, props }) => tag === "BUTTON" && words(props) === name);
+    expect([named("Edit").length, named("Delete").length]).toEqual([1, 1]);
+    button("Delete").onClick();
+    await wait(10);
+    expect(page.find((_tag, p) => p["aria-label"] === "Delete this note?")).toBeTruthy();
+    button("Keep").onClick();
+    await wait(10);
+    expect(server.removeNote).not.toHaveBeenCalled();
+    button("Delete").onClick();
+    await wait(10);
+    button("Delete").onClick();
+    await wait(20);
+    expect(server.removeNote).toHaveBeenCalledWith(expect.objectContaining({ id: page.ticket.id }), "mine");
+  });
+
+  it("keeps a note that was not saved, and signing out asks about it", async () => {
+    page = await openPage();
+    server.addNote.mockResolvedValueOnce({ ok: false, rejected: "failed" });
+    typeNote("A thought");
+    await wait(10);
+    expect(pagesNeedingPerson()).toEqual([`FERN-${page.ticket.number} note`]);
+    send();
+    await wait(30);
+    const box = () => page.find((_tag, p) => p["aria-label"] === "Add a note");
+    expect([box().value, box()["aria-invalid"]]).toEqual(["A thought", true]);
+    server.addNote.mockResolvedValue({ ok: true, ticket: page.ticket });
+    send();
+    await wait(30);
+    expect([box().value, pagesNeedingPerson()]).toEqual(["", []]);
+  });
+});
+
 describe("Delete", () => {
   it("pressed twice deletes once, and keeps its Undo", async () => {
     page = await openPage();
@@ -219,10 +358,10 @@ describe("Delete", () => {
       gone = true;
       return { ok: true };
     });
-    const button = page.find((_tag, p) => /tk-del/.test(p.className ?? ""));
-    button.onClick();
+    const press = page.find((_tag, p) => /tk-del/.test(p.className ?? ""));
+    press.onClick();
     await wait(15);
-    button.onClick();
+    press.onClick();
     await wait(300);
     expect(server.removeTicket).toHaveBeenCalledTimes(1);
     expect(toast.mock.calls.map(([message, undo]) => [message, !!undo])).toEqual([[`FERN-${page.ticket.number} deleted`, true]]);

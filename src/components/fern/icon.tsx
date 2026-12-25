@@ -48,6 +48,7 @@ const IC = {
   dumbbell: <path d="M6 8v8M9 6v12M15 6v12M18 8v8M9 12h6" />,
   pen: <path d="M4 20l4-1 11-11-3-3L5 16z" />,
   doc: <><path d="M6 3h8l5 5v12a1 1 0 01-1 1H6a1 1 0 01-1-1V4a1 1 0 011-1z" /><path d="M14 3v5h5M8.5 13h7M8.5 17h5" /></>,
+  copy: <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15H4a1 1 0 01-1-1V4a1 1 0 011-1h10a1 1 0 011 1v1" /></>,
   dots: <><circle cx="6" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle cx="18" cy="12" r="1.2" /></>,
   trash: <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" />,
   pin: <path d="M9 3h6l-1 6 3 3H7l3-3zM12 12v9" />,

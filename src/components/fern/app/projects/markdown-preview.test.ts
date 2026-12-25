@@ -170,3 +170,21 @@ describe("MarkdownPreview: text it cannot draw", () => {
     expect(performance.now() - from).toBeLessThan(10_000);
   }, 60_000);
 });
+
+describe("MarkdownPreview: ticket codes and issue numbers", () => {
+  const refs = { keys: ["WAND"], repoUrl: "https://github.com/a/b", issues: new Map([[185, { key: "WAND", number: 3 }]]) };
+  const out = (source: string, over = {}) => renderToStaticMarkup(createElement(MarkdownPreview, { source, refs: { ...refs, ...over } }));
+
+  it("become links, in lists and bold text too", () => {
+    expect(hrefs(out("- **#185** and WAND-12\n- #9"))).toEqual(["/projects/WAND/3", "/projects/WAND/12", "https://github.com/a/b/issues/9"]);
+  });
+
+  it("stay as they are inside code and links, and without a repository", () => {
+    expect(hrefs(out("`#185`\n\n```\nWAND-12\n```\n\n[#185](https://x.test)"))).toEqual(["https://x.test"]);
+    expect(out("this is #1 priority", { repoUrl: null })).toContain("<p>this is #1 priority</p>");
+  });
+
+  it("cannot be used by someone's own text to link inside Fern", () => {
+    expect(out("[go](/settings) <a data-ref=\"/settings\">x</a>")).not.toMatch(/<a /);
+  });
+});

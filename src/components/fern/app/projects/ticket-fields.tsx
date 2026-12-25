@@ -6,13 +6,14 @@ import { pageTitle, type TreeRow } from "@/lib/fern/page-tree";
 import { FIELDS, isSet, linkOptions, typedField, type FieldKey, type TypedKey } from "@/lib/fern/ticket-fields";
 import { parentOptions } from "@/lib/fern/ticket-parent";
 import {
-  PRIORITIES, refOf, SIZES, STATUSES, TYPES,
+  PRIORITIES, refOf, SIZES, TYPES,
   type TicketCard, type TicketDetail, type TicketFields as Fields, type TicketPriority, type TicketSize, type TicketStatus, type TicketType,
 } from "@/lib/fern/tickets";
 import { Choice, DateChoice } from "../../fields";
 import { Icon } from "../../icon";
 import { Hues } from "./hues";
 import { PickList } from "./pick-list";
+import { StatusChoice, type StatusTo } from "./status-choice";
 import { ShowOnToday } from "./today-tickets";
 import { Row, TypedField } from "./typed-field";
 
@@ -20,7 +21,6 @@ type WithNone<T> = { value: T | "NONE"; label: string }[];
 const PRIORITY_OPTIONS: WithNone<TicketPriority> = [{ value: "NONE", label: "None" }, ...PRIORITIES];
 const SIZE_HINTS: Record<TicketSize, string> = { SMALL: "under an hour", MEDIUM: "an evening", LARGE: "a few days" };
 const SIZE_OPTIONS: WithNone<TicketSize> = [{ value: "NONE", label: "None" }, ...SIZES.map((s) => ({ value: s.value, label: `${s.label}, ${SIZE_HINTS[s.value]}` }))];
-const WONT_DO = { value: "WONT_DO" as const, label: "Won't do" };
 const nameOf = (key: FieldKey) => FIELDS.find((f) => f.key === key)!.label;
 
 type Patch = Partial<Fields> & { type?: TicketType; color?: string };
@@ -36,7 +36,7 @@ type Props = {
   page?: TicketDetail["page"];
   tickets: TicketCard[];
   pages: TreeRow[];
-  onStatus: (to: { status: TicketStatus; wontDo?: boolean }) => void;
+  onStatus: (to: StatusTo) => void;
   onToday: (on: boolean) => void;
   /** Resolves false when it was not saved. */
   onPatch: (patch: Patch) => Promise<boolean>;
@@ -83,10 +83,7 @@ export function TicketFields({ self, status, wontDo = false, type, color, values
     <div className="tk-panel">
       <section className="tk-group" aria-label="Details">
         <Row id={idOf("status")} label="Status">
-          <Choice<TicketStatus | "WONT_DO">
-            id={idOf("status")} className="tk-flat" value={wontDo ? "WONT_DO" : status} options={drafting ? STATUSES : [...STATUSES, WONT_DO]}
-            onChange={(next) => onStatus(next === "WONT_DO" ? { status: "DONE", wontDo: true } : next === "DONE" ? { status: next, wontDo: false } : { status: next })}
-          />
+          <StatusChoice id={idOf("status")} className="tk-flat" status={status} wontDo={wontDo} drafting={drafting} onChange={onStatus} />
         </Row>
         <Row id={idOf("type")} label="Type">
           <Choice<TicketType> id={idOf("type")} className="tk-flat" value={type} options={TYPES} onChange={(next) => void onPatch({ type: next })} />

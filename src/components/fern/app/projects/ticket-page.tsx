@@ -2,16 +2,19 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { authClient } from "@/lib/auth-client";
 import { openNewTicket } from "@/lib/fern/new-ticket";
 import { isSaveShortcut } from "@/lib/fern/save-shortcut";
+import { dropNoteDrafts } from "@/lib/fern/note-drafts";
 import { settingsTabHref } from "@/lib/fern/settings-tabs";
 import type { TextStatus } from "@/lib/fern/text-saver";
 import { hasSignedOut } from "@/lib/fern/ticket-drafts";
 import { isSet, type FieldKey } from "@/lib/fern/ticket-fields";
 import { openTicketEditor, type Offer, type TextView } from "@/lib/fern/ticket-editor";
-import { refOf, type ProjectView, type TicketHistoryView, type TicketDetail, type TicketFields as Fields, type TicketRef, type TicketType } from "@/lib/fern/tickets";
+import { refsFor } from "@/lib/fern/ticket-refs";
+import { refOf, type ExactTicket, type ProjectView, type TicketDetail, type TicketFields as Fields, type TicketRef, type TicketType } from "@/lib/fern/tickets";
 import { Choice } from "../../fields";
 import { usePageTree } from "../../hooks/pages";
 import { useProjects } from "../../hooks/projects";
@@ -19,8 +22,11 @@ import { useTicket, useTickets } from "../../hooks/tickets";
 import { Icon } from "../../icon";
 import { useFern } from "../../store";
 import { MarkdownField } from "./markdown-field";
+import { StatusPill, type StatusTo } from "./status-choice";
+import { TicketActivity } from "./ticket-activity";
 import { PriorityMark, TicketId, TypeMark } from "./ticket-bits";
 import { TicketFields } from "./ticket-fields";
+import { LinkedTickets, SubTickets } from "./ticket-relations";
 import "./ticket.css";
 
 const STATUS: Record<TextStatus, string> = {
@@ -104,9 +110,11 @@ function OpenTicket({ ticket, userId, actions, gone, onLeft }: { ticket: TicketD
   const router = useRouter();
   const { toast } = useFern();
   const name = refOf(ticket);
-  const project = useProjects().projects.find((p) => p.key === ticket.key);
+  const { projects } = useProjects();
+  const project = projects.find((p) => p.key === ticket.key);
   // Also lets Undo put a moved or deleted ticket back in its old place.
-  const { tickets } = useTickets(ticket.key);
+  const { tickets, add } = useTickets(ticket.key);
+  const refs = useMemo(() => refsFor(projects, project?.repoUrl ?? null, tickets), [projects, project, tickets]);
   const pages = usePageTree().rows;
   const id = useId();
   const [writing, setWriting] = useState(false);
@@ -184,8 +192,9 @@ function OpenTicket({ ticket, userId, actions, gone, onLeft }: { ticket: TicketD
     if (await editor.bringBack(offer)) return;
     toast("What is on screen is not saved yet. Save that first, then bring this back.");
   };
-  const copy = async () => {
-    const text = `Work on ${name}`;
+  const move = (moved: ExactTicket, to: StatusTo) => void saving(actions.move(moved, to));
+  const showOnToday = (on: boolean) => void saving(actions.patch(ticket, { showOnToday: on }));
+  const copy = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
       toast(`Copied “${text}”`);
@@ -199,7 +208,8 @@ function OpenTicket({ ticket, userId, actions, gone, onLeft }: { ticket: TicketD
     await editor.flush();
     const removed = actions.remove(ticket); // offers Undo, and says so when it failed
     if (shown.current) router.push(`/projects/${ticket.key}`);
-    if (!await removed) deleted.current = false;
+    if (await removed) dropNoteDrafts(ticket.id);
+    else deleted.current = false;
     deleting.current = false;
   };
   const problem = (text: TextView, part: string) =>
@@ -240,11 +250,33 @@ function OpenTicket({ ticket, userId, actions, gone, onLeft }: { ticket: TicketD
 
       <div className="tk-cols">
         <section className="tk-main" aria-label="Ticket" onBlur={() => editor.blur()}>
-          <div className="tk-marks"><TicketId ticket={ticket} /><TypeMark type={ticket.type} /><PriorityMark priority={ticket.priority} /></div>
+          <div className="tk-marks">
+            <TicketId ticket={ticket} /><TypeMark type={ticket.type} /><PriorityMark priority={ticket.priority} />
+            <StatusPill ariaLabel="Status" status={ticket.status} wontDo={ticket.wontDo} onChange={(to) => move(ticket, to)} />
+            {ticket.status !== "DONE" && ticket.waitsOn.length > 0 && <span className="tg bad">Blocked by {ticket.waitsOn.map((waits) => refOf({ key: ticket.key, number: waits })).join(", ")}</span>}
+            <div className="tk-top">
+              <button type="button" className="btn btn-s btn-sm" onClick={() => void copy(`Work on ${name}`)}><Icon n="copy" />Copy “Work on {name}”</button>
+              <More>
+                {ticket.status !== "DONE" && ticket.type !== "EPIC" && <button type="button" onClick={() => showOnToday(!ticket.showOnToday)}><Icon n="sun" />{ticket.showOnToday ? "Take off Today" : "Show on Today"}</button>}
+                <button type="button" onClick={() => void copy(name)}><Icon n="copy" />Copy {name}</button>
+                {!ticket.wontDo && <button type="button" onClick={() => move(ticket, { status: "DONE", wontDo: true })}><Icon n="x" />Close as Won&apos;t do</button>}
+                <button type="button" className="tk-del" onClick={() => void remove()}><Icon n="trash" />Delete ticket</button>
+              </More>
+            </div>
+          </div>
           <TitleBox value={view.title.text} onChange={(text) => editor.title.edit(text)} invalid={view.title.blank || !!view.title.message} describedBy={`${id}-title`} />
           {view.title.blank ? <p className="tk-err" id={`${id}-title`} role="alert">A title is needed, so an empty one is not saved. The old one is kept.</p> : problem(view.title, "title")}
 
+          {ticket.type !== "EPIC" && (
+            <div className="tk-left">
+              <label htmlFor={`${id}-left`}><Icon n="bookmark" />Where I left off</label>
+              <textarea id={`${id}-left`} rows={1} value={view.leftOff.text} placeholder="A line for next time" aria-invalid={!!view.leftOff.message || undefined} aria-describedby={`${id}-leftOff`} onChange={(e) => editor.leftOff.edit(e.target.value)} />
+              {problem(view.leftOff, "leftOff")}
+            </div>
+          )}
+
           <MarkdownField
+            refs={refs}
             value={view.description.text}
             type={ticket.type}
             writing={writing}
@@ -257,13 +289,9 @@ function OpenTicket({ ticket, userId, actions, gone, onLeft }: { ticket: TicketD
           />
           {problem(view.description, "description")}
 
-          <div className="tk-field">
-            <label htmlFor={`${id}-left`}>Where I left off</label>
-            <textarea id={`${id}-left`} className="tk-in tk-area" rows={2} value={view.leftOff.text} placeholder="A note for the next time you open this" aria-invalid={!!view.leftOff.message || undefined} aria-describedby={`${id}-leftOff`} onChange={(e) => editor.leftOff.edit(e.target.value)} />
-            {problem(view.leftOff, "leftOff")}
-          </div>
-
-          <Activity items={[...ticket.notes, ...ticket.history]} />
+          <SubTickets ticket={ticket} tickets={tickets} project={project} onMove={move} onAdd={(to, input) => add(to, input)} />
+          <LinkedTickets ticket={ticket} tickets={tickets} onMove={move} onPatch={(other, patch) => void saving(actions.patch(other, patch))} />
+          <TicketActivity ticket={ticket} refs={refs} actions={actions} />
         </section>
 
         <aside className="tk-side" aria-label="Ticket details">
@@ -278,18 +306,13 @@ function OpenTicket({ ticket, userId, actions, gone, onLeft }: { ticket: TicketD
             wontDo={ticket.wontDo}
             color={ticket.color}
             showOnToday={ticket.showOnToday}
-            onStatus={(to) => void saving(actions.move(ticket, to))}
-            onToday={(showOnToday) => void saving(actions.patch(ticket, { showOnToday }))}
+            onStatus={(to) => move(ticket, to)}
+            onToday={showOnToday}
             onPatch={(patch) => saving(actions.patch(ticket, patch))}
             deleted={deleted}
           />
-          <div className="tk-hand">
-            <b>Hand it to Claude or Codex</b>
-            <p>It can read this ticket, tick off steps and add the PR link.</p>
-            <button type="button" className="btn btn-a btn-sm" onClick={() => void copy()}>Copy “Work on {name}”</button>
-            <p className="tk-note"><Link href={settingsTabHref("connections")}>Works once Claude or Codex can reach Projects.</Link></p>
-          </div>
-          <button type="button" className="btn btn-s btn-sm tk-del" onClick={() => void remove()}><Icon n="trash" />Delete ticket</button>
+          <p className="tk-note">Created <time dateTime={ticket.createdAt}>{new Date(ticket.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</time></p>
+          <p className="tk-note">Claude or Codex can work on this ticket <Link href={settingsTabHref("connections")}>once it can reach Projects</Link>.</p>
         </aside>
       </div>
     </div>
@@ -312,19 +335,14 @@ function Conflict({ name, latest, onChoose }: { name: string; latest: string | n
   );
 }
 
-function Activity({ items }: { items: TicketHistoryView[] }) {
+/** Pressing anything in it closes it. */
+function More({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
   return (
-    <section className="tk-field" aria-label="Activity">
-      <span className="tk-label">Activity</span>
-      <ul className="tk-log">
-        {items.toReversed().map((a) => (
-          <li key={a.id}>
-            <span>{a.actor === "ASSISTANT" && <b>{a.actorName ?? "Assistant"}: </b>}{a.text}</span>
-            <time dateTime={a.createdAt}>{new Date(a.createdAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</time>
-          </li>
-        ))}
-      </ul>
-    </section>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger type="button" className="tk-go tk-dots" aria-label="More actions" title="More actions"><Icon n="dots" /></PopoverTrigger>
+      <PopoverContent align="end" className="tk-menu gap-0 p-1" onClick={() => setOpen(false)}>{children}</PopoverContent>
+    </Popover>
   );
 }
 
