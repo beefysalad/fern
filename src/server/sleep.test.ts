@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeUser, resetDb, testDb } from "@/test/db";
 import { toDbDate } from "@/lib/fern/dates";
 vi.mock("@/lib/db", async () => ({ db: (await import("@/test/db")).testDb }));
-import { deleteNight, getSleepSummary, recordSignal, saveNight, updateSleepSettings } from "./sleep";
+import { deleteNight, getSleepSummary, noteBedtime, recordSignal, removeBedtime, saveNight, updateSleepSettings } from "./sleep";
 
 const NOW = new Date("2026-12-08T15:00:00.000Z"); // 7:00 AM on Dec 8 in Los Angeles
 const today = "2026-12-08";
@@ -118,6 +118,31 @@ describe("sleep (server)", () => {
     expect((await getSleepSummary(u)).bedTappedTonight).toBe(true);
     vi.setSystemTime(new Date("2026-12-09T15:00:00Z")); // 7:00 AM on Dec 9
     expect((await getSleepSummary(u)).bedTappedTonight).toBe(false);
+  });
+
+  it("takes back one bedtime, and leaves the earlier one to count", async () => {
+    const u = await person();
+    vi.setSystemTime(new Date("2026-12-09T05:00:00Z")); // 9 PM on Dec 8
+    await noteBedtime(u);
+    vi.setSystemTime(new Date("2026-12-09T07:00:00Z")); // 11 PM
+    const later = await noteBedtime(u);
+    await removeBedtime(u, later);
+    const left = await testDb.sleepSignal.findMany({ where: { userId: u } });
+    expect(left.map((s) => s.at.toISOString())).toEqual(["2026-12-09T05:00:00.000Z"]);
+    expect((await getSleepSummary(u)).bedTappedTonight).toBe(true);
+    await removeBedtime(u, left[0].id);
+    await removeBedtime(u, left[0].id);
+    expect((await getSleepSummary(u)).bedTappedTonight).toBe(false);
+  });
+
+  it("never takes back someone else's bedtime, or a moment Fern was in use", async () => {
+    const a = await person(), b = await person();
+    const bed = await noteBedtime(b);
+    await removeBedtime(a, bed);
+    await recordSignal(a, "ACTIVE");
+    const active = await testDb.sleepSignal.findFirstOrThrow({ where: { userId: a } });
+    await removeBedtime(a, active.id);
+    expect(await testDb.sleepSignal.count()).toBe(2);
   });
 
   it("refuses a night that overlaps the night after it", async () => {

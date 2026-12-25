@@ -1,20 +1,29 @@
+/** How often a resting character moves, in milliseconds. Slow, so a long session costs next to nothing. */
+const BEAT = 450;
+
 /** Runs the home on a canvas: keys and clicks in, frames out. React only starts it, stops it and shows what it reports. */
-import { roomAt, ROOMS, type Room } from "./map";
+import { roomAt, ROOMS, thingAt, nearestThing, USES, type Room, type UseId } from "./map";
 import { cameraFor, findPath, step, type Camera, type Facing, type Point, type Walker, type Way } from "./walk";
 
 const KEYS: Record<string, Way> = { w: "up", arrowup: "up", s: "down", arrowdown: "down", a: "left", arrowleft: "left", d: "right", arrowright: "right" };
 
-export type Frame = { me: Walker; camera: Camera; time: number; calm: boolean; wholeMap: boolean };
+export type Frame = { me: Walker; camera: Camera; time: number; calm: boolean; wholeMap: boolean; near: UseId | null; resting: UseId | null; beat: number };
 /** Where a game was left, so the next one can carry on from there. */
-export type Place = { x: number; y: number; facing: Facing; wholeMap: boolean };
+export type Place = { x: number; y: number; facing: Facing; wholeMap: boolean; rest: UseId | null };
 export type Game = {
   goTo: (to: Point) => void;
+  /** Walks to something and opens it. */
+  visit: (id: UseId) => void;
+  /** Walks to something and stays on it, asleep in bed or at work on the PC, until the next step. */
+  rest: (id: UseId) => void;
+  /** Gets up, if the character is on this. */
+  rise: (id: UseId) => void;
   setWholeMap: (on: boolean) => void;
   /** Stops everything and says where the character was. */
   stop: () => Place;
 };
 
-export function startGame({ canvas, draw, calm, from, onRoom, onWalk }: {
+export function startGame({ canvas, draw, calm, from, onRoom, onWalk, onNear, onUse }: {
   canvas: HTMLCanvasElement;
   draw: (frame: Frame) => void;
   /** Whether the person asked for less motion. Asked every frame, so a change applies at once. */
@@ -22,17 +31,24 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk }: {
   from?: Place | null;
   /** Called when the character enters a room, not on every step. */
   onRoom: (room: Room) => void;
+  /** Called when the person sends the character somewhere, by key, click or button. */
   onWalk: () => void;
+  /** Called when what is in reach changes, with what was in reach before. */
+  onNear: (now: UseId | null, before: UseId | null) => void;
+  /** Called when the person asks to use something. Nothing is saved by it. */
+  onUse: (id: UseId) => void;
 }): Game {
   const [x, y] = from ? [from.x, from.y] : ROOMS[0].spot;
   const me: Walker = { x, y, facing: from?.facing ?? "down", moving: false, path: [] };
   const held = new Set<Way>();
   let room = roomAt(x, y) ?? ROOMS[0], wholeMap = from?.wholeMap ?? false, snap = true, time = 0, last = 0, pending = 0;
+  let near: UseId | null = null, rest = from?.rest ?? null, beat = 0, nextBeat: ReturnType<typeof setTimeout> | undefined;
   let camera: Camera = { zoom: 1, x: 0, y: 0 };
 
   const view = () => ({ w: canvas.width, h: canvas.height, density: window.devicePixelRatio || 1 });
   const frame = (now: number) => {
     pending = 0;
+    clearTimeout(nextBeat);
     // A long gap, such as after a hidden tab, counts as one short step.
     const dt = last ? Math.max(0, Math.min(0.05, (now - last) / 1000)) : 0;
     last = now;
@@ -40,29 +56,47 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk }: {
     step(me, held, dt);
     const here = roomAt(me.x, me.y);
     if (here && here !== room) onRoom((room = here));
+    const reach = nearestThing(me.x, me.y);
+    if (reach !== near) {
+      const before = near;
+      near = reach;
+      onNear(near, before);
+    }
     const aim = cameraFor(view(), me, wholeMap);
     const ease = snap || calm() || wholeMap ? 1 : Math.min(1, dt * 8);
     camera = { zoom: aim.zoom, x: camera.x + (aim.x - camera.x) * ease, y: camera.y + (aim.y - camera.y) * ease };
     snap = false;
-    draw({ me, camera, time, calm: calm(), wholeMap });
-    // Nothing moves on its own yet, so once everything is still, drawing stops until the next key, click or resize.
+    const resting = me.path.length ? null : rest;
+    draw({ me, camera, time, calm: calm(), wholeMap, near, resting, beat });
+    // Once everything is still, drawing stops until the next key, click or resize. Someone resting moves now and then.
     if (held.size || me.path.length || me.moving || Math.abs(aim.x - camera.x) + Math.abs(aim.y - camera.y) > 0.1) wake();
-    else last = 0;
+    else {
+      last = 0;
+      if (resting && !calm()) nextBeat = setTimeout(() => { beat++; wake(); }, BEAT);
+    }
   };
   const wake = () => {
     if (!pending && !document.hidden) pending = requestAnimationFrame(frame);
   };
   const sleep = () => {
     cancelAnimationFrame(pending);
+    clearTimeout(nextBeat);
     pending = last = 0;
   };
 
   // The keys are heard on the canvas alone, so typing anywhere else in Fern never moves the character.
   const down = (e: KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key.toLowerCase() === "e" && near) {
+      e.preventDefault();
+      if (!e.repeat) onUse(near);
+      return;
+    }
     const way = KEYS[e.key.toLowerCase()];
-    if (!way || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!way) return;
     e.preventDefault();
     held.add(way);
+    rest = null;
     onWalk();
     wake();
   };
@@ -75,14 +109,23 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk }: {
     } else wake();
   };
   const goTo = (to: Point) => {
+    rest = null;
     me.path = findPath([me.x, me.y], to);
     onWalk();
     wake();
   };
+  const spotOf = (id: UseId) => USES.find((u) => u.id === id)!.spot;
+  const visit = (id: UseId) => {
+    if (rest !== id) goTo(spotOf(id));
+    onUse(id);
+  };
   const press = (e: PointerEvent) => {
     if (e.button) return;
     const box = canvas.getBoundingClientRect(), scale = canvas.width / box.width / camera.zoom;
-    goTo([(e.clientX - box.left) * scale + camera.x, (e.clientY - box.top) * scale + camera.y]);
+    const to: Point = [(e.clientX - box.left) * scale + camera.x, (e.clientY - box.top) * scale + camera.y];
+    const thing = thingAt(...to);
+    if (thing) visit(thing.id);
+    else goTo(to);
   };
   const fit = () => {
     const density = window.devicePixelRatio || 1;
@@ -106,6 +149,19 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk }: {
 
   return {
     goTo,
+    visit,
+    rest(id) {
+      if (rest === id) return;
+      rest = id;
+      held.clear();
+      me.path = findPath([me.x, me.y], spotOf(id));
+      wake();
+    },
+    rise(id) {
+      if (rest !== id) return;
+      rest = null;
+      wake();
+    },
     setWholeMap(on) {
       wholeMap = on;
       snap = true;
@@ -119,7 +175,7 @@ export function startGame({ canvas, draw, calm, from, onRoom, onWalk }: {
       canvas.removeEventListener("blur", letGo);
       canvas.removeEventListener("pointerdown", press);
       document.removeEventListener("visibilitychange", seen);
-      return { x: me.x, y: me.y, facing: me.facing, wholeMap };
+      return { x: me.x, y: me.y, facing: me.facing, wholeMap, rest };
     },
   };
 }

@@ -121,17 +121,30 @@ export async function deleteNight(userId: string, id: string): Promise<void> {
   await db.sleepNight.deleteMany({ where: { id, userId } });
 }
 
+const dropOldSignals = (userId: string, now: Date) => db.sleepSignal.deleteMany({ where: { userId, at: { lt: new Date(now.getTime() - KEEP_MS) } } });
+
+/** Notes a Going to bed tap. The id it returns takes it back. */
+export async function noteBedtime(userId: string, now: Date = new Date()): Promise<string> {
+  const { id } = await db.sleepSignal.create({ data: { userId, kind: "BED_TAP", at: now }, select: { id: true } });
+  await dropOldSignals(userId, now);
+  return id;
+}
+
+/** Takes back one Going to bed tap. An earlier one the same evening counts again. */
+export async function removeBedtime(userId: string, id: string): Promise<void> {
+  await db.sleepSignal.deleteMany({ where: { id, userId, kind: "BED_TAP" } });
+}
+
 /**
  * Notes a Going to bed tap, or that Fern is in use (kept only from 6 PM to noon, and at most once every 10 minutes).
  * Returns whether anything was stored. Signals older than 30 days are dropped as it goes.
  */
 export async function recordSignal(userId: string, kind: "BED_TAP" | "ACTIVE", now: Date = new Date()): Promise<boolean> {
-  const prune = () => db.sleepSignal.deleteMany({ where: { userId, at: { lt: new Date(now.getTime() - KEEP_MS) } } });
   if (kind === "BED_TAP") {
-    await db.sleepSignal.create({ data: { userId, kind, at: now } });
-    await prune();
+    await noteBedtime(userId, now);
     return true;
   }
+  const prune = () => dropOldSignals(userId, now);
   const { timeZone } = await sleepPrefs(userId);
   const minutes = utcToZoned(now, timeZone).minutes;
   if (minutes < ACTIVE_FROM && minutes >= ACTIVE_UNTIL) {

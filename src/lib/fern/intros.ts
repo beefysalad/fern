@@ -39,7 +39,7 @@ export const INTROS: Record<IntroPage, Intro> = {
     title: "This is your Virtual Home",
     body: "A small home inside Fern, with a character of your own to walk around in it. It needs a computer, so you won't see it on your phone.",
     stops: [
-      { target: "virtual-home", title: "Walk around", body: "Use W, A, S and D or the arrow keys, or click where you want to go." },
+      { target: "virtual-home", title: "Walk around", body: "Use W, A, S and D or the arrow keys, or click where you want to go. Next to the bed or the PC, press E to use it." },
     ],
   },
   pages: {

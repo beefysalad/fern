@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { startGame, type Frame, type Place } from "./game";
-import { ROOMS } from "./map";
+import { ROOMS, USES } from "./map";
 
 type Listen = Record<string, (e: object) => void>;
 const events = () => {
@@ -10,7 +10,8 @@ const events = () => {
 let page: ReturnType<typeof events> & { hidden: boolean };
 let canvas: ReturnType<typeof events> & { width: number; height: number; clientWidth: number; clientHeight: number; getBoundingClientRect: () => object };
 let queue: ((now: number) => void) | null, now: number, resize: () => void, frames: Frame[], watching: boolean;
-const onRoom = vi.fn(), onWalk = vi.fn();
+const onRoom = vi.fn(), onWalk = vi.fn(), onNear = vi.fn(), onUse = vi.fn();
+let calm = false;
 
 const run = (seconds: number) => {
   for (let i = 0; i < seconds * 60 && queue; i++) {
@@ -21,7 +22,7 @@ const run = (seconds: number) => {
 };
 const key = (k: string, more = {}) => ({ key: k, preventDefault: vi.fn(), ...more });
 const start = (from?: Place) => {
-  const game = startGame({ from, canvas: canvas as unknown as HTMLCanvasElement, draw: (f) => frames.push(structuredClone(f)), calm: () => false, onRoom, onWalk });
+  const game = startGame({ from, canvas: canvas as unknown as HTMLCanvasElement, draw: (f) => frames.push(structuredClone(f)), calm: () => calm, onRoom, onWalk, onNear, onUse });
   resize();
   run(1);
   return game;
@@ -32,15 +33,16 @@ beforeEach(() => {
   page = { ...events(), hidden: false };
   canvas = { ...events(), width: 0, height: 0, clientWidth: 1000, clientHeight: 500, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000 }) };
   [queue, now, frames, watching] = [null, 1000, [], false];
-  onRoom.mockClear();
-  onWalk.mockClear();
+  for (const f of [onRoom, onWalk, onNear, onUse]) f.mockClear();
+  calm = false;
+  vi.useFakeTimers();
   vi.stubGlobal("document", page);
   vi.stubGlobal("window", { devicePixelRatio: 1 });
   vi.stubGlobal("requestAnimationFrame", (f: (now: number) => void) => { queue = f; return 1; });
   vi.stubGlobal("cancelAnimationFrame", () => { queue = null; });
   vi.stubGlobal("ResizeObserver", class { constructor(f: () => void) { resize = f; } observe() { watching = true; } disconnect() { watching = false; } });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it("walks while a key is held on the canvas, then stops drawing once it is still", () => {
   start();
@@ -126,4 +128,76 @@ it("carries on from where it was left, without announcing the room again", () =>
   expect(me()).toMatchObject({ x, y, facing });
   expect(frames.at(-1)!.wholeMap).toBe(true);
   expect(onRoom).not.toHaveBeenCalled();
+});
+
+it("uses what is in reach with E, once per press, and nothing when nothing is", () => {
+  const game = start();
+  canvas.on.keydown(key("e"));
+  expect(onUse).not.toHaveBeenCalled();
+  game.goTo(USES[0].spot);
+  run(5);
+  expect(onNear.mock.calls).toEqual([["bed", null]]);
+  canvas.on.keydown(key("E"));
+  canvas.on.keydown(key("e", { repeat: true }));
+  canvas.on.keydown(key("e", { metaKey: true }));
+  expect(onUse.mock.calls).toEqual([["bed"]]);
+  game.goTo(ROOMS[0].spot);
+  run(5);
+  expect(onNear).toHaveBeenLastCalledWith(null, "bed");
+});
+
+it("walks over and opens it when you click it or press its button", () => {
+  const game = start();
+  const { camera } = frames.at(-1)!;
+  canvas.on.pointerdown({ button: 0, clientX: (44 - camera.x) * camera.zoom, clientY: (70 - camera.y) * camera.zoom });
+  expect(onUse).toHaveBeenLastCalledWith("bed");
+  run(5);
+  expect(frames.at(-1)!.near).toBe("bed");
+  game.visit("pc");
+  expect(onUse).toHaveBeenLastCalledWith("pc");
+  run(12);
+  expect(frames.at(-1)!).toMatchObject({ near: "pc", resting: null });
+});
+
+it("rests only once it is there, moves slowly while resting, and gets up on a step", () => {
+  const game = start();
+  game.rest("bed");
+  run(0.1);
+  expect(frames.at(-1)!.resting).toBeNull();
+  run(5);
+  expect(frames.at(-1)!.resting).toBe("bed");
+  expect(queue).toBeNull();
+  const drawnSoFar = frames.length;
+  for (let i = 0; i < 4; i++) { vi.advanceTimersByTime(500); run(1); }
+  expect(frames.length - drawnSoFar).toBeLessThan(10);
+  expect(frames.at(-1)!.beat).toBeGreaterThan(2);
+  canvas.on.keydown(key("s"));
+  run(0.2);
+  expect(frames.at(-1)!.resting).toBeNull();
+});
+
+it("gets up only from the thing it is on, and keeps still with less motion", () => {
+  calm = true;
+  const game = start();
+  game.rest("pc");
+  run(12);
+  expect(frames.at(-1)!.resting).toBe("pc");
+  vi.advanceTimersByTime(5000);
+  expect(queue).toBeNull();
+  game.rise("bed");
+  run(1);
+  expect(frames.at(-1)!.resting).toBe("pc");
+  game.rise("pc");
+  run(1);
+  expect(frames.at(-1)!.resting).toBeNull();
+});
+
+it("is still asleep when you come back, and leaves no timer behind", () => {
+  const first = start();
+  first.rest("bed");
+  run(5);
+  const left = first.stop();
+  expect(vi.getTimerCount()).toBe(0);
+  start(left);
+  expect(frames.at(-1)!.resting).toBe("bed");
 });
