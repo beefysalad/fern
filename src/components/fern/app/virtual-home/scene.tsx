@@ -12,12 +12,16 @@ import { useDressed, useHomeLook } from "../../hooks/home-look";
 import { useListening } from "../../hooks/listening";
 import { useSleep } from "../../hooks/sleep";
 import { vaultQueryOptions } from "../../hooks/vault";
+import { useHomeDay } from "../../hooks/home-day";
 import { BedCard, PcCard } from "./cards";
+import { Clock } from "./clock";
+import { BoardCard, PlantsCard, TableCard } from "./day-cards";
+import type { Day } from "./day";
 import { bodyOf, drawFrame, paintHome } from "./draw";
 import { catchUp, done, follow, goOn, walk, type Home } from "./follow";
 import { startGame, type Frame, type Game, type Place } from "./game";
 import { HelperCard } from "./helper-card";
-import { canStand, roomAt, ROOMS, USES, type UseId } from "./map";
+import { canStand, capital, doing as doingWith, roomAt, ROOMS, USES, type UseId } from "./map";
 import { LookEditor } from "./look-editor";
 import type { Desk, MateState } from "./mates";
 import { DeckCard, YouCard } from "./music-cards";
@@ -211,6 +215,8 @@ function Rooms({ userId }: { userId: string }) {
   useEffect(() => { if (helpersReady) game.current?.setMates(JSON.parse(mates) as MateState[]); }, [mates, helpersReady, ready]);
 
   useEffect(() => { game.current?.setPlaying(playing); }, [playing, ready]);
+  const day = JSON.stringify(useHomeDay());
+  useEffect(() => { game.current?.setDay(JSON.parse(day) as Day); }, [day, ready]);
   const pet = (trying ?? look)?.pet ?? "none";
   useEffect(() => { game.current?.setPet(pet === "none" ? null : pet); }, [pet, ready]);
 
@@ -285,8 +291,11 @@ function Rooms({ userId }: { userId: string }) {
         {failed && <p className="vh-failed" role="alert">Your Virtual Home could not load. Check your connection and reload the page.</p>}
         {ready && (
           <>
-            <div className={room === HALL ? "sr-only" : "vh-room-name"} role="status">{room}</div>
-            <p className="sr-only" role="status">{near && `Press E to use the ${USES.find((u) => u.id === near)!.name}`}</p>
+            <div className="vh-corner">
+              <Clock />
+              <div className={room === HALL ? "sr-only" : "vh-room-name"} role="status">{room}</div>
+            </div>
+            <p className="sr-only" role="status">{near && `Press E to ${doingWith(USES.find((u) => u.id === near)!)}`}</p>
             {open === "bed" && <BedCard onClose={close} onStep={toRoom} onSleep={() => { sleepNow(); close(); }} onWake={wakeUp} />}
             {open === "pc" && <PcCard onClose={close} onStep={toRoom} />}
             {(open === "tv" || open === "chair") && <ShelfCard key={open} use={open} doing={doing} onPick={(item) => pick(open, item)} onDone={stop} onClose={close} onStep={toRoom} />}
@@ -298,6 +307,9 @@ function Rooms({ userId }: { userId: string }) {
               </div>
             )}
             {open === "treadmill" && <TreadmillCard onClose={close} onStep={toRoom} />}
+            {open === "board" && <BoardCard onClose={close} onStep={toRoom} />}
+            {open === "table" && <TableCard onClose={close} onStep={toRoom} />}
+            {open === "plants" && <PlantsCard onClose={close} onStep={toRoom} />}
             <p className="vh-tip"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrow keys to walk, or click where to go</p>
           </>
         )}
@@ -312,7 +324,7 @@ function Rooms({ userId }: { userId: string }) {
         </div>
         <div className="vh-go" role="group" aria-label="Use something in this room">
           {USES.filter((u) => roomAt(...u.spot)?.name === room).map((u) => (
-            <button key={u.id} type="button" className="btn btn-s btn-sm" disabled={!ready} onClick={() => game.current?.visit(u.id)}>Use the {u.name}</button>
+            <button key={u.id} type="button" className="btn btn-s btn-sm" aria-label={capital(doingWith(u))} title={capital(doingWith(u))} disabled={!ready} onClick={() => game.current?.visit(u.id)}>{capital(u.name)}</button>
           ))}
         </div>
         <div className="vh-go vh-end">

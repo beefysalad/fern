@@ -8,6 +8,18 @@ type Entry = { date: string; title: string; points: string[]; version?: string }
 const LOG: Entry[] = [
   {
     date: "December 25, 2026",
+    title: "Your Virtual Home reacts to your day",
+    points: [
+      "A clock at the top left shows the time. Morning, day, sunset and night follow it, and the lamps come on after dark.",
+      "Keep your habits and the plants bloom. Miss a lot of them and they dry out, but they never die.",
+      "The office whiteboard shows today's tasks and tickets, and a purple note when a ticket is in Doing.",
+      "An envelope lies on the hallway table when a bill is due within 3 days, or late.",
+      "Press any of them to see more. Names and amounts only show on the card you open.",
+      "Fixed: coming back from another page could leave the home small, in the corner.",
+    ],
+  },
+  {
+    date: "December 25, 2026",
     title: "Cleaner project logos in dark mode",
     points: [
       "Project logos no longer show a thin white rim around their corners on project cards or in the sidebar.",

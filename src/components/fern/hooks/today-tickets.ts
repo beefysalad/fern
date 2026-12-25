@@ -68,14 +68,14 @@ export function createTodayTicketActions(client: QueryClient, userId: string, to
   return { complete };
 }
 
-/** The tickets on Today. Empty until they have loaded, and when they could not be read. */
-export function useTodayTickets(): { tickets: TicketCard[]; complete: (t: TicketCard) => void } {
+/** The tickets on Today. `on` is false while Projects is switched off: then nothing is read. Empty until they have loaded, and when they could not be read. */
+export function useTodayTickets(on = true): { tickets: TicketCard[]; complete: (t: TicketCard) => void } {
   const { data } = authClient.useSession();
   const userId = data?.user.id ?? "";
   const client = useQueryClient();
   const { toast, appliedToday } = useFern();
   const actions = useMemo(() => createTodayTicketActions(client, userId, toast), [client, userId, toast]);
-  const query = useQuery(todayTicketsQuery(userId));
+  const query = useQuery({ ...todayTicketsQuery(userId), enabled: on && !!userId });
   // Tickets become due at midnight. The rest of Today turns over with this day too, which is the server's and not this device's.
   const day = useRef(appliedToday);
   useEffect(() => {

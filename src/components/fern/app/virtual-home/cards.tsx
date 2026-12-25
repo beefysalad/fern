@@ -2,15 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useRef, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { fetchDoingTickets } from "@/app/actions/tickets";
-import { qk } from "@/components/query-keys";
 import { clockLabel } from "@/lib/fern/flow";
 import { isBedtime } from "@/lib/fern/sleep";
 import { flowLabelOf, refOf } from "@/lib/fern/tickets";
 import { useAccountDay } from "../../hooks/account";
+import { useDoingTickets } from "../../hooks/doing-tickets";
 import { useFlowTimer } from "../../hooks/flow";
-import { readBetweenWrites } from "../../hooks/project-writes";
 import { useSleep } from "../../hooks/sleep";
 import { Icon } from "../../icon";
 
@@ -83,20 +80,10 @@ export function BedCard({ onSleep, onWake, ...card }: CardProps & { onSleep: () 
 }
 
 export function PcCard(card: CardProps) {
-  const { userId } = useAccountDay();
   const { ready, hidden } = useHidden();
   const flow = useFlowTimer();
   const noFlow = hidden("flow"), noProjects = hidden("projects");
-  const doing = useQuery({
-    queryKey: qk.ticketsDoing(userId),
-    queryFn: readBetweenWrites(async () => {
-      const result = await fetchDoingTickets();
-      if (!result.ok) throw new Error("Could not read the tickets in Doing");
-      return result.tickets;
-    }),
-    enabled: !!userId && ready && !noFlow && !noProjects,
-    staleTime: 0,
-  });
+  const doing = useDoingTickets(ready && !noFlow && !noProjects);
   if (noFlow) return <Card title="PC" {...card}><SwitchedOff page="Flow" /></Card>;
   const { summary, phase, remaining } = flow;
   if (!ready || !summary) return <Card title="PC" {...card}><p>One moment…</p></Card>;

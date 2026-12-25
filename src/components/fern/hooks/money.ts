@@ -20,13 +20,14 @@ const moneyGroup = createPendingGroup();
 
 const empty = { spent: 0, subscriptionTotal: 0, tx: [], bills: [], subs: [], commitments: [], ...summarize([], [], "1970-01-01") } as ReturnType<typeof moneyForView>;
 
-export function useMoney() {
+/** `on` is false while the page is switched off: then nothing is read. */
+export function useMoney(on = true) {
   const { userId, today } = useAccountDay();
   const { toast, requestRefresh } = useFern();
   const month = today?.slice(0, 7) ?? "";
   const client = useQueryClient();
   const key = [...qk.money(userId, month), today];
-  const query = useQuery({ queryKey: key, queryFn: () => fetchMoney(month), enabled: !!userId && !!today });
+  const query = useQuery({ queryKey: key, queryFn: () => fetchMoney(month), enabled: on && !!userId && !!today });
   const moneyKey = ["money", userId] as const;
   const refresh = () => invalidateWhenIdle(client, moneyGroup, moneyKey);
   const expense = useMutation({

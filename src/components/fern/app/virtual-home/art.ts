@@ -1,4 +1,5 @@
 /** Virtual Home's furniture, floors and walls: Fern's own art, drawn from scratch as boxes of flat color. Only the character comes from an art pack. */
+import type { Day, Plants } from "./day";
 import type { RoomId, ThingKind } from "./map";
 
 export type Pen = CanvasRenderingContext2D;
@@ -10,6 +11,8 @@ export type State = {
   asleep: CanvasImageSource | null;
   /** Counts up slowly while something is in use. */
   beat: number;
+  /** What the home shows about your day. */
+  day: Day;
 };
 
 /** Fills boxes of one color, four numbers each: x, y, width, height. */
@@ -20,7 +23,12 @@ export const fill = (c: Pen, color: string, ...boxes: number[]) => {
 
 export const INK = "#574d68";
 export const WOOD = { dark: "#8f6446", mid: "#bd8a61", light: "#d5a87c", bright: "#efcda4" };
-const LEAF = { dark: "#4c7a62", mid: "#5c9c71", light: "#82c487" };
+/** Leaves by how the plants are doing. */
+const LEAVES: Record<Plants, { dark: string; mid: string; light: string }> = {
+  dry: { dark: "#8f7d50", mid: "#b8a567", light: "#d6c58f" },
+  usual: { dark: "#4c7a62", mid: "#5c9c71", light: "#82c487" },
+  bloom: { dark: "#418060", mid: "#54ac6c", light: "#86d684" },
+};
 const BRASS = "#f4d696";
 const PLUM = "#7058a1";
 
@@ -46,16 +54,24 @@ function pot(c: Pen, x: number, y: number, w: number, [mid, light, dark]: readon
   fill(c, dark, x + w - 4, y + 4, 2, 6, x + 2, y + 9, w - 4, 1);
 }
 /** Leaves share one outline, so it goes down first. */
-function leaves(c: Pen, ...boxes: [x: number, y: number, w: number, h: number][]) {
+function leaves(c: Pen, leaf: (typeof LEAVES)[Plants], ...boxes: [x: number, y: number, w: number, h: number][]) {
   for (const [x, y, w, h] of boxes) fill(c, INK, x - 1, y, w + 2, h, x, y - 1, w, h + 2);
   for (const [x, y, w, h] of boxes) {
-    fill(c, LEAF.mid, x, y, w, h);
-    fill(c, LEAF.light, x, y, 1, Math.ceil(h * 0.6));
-    fill(c, LEAF.dark, x + w - 1, y + 1, 1, h - 1);
+    fill(c, leaf.mid, x, y, w, h);
+    fill(c, leaf.light, x, y, 1, Math.ceil(h * 0.6));
+    fill(c, leaf.dark, x + w - 1, y + 1, 1, h - 1);
+  }
+}
+/** A dry leaf on the floor, or small flowers. */
+function mood(c: Pen, plants: Plants, [x, y]: readonly [number, number], ...flowers: [x: number, y: number][]) {
+  if (plants === "dry") fill(c, LEAVES.dry.mid, x, y, 3, 1);
+  if (plants === "bloom") for (const [fx, fy] of flowers) {
+    fill(c, "#ffb3cf", fx, fy, 3, 3);
+    fill(c, "#fff2a8", fx + 1, fy + 1, 1, 1);
   }
 }
 /** Rings of light around a lamp. */
-function glow(c: Pen, x: number, y: number, reach: number) {
+export function glow(c: Pen, x: number, y: number, reach: number) {
   for (const r of [reach, Math.floor(reach * 0.68), Math.floor(reach * 0.4)]) {
     for (let row = -r; row <= r; row += 2) {
       const half = Math.floor(Math.sqrt(r * r - row * row) / 2) * 2;
@@ -169,7 +185,8 @@ export const PIECES: Record<ThingKind, (c: Pen, state: State) => void> = {
     fill(c, BRASS, 13, 20, 2, 4, 18, 20, 2, 4);
     fill(c, INK, 2, 40, 4, 2, 26, 40, 4, 2);
   },
-  window(c, { asleep: night }) {
+  window(c, { asleep, day: { light } }) {
+    const night = asleep || light === "night";
     fill(c, INK, 3, 0, 30, 26);
     fill(c, "#ece1cc", 4, 1, 28, 24);
     fill(c, night ? "#3f4a71" : "#90c5eb", 6, 3, 24, 19);
@@ -181,6 +198,12 @@ export const PIECES: Record<ThingKind, (c: Pen, state: State) => void> = {
     } else fill(c, "#ffffff", 9, 6, 7, 2, 11, 5, 3, 1, 21, 10, 7, 2);
     fill(c, night ? "#415f5c" : "#77b27f", 6, 18, 24, 4);
     fill(c, night ? "#4b736a" : "#92c992", 6, 18, 9, 1, 19, 17, 8, 1);
+    if (!night && light !== "day") {
+      const [top, low, sun] = light === "morning" ? ["#ffd3a8", "#ffeccb", "#fff6d8"] : ["#e8788a", "#ffb27a", "#ffe08a"];
+      fill(c, top, 6, 3, 24, 9);
+      fill(c, low, 6, 12, 24, 6);
+      fill(c, sun, 20, light === "morning" ? 9 : 12, 6, 5);
+    }
     fill(c, "#ece1cc", 17, 2, 2, 21);
     fill(c, "#cdbea2", 31, 1, 1, 24, 4, 23, 28, 2);
     fill(c, INK, 0, 0, 36, 2);
@@ -199,21 +222,24 @@ export const PIECES: Record<ThingKind, (c: Pen, state: State) => void> = {
     fill(c, "#fff2cd", 10, 3, 4, 4);
     fill(c, "#7592b5", 2, 9, 14, 4, 5, 7, 4, 2, 6, 6, 2, 1);
   },
-  plant(c) {
+  plant(c, { day: { plants } }) {
     shadow(c, 2, 27, 13);
-    leaves(c, [7, 1, 3, 16], [2, 6, 3, 8], [12, 5, 3, 9], [4, 3, 3, 12], [10, 3, 2, 12]);
+    leaves(c, LEAVES[plants], [7, 1, 3, 16], [2, 6, 3, 8], [12, 5, 3, 9], [4, 3, 3, 12], [10, 3, 2, 12]);
     pot(c, 2, 17, 12, ["#cb8364", "#e6a985", "#a0614e"]);
+    mood(c, plants, [14, 26], [7, 0], [2, 5], [12, 4]);
   },
-  palm(c) {
+  palm(c, { day: { plants } }) {
+    const LEAF = LEAVES[plants];
     shadow(c, 3, 47, 19);
     fill(c, INK, 10, 14, 4, 24);
     fill(c, WOOD.light, 11, 14, 2, 24);
     fill(c, WOOD.dark, 11, 18, 2, 1, 11, 23, 2, 1, 11, 28, 2, 1, 11, 33, 2, 1);
-    leaves(c, [10, 2, 4, 13], [4, 5, 6, 4], [1, 8, 4, 7], [15, 5, 6, 4], [19, 8, 4, 7], [5, 12, 5, 3], [14, 12, 5, 3], [6, 1, 4, 3], [15, 1, 4, 3]);
+    leaves(c, LEAF, [10, 2, 4, 13], [4, 5, 6, 4], [1, 8, 4, 7], [15, 5, 6, 4], [19, 8, 4, 7], [5, 12, 5, 3], [14, 12, 5, 3], [6, 1, 4, 3], [15, 1, 4, 3]);
     fill(c, LEAF.mid, 5, 5, 14, 4, 4, 9, 17, 3);
     fill(c, LEAF.dark, 8, 8, 9, 1);
     fill(c, LEAF.light, 6, 5, 4, 1);
     pot(c, 5, 37, 14, ["#ebe4d7", "#fcf7ef", "#beb2a0"]);
+    mood(c, plants, [21, 46], [4, 3], [18, 4], [11, 9]);
   },
   desk(c, { on, beat }) {
     shadow(c, 1, 33, 48);
@@ -254,14 +280,28 @@ export const PIECES: Record<ThingKind, (c: Pen, state: State) => void> = {
     fill(c, "#9687cf", 4, 3, 8, 6);
     fill(c, "#7465ab", 4, 8, 8, 1);
   },
-  whiteboard(c) {
+  whiteboard(c, { day: { board, ticket } }) {
     fill(c, INK, 0, 0, 54, 28);
     fill(c, "#c2bccd", 1, 1, 52, 26);
     fill(c, "#fcfbfd", 3, 3, 48, 20);
     fill(c, "#e1dcea", 3, 22, 48, 1);
-    fill(c, "#8e4ecb", 6, 5, 14, 2);
-    fill(c, "#b6b0c4", 6, 9, 18, 1, 6, 12, 14, 1, 6, 15, 16, 1);
-    for (const [color, x, y] of [["#ffd990", 29, 5], ["#a0d7ba", 39, 5], ["#f5aeae", 29, 14], ["#abcdf1", 39, 14]] as const) {
+    // One line for each task, never what it says.
+    board?.slice(0, 3).forEach((done, i) => {
+      const y = 5 + i * 6;
+      fill(c, done ? "#5bb478" : "#8b84a0", 5, y, 4, 4);
+      if (!done) fill(c, "#ffffff", 6, y + 1, 2, 2);
+      fill(c, done ? "#d3cedd" : "#5f5876", 11, y + 1, [18, 14, 16][i], 2);
+    });
+    if (board && ticket) {
+      fill(c, "#a877d8", 34, 4, 15, 17);
+      fill(c, "#ffffff", 36, 7, 11, 1, 36, 10, 8, 1, 36, 13, 10, 1);
+      fill(c, "#ffe08a", 36, 17, 6, 2);
+    }
+    if (!board) {
+      fill(c, "#8e4ecb", 6, 5, 14, 2);
+      fill(c, "#b6b0c4", 6, 9, 18, 1, 6, 12, 14, 1, 6, 15, 16, 1);
+    }
+    if (!board) for (const [color, x, y] of [["#ffd990", 29, 5], ["#a0d7ba", 39, 5], ["#f5aeae", 29, 14], ["#abcdf1", 39, 14]] as const) {
       fill(c, color, x, y, 8, 7);
       fill(c, "#00000030", x + 1, y + 2, 6, 1, x + 1, y + 4, 4, 1, x, y + 6, 8, 1);
     }
@@ -289,6 +329,23 @@ export const PIECES: Record<ThingKind, (c: Pen, state: State) => void> = {
     fill(c, "#ffffff", 20, 13, 11, 1);
     fill(c, "#ffd990", 22, 9, 5, 1);
   },
+  /** A narrow table for keys, flowers and letters. */
+  console(c, { day: { mail } }) {
+    shadow(c, 1, 23, 34);
+    fill(c, INK, 2, 10, 4, 14, 30, 10, 4, 14);
+    fill(c, WOOD.mid, 3, 10, 2, 13, 31, 10, 2, 13);
+    wood(c, 0, 5, 36, 9);
+    fill(c, WOOD.light, 2, 7, 32, 3);
+    fill(c, INK, 25, -3, 7, 10);
+    fill(c, "#8fb8d8", 26, -2, 5, 8);
+    fill(c, "#6cba72", 26, -8, 1, 6, 28, -10, 1, 8, 30, -7, 1, 5);
+    fill(c, "#ffb3cf", 25, -10, 3, 3, 28, -12, 3, 3, 30, -9, 3, 3);
+    if (!mail) return;
+    fill(c, INK, 5, 1, 15, 10);
+    fill(c, "#fffdf6", 6, 2, 13, 8);
+    fill(c, "#d8cfc0", 6, 2, 2, 1, 8, 3, 2, 1, 10, 4, 5, 1, 15, 3, 2, 1, 17, 2, 2, 1);
+    fill(c, "#e0524f", 14, 6, 4, 3);
+  },
   landscape(c) {
     wood(c, 0, 0, 34, 21);
     fill(c, "#b5daed", 2, 2, 30, 17);
@@ -299,13 +356,15 @@ export const PIECES: Record<ThingKind, (c: Pen, state: State) => void> = {
     fill(c, "#90c689", 2, 13, 12, 1, 22, 14, 10, 1);
     fill(c, "#69a0c9", 14, 15, 8, 4, 12, 17, 12, 2);
   },
-  cactus(c) {
+  cactus(c, { day: { plants } }) {
+    const LEAF = LEAVES[plants];
     shadow(c, 2, 25, 12);
-    leaves(c, [5, 2, 5, 15], [1, 6, 3, 5], [11, 4, 3, 6]);
+    leaves(c, LEAF, [5, 2, 5, 15], [1, 6, 3, 5], [11, 4, 3, 6]);
     fill(c, LEAF.mid, 3, 9, 3, 2, 9, 8, 3, 2);
     fill(c, "#ecf4d0", 6, 5, 1, 1, 8, 8, 1, 1, 6, 11, 1, 1, 2, 8, 1, 1, 12, 6, 1, 1);
     fill(c, "#f2a0ba", 6, 0, 3, 2);
     pot(c, 2, 15, 11, ["#69a0c0", "#92c1dc", "#527c98"]);
+    mood(c, plants, [13, 24], [1, 4], [11, 2]);
   },
   poster(c) {
     fill(c, INK, 0, 0, 18, 24);
@@ -370,7 +429,7 @@ export const PIECES: Record<ThingKind, (c: Pen, state: State) => void> = {
     fill(c, WOOD.dark, 3, 31, 16, 6, 22, 31, 12, 6, 37, 31, 16, 6);
     fill(c, WOOD.light, 4, 32, 15, 5, 38, 32, 15, 5);
     fill(c, INK, 24, 33, 8, 3);
-    fill(c, LEAF.light, 25, 34, 1, 1);
+    fill(c, LEAVES.usual.light, 25, 34, 1, 1);
     fill(c, BRASS, 10, 34, 3, 1, 44, 34, 3, 1);
     fill(c, INK, 3, 0, 50, 27, 22, 27, 12, 2);
     fill(c, on ? "#69b1de" : "#4b4755", 5, 2, 46, 22);
@@ -381,8 +440,8 @@ export const PIECES: Record<ThingKind, (c: Pen, state: State) => void> = {
     fill(c, "#a0d7f2", 5, 2, 46, 8);
     fill(c, "#fff5c9", 39, 4, 7, 7);
     fill(c, "#ffffff", 9 + (beat % 6), 5, 10, 2, 11 + (beat % 6), 4, 5, 1);
-    fill(c, LEAF.mid, 5, 17, 46, 7);
-    fill(c, LEAF.light, 5, 17, 46, 1);
+    fill(c, LEAVES.usual.mid, 5, 17, 46, 7);
+    fill(c, LEAVES.usual.light, 5, 17, 46, 1);
     const x = 10 + ((beat * 2) % 28);
     fill(c, INK, x, 11, 6, 9);
     fill(c, "#eb7a5c", x + 1, 12, 4, 5);
