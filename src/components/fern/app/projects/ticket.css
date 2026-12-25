@@ -144,7 +144,7 @@
 .tk-note-form .tk-in{min-height:40px}
 .tk-note-acts{display:flex;gap:8px;margin-top:8px}
 .tk-log{list-style:none;padding:0;margin-top:12px}
-.tk-hist{position:relative;display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px;padding:4px 0 4px 44px;font-size:13px;color:var(--text-3)}
+.tk-hist{position:relative;display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px;padding:4px 0 4px 44px;font-size:13px;color:var(--text-2)}
 .tk-hist::before{content:"";position:absolute;left:13px;top:11px;width:6px;height:6px;border-radius:50%;background:var(--text-3);opacity:.6}
 .tk-hist span{min-width:0;overflow-wrap:anywhere}
 .tk-hist b{font-weight:500}
