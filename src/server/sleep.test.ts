@@ -159,7 +159,9 @@ describe("sleep (server)", () => {
     const go = (who: string, at: string) => { vi.setSystemTime(new Date(at)); return noteFirstBedtime(who); };
     const both = await Promise.all([go(u, "2026-12-09T07:00:00Z"), noteFirstBedtime(u)]); // 11 PM on Dec 8
     expect(both.filter(Boolean)).toHaveLength(1);
+    expect(await noteFirstBedtime(u, new Date("2026-12-09T06:59:00Z"))).toBeNull(); // an earlier moment that arrives later
     expect(await go(u, "2026-12-09T13:00:00Z")).toBeNull(); // 5 AM
+    expect(await go(other, "2026-12-08T22:00:00Z")).toBeNull(); // 2 PM: a nap
     expect(await go(other, "2026-12-09T13:00:00Z")).not.toBeNull();
     expect(await testDb.sleepSignal.count({ where: { userId: u } })).toBe(1);
     expect(await go(u, "2026-12-10T07:00:00Z")).not.toBeNull(); // the next night

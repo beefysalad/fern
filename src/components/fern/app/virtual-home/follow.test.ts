@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NEW_HOME, openHome, readHome, writeHome } from "@/lib/fern/virtual-home-store";
-import { done, finish, follow, goOn, settle as take, statusOf, walk, whereIs, type Facts, type Home } from "./follow";
+import { catchUp, done, finish, follow, goOn, settle as take, statusOf, walk, whereIs, type Facts, type Home } from "./follow";
 
 const T = Date.parse("2026-12-25T12:00:00Z"), MIN = 60_000, HOUR = 60 * MIN;
 const iso = (at: number) => new Date(at).toISOString();
@@ -147,4 +147,14 @@ it("does not let a page left open bring back something the person finished", () 
   writeHome(store, "u", { ...done({ ...watching, stand: false }, T + MIN), place: null });
   writeHome(store, "u", watching);
   expect(readHome(store, "u")).toMatchObject({ rest: null, doing: null });
+});
+
+it("takes over what another tab did last, so walking here does not bring back what ended there", () => {
+  const stale = home({ settled: T, rest: "deck", doing: { use: "deck", item: null, since: T } });
+  const there = { ...NEW_HOME, settled: T + MIN, place: { x: 1, y: 1, facing: "up" as const } };
+  const here = catchUp(stale, there);
+  expect(here).not.toHaveProperty("place");
+  expect(walk(here, T + 2 * MIN)).toMatchObject({ rest: null, doing: null });
+  expect(catchUp(stale, { ...there, settled: T })).toBe(stale);
+  expect(catchUp(stale, NEW_HOME)).toBe(stale);
 });

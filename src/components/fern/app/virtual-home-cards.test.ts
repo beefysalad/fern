@@ -68,6 +68,19 @@ describe("the bed", () => {
     expect(s.goToBed).not.toHaveBeenCalled();
     expect(onSleep).toHaveBeenCalledOnce();
   });
+  it("does nothing more when it was closed before the bedtime was saved", async () => {
+    let saved!: (ok: boolean) => void;
+    s.goToBed.mockReturnValue(new Promise<boolean>((r) => { saved = r; }));
+    const box = document.createElement("div"), root = createRoot(box);
+    flushSync(() => root.render(createElement(BedCard, { ...close, onSleep, onWake })));
+    await new Promise((r) => setTimeout(r, 0));
+    (buttons(drawn(box as never))[0].props.onClick as () => void)();
+    flushSync(() => root.unmount());
+    saved(true);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(s.goToBed).toHaveBeenCalledOnce();
+    expect(onSleep).not.toHaveBeenCalled();
+  });
   it("still knows the bedtime at 5 AM", async () => {
     Object.assign(s, { minutes: 5 * 60, since: "2026-12-09T07:00:00.000Z" });
     expect(await press()).toBe("Back to bed");

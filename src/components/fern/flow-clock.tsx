@@ -1,5 +1,6 @@
 "use client";
 
+import { homeStore } from "@/lib/fern/virtual-home-store";
 import { useEffect, useRef } from "react";
 import { shouldAnnounce, titleFor } from "@/lib/fern/flow-clock";
 import { fmt } from "@/lib/fern/utils";
@@ -52,7 +53,7 @@ export function FlowClock() {
     if (s.active && s.last) markAnswered(s.last.id);
     const was = prevActive.current;
     prevActive.current = s.active ? { id: s.active.id, breakMinutes: s.active.breakMinutes } : null;
-    if (was && !s.active && s.last?.id === was.id && s.last.minutes === s.last.focusMinutes && shouldAnnounce("end", was.id, localStorage)) {
+    if (was && !s.active && s.last?.id === was.id && s.last.minutes === s.last.focusMinutes && shouldAnnounce("end", was.id, homeStore())) {
       chime();
       const endsAt = s.last.breakEndsAt ? Date.parse(s.last.breakEndsAt) : Date.now();
       if (notifyOn()) showNotification("Flow session done", { body: `Break until ${fmt(utcToZoned(new Date(endsAt), s.prefs.timeZone).minutes)}.`, tag: "fern-flow", data: { url: "/flow" } });
@@ -73,7 +74,7 @@ export function FlowClock() {
     // The break is over by our clock or by the server's (a refetch can land before the next tick, once the clock has stopped).
     if (b && !s.active && Math.max(now, Date.now() + offsetMs, Date.parse(s.now)) >= b.endsAt) {
       pendingBreak.current = null;
-      if (shouldAnnounce("break", b.id, localStorage)) {
+      if (shouldAnnounce("break", b.id, homeStore())) {
         chime();
         if (notifyOn()) showNotification("Break's over", { body: "Start your next Flow session when you're ready.", tag: "fern-flow", data: { url: "/flow" } });
       }

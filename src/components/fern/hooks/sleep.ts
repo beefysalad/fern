@@ -23,7 +23,7 @@ export function useSleep() {
     mutationFn: (onUndo) => (onUndo ? lieDown() : goingToBed()),
     onSuccess: async (id, onUndo) => {
       await refresh();
-      if (id === null) toast("Good night. Fern already had your bedtime.");
+      if (id === null) toast("Good night. Your bedtime stays as it was.");
       else toast("Good night. Fern noted the time.", () => unbed.mutate({ id, then: onUndo }));
     },
     onError,

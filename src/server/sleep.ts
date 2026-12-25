@@ -27,6 +27,7 @@ export type SleepSummary = {
 };
 
 const MIN = 60_000;
+const BED_UNTIL = 6 * 60; // a bedtime counts from 6 PM to 6 AM
 const ACTIVE_FROM = 18 * 60, ACTIVE_UNTIL = 12 * 60; // activity only matters from 6 PM to noon
 const NIGHT_UNTIL = 4 * 60; // "tonight" lasts until 4 AM
 const THROTTLE_MS = 10 * MIN;
@@ -41,10 +42,10 @@ type Row = { id: string; wakeOn: Date; asleepAt: Date; awakeAt: Date };
 const toNight = (r: Row): Night => ({ wakeOn: fromDbDate(r.wakeOn), asleepAt: r.asleepAt, awakeAt: r.awakeAt });
 const toView = (r: Row): SleepNightView => ({ id: r.id, wakeOn: fromDbDate(r.wakeOn), asleepAt: r.asleepAt.toISOString(), awakeAt: r.awakeAt.toISOString(), minutes: sleptMinutes(toNight(r)) });
 
-/** 6 PM of the evening this night began: yesterday's until noon. */
-const nightStart = (tz: string, now: Date): Date => {
-  const { ymd, minutes } = utcToZoned(now, tz);
-  return zonedTimeToUtc(minutes >= ACTIVE_UNTIL ? ymd : addDays(ymd, -1), ACTIVE_FROM, tz);
+/** When bedtimes count for this night: from 6 PM to 6 AM. Until noon it is the night that began yesterday. */
+const nightOf = (tz: string, now: Date): { from: Date; to: Date } => {
+  const { ymd, minutes } = utcToZoned(now, tz), evening = minutes >= ACTIVE_UNTIL ? ymd : addDays(ymd, -1);
+  return { from: zonedTimeToUtc(evening, ACTIVE_FROM, tz), to: zonedTimeToUtc(addDays(evening, 1), BED_UNTIL, tz) };
 };
 
 export async function getSleepSummary(userId: string, now: Date = new Date()): Promise<SleepSummary> {
@@ -71,7 +72,7 @@ export async function getSleepSummary(userId: string, now: Date = new Date()): P
   // Tonight runs from 6 PM until 4 AM: after midnight it is still the evening that started yesterday.
   const local = utcToZoned(now, tz).minutes;
   const tonightFrom = local >= ACTIVE_FROM ? zonedTimeToUtc(today, ACTIVE_FROM, tz) : local < NIGHT_UNTIL ? zonedTimeToUtc(addDays(today, -1), ACTIVE_FROM, tz) : null;
-  const nightFrom = nightStart(tz, now);
+  const nightFrom = nightOf(tz, now).from;
   const toBed = taps.filter((t) => t >= nightFrom && isBedtime(utcToZoned(t, tz).minutes)).sort((a, b) => b.getTime() - a.getTime())[0];
   const debt = sleepDebt(nights, today, p.needMinutes);
   return {
@@ -141,14 +142,15 @@ export async function noteBedtime(userId: string, now: Date = new Date()): Promi
   return id;
 }
 
-/** The same for a tap that must not replace an earlier one: null, and nothing stored, when this night already has one. */
+/** The same for a tap that must not replace an earlier one: null, and nothing stored, when this night already has one or it is daytime. */
 export async function noteFirstBedtime(userId: string, now: Date = new Date()): Promise<string | null> {
   const { timeZone } = await sleepPrefs(userId);
-  const from = nightStart(timeZone, now);
-  // Checked and stored together, so two tabs can't both be the first.
+  const { from, to } = nightOf(timeZone, now);
+  if (now < from || now >= to) return null;
+  // Checked and stored together, so two tabs can't both be the first, whichever gets here first.
   const id = await db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"signal:" + userId}))`;
-    if (await tx.sleepSignal.findFirst({ where: { userId, kind: "BED_TAP", at: { gte: from, lte: now } }, select: { id: true } })) return null;
+    if (await tx.sleepSignal.findFirst({ where: { userId, kind: "BED_TAP", at: { gte: from, lt: to } }, select: { id: true } })) return null;
     return (await tx.sleepSignal.create({ data: { userId, kind: "BED_TAP", at: now }, select: { id: true } })).id;
   });
   if (id) await dropOldSignals(userId, now);

@@ -108,13 +108,15 @@ const prefsLedger = createLedger<FlowSummary["prefs"]>();
 
 /**
  * Start, finish or discard, one at a time. The gate is taken synchronously, before any await; a second call while one is
- * in flight does nothing. Start and discard show at once; finish waits for the server (spec R8). The gate is released
+ * in flight does nothing. `shown` is the session on the person's screen: finish and discard never touch another. Start and discard show at once; finish waits for the server (spec R8). The gate is released
  * after the server answered and the Flow query was invalidated.
  */
 export async function runFlowAction(o: {
-  client: QueryClient; userId: string; key: readonly unknown[]; kind: FlowGateKind; input?: FlowStartInput; nowIso: string; toast: (m: string) => void;
+  client: QueryClient; userId: string; key: readonly unknown[]; kind: FlowGateKind; input?: FlowStartInput; shown?: string; nowIso: string; toast: (m: string) => void;
 }): Promise<void> {
   const { client, userId, key, kind } = o;
+  const shown = o.shown ?? "";
+  if (kind !== "start" && !shown) return;
   if (!flowGate.tryBegin(kind)) return;
   const patch = (fn: (s: FlowSummary) => FlowSummary) =>
     client.setQueryData<FlowData>(key, (d) => (d ? { ...d, summary: fn(d.summary) } : d));
@@ -124,7 +126,7 @@ export async function runFlowAction(o: {
   try {
     if (kind !== "finish") {
       await client.cancelQueries({ queryKey: qk.flow(userId) });
-      patch((s) => (kind === "start" ? optimisticStart(s, o.input ?? {}, o.nowIso) : optimisticDiscard(s)));
+      patch((s) => (kind === "start" ? optimisticStart(s, o.input ?? {}, o.nowIso) : s.active?.id === shown ? optimisticDiscard(s) : s));
       mine = client.getQueryData<FlowData>(key);
     }
     try {
@@ -134,8 +136,8 @@ export async function runFlowAction(o: {
         // fails. If a newer response already replaced it (even with idle), that response wins.
         if (saved?.id) patch((s) => (s.active?.id === PROVISIONAL_ID ? { ...s, active: saved } : s));
       }
-      else if (kind === "finish") await finishFlowAction(before?.active?.id);
-      else await discardFlowAction(before?.active?.id);
+      else if (kind === "finish") await finishFlowAction(shown);
+      else await discardFlowAction(shown);
     } catch {
       failed = true;
       // Only undo the optimistic removal if nothing newer has replaced it since.
@@ -242,7 +244,7 @@ export function useFlow() {
   const presets = useMutation({ mutationFn: (list: FlowPreset[]) => prefsWrite((s) => optimisticPresets(s, list), () => saveFlowPresets(list)), onError });
 
   const dispatch = (kind: FlowGateKind, input?: FlowStartInput) =>
-    void runFlowAction({ client, userId, key, kind, input, nowIso: serverNow(), toast });
+    void runFlowAction({ client, userId, key, kind, input, shown: summary?.active?.id, nowIso: serverNow(), toast });
 
   return {
     summary,

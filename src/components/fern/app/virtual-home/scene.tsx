@@ -13,7 +13,7 @@ import { useSleep } from "../../hooks/sleep";
 import { vaultQueryOptions } from "../../hooks/vault";
 import { BedCard, PcCard } from "./cards";
 import { drawFrame, paintHome } from "./draw";
-import { done, follow, goOn, walk, type Home } from "./follow";
+import { catchUp, done, follow, goOn, walk, type Home } from "./follow";
 import { startGame, type Game, type Place } from "./game";
 import { HelperCard } from "./helper-card";
 import { canStand, roomAt, ROOMS, USES, type UseId } from "./map";
@@ -73,8 +73,8 @@ function Rooms({ userId }: { userId: string }) {
   if (next !== home) setHome(next);
 
   // For what happens outside a render: keys, clicks and leaving the page.
-  const latest = useRef({ home, offsetMs, running: false, open, trying });
-  useEffect(() => { latest.current = { home, offsetMs, running: !!flow?.active && !flow.active.pausedAt, open, trying }; });
+  const latest = useRef({ home, offsetMs, running: false, trying });
+  useEffect(() => { latest.current = { home, offsetMs, running: !!flow?.active && !flow.active.pausedAt, trying }; });
   // Fern sends the character somewhere, not the person.
   const sent = useRef(false);
 
@@ -95,7 +95,8 @@ function Rooms({ userId }: { userId: string }) {
       const { settled, rest, night, doing, pause } = latest.current.home, { x, y, facing } = game.current.place();
       writeHome(homeStore(), userId, { settled, rest, night, doing, pause, place: { x, y, facing } });
     };
-    const hidden = () => { if (document.hidden) save(); };
+    const others = () => setHome((h) => catchUp(h, readHome(homeStore(), userId)));
+    const hidden = () => (document.hidden ? save() : others());
     const rooms = paintHome(), from = left.current;
     openHome(homeStore(), userId);
     game.current = startGame({
@@ -131,9 +132,11 @@ function Rooms({ userId }: { userId: string }) {
     const at = document.activeElement;
     if (!at || at === document.body || at.closest(".side")) el.focus({ preventScroll: true });
     window.addEventListener("pagehide", save);
+    window.addEventListener("storage", others);
     document.addEventListener("visibilitychange", hidden);
     return () => {
       window.removeEventListener("pagehide", save);
+      window.removeEventListener("storage", others);
       document.removeEventListener("visibilitychange", hidden);
       helpers.onload = null;
       save();
@@ -182,7 +185,10 @@ function Rooms({ userId }: { userId: string }) {
   };
   // The keyboard goes on from the button that opened the picker. After a mouse click the keys walk again.
   const closeLook = (byMouse: boolean) => {
+    const at = document.activeElement, moved = at && at !== document.body && !at.closest(".vh-look");
     setTrying(null);
+    // The save can take a moment. Whoever went on to something else stays there.
+    if (moved) return;
     if (byMouse) toRoom();
     else lookButton.current?.focus({ preventScroll: true });
   };
@@ -191,12 +197,6 @@ function Rooms({ userId }: { userId: string }) {
     if (!sameLook(trying, look) && !(await saveLook(trying))) return;
     // Changed again while it was saving: that is still open to save.
     if (latest.current.trying && sameLook(latest.current.trying, trying)) closeLook(byMouse);
-  };
-  // Saving the bedtime can take a moment. By then the person may be doing something else.
-  const lieDown = () => {
-    if (latest.current.open !== "bed") return;
-    sleepNow();
-    close();
   };
   const toggleMap = () => {
     game.current?.setWholeMap(!wholeMap);
@@ -219,7 +219,7 @@ function Rooms({ userId }: { userId: string }) {
           <>
             <div className={room === HALL ? "sr-only" : "vh-room-name"} role="status">{room}</div>
             <p className="sr-only" role="status">{near && `Press E to use the ${USES.find((u) => u.id === near)!.name}`}</p>
-            {open === "bed" && <BedCard onClose={close} onStep={toRoom} onSleep={lieDown} onWake={wakeUp} />}
+            {open === "bed" && <BedCard onClose={close} onStep={toRoom} onSleep={() => { sleepNow(); close(); }} onWake={wakeUp} />}
             {open === "pc" && <PcCard onClose={close} onStep={toRoom} />}
             {(open === "tv" || open === "chair") && <ShelfCard key={open} use={open} doing={doing} onPick={(item) => pick(open, item)} onDone={stop} onClose={close} onStep={toRoom} />}
             {open === "deck" && <DeckCard doing={doing} onPick={() => pick("deck", null)} onDone={stop} onClose={close} onStep={toRoom} />}

@@ -56,7 +56,7 @@ it("hides, and can be undone", () => {
 function along(file: string, seen = new Set<string>()): Set<string> {
   if (seen.has(file)) return seen;
   seen.add(file);
-  for (const [, clause, from] of readFileSync(file, "utf8").matchAll(/^(?:import|export)\s+(type\s|[^"';]*?from\s*)?[^"';]*"([^"]+)"/gm)) {
+  for (const [, clause, from] of readFileSync(file, "utf8").matchAll(/^(?:import|export)\s+(type\s|[^"';]*?from\s*)?[^"';]*["']([^"']+)["']/gm)) {
     if (clause?.startsWith("type")) continue;
     const base = from.startsWith("@/") ? resolve("src", from.slice(2)) : from.startsWith(".") ? join(dirname(file), from) : null;
     const found = base && [base + ".tsx", base + ".ts", join(base, "index.ts"), join(base, "index.tsx")].find(existsSync);
@@ -67,7 +67,6 @@ function along(file: string, seen = new Set<string>()): Set<string> {
 it("keeps the game out of what Today and the phone layout download", () => {
   const game = (file: string) => [...along(resolve("src/components/fern", file))].filter((f) => /virtual-home\/(scene|window|game|draw|art|map|look)\.tsx?$/.test(f));
   expect(game("app/virtual-home/window.tsx").length).toBeGreaterThan(3);
-  expect(game("app/today.tsx")).toEqual([]);
-  expect(game("app/virtual-home/view.tsx")).toEqual([]);
+  for (const file of ["app/today.tsx", "app/virtual-home/view.tsx", "app/shell.tsx", "../../app/(app)/layout.tsx"]) expect(game(file)).toEqual([]);
   expect(along(resolve("src/components/fern/app/today.tsx")).size).toBeGreaterThan(20);
 });

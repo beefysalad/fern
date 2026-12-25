@@ -1087,12 +1087,11 @@ button.lp:disabled{opacity:.5;cursor:not-allowed}
 .page.td{max-width:1320px;container:td / inline-size}
 .td-main{min-width:0;display:flex;flex-direction:column;gap:16px}
 .td-cols{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin-top:16px}
-/* One column: Focus, then habits, then the small pair. Two columns: the pair fills the space under Focus. */
-.td-side{display:contents}
-.td-cols .td-pair{order:1}
+.td-side{min-width:0;display:flex;flex-direction:column;gap:16px}
+/* With two columns it fills the space under Focus. */
 .td-pair{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
 @container td (min-width:536px){.td-pair{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@container td (min-width:960px){.td-cols{grid-template-columns:minmax(0,7fr) minmax(0,5fr);align-items:start}.td-side{min-width:0;display:flex;flex-direction:column;gap:16px}}
+@container td (min-width:960px){.td-cols{grid-template-columns:minmax(0,7fr) minmax(0,5fr);grid-template-rows:auto 1fr;align-items:start}.td-side{grid-column:2;grid-row:1/span 2}}
 .td-strip{position:relative;height:118px;margin:6px 24px 8px}
 .td-axis{position:absolute;left:0;right:0;top:56px;height:2px;background:var(--line)}
 .td-free{position:absolute;right:0;top:55px;height:4px;border-radius:2px;background:repeating-linear-gradient(90deg,var(--line) 0 8px,transparent 8px 14px)}

@@ -413,17 +413,15 @@ export function TodayView({ briefingHello = null }: { briefingHello?: ReactNode 
         )}
       </div>
       <div className="td-cols">
-        <div className="td-side">
-          <FocusCard tickets={tickets} onTicketDone={complete} />
-          <div className="td-pair">
-            <DueSoonCard now={now.wall} rulesFor={rulesFor} />
-            <PinnedPagesCard />
-          </div>
-        </div>
+        <FocusCard tickets={tickets} onTicketDone={complete} />
         <aside className="td-side" aria-label="At a glance">
           <HomeCard />
           <HabitsCard today={today} />
         </aside>
+        <div className="td-pair">
+          <DueSoonCard now={now.wall} rulesFor={rulesFor} />
+          <PinnedPagesCard />
+        </div>
       </div>
     </div>
   );

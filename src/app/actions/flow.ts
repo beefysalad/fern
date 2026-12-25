@@ -37,13 +37,13 @@ export async function resumeFlowAction() {
   const user = await requireUser();
   await resumeFlow(user.id);
 }
-const shownId = z.string().min(1).max(128).optional();
+const shownId = z.string().min(1).max(128);
 /** Both end only the session the person saw, never one started on another device since. */
-export async function finishFlowAction(shown?: string) {
+export async function finishFlowAction(shown: string) {
   const user = await requireUser();
   await finishFlow(user.id, new Date(), { only: shownId.parse(shown) });
 }
-export async function discardFlowAction(shown?: string) {
+export async function discardFlowAction(shown: string) {
   const user = await requireUser();
   await discardFlow(user.id, new Date(), shownId.parse(shown));
 }

@@ -27,7 +27,7 @@ const setup = () => {
   const client = new QueryClient();
   client.setQueryData(key, { summary: idle, fetchedAt: t0 });
   const toast = vi.fn();
-  return { client, toast, run: (kind: "start" | "finish" | "discard", input = {}) => runFlowAction({ client, userId: "u", key, kind, input, nowIso: iso, toast }) };
+  return { client, toast, run: (kind: "start" | "finish" | "discard", input = {}, shown = client.getQueryData<{ summary: FlowSummary }>(key)?.summary.active?.id) => runFlowAction({ client, userId: "u", key, kind, input, shown, nowIso: iso, toast }) };
 };
 const deferred = () => { let resolve!: (v?: unknown) => void, reject!: (e: unknown) => void; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 
@@ -112,6 +112,17 @@ describe("runFlowAction through the shared gate", () => {
     const { run, client } = setup();
     await run("start");
     expect(client.getQueryData<{ summary: FlowSummary }>(key)!.summary.active?.id).toBe("real-1");
+  });
+  it("finish and discard name the session on screen, even when a newer one arrived before the click", async () => {
+    const { run, client } = setup();
+    const live = optimisticStart(idle, {}, iso), newer = { ...live, active: { ...live.active!, id: "newer" } };
+    client.setQueryData(key, { summary: newer, fetchedAt: t0 });
+    await run("finish", {}, "seen");
+    await run("discard", {}, "seen");
+    expect([m.finish.mock.calls, m.discard.mock.calls]).toEqual([[["seen"]], [["seen"]]]);
+    expect(client.getQueryData<{ summary: FlowSummary }>(key)!.summary.active?.id).toBe("newer");
+    await run("finish", {}, "");
+    expect(m.finish).toHaveBeenCalledTimes(1);
   });
   it("a rejected discard puts the previous session back", async () => {
     m.discard.mockRejectedValue(new Error("no"));

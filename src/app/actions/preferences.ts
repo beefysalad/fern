@@ -74,8 +74,9 @@ export async function saveHomeLookAction(look: HomeLook): Promise<void> {
   await saveHomeLook(user.id, look);
 }
 
-/** Shows or hides the window into Virtual Home on Today. */
-export async function saveHomeOnTodayAction(on: boolean): Promise<void> {
+/** Shows or hides the window into Virtual Home on Today. Refused when someone else has signed in since the person chose. */
+export async function saveHomeOnTodayAction(on: boolean, userId: string): Promise<void> {
   const user = await requireUser();
+  if (user.id !== userId) throw new Error("Signed in as someone else");
   await saveHomeOnToday(user.id, z.boolean().parse(on));
 }
