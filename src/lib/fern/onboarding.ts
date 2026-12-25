@@ -1,18 +1,16 @@
 import { z } from "zod";
+import { cleanLook, type HomeLook } from "./home-look";
 import type { ListName } from "./types";
 
 export const ACCENT_KEYS = ["violet", "indigo", "teal", "rose", "amber", "slate"] as const;
-export const AVATAR_KEYS = ["leaf", "book", "sun", "moon", "flame", "spark"] as const;
 export const USE_FOR = ["work", "personal", "health", "home"] as const;
 
 export type AccentKey = (typeof ACCENT_KEYS)[number];
-export type AvatarKey = (typeof AVATAR_KEYS)[number];
 export type UseFor = (typeof USE_FOR)[number];
 
 export type OnboardingInput = {
   name: string;
   accent: AccentKey;
-  avatar: AvatarKey;
   useFor: UseFor[];
   /** An IANA zone the person picked. Empty means they did not, and the browser's zone is used. */
   timeZone: string;
@@ -20,6 +18,8 @@ export type OnboardingInput = {
   wakeMinutes: number;
   /** Sleep they aim for a night, in minutes. */
   sleepNeedMinutes: number;
+  /** The character for Virtual Home. Left out by someone who was not asked, on a phone. */
+  homeLook?: HomeLook;
 };
 
 export const DEFAULT_WAKE_MINUTES = 420;
@@ -42,12 +42,12 @@ export const ACCENTS: Record<AccentKey, { label: string; light: string; dark: st
 const schema = z.object({
   name: z.string().trim().min(1).max(80),
   accent: z.enum(ACCENT_KEYS),
-  avatar: z.enum(AVATAR_KEYS),
   useFor: z.array(z.enum(USE_FOR)).transform((v) => [...new Set(v)]),
   // A client from before these fields existed still finishes onboarding, with the defaults.
   timeZone: z.string().max(64).refine((zone) => zone === "" || validZone(zone), "Unknown time zone").default(""),
   wakeMinutes: z.number().int().min(0).max(1439).default(DEFAULT_WAKE_MINUTES),
   sleepNeedMinutes: z.number().int().min(240).max(720).default(DEFAULT_SLEEP_NEED_MINUTES),
+  homeLook: z.record(z.string(), z.unknown()).transform(cleanLook).optional(),
 });
 
 /** The sidebar list for each area of life picked in onboarding. */

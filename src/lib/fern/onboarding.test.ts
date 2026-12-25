@@ -1,24 +1,35 @@
 import { describe, expect, it } from "vitest";
+import { USUAL_LOOK } from "@/lib/fern/home-look";
 import { ACCENT_KEYS, accentCss, parseOnboarding } from "@/lib/fern/onboarding";
 
-const valid = { name: "Patrick", accent: "teal", avatar: "leaf", useFor: ["work", "home"], timeZone: "Asia/Singapore", wakeMinutes: 420, sleepNeedMinutes: 480 };
+const valid = { name: "Patrick", accent: "teal", useFor: ["work", "home"], timeZone: "Asia/Singapore", wakeMinutes: 420, sleepNeedMinutes: 480 };
 
 describe("parseOnboarding", () => {
   it("trims the name", () => {
     expect(parseOnboarding({ ...valid, name: "  Patrick " }).name).toBe("Patrick");
   });
 
-  it("drops a comingFrom sent by an older client", () => {
-    expect(parseOnboarding({ ...valid, comingFrom: "other" })).not.toHaveProperty("comingFrom");
+  it("drops a comingFrom and a picture sent by an older client", () => {
+    const parsed = parseOnboarding({ ...valid, comingFrom: "other", avatar: "leaf" });
+    expect(parsed).not.toHaveProperty("comingFrom");
+    expect(parsed).not.toHaveProperty("avatar");
   });
 
   it("fills the new fields with defaults for a client from before they existed", () => {
-    const { name, accent, avatar, useFor } = valid;
-    expect(parseOnboarding({ name, accent, avatar, useFor })).toMatchObject({ timeZone: "", wakeMinutes: 420, sleepNeedMinutes: 480 });
+    const { name, accent, useFor } = valid;
+    expect(parseOnboarding({ name, accent, useFor })).toMatchObject({ timeZone: "", wakeMinutes: 420, sleepNeedMinutes: 480 });
   });
 
   it("accepts no time zone, meaning use the browser's", () => {
     expect(parseOnboarding({ ...valid, timeZone: "" }).timeZone).toBe("");
+  });
+
+  it("keeps a chosen character, with anything not offered as the usual choice", () => {
+    expect(parseOnboarding({ ...valid, homeLook: { hair: "bob", pet: "dog", glasses: "monocle", note: "x" } }).homeLook).toEqual({ ...USUAL_LOOK, hair: "bob", pet: "dog" });
+  });
+
+  it("says nothing about the character when none was chosen", () => {
+    expect(parseOnboarding(valid).homeLook).toBeUndefined();
   });
 
   it("collapses duplicate useFor values", () => {
@@ -30,7 +41,7 @@ describe("parseOnboarding", () => {
     ["a whitespace-only name", { name: "   " }],
     ["an 81 character name", { name: "a".repeat(81) }],
     ["an unknown accent", { accent: "neon" }],
-    ["an unknown avatar", { avatar: "skull" }],
+    ["a character that is not one", { homeLook: "cat" }],
     ["an unknown useFor", { useFor: ["gym"] }],
     ["an unknown time zone", { timeZone: "Mars/Olympus" }],
     ["a wake time past midnight", { wakeMinutes: 1440 }],

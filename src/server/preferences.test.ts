@@ -65,12 +65,12 @@ describe("getPreferences / savePreferences", () => {
       monthlyBudgetCents: 0,
       accent: "violet",
       palette: "fern",
-      avatar: "leaf",
       onboardedAt: null,
       useFor: [],
       introsSeen: [],
       hiddenPages: [],
       homeLook: USUAL_LOOK,
+      homeLookChosen: false,
       homeOnToday: true,
     });
   });
@@ -90,6 +90,13 @@ describe("getPreferences / savePreferences", () => {
     expect((await getPreferences(id)).homeLook).toEqual(look);
     expect((await testDb.preference.findUniqueOrThrow({ where: { userId: id } })).homeLook).toEqual(look);
     expect((await getPreferences(other)).homeLook).toEqual(USUAL_LOOK);
+  });
+
+  it("knows who chose a character, also when they chose the usual one", async () => {
+    const id = await userWithPreference();
+    expect((await getPreferences(id)).homeLookChosen).toBe(false);
+    await saveHomeLook(id, USUAL_LOOK);
+    expect((await getPreferences(id)).homeLookChosen).toBe(true);
   });
 
   it("saves only the fields given and round trips them", async () => {
