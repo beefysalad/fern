@@ -77,8 +77,8 @@ function Rooms({ userId }: { userId: string }) {
   useEffect(() => { latest.current = { home, offsetMs, running: !!flow?.active && !flow.active.pausedAt, trying }; });
   // Fern sends the character somewhere, not the person.
   const sent = useRef(false);
-  // Another tab moved the character last. Until it moves here, the position that is stored stays.
-  const theirs = useRef(false);
+  // Until the character moves here, the position that is stored stays: another tab may have moved it since.
+  const theirs = useRef(true);
   const saveNow = useRef(() => {});
 
   useEffect(() => {
@@ -160,14 +160,17 @@ function Rooms({ userId }: { userId: string }) {
   // The game does what the rules say. Walking to the office counts as a walk, which ends `stand`.
   const { rest, stand } = home;
   useEffect(() => {
-    if (rest) game.current?.rest(rest);
-    else if (stand) {
+    if (rest) {
+      // Back on a page Fern kept, this first runs with what the character did before another tab went on.
+      if (readHome(homeStore(), userId).settled <= latest.current.home.settled) theirs.current = false;
+      game.current?.rest(rest);
+    } else if (stand) {
       sent.current = true;
       game.current?.goTo(OFFICE.spot);
       sent.current = false;
     }
     else game.current?.rise();
-  }, [rest, stand, ready]);
+  }, [rest, stand, ready, userId]);
 
   // Sitting down, getting up and being done reach the other tabs at once.
   useEffect(() => saveNow.current(), [rest, doing]);
